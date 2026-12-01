@@ -184,7 +184,10 @@ public final class EntityRelativeMoveWirePacket {
 		}
 	}
 
-	static final class Protocol777 extends Base {
+	static final class Protocol777 extends Base implements EntityPositionPath.TimedDeltas {
+		@Override public boolean stepped() { return stepped; }
+		@Override public int tickOffset(int index) { return steps.get(index).delayTicks(); }
+
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
 			StreamCodec.of(
 				(output, packet) -> {

@@ -20,9 +20,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
-import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.player.DamageModify;
 import de.jpx3.intave.user.User;
@@ -41,6 +39,9 @@ import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
+import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
+import static de.jpx3.intave.share.PlayerDigAction.STAB;
+import static de.jpx3.intave.share.PlayerHand.MAIN_HAND;
 import static org.bukkit.event.entity.EntityDamageEvent.DamageModifier.BLOCKING;
 
 public final class AttackDispatcher extends Module {
@@ -60,6 +61,25 @@ public final class AttackDispatcher extends Module {
     attackCooldown.tick();
     if (packet instanceof ClientTickEndPacket) {
       meta.movement().inactiveTick(ATTACK_REDUCE);
+    }
+  }
+
+  @OnReceive(stage = BEFORE)
+  public void receiveSwing(User user, ArmAnimationPacket packet) {
+    if (user.meta().protocol().hasAttackCooldown() && packet.hand() == MAIN_HAND) {
+      // An air miss resets charge. A swing for a block or interaction can look identical.
+      user.meta().attack().attackCooldown().possibleReset();
+    }
+  }
+
+  @OnReceive(stage = BEFORE)
+  public void receiveDigAction(User user, BlockDigPacket packet) {
+    if (!user.meta().protocol().hasAttackCooldown()) return;
+    if (packet.action() == ABORT_DESTROY_BLOCK) {
+      // Stopping a dig resets charge. Switching directly to another block also sends an abort.
+      user.meta().attack().attackCooldown().possibleReset();
+    } else if (packet.action() == STAB) {
+      user.meta().attack().attackCooldown().reset();
     }
   }
 
@@ -85,6 +105,8 @@ public final class AttackDispatcher extends Module {
       : meta.abilities().attributeValue("generic.attackSpeed");
     boolean definitelyCharged = !meta.protocol().hasAttackCooldown()
       || attackCooldown.definitelyCharged(attackSpeed);
+    boolean chargeUncertain = !definitelyCharged
+      && (!meta.protocol().sendsClientTickEnd() || attackCooldown.possiblyCharged(attackSpeed));
     if (isAttacking) {
       attackCooldown.reset();
     }
@@ -114,10 +136,7 @@ public final class AttackDispatcher extends Module {
       boolean lastActiveInTick = movementData.ticks(ATTACK_REDUCE) == 0;
       boolean forcedReduce = itemKnockback > 0
         || isSprinting && definitelyCharged;
-      boolean unsureReduce = isSprinting
-        && meta.protocol().hasAttackCooldown()
-        && !definitelyCharged
-        && !meta.protocol().sendsClientTickEnd();
+      boolean unsureReduce = isSprinting && chargeUncertain;
       if (entity.isPlayer && (f > 0 || f1 > 0) && (forcedReduce || unsureReduce)) {
         // A successful reduction disables sprinting on the client. Only item knockback can
         // therefore produce another reduction before the next client tick.

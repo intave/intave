@@ -28,7 +28,6 @@ import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.movement.physics.environment.Pose;
 import de.jpx3.intave.check.world.interaction.*;
-import de.jpx3.intave.entity.EntityLookup;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.MathHelper;
@@ -55,7 +54,6 @@ import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.*;
 import org.bukkit.block.Block;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventPriority;
@@ -1103,14 +1101,10 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
   }
 
   @OnSend
-  public void clearInvalidBreakingUpdates(Player viewer, MutableBlockBreakAnimationPacket packet) {
-    Entity entity = EntityLookup.findEntity(viewer.getWorld(), packet.entityId());
-
-    if (entity instanceof Player && UserRepository.hasUser((Player) entity)) {
-      User breakingUser = UserRepository.userOf((Player) entity);
-      if (!metaOf(breakingUser).isBreakingBlock) {
-        packet.setProgress(11);
-      }
+  public void clearInvalidBreakingUpdates(User viewer, MutableBlockBreakAnimationPacket packet) {
+    User breakingUser = UserRepository.findByEntityId(viewer, packet.entityId());
+    if (breakingUser != null && !metaOf(breakingUser).isBreakingBlock) {
+      packet.setProgress(11);
     }
   }
 
@@ -1183,7 +1177,7 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
   public static class InteractionMeta extends CheckCustomMetadata {
     final List<Interaction> interactionList = new CopyOnWriteArrayList<>();
     public boolean estimateMouseDelayFix = false;
-    public boolean isBreakingBlock = false;
+    public volatile boolean isBreakingBlock = false;
     public long remainingBlockStart = 0;
     public double speculativePositionsUsed = 0;
     public long lastSpeculativePositionReset = 0;

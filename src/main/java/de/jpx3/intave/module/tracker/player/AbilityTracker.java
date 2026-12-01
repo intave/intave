@@ -33,7 +33,6 @@ public final class AbilityTracker extends Module {
     boolean flying = packet.requestedFlying();
     // The client has already toggled flight when it sends this request.
     user.meta().abilities().acknowledgeClientFlying(flying);
-    user.sendMessage("§aClient flying: " + flying);
   }
 
   @OnReceive(priority = LATER)

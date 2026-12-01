@@ -285,6 +285,39 @@ final class MovementRecordingSerializerTest {
 	}
 
 	@Test
+	void onlyOlderRecordingsLackMissEvidenceForCooldownBasedReductions() {
+		var oldFormat = ByteBufStreamCodecs.<MovementRecording>smartCodec(codec -> codec
+			.field("internalId", ByteBufStreamCodecs.UUID, MovementRecording::internalId)
+			.field("clientProtocolVersion", ByteBufStreamCodecs.INTEGER, MovementRecording::clientProtocolVersion)
+			.field("frames", MoveFrame.LIST_STREAM_CODEC, MovementRecording::frames)
+			.field("actions", Action.LIST_STREAM_CODEC, MovementRecording::actions), _ -> {
+				throw new UnsupportedOperationException();
+			});
+		for (int protocol : new int[]{47, 775}) {
+			MovementRecording capture = MovementRecording.create(protocol, new MinecraftVersion("26.1.2"));
+			capture.recordAttackReduction(true, true);
+			capture.recordAttackReduction(false, true);
+			capture.frames().add(new MoveFrame(new Position(), Rotation.zero(), Map.of(), Input.none(),
+				false, Pose.STANDING, MovementFrameState.empty(), true));
+			for (var format : List.of(oldFormat, MovementRecording.STREAM_CODEC)) {
+				ByteBuf buffer = Unpooled.buffer();
+				try {
+					format.encode(buffer, capture);
+					var decoded = MovementRecording.STREAM_CODEC.decode(buffer);
+					assertTrue(((AttackReduction) decoded.actions().get(0)).mandatory());
+					var replay = (AttackReduction) decoded.actionsForReplay().get(0);
+					assertEquals(protocol == 47 || format == MovementRecording.STREAM_CODEC, replay.mandatory());
+					assertTrue(replay.lastActiveInTick());
+					assertEquals(TickRange.betweenExclusive(0, 1), replay.tickRange());
+					assertTrue(((AttackReduction) decoded.actionsForReplay().get(1)).mandatory());
+				} finally {
+					buffer.release();
+				}
+			}
+		}
+	}
+
+	@Test
 	void serializes262MovementAttributesForReplay() {
 		MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
 		AbilityMetadata recordedAbilities = new AbilityMetadata(

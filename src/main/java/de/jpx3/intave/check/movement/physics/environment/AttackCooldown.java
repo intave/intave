@@ -18,6 +18,7 @@ import org.bukkit.inventory.ItemStack;
 
 public final class AttackCooldown {
 	private int minimumTicksSinceLastAttack;
+	private int ticksSinceConfirmedReset;
 	private Material lastItemInMainHand = Material.AIR;
 	private short lastItemData;
 	private Material pendingItemInMainHand = Material.AIR;
@@ -30,6 +31,9 @@ public final class AttackCooldown {
 	public void tick() {
 		if (minimumTicksSinceLastAttack < Integer.MAX_VALUE) {
 			minimumTicksSinceLastAttack++;
+		}
+		if (ticksSinceConfirmedReset < Integer.MAX_VALUE) {
+			ticksSinceConfirmedReset++;
 		}
 		if (lastItemInMainHand != pendingItemInMainHand
 			|| lastItemData != pendingItemData) {
@@ -71,16 +75,31 @@ public final class AttackCooldown {
 	}
 
 	public void reset() {
+		ticksSinceConfirmedReset = 0;
+		possibleReset();
+	}
+
+	/** A main-hand swing or a digging abort can accompany a client-side cooldown reset. */
+	public void possibleReset() {
 		minimumTicksSinceLastAttack = 0;
 	}
 
 	public boolean definitelyCharged(double attackSpeed) {
+		return chargedAfter(minimumTicksSinceLastAttack, attackSpeed);
+	}
+
+	/** An upper bound when every client tick is observable. */
+	public boolean possiblyCharged(double attackSpeed) {
+		return chargedAfter(ticksSinceConfirmedReset, attackSpeed);
+	}
+
+	private boolean chargedAfter(int ticks, double attackSpeed) {
 		if (!Double.isFinite(attackSpeed) || attackSpeed <= 0.0D) {
 			return false;
 		}
 		float attackDelay = (float) (1.0D / attackSpeed * 20.0D);
 		float attackStrength = Math.min(
-			((float) minimumTicksSinceLastAttack + 0.5F) / attackDelay,
+			((float) ticks + 0.5F) / attackDelay,
 			1.0F
 		);
 		return attackStrength > 0.9F;

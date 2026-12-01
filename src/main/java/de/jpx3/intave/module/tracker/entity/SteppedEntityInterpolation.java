@@ -1,0 +1,172 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.module.tracker.entity;
+
+import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
+import de.jpx3.intave.share.ClientMath;
+import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Rotation;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.function.Predicate;
+
+/** The position portion of the 26.3 client's SteppedInterpolationHandler. */
+final class SteppedEntityInterpolation {
+  private final int interval;
+  private final Deque<Step> steps = new ArrayDeque<>();
+  private Step previous;
+  private Position target = new Position();
+  private Rotation targetRotation = Rotation.zero();
+  private Rotation displayedRotation = Rotation.zero();
+  private Position beforeSnap, snappedPosition;
+  private Rotation beforeSnapRotation;
+  private Predicate<Position> collisionFree;
+  private float elapsed, remaining;
+  private float speed = 1f;
+
+  SteppedEntityInterpolation(int interval) {
+    this.interval = interval;
+  }
+
+  boolean active() {
+    return !steps.isEmpty();
+  }
+
+  Rotation rotation() {
+    return active() ? targetRotation : displayedRotation;
+  }
+
+  Position targetOr(Position current) {
+    return active() ? target : current;
+  }
+
+  void setDisplayedRotation(Rotation rotation) {
+    float yaw = Float.isFinite(rotation.yaw()) ? rotation.yaw() : displayedRotation.yaw();
+    float pitch = Float.isFinite(rotation.pitch()) ? Math.max(-90f, Math.min(90f, rotation.pitch() % 360f)) : displayedRotation.pitch();
+    displayedRotation = new Rotation(yaw, pitch);
+  }
+
+  void snap(Position current, Position end, Rotation rotation, Predicate<Position> collisionFree) {
+    // A packet snap bypasses the handler. Vanilla reconciles that displacement on the following tick.
+    if (active()) {
+      if (beforeSnap == null) {
+        beforeSnap = current;
+        beforeSnapRotation = displayedRotation;
+      }
+      snappedPosition = end;
+      this.collisionFree = collisionFree;
+    }
+    setDisplayedRotation(rotation);
+  }
+
+  private void reconcileSnap() {
+    Motion shift = snappedPosition.subtractToMotion(beforeSnap);
+    if (shift.lengthSquared() <= 1.0E-5f || !collisionFree.test(target.add(shift))) shift = Motion.newEmpty();
+    Rotation turn = displayedRotation.subtract(beforeSnapRotation);
+    target = target.add(shift);
+    targetRotation = targetRotation.add(turn);
+    previous.shift(shift, turn);
+    for (Step step : steps) step.shift(shift, turn);
+    beforeSnap = null;
+    collisionFree = null;
+  }
+
+  void enqueue(Position current, EntityPositionPath path, Rotation rotation) {
+    Position end = path.endPosition();
+    boolean samePosition = target.equals(end);
+    if (active()) {
+      if (samePosition && targetRotation.yaw() == rotation.yaw() && targetRotation.pitch() == rotation.pitch()) return;
+    } else {
+      previous = new Step(current, displayedRotation, 0);
+      elapsed = 1f;
+    }
+    beforeSnap = null;
+    collisionFree = null;
+
+    if (samePosition || !path.stepped()) {
+      append(end, rotation, interval);
+    } else {
+      boolean turns = targetRotation.yaw() != rotation.yaw() || targetRotation.pitch() != rotation.pitch();
+      int total = 0, offset = 0;
+      if (turns) {
+        for (EntityPositionPath.Step step : path.steps()) total += step.tickOffset();
+      }
+      for (EntityPositionPath.Step step : path.steps()) {
+        offset += step.tickOffset();
+        Rotation angles = turns ? interpolateAngles(targetRotation, rotation, (float) offset / total) : rotation;
+        append(step.position(), angles, step.tickOffset());
+      }
+    }
+    target = end;
+    targetRotation = rotation;
+  }
+
+  private void append(Position position, Rotation rotation, int duration) {
+    steps.addLast(new Step(position, rotation, duration));
+    remaining += duration;
+  }
+
+  Position tick(float tickSpeed) {
+    if (beforeSnap != null) reconcileSnap();
+    // Sample first. The client advances its fractional clock after placing the hitbox for this tick.
+    while (active() && elapsed >= steps.getFirst().duration) {
+      previous = steps.removeFirst();
+      elapsed -= previous.duration;
+    }
+    Position sampled = target;
+    Rotation angles = targetRotation;
+    if (active()) {
+      Step next = steps.getFirst();
+      Position start = previous.position, end = next.position;
+      float fraction = elapsed / next.duration;
+      sampled = new Position(start.getX() + (end.getX() - start.getX()) * fraction,
+        start.getY() + (end.getY() - start.getY()) * fraction,
+        start.getZ() + (end.getZ() - start.getZ()) * fraction);
+      angles = interpolateAngles(previous.rotation, next.rotation, fraction);
+    }
+    setDisplayedRotation(new Rotation(angles.yaw() % 360f, angles.pitch()));
+    float targetSpeed = Math.max(remaining / interval, 1f);
+    speed += (1f / interval) * (targetSpeed - speed);
+    float advance = tickSpeed * speed;
+    if (advance >= remaining) {
+      advance = remaining;
+      speed = 1f;
+    }
+    elapsed += advance;
+    remaining -= advance;
+    return sampled;
+  }
+
+  private static Rotation interpolateAngles(Rotation from, Rotation to, float fraction) {
+    return new Rotation(from.yaw() + fraction * ClientMath.wrapAngleTo180_float(to.yaw() - from.yaw()),
+      from.pitch() + fraction * (to.pitch() - from.pitch()));
+  }
+
+  private static final class Step {
+    Position position;
+    Rotation rotation;
+    final int duration;
+
+    Step(Position position, Rotation rotation, int duration) {
+      this.position = position;
+      this.rotation = rotation;
+      this.duration = duration;
+    }
+
+    void shift(Motion shift, Rotation turn) {
+      position = position.add(shift);
+      rotation = rotation.add(turn);
+    }
+  }
+}

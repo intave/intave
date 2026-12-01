@@ -42,7 +42,7 @@ import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
-import de.jpx3.intave.share.HistoryWindow;
+import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -100,7 +100,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       Attack attack = null;
       if (user.receives(MessageChannel.DEBUG_REACH)) {
         attack = new Attack(
-          entityId, entity == null ? 0 : entity.pendingFeedbackPackets(),
+          entityId, entity, entity == null ? 0 : entity.pendingFeedbackPackets(),
           movement.pose(), user
         );
         debugReachCaptured(user, attack);
@@ -125,7 +125,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       // Keep the packet-time item range even if the hotbar changes before queued processing.
       if (attack == null) {
         attack = new Attack(
-          entityId, entity.pendingFeedbackPackets(),
+          entityId, entity, entity.pendingFeedbackPackets(),
           movement.pose(), user
         );
       }
@@ -138,7 +138,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       boolean firstRaytraceSuccessful = false;
       if (!inTeleport && !entityInTimeout(user, entity, entity.pendingFeedbackPackets())) {
         // Make a first attempt at ray-tracing to enhance player experience
-        Raytrace raytrace = fireRaytraceFor(user, entity, computeExpansionFor(user, true), true, attack);
+        Raytrace raytrace = attack.raytrace(user, computeExpansionFor(user, true));
         if (raytrace.reach() <= attack.maximumReach()) {
           firstRaytraceSuccessful = true;
           if (user.receives(MessageChannel.DEBUG_ATTACK_RAYTRACE)) {
@@ -285,11 +285,13 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
         if (entityHealth <= 0
           || attackedEntity == null
           || attackedEntity instanceof Entity.Destroyed
+          || attackedEntity != pendingAttack.target
           || (attackedEntity.hasTypeData() && attackedEntity.typeData().isFireball())
         ) {
           String reason = entityHealth <= 0 ? "player no longer alive"
             : attackedEntity == null ? "target no longer tracked"
             : attackedEntity instanceof Entity.Destroyed ? "target destroyed"
+            : attackedEntity != pendingAttack.target ? "target replaced"
             : "fireball target";
           debugReachSkipped(user, pendingAttack.entityId(), reason);
           pendingAttack.replayIfHeld();
@@ -299,7 +301,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
         boolean hasNotTimedOut = !entityInTimeout(user, attackedEntity, pendingAttack.pendingFeedbackPackets());
         boolean unsafeSynchronization = movement.dropPostTickMotionProcessing && protocol.protocolVersion() >= 755;
         boolean entityOutOfSync = (!protocol.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() && !protocol.sendsClientTickEnd() && movement.receivedFlyingPacketIn(2))
-          || !attackedEntity.clientSynchronized || unsafeSynchronization;
+          || !pendingAttack.targetSynchronized || !attackedEntity.clientSynchronized || unsafeSynchronization;
 
         // As entity attack redirections are processed inside this, we don't need to do anything extra to block hits besides
         // just not raytracing
@@ -501,91 +503,16 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
    * @since 14.5.8
    */
   private void processAttackRaytraceBruteforceFor(User user, Entity entity, Attack attack) {
-    Raytrace lowestRaytrace = fireRaytraceFor(user, entity, 0.25f, false, attack);
-    // Iteratively find out reach if ray-trace wasn't valid
+    Raytrace lowestRaytrace = attack.raytrace(user, 0.25f);
     if (lowestRaytrace.reach() > attack.maximumReach()) {
-      double reach = findLowestPossibleReachIterative(user, entity, attack);
-      // We don't use the positions here anyway, just fill them with empty ones
-//      Position emptyPosition = new Position(0, 0, 0);
-      lowestRaytrace = new Raytrace(lowestRaytrace.from(), lowestRaytrace.to(), reach);
+      int maxEntriesBack = trustFactorSetting("pending-allowance", user.player())
+        + (int) MathHelper.minmax(0, LatencyStudy.cachedAverage(), 20);
+      lowestRaytrace = attack.traceHistory(user, attack.origin, maxEntriesBack, lowestRaytrace);
+      if (lowestRaytrace.reach() > attack.maximumReach()) {
+        lowestRaytrace = attack.traceHistory(user, user.meta().movement().position(), maxEntriesBack, lowestRaytrace);
+      }
     }
     processResult(user, lowestRaytrace, entity, attack, (float) Math.max(0.25D, attack.hitboxMargin()), true);
-  }
-
-  /**
-   * Takes in multiple factors to calculate the maximum possible reach of the player using the
-   * previous positions of the entity, this is required for synchronized entities or if the player
-   * is uncertain
-   *
-   * <p>Iteratively checks with both the previous and current player position to ensure false
-   * positives are eliminated
-   *
-   * @param user   The user to check for
-   * @param entity The entity which was attacked by the user
-   * @return The maximum reach possible
-   * @since 14.6.0
-   */
-  private double findLowestPossibleReachIterative(User user, Entity entity, Attack attack) {
-    double maximumReach = attack.maximumReach();
-    double minReach = findLowestPossibleReachIterative(user, entity, false, attack);
-    // Stop if reach is already lower than this attack's range to save performance.
-    if (minReach < maximumReach) {
-      return minReach;
-    }
-    // Flying packets missing on 1.19+
-//    if (movement.receivedFlyingPacketIn(1) && user.protocolVersion() >= VER_1_9) {
-      double reach = findLowestPossibleReachIterative(user, entity, true, attack);
-      minReach = Math.min(minReach, reach);
-//    }
-    return minReach;
-  }
-
-  /**
-   * Calculates the highest possible reach using previous entity positions
-   *
-   * @param user   The user to check for
-   * @param entity The entity which was attacked by the user
-   * @return The maximum reach possible
-   * @since 14.6.0
-   */
-  private double findLowestPossibleReachIterative(
-    User user, Entity entity, boolean currentPosition, Attack attack) {
-    Player player = user.player();
-    double minReach = Raytrace.MISS_DISTANCE;
-    HistoryWindow<Entity.EntityPositionContext> history = entity.positionHistory;
-    int maximumPendingFeedbackPackets =
-      trustFactorSetting("pending-allowance", player)
-        + (int) MathHelper.minmax(0, LatencyStudy.cachedAverage(), 20);
-    double maximumReach = attack.maximumReach();
-    boolean livingEntity = entity.typeData().isLivingEntity();
-
-    int availableHistory = history.size();
-    for (int ticksAgo = 0; ticksAgo < availableHistory; ticksAgo++) {
-      if (ticksAgo > maximumPendingFeedbackPackets) {
-        continue;
-      }
-      Entity.EntityPositionContext possiblePosition = history.back(ticksAgo);
-      entity.position = possiblePosition.clone();
-      Raytrace resultWithoutIncrement = fireRaytraceFor(user, entity, 0.13f, currentPosition, attack);
-      if (resultWithoutIncrement.reach() < maximumReach) {
-        return resultWithoutIncrement.reach();
-      }
-      double minReachInItr = resultWithoutIncrement.reach();
-      int limit = 5;
-      while (entity.position.newPosRotationIncrements > 0 && livingEntity) {
-        if (limit-- <= 0) {
-          break;
-        }
-        entity.onUpdate();
-        Raytrace result = fireRaytraceFor(user, entity, 0.13f, currentPosition, attack);
-        if (result.reach() < maximumReach) {
-          return result.reach();
-        }
-        minReachInItr = Math.min(minReachInItr, result.reach());
-      }
-    }
-
-    return minReach;
   }
 
   /**
@@ -599,7 +526,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
    * @since 14.5.8
    */
   private void processAttackRaytraceFor(User user, Entity entity, Attack attack, float expansion) {
-    Raytrace raytrace = fireRaytraceFor(user, entity, expansion, false, attack);
+    Raytrace raytrace = attack.raytrace(user, expansion);
     processResult(user, raytrace, entity, attack, (float) Math.max(expansion, attack.hitboxMargin()), false);
   }
 
@@ -787,42 +714,6 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
   }
 
   /**
-   * Fires an entity raytrace for the given user
-   *
-   * @param user            The user
-   * @param entity          The entity
-   * @param expansion       The hit-box expansion
-   * @param currentPosition Defines whether the current or past position should be used
-   * @return The raytrace result
-   * @since 14.5.8
-   */
-  private Raytrace fireRaytraceFor(
-    User user, Entity entity, float expansion, boolean currentPosition, Attack attack
-  ) {
-    MetadataBundle meta = user.meta();
-    MovementMetadata movementData = meta.movement();
-    ProtocolMetadata clientData = meta.protocol();
-
-    double x = currentPosition ? movementData.positionX : movementData.lastPositionX;
-    double y = currentPosition ? movementData.positionY : movementData.lastPositionY;
-    double z = currentPosition ? movementData.positionZ : movementData.lastPositionZ;
-    boolean requiresAlternativeY = clientData.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE();
-    boolean fixedMouseDelay = clientData.protocolVersion() >= 314;
-    float yaw = movementData.rotationYaw % 360f;
-    float lastYaw = movementData.lastRotationYaw % 360f;
-
-    return Raytracing.doubleMDFBlockConstraintEntityRaytrace(
-      user.player(),
-      entity,
-      requiresAlternativeY,
-      x, y, z,
-      lastYaw, yaw,
-      movementData.rotationPitch,
-      Math.max(expansion, attack.hitboxMargin()), !fixedMouseDelay, attack.maximumReach()
-    );
-  }
-
-  /**
    * Computes the hit box expansion for the player
    *
    * @param user The user which is used to compute the expansion
@@ -889,6 +780,10 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
     private static boolean warned;
 
     private final int entityId;
+    private final Entity target;
+    private final BoundingBox targetHitbox;
+    private final boolean targetSynchronized;
+    private final Position origin;
     private final long pendingFeedbackPackets;
     private final Pose playerPose;
     private final double maximumReach;
@@ -901,8 +796,18 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       int entityId, long pendingFeedbackPackets,
       Pose playerPose, User user
     ) {
+      this(entityId, EntityTracker.entityByIdentifier(user, entityId), pendingFeedbackPackets, playerPose, user);
+    }
+
+    private Attack(int entityId, Entity target, long pendingFeedbackPackets, Pose playerPose, User user) {
       super(null);
       this.entityId = entityId;
+      this.target = target;
+      // The client picks before ticking remote entities. Keep the geometry until the click's rotation arrives.
+      boolean useAlternativeY = user.meta().protocol().emptyFlyingPacketsAreExplicitlySentCLIENTSIDE();
+      this.targetHitbox = target == null ? null : target.reachHitbox(useAlternativeY);
+      this.targetSynchronized = target != null && target.clientSynchronized;
+      this.origin = user.meta().movement().position();
       this.pendingFeedbackPackets = pendingFeedbackPackets;
       this.playerPose = playerPose;
       InventoryMetadata inventory = user.meta().inventory();
@@ -921,6 +826,34 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
 
     public int entityId() {
       return entityId;
+    }
+
+    Raytrace raytrace(User user, float expansion) {
+      return raytrace(user, origin, targetHitbox, expansion);
+    }
+
+    Raytrace traceHistory(User user, Position from, int maxEntriesBack, Raytrace best) {
+      boolean useAlternativeY = user.meta().protocol().emptyFlyingPacketsAreExplicitlySentCLIENTSIDE();
+      int size = target.positionHistory.size();
+      for (int i = 0; i < size && i <= maxEntriesBack; i++) {
+        Entity.EntityPositionContext snapshot = target.positionHistory.back(i);
+        for (int step = 0; step <= snapshot.newPosRotationIncrements; step++) {
+          BoundingBox box = target.historicalHitbox(snapshot, step, useAlternativeY);
+          Raytrace result = raytrace(user, from, box, 0.13f);
+          if (result.reach() <= maximumReach) return result;
+          if (result.reach() < best.reach()) best = result;
+        }
+      }
+      return best;
+    }
+
+    private Raytrace raytrace(User user, Position from, BoundingBox hitbox, float expansion) {
+      MovementMetadata movement = user.meta().movement();
+      return Raytracing.doubleMDFBlockConstraintEntityRaytrace(
+        user.player(), hitbox, from.getX(), from.getY(), from.getZ(),
+        movement.lastRotationYaw % 360f, movement.rotationYaw % 360f, movement.rotationPitch,
+        Math.max(expansion, hitboxMargin), user.protocolVersion() < 314, maximumReach
+      );
     }
 
     public long pendingFeedbackPackets() {

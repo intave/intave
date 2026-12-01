@@ -15,10 +15,12 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityRelativeMovePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.EntityRelativeMoveStep;
 import de.jpx3.intave.share.RawVector3d;
+import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
 
 import java.util.ArrayList;
@@ -211,7 +213,11 @@ public final class EntityRelativeMoveLookWirePacket {
 		}
 	}
 
-	static final class Protocol777 extends Base {
+	static final class Protocol777 extends Base implements EntityPositionPath.TimedDeltas, Rotated {
+		@Override public boolean stepped() { return stepped; }
+		@Override public int tickOffset(int index) { return steps.get(index).delayTicks(); }
+		@Override public Rotation rotation() { return EntityPositionPath.unpackRotation(yaw, pitch); }
+
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
 			StreamCodec.of(
 				(output, packet) -> {

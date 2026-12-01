@@ -12,6 +12,7 @@
 package de.jpx3.intave.user.meta;
 
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.DispatchTarget;
@@ -31,13 +32,16 @@ import de.jpx3.intave.check.movement.physics.simulator.Simulation;
 import de.jpx3.intave.check.movement.physics.simulator.Simulator;
 import de.jpx3.intave.check.movement.physics.simulator.Simulators;
 import de.jpx3.intave.check.movement.physics.update.MotionUpdate;
+import de.jpx3.intave.check.movement.physics.update.Reduce;
 import de.jpx3.intave.check.movement.physics.update.TickAmbiguousUpdate;
 import de.jpx3.intave.check.world.interaction.BlockTrustChain;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
@@ -1879,27 +1883,40 @@ public final class MovementMetadata implements SimulationEnvironment {
     }
     setVerifiedPosition(Position.of(player.getLocation()));
     if (positionReset) {
-      Synchronizer.synchronize(user, () -> {
-        if (inRecovery || !pendingTeleports.get().isEmpty()) return;
-        // player.getLocation() is assumed to be correct
-        Location target = player.getLocation();
-        Modules.tracker().packetLogging().logSystemMessage(user, () ->
-          "TELEPORT ACTION source=VEHICLE_DISMOUNT reason=" + reason + " target=" + target
-        );
-        boolean teleported = player.teleport(target);
-        Modules.tracker().packetLogging().logSystemMessage(user, () ->
-          "TELEPORT ACTION RESULT source=VEHICLE_DISMOUNT accepted=" + teleported
-        );
-        if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-          user.sendMessage(IntavePlugin.prefix() + "Teleport to " + player.getLocation().getBlockX() + " " + player.getLocation().getBlockY() + " " + player.getLocation().getBlockZ() + " " + " because " + ChatColor.RED + " you dismounted a vehicle");
-        }
-      });
+      int vehicleId = vehicle.entityId();
+      Synchronizer.synchronize(user, () -> resetPositionAfterDismount(reason, vehicleId));
     }
     if (user.receives(MessageChannel.DEBUG_MOUNTS)) {
       user.sendMessage(IntavePlugin.prefix() + "Unmounting " + vehicle.entityName() + " for " + reason.toLowerCase() + " " + (positionReset ? "(with position reset)" : ""));
     }
     activeTick(VEHICLE_DETACHMENT);
     this.vehicle = null;
+  }
+
+  private void resetPositionAfterDismount(String reason, int vehicleId) {
+    if (inRecovery || !pendingTeleports.get().isEmpty()) return;
+    Location target = player.getLocation();
+    if (Tasks.isFoliaServer()) {
+      // Folia rejects an async teleport while the player is still a passenger.
+      org.bukkit.entity.Entity mount = player.getVehicle();
+      if (mount != null) {
+        if (mount.getEntityId() != vehicleId) return;
+        player.leaveVehicle();
+      }
+    }
+    PacketLogging logging = Modules.tracker().packetLogging();
+    logging.logSystemMessage(user, () -> "TELEPORT ACTION source=VEHICLE_DISMOUNT reason=" + reason + " target=" + target);
+    if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
+      user.sendMessage(IntavePlugin.prefix() + "Requesting teleport to " + target.getBlockX() + " " + target.getBlockY()
+        + " " + target.getBlockZ() + " because " + ChatColor.RED + "you dismounted a vehicle");
+    }
+    Tasks.teleportOnEntityRegion(player, target).whenComplete((accepted, failure) -> {
+      if (failure != null) {
+        IntaveLogger.logger().error("Vehicle dismount teleport failed", failure);
+        return;
+      }
+      logging.logSystemMessage(user, () -> "TELEPORT ACTION RESULT source=VEHICLE_DISMOUNT accepted=" + accepted);
+    });
   }
 
   @Override
@@ -1979,6 +1996,10 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void recordTickMovement(boolean position, boolean rotation) {
+    if (position) {
+      // The reported displacement has resolved any optional attack slowdown preceding this move.
+      tickAmbiguousUpdates.removeIf(update -> update instanceof Reduce && update.canBeSkipped());
+    }
     tickHadPosition |= position;
     tickHadRotation |= rotation;
   }

@@ -33,7 +33,7 @@ final class ReportTest {
   @Test
   void serializesReportAsNestedJson() throws IOException {
     UUID suspectId = UUID.fromString("fa5c659a-c937-4f51-b25b-1533b4e4d996");
-    User suspect = userWithId(suspectId);
+    User suspect = userOf(playerWithId(suspectId));
     Report report = new Report() {
       @Override
       public User suspect() {
@@ -62,8 +62,8 @@ final class ReportTest {
   @Test
   void deserializesSuspectAndNestedReport() throws IOException {
     UUID suspectId = UUID.fromString("c297d21c-9f17-42fd-bcad-b6a5e41f354f");
-    User suspect = userWithId(suspectId);
     Player player = playerWithId(suspectId);
+    User suspect = userOf(player);
     MinecraftVersion.setCurrent(new MinecraftVersion("1.21.4"));
     UserRepository.manuallyRegisterUser(player, suspect);
     try {
@@ -86,11 +86,15 @@ final class ReportTest {
     }
   }
 
-  private static User userWithId(UUID id) {
+  private static User userOf(Player player) {
     return (User) Proxy.newProxyInstance(
       User.class.getClassLoader(),
       new Class<?>[]{User.class},
-      (proxy, method, arguments) -> method.getName().equals("id") ? id : null
+      (proxy, method, arguments) -> switch (method.getName()) {
+        case "player" -> player;
+        case "id" -> player.getUniqueId();
+        default -> null;
+      }
     );
   }
 
@@ -98,7 +102,11 @@ final class ReportTest {
     return (Player) Proxy.newProxyInstance(
       Player.class.getClassLoader(),
       new Class<?>[]{Player.class},
-      (proxy, method, arguments) -> method.getName().equals("getUniqueId") ? id : null
+      (proxy, method, arguments) -> switch (method.getName()) {
+        case "getUniqueId" -> id;
+        case "getEntityId" -> 1;
+        default -> null;
+      }
     );
   }
 }

@@ -14,6 +14,7 @@ package de.jpx3.intave.executor.task;
 import de.jpx3.intave.cleanup.ShutdownTasks;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.user.User;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 
@@ -80,6 +81,14 @@ public final class Tasks {
 
   public static boolean isFoliaServer() {
     return FOLIA_SERVER;
+  }
+
+  /** Called on the entity's owning region or Bukkit's main thread. */
+  public static CompletableFuture<Boolean> teleportOnEntityRegion(Entity entity, Location target) {
+    if (FOLIA_SERVER) {
+      return FoliaTaskScheduler.teleport(entity, target);
+    }
+    return CompletableFuture.completedFuture(entity.teleport(target));
   }
 
   /** Called on a server thread. A retired entity has no snapshot. */

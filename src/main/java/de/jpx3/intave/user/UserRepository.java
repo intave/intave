@@ -27,10 +27,13 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
 
 public final class UserRepository {
   private static final CopyOnWriteHashMap<UUID, User> repository = MemoryWatchdog.watch("users", new CopyOnWriteHashMap<>());
+  private static final ConcurrentMap<Integer, User> usersByEntityId = new ConcurrentHashMap<>();
   private static final User fallbackUser = UserFactory.createFallback();
 
   // used to load the class on startup
@@ -53,11 +56,10 @@ public final class UserRepository {
       if (existing.player() == player) {
         return existing;
       }
-      existing.unregister();
-      repository.remove(id);
+      unregisterUser(existing.player());
     }
     User user = UserFactory.createUserFor(player);
-    repository.put(id, user);
+    manuallyRegisterUser(player, user);
     if (IntaveControl.RESET_HURT_TIME_ON_JOIN) {
       Synchronizer.synchronizeDelayed(user, () -> {
         HurttimeModifier.setNoDamageTicksOf(player, 20);
@@ -82,8 +84,23 @@ public final class UserRepository {
     return user;
   }
 
-  public static void manuallyRegisterUser(Player player, User user) {
-    repository.put(player.getUniqueId(), user);
+  public static synchronized void manuallyRegisterUser(Player player, User user) {
+    int entityId = player.getEntityId();
+    User previous = repository.put(player.getUniqueId(), user);
+    if (previous != null && previous != user) {
+      usersByEntityId.remove(previous.player().getEntityId(), previous);
+    }
+    usersByEntityId.put(entityId, user);
+  }
+
+  /** Resolves a packet's entity ID within the viewer's world without accessing Bukkit on the packet thread. */
+  public static @Nullable User findByEntityId(User viewer, int entityId) {
+    User user = usersByEntityId.get(entityId);
+    if (user == null) {
+      return null;
+    }
+    UUID worldId = viewer.meta().connection().playerWorldId;
+    return worldId != null && worldId.equals(user.meta().connection().playerWorldId) ? user : null;
   }
 
   public static boolean hasUser(Player player) {
@@ -95,6 +112,7 @@ public final class UserRepository {
     User user = repository.get(id);
     if (user != null && user.player() == player) {
       user.unregister();
+      usersByEntityId.remove(player.getEntityId(), user);
       repository.remove(id);
     }
   }
@@ -128,9 +146,10 @@ public final class UserRepository {
     }
   }
 
-  public static void die() {
+  public static synchronized void die() {
     unregisterAll();
     repository.clear();
+    usersByEntityId.clear();
   }
 
   private static void unregisterAll() {

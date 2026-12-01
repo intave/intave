@@ -14,6 +14,7 @@ package de.jpx3.intave.check.combat;
 import ac.intave.samples.event.AttackEvent;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.world.InteractionRaytrace;
@@ -24,20 +25,26 @@ import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.nayoro.PacketEventDispatch;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.world.raytrace.Raytrace;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -57,7 +64,11 @@ import java.util.List;
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.contract.PacketType.Server.REL_ENTITY_MOVE;
+import static de.jpx3.intave.packet.contract.PacketType.Server.SPAWN_ENTITY;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class AttackRaytracePacketTest {
@@ -94,6 +105,80 @@ final class AttackRaytracePacketTest {
     binding.close();
     channel.finishAndReleaseAll();
     field(MinecraftVersion.class, "currentVersion").set(null, previousVersion);
+  }
+
+  @Test
+  void attackOnTheCornerOfASteppedPathKeepsThatTicksReach() throws ReflectiveOperationException {
+    linker.linkSubscriptionsIn(new EntityTracker());
+    User user = user(777);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      var spawn = roundTrip(CLIENTBOUND, SPAWN_ENTITY, 777, out -> {
+        VARINT.encode(out, 42);
+        out.writeZero(16);
+        VARINT.encode(out, 159); // Player
+        out.writeDouble(-1).writeDouble(64).writeDouble(3.25).writeZero(5);
+      });
+      PacketEventBus.dispatch(new PacketSendEvent(user, SPAWN_ENTITY, spawn));
+      Entity target = user.meta().connection().entityBy(42);
+      target.health = 20;
+      var move = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 777, out -> {
+        VARINT.encode(out, 42);
+        out.writeByte(4);
+        out.writeByte(1).writeShort(4096).writeZero(4);
+        out.writeByte(1).writeZero(4).writeShort(8192);
+      });
+      PacketEventBus.dispatch(new PacketSendEvent(user, REL_ENTITY_MOVE, move));
+      user.meta().movement().setPast(TELEPORT, 5);
+      assertTrue(channel.writeInbound(packet(CLIENT_TICK_END)));
+      ((ByteBuf) channel.readInbound()).release();
+      assertEquals(new Position(0, 64, 3.25), target.position.toPosition());
+
+      user.meta().movement().activeTick(TELEPORT); // Force the held-attack path.
+      assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
+      var meta = (AttackRaytrace.AttackRaytraceMeta) user.checkMetadata(AttackRaytrace.AttackRaytraceMeta.class);
+      var attack = (AttackRaytrace.Attack) meta.queuedActions.remove(0);
+      assertTrue(channel.writeInbound(packet(CLIENT_TICK_END)));
+      ((ByteBuf) channel.readInbound()).release();
+      assertEquals(new Position(0, 64, 5.25), target.position.toPosition());
+      assertEquals(2.95, attack.raytrace(user, 0).reach(), 1e-6);
+      assertEquals(4.95, target.reachHitbox(false).minZ, 1e-6);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void queuedAttacksSeeTheHitboxBeforeTheClientTicksTheTarget() throws ReflectiveOperationException {
+    linker.linkSubscriptionsIn(new EntityTracker());
+    for (int protocol : new int[]{47, 775}) {
+      User user = user(protocol);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        Entity target = user.meta().connection().entityBy(42);
+        target.setPositionAndRotationSpawnMob(0, 64, 3.25, 64);
+        target.setPositionAndRotationEntityLiving(0, 64, 4, 3);
+        if (protocol == 47) assertFalse(channel.writeInbound(packet(USE_ENTITY).writeByte(42).writeByte(1)));
+        else assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
+        var meta = (AttackRaytrace.AttackRaytraceMeta) user.checkMetadata(AttackRaytrace.AttackRaytraceMeta.class);
+        var attack = (AttackRaytrace.Attack) meta.queuedActions.remove(0);
+        user.meta().movement().setPast(TELEPORT, 5);
+        ByteBuf tick = protocol >= 768 ? packet(CLIENT_TICK_END) : packet(FLYING).writeByte(1);
+        assertTrue(channel.writeInbound(tick));
+        ((ByteBuf) channel.readInbound()).release();
+        assertEquals(3.20, target.boundingBox().minZ, 1e-6);
+        user.meta().movement().positionZ = -1;
+        assertEquals(2.95, attack.raytrace(user, 0).reach(), 1e-6);
+        var liveBox = target.boundingBox();
+        Position from = user.meta().movement().position();
+        Raytrace history = attack.traceHistory(user, from, 0, new Raytrace(from, null, Raytrace.MISS_DISTANCE));
+        assertEquals(3.82, history.reach(), 1e-6);
+        assertSame(liveBox, target.boundingBox());
+        assertEquals(3.5, target.position.posZ);
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
   }
 
   @Test
@@ -284,9 +369,15 @@ final class AttackRaytracePacketTest {
   }
 
   private User user(int protocol) throws ReflectiveOperationException {
-    User user = UserFactory.createTestUserFor(FakePlayerFactory.createPlayer((name, args) ->
-      name.equals("getLocation") ? new Location(null, 0, 64, 0) : null), (ignored, method) -> switch (method) {
+    var world = FakeWorldFactory.createWorld((name, args) -> null);
+    var blocks = new MockFullBlockStaticPlane();
+    User user = UserFactory.createTestUserFor(FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+      case "getWorld" -> world;
+      case "getLocation" -> new Location(world, 0, 64, 0);
+      default -> null;
+    }), (ignored, method) -> switch (method) {
       case "binding" -> binding;
+      case "blockCache" -> blocks;
       case "protocolVersion" -> protocol;
       default -> null;
     });

@@ -156,7 +156,7 @@ public final class EntityPositionWirePacket {
 		}
 	}
 
-	static final class Protocol768 extends Base {
+	static final class Protocol768 extends Base implements EntityPositionPath.AbsoluteMovement {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Base::entityId,
@@ -209,6 +209,15 @@ public final class EntityPositionWirePacket {
 			Set<Relative> relative = EnumSet.noneOf(Relative.class);
 			relative.addAll(flags);
 			return base -> base.filtered(relative).add(offset);
+		}
+
+		@Override
+		public UnaryOperator<Rotation> snapshotRotationUpdate() {
+			Rotation change = rotation.copy();
+			boolean relativeYaw = flags.contains(Relative.Y_ROT);
+			boolean relativePitch = flags.contains(Relative.X_ROT);
+			return base -> new Rotation((relativeYaw ? base.yaw() : 0) + change.yaw(),
+				Math.max(-90f, Math.min(90f, (relativePitch ? base.pitch() : 0) + change.pitch())));
 		}
 
 		public void setFlags(Set<Relative> value) {

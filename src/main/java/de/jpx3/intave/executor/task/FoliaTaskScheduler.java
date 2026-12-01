@@ -16,6 +16,7 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.user.User;
 import io.papermc.paper.threadedregions.scheduler.*;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 
@@ -34,6 +35,7 @@ final class FoliaTaskScheduler implements TaskScheduler {
   private static final GlobalRegionScheduler GLOBAL_SCHEDULER;
   private static final RegionScheduler REGION_SCHEDULER;
   private static final Function<Entity, EntityScheduler> ENTITY_SCHEDULER;
+  private static final Method TELEPORT_ASYNC;
 
   static {
     try {
@@ -44,6 +46,7 @@ final class FoliaTaskScheduler implements TaskScheduler {
         .getMethod("getRegionScheduler").invoke(server);
       ASYNC_SCHEDULER = (AsyncScheduler) server.getClass()
         .getMethod("getAsyncScheduler").invoke(server);
+      TELEPORT_ASYNC = Entity.class.getMethod("teleportAsync", Location.class);
       Method getScheduler = Entity.class.getMethod("getScheduler");
       ENTITY_SCHEDULER = entity -> {
         try {
@@ -63,6 +66,15 @@ final class FoliaTaskScheduler implements TaskScheduler {
   }
 
   private final Map<Task, ScheduledTask> scheduledTasks = new ConcurrentHashMap<>();
+
+  @SuppressWarnings("unchecked")
+  static CompletableFuture<Boolean> teleport(Entity entity, Location target) {
+    try {
+      return (CompletableFuture<Boolean>) TELEPORT_ASYNC.invoke(entity, target);
+    } catch (ReflectiveOperationException exception) {
+      throw new IllegalStateException("Failed to start teleport for entity " + entity.getUniqueId(), exception);
+    }
+  }
 
   static <T> CompletableFuture<T> readOnEntityRegion(Entity entity, Supplier<T> read) {
     EntityScheduler scheduler = ENTITY_SCHEDULER.apply(entity);

@@ -13,17 +13,45 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.packet.contract.immutable.EntityPositionPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityRelativeMovePacket;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.count;
 
-final class EntityPositionPath {
+public final class EntityPositionPath {
+	public interface TimedDeltas extends EntityRelativeMovePacket {
+		boolean stepped();
+		int tickOffset(int index);
+
+		default int[] snapshotTickOffsets() {
+			if (!stepped()) return null;
+			int[] offsets = new int[stepCount()];
+			for (int i = 0; i < offsets.length; i++) offsets[i] = tickOffset(i);
+			return offsets;
+		}
+	}
+
+	public interface AbsoluteMovement extends EntityPositionPacket {
+		default EntityPositionPath snapshotPath() {
+			return null;
+		}
+
+		UnaryOperator<Rotation> snapshotRotationUpdate();
+	}
+
+	static Rotation unpackRotation(byte yaw, byte pitch) {
+		return new Rotation(yaw * (360f / 256), pitch * (360f / 256));
+	}
+
 	public static final StreamCodec<ByteBuf, ByteBuf, EntityPositionPath> STREAM_CODEC = StreamCodec.of(
 		(output, path) -> {
 			ByteBufStreamCodecs.VARINT.encode(output, path.stepped ? 1 : 0);
@@ -78,6 +106,17 @@ final class EntityPositionPath {
 		int last = updated.size() - 1;
 		updated.set(last, new Step(position, updated.get(last).tickOffset()));
 		return new EntityPositionPath(stepped, updated);
+	}
+
+	EntityPositionPath immutable() {
+		for (Step step : steps) {
+			if (!step.position().isImmutable()) {
+				List<Step> snapshot = new ArrayList<>(steps.size());
+				for (Step entry : steps) snapshot.add(new Step(entry.position().immutable(), entry.tickOffset()));
+				return new EntityPositionPath(stepped, snapshot);
+			}
+		}
+		return this;
 	}
 
 	public static final class Step {

@@ -18,9 +18,12 @@ import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnPacket;
+import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
+import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
@@ -75,8 +78,11 @@ public final class EntitySpawnWirePacket {
       if (hasUuid) uuid = ByteBufStreamCodecs.UUID.decode(input);
       if (typeCodec != null) typeId = typeCodec.decode(input);
       position = positionCodec.decode(input);
+      readSpawnRotation(input);
       remaining = ByteBufStreamCodecs.bytes(input, input.readableBytes());
     }
+
+    void readSpawnRotation(ByteBuf input) {}
 
     final void write(ByteBuf output) {
       VARINT.encode(output, entityId);
@@ -368,7 +374,18 @@ public final class EntitySpawnWirePacket {
     @Override public boolean appliesTo(int protocol) { return protocol >= 775 && protocol < 777; }
   }
 
-  static final class Protocol777 extends Base {
+  static final class Protocol777 extends Base implements Rotated {
+    private Rotation rotation = Rotation.zero();
+
+    @Override void readSpawnRotation(ByteBuf input) {
+      ByteBuf tail = input.duplicate();
+      RawVector3d.LOW_PRECISION_STREAM_CODEC.decode(tail);
+      byte pitch = tail.readByte();
+      rotation = EntityPositionPath.unpackRotation(tail.readByte(), pitch);
+    }
+
+    @Override public Rotation rotation() { return rotation.copy(); }
+
     static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol777::new);
 

@@ -21,9 +21,12 @@ import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -39,8 +42,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
+import static de.jpx3.intave.packet.contract.PacketType.Client.CLIENT_TICK_END;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.*;
@@ -101,6 +106,33 @@ final class EntityTrackerMovementTest {
       assertEquals(end, entity.position.newPosX);
       assertEquals(0, entity.pendingFeedbackPackets());
     }
+  }
+
+  @Test
+  void historicalReachUsesRecordedInterpolationWithoutMovingTheTrackedEntity() {
+    Entity entity = spawn(client(775));
+    entity.setPositionAndRotationEntityLiving(-9.5, 65.5, 3, 3);
+    entity.setAlternativeYPosition(67);
+    entity.onUpdate();
+    var livePosition = entity.position;
+    var liveBox = entity.boundingBox();
+    var history = entity.positionHistory.back(0);
+    int historySize = entity.positionHistory.size();
+    assertEquals(3, history.newPosRotationIncrements);
+    for (int step = 0; step <= 3; step++) {
+      var box = entity.historicalHitbox(history, step, true);
+      assertEquals(-12.5 + step + entity.typeData().size().width() / 2.0, box.maxX);
+      assertEquals(64 + step * 0.5, box.minY);
+      assertEquals(64.0 + step + entity.typeData().size().height(), box.maxY);
+    }
+    assertSame(livePosition, entity.position);
+    assertSame(liveBox, entity.boundingBox());
+    assertSame(history, entity.positionHistory.back(0));
+    assertEquals(historySize, entity.positionHistory.size());
+    assertEquals(1, entity.ticksAlive);
+    assertEquals(-11.5, entity.position.posX);
+    assertEquals(2, entity.position.newPosRotationIncrements);
+    assertEquals(65.0, entity.alternativePosition.posY);
   }
 
   @Test
@@ -193,6 +225,156 @@ final class EntityTrackerMovementTest {
   }
 
   @Test
+  void absoluteStepsKeepTheirDurationsWhenAnotherMoveIsAcknowledgedMidPath() {
+    User user = client(777);
+    Entity entity = spawn(user);
+    entity.setResponseTracingEnabled(true);
+    var sync = roundTrip(CLIENTBOUND, ENTITY_POSITION_SYNC, 777, out -> {
+      VARINT.encode(out, ID);
+      VARINT.encode(out, 1); // Stepped absolute path
+      VARINT.encode(out, 3);
+      out.writeDouble(-10.5).writeDouble(64).writeDouble(3).writeByte(0);
+      out.writeDouble(-10.5).writeDouble(68).writeDouble(3).writeByte(2);
+      out.writeDouble(-10.5).writeDouble(68).writeDouble(7).writeByte(2);
+      out.writeFloat(0).writeFloat(0).writeBoolean(false);
+    });
+    var sent = send(user, ENTITY_POSITION_SYNC, sync, false);
+    ((MutableEntityPositionPacket) sync).setPosition(new Position(99, 99, 99));
+    entity.onUpdate();
+    assertEquals(new Position(-12.5, 64, 3), entity.position.toPosition());
+    acknowledge(user, sent, ENTITY_POSITION_SYNC);
+    entity.onUpdate();
+    assertEquals(new Position(-10.5, 66, 3), entity.position.toPosition());
+
+    var linear = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE_LOOK, 777, out -> {
+      VARINT.encode(out, ID);
+      out.writeByte(0).writeShort(8192).writeZero(4).writeByte(50).writeByte(0);
+    });
+    acknowledge(user, send(user, REL_ENTITY_MOVE_LOOK, linear, false), REL_ENTITY_MOVE_LOOK);
+    assertEquals(-8.5, entity.position.newPosX);
+    entity.onUpdate();
+    assertEquals(new Position(-10.5, 68, 4), entity.position.toPosition());
+    entity.onUpdate();
+    assertEquals(new Position(-10.125, 68, 7), entity.position.toPosition());
+    entity.onUpdate();
+    assertEquals(new Position(-8.53125, 68, 7), entity.position.toPosition());
+    entity.onUpdate();
+    assertEquals(new Position(-8.5, 68, 7), entity.position.toPosition());
+    assertFalse(entity.isInterpolating());
+    var corner = entity.positionHistory.back(2);
+    assertEquals(0, corner.newPosRotationIncrements);
+    assertEquals(4, corner.posZ);
+    assertEquals(68, entity.historicalHitbox(corner, 0, true).minY);
+  }
+
+  @Test
+  void oneZeroDurationStepIsDistinctFromLinearMovement() {
+    User user = client(777);
+    for (String name : new String[]{"Zombie", "Allay", "Mannequin", "Shulker"}) {
+      var type = new EntityTypeData(name, HitboxSize.playerDefault(), 0, true, 1);
+      Entity entity = tracker.processEntitySpawn(user, ID, type, new Position(0.5, 64, 0.5), false);
+      var zeroDuration = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 777, out -> {
+        VARINT.encode(out, ID);
+        out.writeByte(2).writeByte(0).writeShort(12288).writeZero(4);
+      });
+      send(user, REL_ENTITY_MOVE, zeroDuration, false);
+      assertEquals(name.equals("Shulker") ? 3.5 : 0.5, entity.position.posX);
+      entity.onUpdate();
+      assertEquals(3.5, entity.position.posX);
+      var linear = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 777, out -> {
+        VARINT.encode(out, ID);
+        out.writeByte(0).writeShort(12288).writeZero(4);
+      });
+      send(user, REL_ENTITY_MOVE, linear, false);
+      entity.onUpdate();
+      double expectedX = name.equals("Shulker") ? 6.5 : name.equals("Zombie") ? 4.5 : 5;
+      assertEquals(expectedX, entity.position.posX, 1e-6, name);
+    }
+  }
+
+  @Test
+  void snapWhileAPathIsPlayingMovesItsRemainingStepsOnlyWhenTheShiftedTargetIsClear() {
+    for (boolean clear : new boolean[]{true, false}) {
+      var interpolation = new SteppedEntityInterpolation(2);
+      var start = new Position(0, 64, 0);
+      var end = new Position(2, 64, 2);
+      var path = new EntityPositionPath(true, List.of(
+        new EntityPositionPath.Step(new Position(2, 64, 0), 2), new EntityPositionPath.Step(end, 2)));
+      interpolation.enqueue(start, path, Rotation.zero());
+      Position first = interpolation.tick(1);
+      assertEquals(new Position(1, 64, 0), first);
+      interpolation.snap(first, first.add(100, 0, 0), Rotation.zero(), shifted -> {
+        assertEquals(end.add(100, 0, 0), shifted);
+        return clear;
+      });
+      assertEquals(new Position(clear ? 102 : 2, 64, 0.5), interpolation.tick(1));
+    }
+  }
+
+  @Test
+  void tickRateAndFrozenStepsApplyOnAcknowledgement() {
+    User user = client(777);
+    Entity player = spawn(user);
+    var zombieType = new EntityTypeData("Zombie", HitboxSize.playerDefault(), 154, true, 1);
+    Entity zombie = tracker.processEntitySpawn(user, ID + 1, zombieType, new Position(-12.5, 64, 3), false);
+    for (Entity target : new Entity[]{player, zombie}) {
+      var move = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 777, out -> {
+        VARINT.encode(out, target.entityId());
+        out.writeByte(4);
+        out.writeByte(1).writeShort(4096).writeZero(4);
+        out.writeByte(3).writeZero(4).writeShort(12288);
+      });
+      send(user, REL_ENTITY_MOVE, move, false);
+    }
+    var state = roundTrip(CLIENTBOUND, TICKING_STATE, 777, out -> out.writeFloat(40).writeBoolean(true));
+    var stateSent = send(user, TICKING_STATE, state, false);
+    assertEquals(1f, user.meta().connection().relativeEntityTickSpeed());
+    acknowledge(user, stateSent, TICKING_STATE);
+    assertEquals(2f, user.meta().connection().relativeEntityTickSpeed());
+    user.meta().movement().setPast(TELEPORT, 5);
+    PacketContract tick = WirePackets.createPlayPacket(CLIENT_TICK_END, 777);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, CLIENT_TICK_END, tick));
+    assertEquals(new Position(-11.5, 64, 3), player.position.toPosition());
+    assertEquals(new Position(-12.5, 64, 3), zombie.position.toPosition());
+
+    var step = roundTrip(CLIENTBOUND, TICKING_STEP_STATE, 777, out -> VARINT.encode(out, 1));
+    acknowledge(user, send(user, TICKING_STEP_STATE, step, false), TICKING_STEP_STATE);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, CLIENT_TICK_END, tick));
+    assertEquals(new Position(-11.5, 64, 6), player.position.toPosition());
+    assertEquals(new Position(-11.5, 64, 3), zombie.position.toPosition());
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, CLIENT_TICK_END, tick));
+    assertEquals(new Position(-11.5, 64, 3), zombie.position.toPosition());
+  }
+
+  @Test
+  void repeatedLookOnlyExtendsThePathWhenTheTargetRotationChanges() {
+    User user = client(777);
+    Entity entity = spawn(user);
+    var move = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE_LOOK, 777, out -> {
+      VARINT.encode(out, ID);
+      out.writeByte(0).writeShort(8192).writeZero(4).writeByte(50).writeByte(0);
+    });
+    send(user, REL_ENTITY_MOVE_LOOK, move, false);
+    for (int yaw : new int[]{50, 60, 60}) {
+      var look = roundTrip(CLIENTBOUND, ENTITY_LOOK, 777, out -> {
+        VARINT.encode(out, ID);
+        out.writeBoolean(true).writeByte(yaw).writeByte(0);
+      });
+      send(user, ENTITY_LOOK, look, false);
+    }
+    send(user, REL_ENTITY_MOVE_LOOK, move, false);
+    entity.onUpdate();
+    assertEquals(-11.5, entity.position.posX);
+    entity.onUpdate();
+    assertEquals(-10.5, entity.position.posX);
+    entity.onUpdate();
+    assertEquals(-9.5, entity.position.posX);
+    entity.onUpdate();
+    assertEquals(-8.5, entity.position.posX);
+    assertFalse(entity.isInterpolating());
+  }
+
+  @Test
   void lateAckCannotRewindAnEntityAfterTracingStops() {
     User user = client(47);
     Entity entity = spawn(user);
@@ -223,7 +405,8 @@ final class EntityTrackerMovementTest {
       assertEquals(0, entity.position.newPosRotationIncrements);
       acknowledge(user, packets, ENTITY_LOOK);
       assertEquals(-12.5, entity.position.newPosX);
-      assertEquals(3, entity.position.newPosRotationIncrements);
+      assertTrue(entity.isInterpolating());
+      if (protocol < 777) assertEquals(3, entity.position.newPosRotationIncrements);
     }
   }
 

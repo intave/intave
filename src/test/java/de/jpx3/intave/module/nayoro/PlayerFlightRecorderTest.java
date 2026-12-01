@@ -201,6 +201,7 @@ final class PlayerFlightRecorderTest {
       Player.class.getClassLoader(), new Class<?>[]{Player.class}, (proxy, method, args) -> {
         switch (method.getName()) {
           case "getUniqueId": return id;
+          case "getEntityId": return 1;
           case "getAllowFlight": return true;
           case "getFlySpeed": return 0.1F;
           case "getGameMode": return GameMode.SURVIVAL;

@@ -54,6 +54,8 @@ final class WirePacketCatalog {
 		List<Class<?>> packets = new ArrayList<>(Arrays.<Class<?>>asList(
 			BundleDelimiterWirePacket.class,
 			ClientTickEndWirePacket.class,
+			TickingStateWirePacket.class,
+			TickingStepWirePacket.class,
 			ConfigurationAckWirePacket.class,
 			AbilityOutWirePacket.class,
 			BlockChangedAckWirePacket.class,

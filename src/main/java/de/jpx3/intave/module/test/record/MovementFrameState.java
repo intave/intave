@@ -665,6 +665,11 @@ public final class MovementFrameState {
 				? storage.get(heldSlot) : null;
 		}
 
+		boolean hasHeldKnockback() {
+			ItemState held = heldItem();
+			return held != null && held.enchantments.getOrDefault("KNOCKBACK", 0) > 0;
+		}
+
 		@Override
 		public boolean equals(Object obj) {
 			if (this == obj) return true;

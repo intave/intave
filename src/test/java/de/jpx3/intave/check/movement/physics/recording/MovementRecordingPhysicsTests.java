@@ -602,6 +602,7 @@ final class MovementRecordingPhysicsTests {
 	) {
 		System.out.print("\r[START] " + resourcePath + "...");
 		List<MoveFrame> frames = recording.frames();
+		List<Action> actions = recording.actionsForReplay();
 		int firstPositionFrame = firstPositionFrame(frames);
 		if (firstPositionFrame < 0) {
 			fail(resourcePath + " does not contain a position frame");
@@ -657,7 +658,7 @@ final class MovementRecordingPhysicsTests {
 
 		for (int tick = firstPositionFrame + 1; tick < frames.size(); tick++) {
 			MoveFrame frame = frames.get(tick);
-			if (recording.clientWireMovement()) applyActionsForTick(recording.actions(), user, tick);
+			if (recording.clientWireMovement()) applyActionsForTick(actions, user, tick);
 			Input input = frame.input();
 
 			MovementFrameState frameState = frame.movementState();
@@ -666,7 +667,7 @@ final class MovementRecordingPhysicsTests {
 			}
 			applyAttributesForTick(recording, user, tick);
 			applyInputsForTick(user, input);
-			if (!recording.clientWireMovement()) applyActionsForTick(recording.actions(), user, tick, legacyUse);
+			if (!recording.clientWireMovement()) applyActionsForTick(actions, user, tick, legacyUse);
 			blockCache.updateBlocks(frame.blocks());
 			if (!recording.clientWireMovement() && isLegacyItemUseSync(user, metadata, frame)) {
 				if (legacyUse != null) legacyUse.pendingSync = true;
@@ -1337,10 +1338,9 @@ final class MovementRecordingPhysicsTests {
 			);
 		}
 
-		if (replayPlayerState.explicitTickEnds) {
-			metadata.recordTickMovement(hasMovement, hasRotation);
-		} else {
-			metadata.tickComplete(hasMovement, hasRotation, true);
+		metadata.recordTickMovement(hasMovement, hasRotation);
+		if (!replayPlayerState.explicitTickEnds) {
+			metadata.completeClientTick();
 			if (packetDrivenItemUse) {
 				replayPlayerState.applyInferredActiveItemReplacement(user);
 				user.meta().inventory().tickComplete();

@@ -12,12 +12,16 @@
 package de.jpx3.intave.module.tracker.entity;
 
 import de.jpx3.intave.access.IntaveInternalException;
+import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.math.Hypot;
+import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.feedback.FeedbackObserver;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
+import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
 import de.jpx3.intave.share.*;
+import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
@@ -28,6 +32,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntFunction;
+import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 
@@ -41,6 +46,8 @@ public class Entity {
   private static final int PROTOCOL_1_16_2 = 751;
   private EntityTypeData typeData;
   private final EntityTypeData spawnTypeData;
+  private SteppedEntityInterpolation interpolation;
+  private boolean blockAlignedShulker;
   private volatile long metadataSizeRevision;
 
   private final int entityId;
@@ -93,7 +100,6 @@ public class Entity {
    * Internal value - do not change
    */
   public double distanceToPlayerCache;
-  private boolean temporaryCopy;
 
   private final PendingCountingFeedbackObserver feedbackTracker;
 
@@ -144,6 +150,7 @@ public class Entity {
     public double posX, posY, posZ;
     public double newPosX, newPosY, newPosZ;
     public int newPosRotationIncrements;
+    private double alternativeY, alternativeTargetY;
 
     public final long created = System.currentTimeMillis();
 
@@ -167,9 +174,13 @@ public class Entity {
   }
 
   public void onUpdate() {
+    onUpdate(1f);
+  }
+
+  void onUpdate(float tickSpeed) {
     this.ticksAlive++;
     this.onEntityUpdate();
-    this.onLivingUpdate();
+    this.onLivingUpdate(tickSpeed);
   }
 
   /**
@@ -185,16 +196,26 @@ public class Entity {
    * This method applies if the given entity has an instance of LivingEntity. Packets: (All types of movement packets)
    * FLYING, LOOK, POSITION, POSITION_LOOK
    */
-  void onLivingUpdate() {
+  void onLivingUpdate(float tickSpeed) {
+    if (interpolation != null) {
+      if (interpolation.active()) {
+        Position sample = interpolation.tick(tickSpeed);
+        setMovementEndpoint(interpolation.targetOr(sample));
+        setPosition(sample.getX(), sample.getY(), sample.getZ());
+        setShiftedPositionY(sample.getY());
+        pushDebug("LERP", -1, sample.getX(), sample.getY(), sample.getZ());
+      }
+      return;
+    }
     if (typeData().isLivingEntity() && position.newPosRotationIncrements > 0) {
       double newPosX = position.posX + (position.newPosX - position.posX) / (double) position.newPosRotationIncrements;
       double newPosY = position.posY + (position.newPosY - position.posY) / (double) position.newPosRotationIncrements;
       double shiftedNewY = alternativePosition.posY + (alternativePosition.newPosY - alternativePosition.posY) / (double) position.newPosRotationIncrements;
       double newPosZ = position.posZ + (position.newPosZ - position.posZ) / (double) position.newPosRotationIncrements;
 
-      --position.newPosRotationIncrements;
       setPosition(newPosX, newPosY, newPosZ);
       setShiftedPositionY(shiftedNewY);
+      --position.newPosRotationIncrements;
       pushDebug("LERP", position.newPosRotationIncrements, newPosX, newPosY, newPosZ);
     }
   }
@@ -262,13 +283,27 @@ public class Entity {
   }
 
   void spawnAt(Position spawn, int protocol) {
+    blockAlignedShulker = protocol >= ProtocolMetadata.VER_26_3 && "Shulker".equals(entityName());
+    if (protocol >= ProtocolMetadata.VER_26_3 && typeData.isLivingEntity() && !blockAlignedShulker) {
+      int interval = isPlayer || "Allay".equals(entityName()) || "Mannequin".equals(entityName()) ? 2 : 3;
+      interpolation = new SteppedEntityInterpolation(interval);
+    }
     if (protocol < ProtocolMetadata.VER_1_9) {
       spawn = new Position(fixedCoordinate(spawn.getX(), protocol) / 32.0,
         fixedCoordinate(spawn.getY(), protocol) / 32.0, fixedCoordinate(spawn.getZ(), protocol) / 32.0);
     }
     updateImmediatePosition(spawn, protocol, false);
     setConfirmedBase(spawn, protocol);
+    if (blockAlignedShulker) spawn = shulkerPosition(spawn);
     setPositionAndRotationSpawnMob(spawn.getX(), spawn.getY(), spawn.getZ(), spawn.getY());
+  }
+
+  void setSpawnRotation(Rotation rotation) {
+    if (interpolation != null) interpolation.setDisplayedRotation(rotation);
+  }
+
+  boolean isInterpolating() {
+    return interpolation != null ? interpolation.active() : position.newPosRotationIncrements > 0;
   }
 
   private void setConfirmedBase(Position target, int protocol) {
@@ -300,13 +335,30 @@ public class Entity {
       && Math.abs(z - target.getZ()) < 0.03125;
   }
 
-  Position updateImmediateMovement(int steps, IntFunction<RawVector3d> delta, int protocol) {
-    if (steps == 0 && protocol < PROTOCOL_1_16_2) return applyImmediateDelta(RawVector3d.ZERO, protocol);
+  EmptyFeedbackCallback prepareRelativeMove(int steps, IntFunction<RawVector3d> delta, int[] offsets,
+                                          Rotation rotation, int protocol, boolean hasPosition) {
+    List<EntityPositionPath.Step> path = interpolation != null && offsets != null ? new ArrayList<>(steps) : null;
     Position target = immediateServerPosition;
+    if (steps == 0 && protocol < PROTOCOL_1_16_2) target = applyImmediateDelta(RawVector3d.ZERO, protocol);
     for (int i = 0; i < steps; i++) {
       target = applyImmediateDelta(delta.apply(i), protocol);
+      if (path != null) path.add(new EntityPositionPath.Step(target, offsets[i]));
     }
-    return target.immutable();
+    Position end = target.immutable();
+    EntityPositionPath timed = path == null ? null : new EntityPositionPath(true, path);
+    return () -> {
+      if (hasPosition) setConfirmedBase(end, protocol);
+      if (interpolation != null) {
+        Position current = position.toPosition();
+        Position destination = hasPosition ? end : interpolation.targetOr(current);
+        enqueueMovement(current, timed == null ? EntityPositionPath.linear(destination) : timed,
+          rotation == null ? interpolation.rotation() : rotation);
+      } else if (blockAlignedShulker) {
+        if (hasPosition) setShulkerPosition(end);
+      } else {
+        setRelativeMoveTarget(end.getX(), end.getY(), end.getZ());
+      }
+    };
   }
 
   private Position applyImmediateDelta(RawVector3d delta, int protocol) {
@@ -327,12 +379,61 @@ public class Entity {
     return target;
   }
 
-  void confirmRelativeMove(Position target, int protocol, boolean hasPosition) {
-    if (hasPosition) setConfirmedBase(target, protocol);
-    setRelativeMoveTarget(target.getX(), target.getY(), target.getZ());
+  private void enqueueMovement(Position current, EntityPositionPath path, Rotation rotation) {
+    interpolation.enqueue(current, path, rotation);
+    setMovementEndpoint(path.endPosition());
   }
 
-  void confirmPosition(Position target, int protocol, boolean teleport) {
+  private void setMovementEndpoint(Position end) {
+    position.newPosX = end.getX();
+    position.newPosY = alternativePosition.newPosY = end.getY();
+    position.newPosZ = end.getZ();
+  }
+
+  private Position shulkerPosition(Position end) {
+    return isInVehicle() ? end : new Position(Math.floor(end.getX()) + 0.5,
+      Math.floor(end.getY() + 0.5), Math.floor(end.getZ()) + 0.5);
+  }
+
+  private void setShulkerPosition(Position end) {
+    Position sample = shulkerPosition(end);
+    setMovementEndpoint(sample);
+    setPosition(sample.getX(), sample.getY(), sample.getZ());
+    setShiftedPositionY(sample.getY());
+  }
+
+  EmptyFeedbackCallback preparePosition(User observer, UnaryOperator<Position> update, EntityPositionPath path,
+                                       UnaryOperator<Rotation> rotation, int protocol, boolean teleport) {
+    Position sent = update.apply(immediateServerPosition);
+    updateImmediatePosition(sent, protocol, teleport);
+    return () -> {
+      if (interpolation == null) {
+        if (blockAlignedShulker) {
+          if (!teleport) setConfirmedBase(sent, protocol);
+          setShulkerPosition(teleport ? update.apply(position.toPosition()) : sent);
+        } else {
+          confirmPosition(sent, protocol, teleport);
+        }
+        return;
+      }
+      Position current = position.toPosition();
+      Position base = teleport ? interpolation.targetOr(current) : current;
+      Position end = teleport ? update.apply(base) : sent;
+      Rotation angles = rotation.apply(interpolation.rotation());
+      if (!teleport) setConfirmedBase(end, protocol);
+      if (base.distanceSquared(end) > 4096) {
+        interpolation.snap(current, end, angles, shifted -> Collision.nonePresent(observer, observer.meta().movement(),
+          hitboxAt(shifted.getX(), shifted.getY(), shifted.getZ(), shifted.getY())));
+        setMovementEndpoint(end);
+        setPosition(end.getX(), end.getY(), end.getZ());
+        setShiftedPositionY(end.getY());
+      } else {
+        enqueueMovement(current, path == null ? EntityPositionPath.linear(end) : path, angles);
+      }
+    };
+  }
+
+  private void confirmPosition(Position target, int protocol, boolean teleport) {
     if (!teleport) {
       handleEntityPositionSync(target);
       return;
@@ -453,9 +554,10 @@ public class Entity {
   }
 
   private void updatePositionHistory() {
-    if (!temporaryCopy) {
-      positionHistory.add(position.clone());
-    }
+    EntityPositionContext snapshot = position.clone();
+    snapshot.alternativeY = alternativePosition.posY;
+    snapshot.alternativeTargetY = alternativePosition.newPosY;
+    positionHistory.add(snapshot);
   }
 
   public double serverClientPositionOffset() {
@@ -488,14 +590,18 @@ public class Entity {
    * @param newPosRotationIncrements the value which is used to interpolate the movement of the entity in new ticks
    */
   public void setPositionAndRotationEntityLiving(double x, double y, double z, int newPosRotationIncrements) {
+    if (interpolation != null) {
+      enqueueMovement(position.toPosition(), EntityPositionPath.linear(new Position(x, y, z)), interpolation.rotation());
+      return;
+    }
     if (!typeData().isLivingEntity()) {
       setPosition(x, y, z);
       return;
     }
+    updatePositionHistory();
     position.newPosX = x;
     position.newPosY = y;
     position.newPosZ = z;
-    updatePositionHistory();
     position.newPosRotationIncrements = newPosRotationIncrements;
   }
 
@@ -614,6 +720,22 @@ public class Entity {
     return boundingBox;
   }
 
+  public BoundingBox reachHitbox(boolean useAlternativeY) {
+    BoundingBox box = boundingBox();
+    double shift = alternativePosition.posY - position.posY;
+    return useAlternativeY && shift != 0 ? box.addJustMaxY(shift) : box;
+  }
+
+  public BoundingBox historicalHitbox(EntityPositionContext snapshot, int step, boolean useAlternativeY) {
+    double fraction = step == 0 ? 0 : (double) step / snapshot.newPosRotationIncrements;
+    double x = snapshot.posX + (snapshot.newPosX - snapshot.posX) * fraction;
+    double y = snapshot.posY + (snapshot.newPosY - snapshot.posY) * fraction;
+    double z = snapshot.posZ + (snapshot.newPosZ - snapshot.posZ) * fraction;
+    double topY = useAlternativeY
+      ? snapshot.alternativeY + (snapshot.alternativeTargetY - snapshot.alternativeY) * fraction : y;
+    return hitboxAt(x, y, z, topY);
+  }
+
   public static BoundingBox entityBoundingBoxFrom(EntityPositionContext position, Entity entity) {
     double x = position.posX;
     double y = position.posY;
@@ -621,12 +743,14 @@ public class Entity {
     if (entity == null) {
       return new BoundingBox(x, y, z, x, y, z);
     }
-    EntityTypeData typeData = entity.typeData();
+    return entity.hitboxAt(x, y, z, y);
+  }
+
+  private BoundingBox hitboxAt(double x, double y, double z, double topY) {
     double halfWidth = typeData.size().width() / 2.0;
-    double length = typeData.size().height();
     return new BoundingBox(
       x - halfWidth, y, z - halfWidth,
-      x + halfWidth, y + length, z + halfWidth
+      x + halfWidth, topY + typeData.size().height(), z + halfWidth
     );
   }
 
@@ -655,7 +779,7 @@ public class Entity {
     }
 
     @Override
-    void onLivingUpdate() {
+    void onLivingUpdate(float tickSpeed) {
     }
   }
 

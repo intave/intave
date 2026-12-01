@@ -38,6 +38,8 @@ import java.util.function.Consumer;
 
 public final class ConnectionMetadata {
   private final Player player;
+  // Published by player lifecycle events for same-world lookups on other players' packet threads.
+  public volatile UUID playerWorldId;
   private final FeedbackQueue feedbackQueue = new FeedbackQueue();
   // Feedback sends can synchronously invoke teleport and velocity listeners.
   public final ReentrantLock feedbackAndTeleportLock = new ReentrantLock();
@@ -47,6 +49,9 @@ public final class ConnectionMetadata {
   private final Map<Integer, Queue<Consumer<Entity>>> pendingEntityMoves = new HashMap<>();
   private final Map<Integer, Integer> entityVehicles = Maps.newConcurrentMap();
   private final Map<Integer, Set<Integer>> entityMounts = Maps.newConcurrentMap();
+  private float relativeEntityTickSpeed = 1f;
+  private boolean entityTicksFrozen;
+  private int frozenTicksToRun;
   private static final long LOADED_CLIENT_CHUNK = 0L;
   private final Map<Long, Long> clientChunkStates = Maps.newConcurrentMap();
   private final AtomicLong clientChunkSequence = new AtomicLong();
@@ -360,6 +365,46 @@ public final class ConnectionMetadata {
 
   public List<Integer> sittingOn(int entityId) {
     return entityMounts.get(entityId) == null ? Collections.emptyList() : new ArrayList<>(entityMounts.get(entityId));
+  }
+
+  public void setEntityTickingState(float rate, boolean frozen) {
+    relativeEntityTickSpeed = rate > 20f ? rate / 20f : 1f;
+    entityTicksFrozen = frozen;
+  }
+
+  public void setFrozenTicksToRun(int ticks) {
+    frozenTicksToRun = ticks;
+  }
+
+  public float relativeEntityTickSpeed() {
+    return relativeEntityTickSpeed;
+  }
+
+  public Collection<Entity> entitiesForClientTick() {
+    if (frozenTicksToRun > 0) {
+      frozenTicksToRun--;
+      return entitiesById.values();
+    }
+    if (!entityTicksFrozen) return entitiesById.values();
+
+    // Frozen worlds still tick players, their root vehicles and the passengers of those vehicles.
+    Deque<Integer> pending = new ArrayDeque<>();
+    pending.add(player.getEntityId());
+    for (Entity entity : entitiesById.values()) {
+      if (entity.isPlayer) pending.add(entity.entityId());
+    }
+    Set<Integer> visited = new HashSet<>();
+    List<Entity> ticking = new ArrayList<>();
+    while (!pending.isEmpty()) {
+      int id = pending.remove();
+      if (!visited.add(id)) continue;
+      Entity entity = entityBy(id);
+      if (entity != null) ticking.add(entity);
+      Integer vehicle = vehicleOf(id);
+      if (vehicle != null) pending.add(vehicle);
+      pending.addAll(entityMounts.getOrDefault(id, Collections.emptySet()));
+    }
+    return ticking;
   }
 
   @Deprecated

@@ -33,9 +33,11 @@ import de.jpx3.intave.module.nayoro.SampleTypes;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
@@ -58,6 +60,7 @@ import java.util.OptionalInt;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
@@ -67,6 +70,7 @@ import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
 
 public final class EntityTracker extends Module {
   /*
@@ -138,6 +142,7 @@ public final class EntityTracker extends Module {
     boolean player = "Player".equals(type.name());
     boolean small = packet.initiallySmall(user.protocolVersion());
     Entity entity = processEntitySpawn(user, packet.entityId(), type, packet.position(), player);
+    if (packet instanceof Rotated) entity.setSpawnRotation(((Rotated) packet).rotation());
     if (small) {
 	    entity.setTypeData(type.scaled(0.5));
     }
@@ -216,13 +221,13 @@ public final class EntityTracker extends Module {
     }
     ConnectionMetadata synchronizeData = user.meta().connection();
     MovementMetadata movement = user.meta().movement();
-    if (movement.ticksPast(TELEPORT) == 0) {
+    if (user.protocolVersion() < VER_26_3 && movement.ticksPast(TELEPORT) == 0) {
       return;
     }
-    for (Entity entity : synchronizeData.entities()) {
-      int ticksAfterPositionChange = entity.position.newPosRotationIncrements;
-      entity.onUpdate();
-      if (entity.tracingEnabled() && ticksAfterPositionChange > 0) {
+    for (Entity entity : synchronizeData.entitiesForClientTick()) {
+      boolean interpolating = entity.isInterpolating();
+      entity.onUpdate(synchronizeData.relativeEntityTickSpeed());
+      if (entity.tracingEnabled() && interpolating) {
         nayoroEntityPositionUpdate(user, entity);
       }
 
@@ -252,6 +257,21 @@ public final class EntityTracker extends Module {
   }
 
   @OnSend(priority = LATER)
+  public void sendTickingState(User user, TickingStatePacket packet, PacketSendEvent event) {
+    if (event.isCancelled() || user.protocolVersion() < VER_26_3) return;
+    float rate = packet.tickRate();
+    boolean frozen = packet.frozen();
+    Modules.feedback().synchronize(user, event, () -> user.meta().connection().setEntityTickingState(rate, frozen));
+  }
+
+  @OnSend(priority = LATER)
+  public void sendTickingStep(User user, TickingStepPacket packet, PacketSendEvent event) {
+    if (event.isCancelled() || user.protocolVersion() < VER_26_3) return;
+    int ticks = packet.ticks();
+    Modules.feedback().synchronize(user, event, () -> user.meta().connection().setFrozenTicksToRun(ticks));
+  }
+
+  @OnSend(priority = LATER)
   public void discardPositionRecoveries(User user, RespawnPacket packet, PacketSendEvent event) {
     if (!event.isCancelled()) {
 	    user.meta().connection().pendingEntityMoves().clear();
@@ -266,6 +286,10 @@ public final class EntityTracker extends Module {
     Entity entity = entityByIdentifier(user, packet.entityId());
     int protocol = user.protocolVersion();
     boolean hasPosition = event.packetType() != ENTITY_LOOK;
+    if (entity instanceof Entity.Destroyed) return;
+    Rotation rotation = packet instanceof Rotated ? ((Rotated) packet).rotation() : null;
+    int[] offsets = packet instanceof EntityPositionPath.TimedDeltas
+      ? ((EntityPositionPath.TimedDeltas) packet).snapshotTickOffsets() : null;
     if (entity == null) {
       Queue<Consumer<Entity>> moves = user.meta().connection().pendingEntityMoves().get(packet.entityId());
       if (moves == null) {
@@ -275,19 +299,14 @@ public final class EntityTracker extends Module {
       for (int i = 0; i < deltas.length; i++) {
 	      deltas[i] = packet.delta(i);
       }
-      moves.add(recovered -> {
-        Position target = recovered.updateImmediateMovement(deltas.length, i -> deltas[i], protocol);
-        recovered.confirmRelativeMove(target, protocol, hasPosition);
-      });
+      moves.add(recovered -> recovered.prepareRelativeMove(deltas.length, i -> deltas[i], offsets,
+        rotation, protocol, hasPosition).success());
       return;
-    }
-    if (entity instanceof Entity.Destroyed) {
-	    return;
     }
 
     double before = distanceToPlayer(user, entity);
-    Position target = entity.updateImmediateMovement(packet.stepCount(), packet::delta, protocol);
-    trackMovement(user, event, entity, before, () -> entity.confirmRelativeMove(target, protocol, hasPosition));
+    trackMovement(user, event, entity, before,
+      entity.prepareRelativeMove(packet.stepCount(), packet::delta, offsets, rotation, protocol, hasPosition));
   }
 
   @OnSend(priority = LATER)
@@ -296,35 +315,30 @@ public final class EntityTracker extends Module {
 	    return;
     }
     Entity entity = entityByIdentifier(user, packet.entityId());
+    if (entity instanceof Entity.Destroyed) return;
     boolean teleport = event.packetType() == ENTITY_TELEPORT;
+    int protocol = user.protocolVersion();
+    EntityPositionPath.AbsoluteMovement movement = protocol >= VER_26_3
+      && packet instanceof EntityPositionPath.AbsoluteMovement ? (EntityPositionPath.AbsoluteMovement) packet : null;
+    EntityPositionPath path = movement == null ? null : movement.snapshotPath();
+    UnaryOperator<Rotation> rotation = movement == null ? UnaryOperator.identity() : movement.snapshotRotationUpdate();
+    UnaryOperator<Position> position = packet.snapshotPositionUpdate();
+    Function<Entity, EmptyFeedbackCallback> prepare = target -> target.preparePosition(user, position, path, rotation, protocol, teleport);
     if (entity == null) {
       if (packet.entityId() >= 0) {
-        prepareEntityPosition(user, packet, teleport);
+        prepareEntityPosition(user, packet.entityId(), prepare);
       }
       return;
     }
-    if (entity instanceof Entity.Destroyed) {
-	    return;
-    }
-
-    int protocol = user.protocolVersion();
     double before = distanceToPlayer(user, entity);
-    Position target = packet.absolutePosition(entity.immediateServerPosition);
-    entity.updateImmediatePosition(target, protocol, teleport);
-    trackMovement(user, event, entity, before, () -> entity.confirmPosition(target, protocol, teleport));
+    trackMovement(user, event, entity, before, prepare.apply(entity));
   }
 
-  private void prepareEntityPosition(User user, EntityPositionPacket packet, boolean teleport) {
+  private void prepareEntityPosition(User user, int id, Function<Entity, EmptyFeedbackCallback> prepare) {
     ConnectionMetadata connection = user.meta().connection();
-    int id = packet.entityId();
     int protocol = user.protocolVersion();
-    UnaryOperator<Position> update = packet.snapshotPositionUpdate();
     Queue<Consumer<Entity>> moves = connection.pendingEntityMoves().computeIfAbsent(id, ignored -> new ArrayDeque<>());
-    moves.add(entity -> {
-      Position target = update.apply(entity.immediateServerPosition);
-      entity.updateImmediatePosition(target, protocol, teleport);
-      entity.confirmPosition(target, protocol, teleport);
-    });
+    moves.add(entity -> prepare.apply(entity).success());
     if (moves.size() > 1) {
 	    return;
     }

@@ -78,7 +78,11 @@ class UserRepositoryTest {
     return (Player) Proxy.newProxyInstance(
       Player.class.getClassLoader(),
       new Class<?>[]{Player.class},
-      (proxy, method, arguments) -> method.getName().equals("getUniqueId") ? id : null
+      (proxy, method, arguments) -> switch (method.getName()) {
+        case "getUniqueId" -> id;
+        case "getEntityId" -> 1;
+        default -> null;
+      }
     );
   }
 

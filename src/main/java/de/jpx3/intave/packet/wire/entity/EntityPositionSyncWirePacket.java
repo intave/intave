@@ -25,6 +25,7 @@ import io.netty.buffer.ByteBuf;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 public final class EntityPositionSyncWirePacket {
 	private EntityPositionSyncWirePacket() {
@@ -82,7 +83,7 @@ public final class EntityPositionSyncWirePacket {
 		}
 	}
 
-	static final class Protocol777 extends AbstractMutable implements MutableEntityPositionPacket {
+	static final class Protocol777 extends AbstractMutable implements MutableEntityPositionPacket, EntityPositionPath.AbsoluteMovement {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol777::entityId,
@@ -147,6 +148,17 @@ public final class EntityPositionSyncWirePacket {
 				}
 			}
 			return path;
+		}
+
+		@Override
+		public EntityPositionPath snapshotPath() {
+			return path.immutable();
+		}
+
+		@Override
+		public UnaryOperator<Rotation> snapshotRotationUpdate() {
+			Rotation value = rotation.copy();
+			return ignored -> value;
 		}
 
 		public void setPath(EntityPositionPath value) {

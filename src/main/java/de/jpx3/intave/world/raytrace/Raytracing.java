@@ -108,24 +108,30 @@ public final class Raytracing {
     float rotationYaw, float rotationPitch,
     double expandHitbox, boolean withoutMouseDelayFix, double attackReachDistance
   ) {
-//    float rotationYaw = movementData.rotationYaw % 360;
+    return doubleMDFBlockConstraintEntityRaytrace(
+      player, entity.reachHitbox(alternativePositionY), lastPositionX, lastPositionY, lastPositionZ,
+      lastRotationYaw, rotationYaw, rotationPitch, expandHitbox, withoutMouseDelayFix, attackReachDistance
+    );
+  }
 
-    // mouse delay fix
-    Raytrace distanceOfResult = blockConstraintEntityRaytrace(
-      player,
-      entity, alternativePositionY,
+  public static Raytrace doubleMDFBlockConstraintEntityRaytrace(
+    Player player, BoundingBox hitbox, double lastPositionX, double lastPositionY, double lastPositionZ,
+    float lastRotationYaw, float rotationYaw, float rotationPitch,
+    double expandHitbox, boolean withoutMouseDelayFix, double attackReachDistance
+  ) {
+    Raytrace distanceOfResult = entityRaytrace(
+      player, hitbox, 0,
       lastPositionX, lastPositionY, lastPositionZ,
       rotationYaw, rotationPitch,
-      expandHitbox, attackReachDistance
+      expandHitbox, EntityRaytraceBlockConstraint.ACCEPT_BLOCKS, attackReachDistance
     );
     if (withoutMouseDelayFix && distanceOfResult.reach() > attackReachDistance && rotationYaw != lastRotationYaw) {
       // normal
-      distanceOfResult = blockConstraintEntityRaytrace(
-        player,
-        entity, alternativePositionY,
+      distanceOfResult = entityRaytrace(
+        player, hitbox, 0,
         lastPositionX, lastPositionY, lastPositionZ,
         lastRotationYaw, rotationPitch,
-        expandHitbox, attackReachDistance
+        expandHitbox, EntityRaytraceBlockConstraint.ACCEPT_BLOCKS, attackReachDistance
       );
     }
 
