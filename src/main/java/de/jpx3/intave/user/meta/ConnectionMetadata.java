@@ -86,6 +86,7 @@ public final class ConnectionMetadata {
 
   private int localEntityIdCounter = 1;
   public long lastCCCInfoMessageSent = 0;
+  public boolean reportedViaVersionProxy;
   public boolean sendAsyncMessage = false;
   public boolean eligibleForTransactionTimeout = false;
 

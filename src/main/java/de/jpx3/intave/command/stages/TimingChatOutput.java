@@ -34,11 +34,11 @@ final class TimingChatOutput {
   }
 
   static void sendSelectableTiming(Player player, Timing timing, String message, String histogramCommand) {
-    TextComponent component = new TextComponent(ChatColor.translateAlternateColorCodes('&', message));
+    TextComponent component = new TextComponent(TextComponent.fromLegacyText(ChatColor.translateAlternateColorCodes('&', message)));
     component.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, histogramCommand + timing.name()));
-    component.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TextComponent[]{
-      new TextComponent(ChatColor.YELLOW + "Click to view the duration histogram")
-    }));
+    TextComponent hint = new TextComponent("Click to view the duration histogram");
+    hint.setColor(net.md_5.bungee.api.ChatColor.YELLOW);
+    component.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TextComponent[]{hint}));
     player.spigot().sendMessage(component);
   }
 

@@ -656,7 +656,7 @@ public final class BaseStage extends CommandStage {
     selectors = {"performance", "timings"},
     usage = "",
     description = "Performance data output",
-    permission = "intave.command.diagnostics.*"
+    permission = "intave.command.diagnostics"
   )
   @Forward(
     target = PerformanceStage.class

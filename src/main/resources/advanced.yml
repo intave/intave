@@ -9,9 +9,6 @@
 #   - Heuristics at VL 100
 # If you have any questions, contact us on discord.
 
-version: "14.0.0"
-state: 0
-
 check:
   physics:
     # Severely nerfs the physics check
@@ -52,9 +49,6 @@ check:
     # The maximum ticks a player is allowed to exist behind server tick, aka. "blink", -1 to disable
     # An aggressive setting would be 3 seconds = 60 ticks
     blink-limit: 5
-
-    # Do you want to block pulse-blinking?
-    block-pulse-blink: true
 
     thresholds:
       50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is speeding up their game"
@@ -155,8 +149,7 @@ check:
 
   protocolscanner:
     enabled: true
-    invokant: false
-    check_sent_slot_twice_vl: 100
+    sst-vl: 100
     packet-order-vl: 5
     thresholds:
       50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is sending invalid packets"
@@ -166,7 +159,7 @@ check:
 
   placementanalysis:
     enabled: true
-    check_timings: false
+    check-timings: false
 
     # Set a limit for the cumulative rotation in a 5 second window
     # This helps to prevent very strong high-rotation scaffold cheats
@@ -232,28 +225,19 @@ check:
     privacy-mode: BEST_DETECTION
 
 storage:
-  # Set to ignore the "intave internals storelog"    and auto-store suggested violations instead
-  auto-logs: false
-
   # Should Intave try to transfer VLs when switching between servers?
   recover-vl: true
 
 blacklist:
   apply: true
   message-in-chat: false
-  message: "&cYou are on an anti-cheat blacklist and can't join this server"
-
-clientwarning:
-  enable: true
+  kick-message: "&cYou are on an anti-cheat blacklist and can't join this server"
 
 compatibility:
   # Position-feedback synchronization enforcement
   # Disable for GuardSpigot compatibility.
   # THIS OPTION PREVENTS RESPAWN FLY
   position-feedback-sync-enforcement: true
-
-  # Enable if scoreboards are sometimes not visible
-  ignore-scoreboard-packets: false
 
   # Enabling will have no security impact, but may make
   # Intave more visible to cheaters debugging network traffic
@@ -283,14 +267,12 @@ fault-kicks:
   missing-position-update: true
   feedback-faults: true
   ignoring-feedback: true
-  ignoring-keep-alive: true
   invalid-key-input: true
   invalid-player-action: true
   inventory-faults: true
 
 # Remove some data from packets used to slightly improve cheats
 filter:
-  equipmentdata: false
   health: true
   # Disable vanish if you have problems with weird proxy kicks
   vanish: true

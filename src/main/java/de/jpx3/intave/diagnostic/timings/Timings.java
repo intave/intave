@@ -12,6 +12,7 @@
 package de.jpx3.intave.diagnostic.timings;
 
 import com.google.common.collect.Maps;
+import de.jpx3.intave.packet.PacketDirection;
 import de.jpx3.intave.packet.contract.PacketType;
 import org.bukkit.ChatColor;
 import org.bukkit.event.Event;
@@ -26,7 +27,7 @@ import java.util.stream.Collectors;
 public class Timings {
   private static final List<Timing> timingPool = new CopyOnWriteArrayList<>();
   private static final Map<String, Timing> eventTimings = Maps.newConcurrentMap();
-  private static final Map<String, Timing> packetTimings = Maps.newConcurrentMap();
+  private static final Map<PacketType, Timing> packetTimings = Maps.newConcurrentMap();
   private static final Map<Class<?>, String> classNameCache = Maps.newConcurrentMap();
 
   public static final Timing CHECK_PHYSICS_PROC = Timing.of("Check/Physics/Proc", "Exe/Netty");
@@ -84,10 +85,14 @@ public class Timings {
   }
 
   public static Timing packetTimingOf(PacketType type) {
-    String packetTypeName = type.lookupName();
-    return packetTimings.computeIfAbsent(packetTypeName, x -> {
-      String name = !x.contains("_") ? firstUpper(x) : Arrays.stream(x.split("_")).map(Timings::firstUpper).collect(Collectors.joining());
-      Timing timing = Timing.of("Packet/" + name);
+    Timing cached = packetTimings.get(type);
+    if (cached != null) {
+      return cached;
+    }
+    return packetTimings.computeIfAbsent(type, packet -> {
+      String name = Arrays.stream(packet.lookupName().split("_")).map(Timings::firstUpper).collect(Collectors.joining());
+      String prefix = packet.direction() == PacketDirection.CLIENTBOUND ? "Packet/Send/" : "Packet/";
+      Timing timing = Timing.of(prefix + name);
       timing.specifyAsPacketEventTiming();
       return timing;
     });

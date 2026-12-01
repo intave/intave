@@ -12,6 +12,8 @@
 package de.jpx3.intave.module.linker.packetperfect;
 
 import de.jpx3.intave.check.EventProcessor;
+import de.jpx3.intave.diagnostic.timings.Timing;
+import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.tracker.player.InventoryTracker;
@@ -396,6 +398,28 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	private static void dispatchBothDirections() {
 		PacketEventBus.dispatch(new PacketReceiveEvent(user(true), PacketType.Client.KEEP_ALIVE_IN, keepAlive(0)));
 		PacketEventBus.dispatch(new PacketSendEvent(user(true), PacketType.Server.KEEP_ALIVE_OUT, keepAlive(0)));
+	}
+
+	@Test
+	void recordsInvokedPacketHandlersInTheCommandTimingRegistry() {
+		LifecycleSubscriber subscriber = new LifecycleSubscriber();
+		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
+		Timing received = Timings.packetTimingOf(PacketType.Client.KEEP_ALIVE_IN);
+		Timing sent = Timings.packetTimingOf(PacketType.Server.KEEP_ALIVE_OUT);
+		long receivedBefore = received.recordedCalls();
+		long sentBefore = sent.recordedCalls();
+
+		dispatchBothDirections();
+		PacketEventBus.dispatch(new PacketReceiveEvent(user(false), PacketType.Client.KEEP_ALIVE_IN, keepAlive(0)));
+		subscriber.enabled = false;
+		dispatchBothDirections();
+
+		assertSame(received, Timings.lookupTimingByName("Packet/KeepAlive"));
+		assertSame(sent, Timings.lookupTimingByName("Packet/Send/KeepAlive"));
+		assertTrue(received.isPacketEventTiming() && sent.isPacketEventTiming());
+		assertEquals(receivedBefore + 1, received.recordedCalls());
+		assertEquals(sentBefore + 1, sent.recordedCalls());
+		assertTrue(received.totalDurationNanos() > 0 && sent.totalDurationNanos() > 0);
 	}
 
 	public static final class LifecycleSubscriber implements EventProcessor {

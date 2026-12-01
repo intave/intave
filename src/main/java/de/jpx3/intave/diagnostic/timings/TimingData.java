@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLongArray;
+import java.util.concurrent.atomic.LongAdder;
 
 public class TimingData implements Cloneable {
   private static final int DURATION_BUCKET_PRECISION_BITS = 5;
@@ -22,29 +23,25 @@ public class TimingData implements Cloneable {
   private static final int DURATION_BUCKET_COUNT =
     (Long.SIZE - DURATION_BUCKET_PRECISION_BITS) * DURATION_BUCKETS_PER_POWER_OF_TWO;
 
-  private volatile long totalDuration;
-  private volatile long calls;
+  private LongAdder totalDuration = new LongAdder();
+  private LongAdder calls = new LongAdder();
   private AtomicLongArray durationHistogram = new AtomicLongArray(DURATION_BUCKET_COUNT);
 
   public void addDuration(long durationToAdd) {
-    setTotalDuration(totalDuration() + durationToAdd);
+    totalDuration.add(durationToAdd);
     durationHistogram.incrementAndGet(durationBucketIndex(durationToAdd));
   }
 
   public void increaseCallCount() {
-    setCalls(calls() + 1);
+    calls.increment();
   }
 
   public long totalDuration() {
-    return totalDuration;
-  }
-
-  private void setTotalDuration(long totalDuration) {
-    this.totalDuration = totalDuration;
+    return totalDuration.sum();
   }
 
   public long calls() {
-    return calls;
+    return calls.sum();
   }
 
   public long p99Duration() {
@@ -134,10 +131,6 @@ public class TimingData implements Cloneable {
     return ((long) (mantissa + 1) << shift) - 1L;
   }
 
-  private void setCalls(long calls) {
-    this.calls = calls;
-  }
-
   public static final class DurationBucket {
     private final long lowerBoundNanos;
     private final long upperBoundNanos;
@@ -166,6 +159,10 @@ public class TimingData implements Cloneable {
   public TimingData clone() {
     try {
       TimingData clone = (TimingData) super.clone();
+      clone.totalDuration = new LongAdder();
+      clone.totalDuration.add(totalDuration());
+      clone.calls = new LongAdder();
+      clone.calls.add(calls());
       clone.durationHistogram = new AtomicLongArray(DURATION_BUCKET_COUNT);
       for (int i = 0; i < DURATION_BUCKET_COUNT; i++) {
         clone.durationHistogram.set(i, durationHistogram.get(i));

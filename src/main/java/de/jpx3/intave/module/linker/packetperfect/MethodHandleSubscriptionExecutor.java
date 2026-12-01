@@ -11,9 +11,14 @@
 
 package de.jpx3.intave.module.linker.packetperfect;
 
+import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.diagnostic.timings.Timing;
+import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.packet.event.PacketEvent;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.user.User;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
@@ -48,6 +53,24 @@ public final class MethodHandleSubscriptionExecutor {
 		if (user == null || !user.hasPlayer()) {
 			return;
 		}
+		if (!IntaveControl.USE_TIMINGS) {
+			invokeHandler(subscriber, event, cancellation);
+			return;
+		}
+		Timing timing = Timings.packetTimingOf(event instanceof PacketReceiveEvent
+			? ((PacketReceiveEvent) event).packetId() : ((PacketSendEvent) event).packetType());
+		long start = System.nanoTime();
+		try {
+			invokeHandler(subscriber, event, cancellation);
+		} finally {
+			// A handler can synchronously dispatch another packet on the same thread.
+			long elapsed = System.nanoTime() - start;
+			timing.recordDuration(elapsed);
+			Timings.EXE_NETTY.recordDuration(elapsed);
+		}
+	}
+
+	private void invokeHandler(PacketEventSubscriber subscriber, PacketEvent event, @Nullable Cancellable cancellation) {
 		switch (argumentCount) {
 			case 0:
 				try {

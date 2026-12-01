@@ -77,10 +77,8 @@ import de.jpx3.intave.version.IntaveVersionList;
 import de.jpx3.intave.version.JavaVersion;
 import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import de.jpx3.intave.world.permission.WorldPermission;
-import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.ByteArrayInputStream;
@@ -129,7 +127,6 @@ public final class IntavePlugin extends JavaPlugin {
   private InjectionService clientPacketInjection;
   // only the first shutdown pass runs, repeats are ignored quietly
   private final AtomicBoolean shutdownStarted = new AtomicBoolean(false);
-  private boolean viaBackwardsPingAcknowledgementsMisconfigured;
 
   public IntavePlugin() {
     // stage 2
@@ -395,19 +392,6 @@ public final class IntavePlugin extends JavaPlugin {
 
     if (IntaveControl.APPLY_GLOBAL_LOW_TRUSTFACTOR) {
       logger.info(ChatColor.YELLOW + "This version assigns only the red trustfactor for debugging");
-    }
-
-    Plugin viaBackwards = Bukkit.getPluginManager().getPlugin("ViaBackwards");
-    viaBackwardsPingAcknowledgementsMisconfigured = viaBackwards != null &&
-      !viaBackwards.getConfig().getBoolean("handle-pings-as-inv-acknowledgements", false);
-    if (viaBackwardsPingAcknowledgementsMisconfigured) {
-      logger.warn("============================================================");
-      logger.warn("CRITICAL VIABACKWARDS CONFIGURATION ERROR");
-      logger.warn("Teleport confirmations can fail and cause false positives or repeated teleport resends");
-      logger.warn("Edit plugins/ViaBackwards/config.yml and set:");
-      logger.warn("handle-pings-as-inv-acknowledgements: true");
-      logger.warn("Restart the server after changing the setting");
-      logger.warn("============================================================");
     }
 
     displayVersionInformation();
@@ -680,10 +664,6 @@ public final class IntavePlugin extends JavaPlugin {
 
   public IntaveLogger logger() {
     return logger;
-  }
-
-  public boolean viaBackwardsPingAcknowledgementsMisconfigured() {
-    return viaBackwardsPingAcknowledgementsMisconfigured;
   }
 
   public Cloud cloud() {

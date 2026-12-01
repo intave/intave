@@ -14,6 +14,7 @@ package de.jpx3.intave.diagnostic.timings;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -65,6 +66,19 @@ final class TimingDataTest {
     original.addDuration(1_000_000);
 
     assertEquals(1, clone.p99Duration());
+    assertEquals(1, clone.totalDuration());
+  }
+
+  @Test
+  void countsConcurrentSamplesFromMultipleConnections() {
+    TimingData data = new TimingData();
+    IntStream.range(0, 20_000).parallel().forEach(i -> {
+      data.addDuration(3);
+      data.increaseCallCount();
+    });
+    assertEquals(20_000, data.calls());
+    assertEquals(60_000, data.totalDuration());
+    assertEquals(20_000, data.durationHistogram(1).get(0).samples());
   }
 
   @Test

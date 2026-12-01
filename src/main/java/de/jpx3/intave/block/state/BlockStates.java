@@ -15,7 +15,6 @@ import com.google.common.collect.BiMap;
 import com.google.common.collect.HashBiMap;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
-import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.resource.Resources;
@@ -157,8 +156,6 @@ public final class BlockStates {
 	}
 
 	private static Map<Integer, BlockStates> loadRegistries() {
-		IntaveLogger logger = IntaveLogger.logger();
-		if (logger != null) logger.info("Loading block-state registries from " + DIRECTORY);
 		Index index = Index.get();
 		Map<String, BlockStates> byVersion = new HashMap<>();
 		Map<Integer, BlockStates> byProtocol = new LinkedHashMap<>();
@@ -166,7 +163,6 @@ public final class BlockStates {
 			BlockStates registry = byVersion.computeIfAbsent(version, BlockStates::loadRegistry);
 			byProtocol.put(Integer.parseInt(protocol), registry);
 		});
-		if (logger != null) logger.info("Loaded " + byVersion.size() + " block-state registries for " + byProtocol.size() + " protocols");
 		return Collections.unmodifiableMap(byProtocol);
 	}
 

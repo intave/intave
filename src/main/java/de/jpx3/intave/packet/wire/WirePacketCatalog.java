@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.packet.wire;
 
-import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.wire.ability.AbilityInWirePacket;
 import de.jpx3.intave.packet.wire.ability.AbilityOutWirePacket;
@@ -169,10 +168,10 @@ final class WirePacketCatalog {
 		packets.addAll(CreativeSlotWirePacket.registeredClasses());
 		packets.addAll(SetCursorItemWirePacket.registeredClasses());
 		packets.addAll(SetPlayerInventoryWirePacket.registeredClasses());
-		IntaveLogger logger = IntaveLogger.logger();
-		if (logger != null) {
-			logger.info(packets.size() + " wire packet classes registered");
-		}
+//		IntaveLogger logger = IntaveLogger.logger();
+//		if (logger != null) {
+//			logger.info(packets.size() + " wire packet classes registered");
+//		}
 		return packets.stream()
 			.<Class<? extends PacketContract>>map(type -> type.asSubclass(PacketContract.class))
 			.collect(Collectors.toList());

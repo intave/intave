@@ -16,13 +16,13 @@ import de.jpx3.intave.module.nayoro.OperationalMode;
 import java.util.Collections;
 import java.util.List;
 
-import static de.jpx3.intave.IntaveBuildConfig.*;
+import static de.jpx3.intave.IntaveBuildConfig.AUTHTEST;
+import static de.jpx3.intave.IntaveBuildConfig.PRODUCTION;
 import static de.jpx3.intave.module.nayoro.OperationalMode.CLOUD_TRANSMISSION;
 
 public final class IntaveControl {
   public static final boolean APPLY_GLOBAL_LOW_TRUSTFACTOR = false;
   public static final boolean DEBUG_MOVEMENT = false;
-  public static final boolean DEBUG_EMULATION = false;
   public static final boolean DEBUG_HEURISTICS = false;
   public static final boolean DEBUG_INTERACTION = false;
   public static final boolean DEBUG_INTERACTION_TRUST_CHAIN = false;
@@ -44,10 +44,8 @@ public final class IntaveControl {
   public static final boolean TELEPORT_UP_ON_Q_PRESS = false;
   public static final boolean GIVE_VELOCITY_ON_Q_PRESS = false;
   public static final boolean EXTREME_VELOCITY_ON_Q_PRESS = false;
-  public static final boolean DEBUG_INTAVE_TELEPORT_EVENT_CANCELS = false;
   public static final boolean DISABLE_BLOCK_CACHING_ENTIRELY = false;
   public static final boolean BLOCK_CACHE_DEBUG = false;
-  public static final boolean IGNORE_CHUNK_PACKETS = false;
   public static final boolean RESET_HURT_TIME_ON_JOIN = true;
   public static final boolean IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT = false;
   public static final boolean ENABLE_MEMTRACE = false;
@@ -72,12 +70,10 @@ public final class IntaveControl {
   public static final boolean DEBUG_ITEM_USAGE = false;
   public static final boolean DEBUG_VELOCITY_RECEIVE = false;
   public static final boolean DEBUG_PLACE_AND_BREAK_PERMISSIONS = false;
-  public static final boolean CLOUD_LOCALHOST_MASTER_SHARD = !PRODUCTION && !GOMME;
   public static final boolean REPLACE_JOAP_SETBACK_WITH_CM = true;
   public static final boolean DISALLOW_ALL_BLOCK_PLACEMENTS = false;
   public static final boolean DISALLOW_ALL_BLOCK_PLACEMENTS_WITH_EVENT = false;
   public static final boolean AUTHENTICATION_DEBUG_MODE = AUTHTEST;
-  public static final boolean NOTIFY_MISSING_PACKET_FLUSHES = false;
   public static final boolean FIRST_TICK_MUST_BE_FULLY_SIMULATED = false;
   public static final boolean NO_TOLERANCE_PHYSICS = false;
 

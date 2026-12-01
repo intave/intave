@@ -38,6 +38,9 @@ import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
+import org.bukkit.Server;
+import org.bukkit.command.CommandMap;
+import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.entity.Player;
 
 import java.util.*;
@@ -50,9 +53,17 @@ import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DONT_PROC
 
 public final class ViolationProcessor extends Module {
   private ViolationVerboseMode verboseMode;
+  private CommandMap commandMap;
 
   @Override
   public void enable() {
+    Server server = Bukkit.getServer();
+    try {
+      // Older Bukkit interfaces expose this method only on the server implementation.
+      commandMap = (CommandMap) server.getClass().getMethod("getCommandMap").invoke(server);
+    } catch (ReflectiveOperationException ignored) {
+      commandMap = null;
+    }
     String verboseMode = plugin.settings().getString("logging.verbose-mode",
       plugin.settings().getString("logging.violation-output-mode", ViolationVerboseMode.MITIGATED.name()));
 
@@ -333,10 +344,15 @@ public final class ViolationProcessor extends Module {
 
   private void executeCommand(String command) {
     Synchronizer.synchronizeGlobal(() -> {
-      String resolvedCommand = command.replace("{log-id}", "No Log-Id");
+      String resolvedCommand = MessageFormatter.formatCommand(command, this::isPluginCommand);
       plugin.logger().commandExecution(resolvedCommand);
       Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolvedCommand);
     });
+  }
+
+  private boolean isPluginCommand(String label) {
+    return commandMap == null ? Bukkit.getPluginCommand(label) != null
+      : commandMap.getCommand(label) instanceof PluginIdentifiableCommand;
   }
 
   private static final MessageChannel NOTIFY_MESSAGE_CHANNEL = MessageChannel.NOTIFY;
@@ -387,7 +403,7 @@ public final class ViolationProcessor extends Module {
     User user = UserRepository.userOf(player);
     if (Synchronizer.isSynchronized(user)) {
       // Send spigot message with hoverable text
-      TextComponent textComponent = new TextComponent(message);
+      TextComponent textComponent = new TextComponent(TextComponent.fromLegacyText(message));
       if (!granularInfos.isEmpty()) {
         textComponent.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, formatGranularInfos(granularInfos)));
       }
