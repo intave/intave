@@ -16,6 +16,7 @@ import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Relative;
+import de.jpx3.intave.share.Teleport;
 
 import java.util.OptionalInt;
 import java.util.Set;
@@ -27,6 +28,8 @@ public interface PlayerTeleportPacket extends PacketContract, Positioned, Rotate
 	OptionalInt teleportId();
 
 	Set<Relative> flags();
+
+	Teleport snapshotTeleport(long sequence);
 
 	default boolean hasTeleportId() {
 		return teleportId().isPresent();

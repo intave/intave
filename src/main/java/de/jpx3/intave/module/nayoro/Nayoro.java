@@ -64,9 +64,9 @@ public final class Nayoro extends Module {
 
   @Override
   public void enable() {
-    Modules.linker().protocolLib().linkSubscriptionsIn(packetEventDispatch);
-    Modules.linker().protocolLib().linkSubscriptionsIn(playerEnvironmentRecorder);
-    Modules.linker().protocolLib().linkSubscriptionsIn(playerFlightRecorder);
+    Modules.linker().packetPerfect().linkSubscriptionsIn(packetEventDispatch);
+    Modules.linker().packetPerfect().linkSubscriptionsIn(playerEnvironmentRecorder);
+    Modules.linker().packetPerfect().linkSubscriptionsIn(playerFlightRecorder);
     Modules.linker().bukkitEvents().registerEventsIn(playerFlightRecorder);
     markerTask = Tasks.periodicNamed(
       "Nayoro.marker", this::emitGlobalMarker, 20L * 60, 20L * 60
@@ -75,9 +75,9 @@ public final class Nayoro extends Module {
 
   @Override
   public void disable() {
-    Modules.linker().protocolLib().removeSubscriptionsOf(packetEventDispatch);
-    Modules.linker().protocolLib().removeSubscriptionsOf(playerEnvironmentRecorder);
-    Modules.linker().protocolLib().removeSubscriptionsOf(playerFlightRecorder);
+    Modules.linker().packetPerfect().removeSubscriptionsOf(packetEventDispatch);
+    Modules.linker().packetPerfect().removeSubscriptionsOf(playerEnvironmentRecorder);
+    Modules.linker().packetPerfect().removeSubscriptionsOf(playerFlightRecorder);
     Modules.linker().bukkitEvents().unregisterEventsIn(playerFlightRecorder);
     if (markerTask != null) {
       markerTask.cancel();

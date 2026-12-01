@@ -310,6 +310,20 @@ final class EntityMetadataWirePacketTest {
 	}
 
 	@Test
+	void shulkerPeekUsesTheByteFieldForEachWireLayout() {
+		int[][] layouts = {{107, 13}, {210, 14}, {477, 16}, {573, 17}, {755, 17}, {777, 17}};
+		for (int[] layout : layouts) {
+			MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, layout[0], out -> {
+				VARINT.encode(out, 2);
+				header(out, layout[1], 0); out.writeByte(37);
+				header(out, layout[1] + 1, 0); out.writeByte(6);
+				out.writeByte(255);
+			});
+			assertEquals((byte) 37, packet.shulkerPeek());
+		}
+	}
+
+	@Test
 	void readsAgeFlagsAndPreservesOtherArmorStandFlags() {
 		for (int protocol : new int[]{47,107,210,477,573,755,777}) {
 			for (String name : new String[]{"Cow", "Zombie", "ArmorStand"}) {
@@ -320,6 +334,7 @@ final class EntityMetadataWirePacketTest {
 				assertNull(packet.baby(type));
 				packet.setBaby(type, true);
 				assertEquals(true, reencode(packet).baby(type));
+				assertNull(packet.baby(new EntityTypeData("Creeper", null, 0, true, 0)));
 				packet.setBaby(type, false);
 				assertEquals(false, reencode(packet).baby(type));
 			}
@@ -409,6 +424,51 @@ final class EntityMetadataWirePacketTest {
 
 	private static void header(ByteBuf out, int index, int serializer) {
 		out.writeByte(index); VARINT.encode(out, serializer);
+	}
+
+	@Test
+	void masksEveryNonzeroHealthEntryAndPreservesOtherMetadata() {
+		for (int protocol : registry(CLIENTBOUND).supportedProtocolVersions()) {
+			MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, protocol,
+				out -> healthUpdates(out, protocol, 18F, 0F, 12F));
+			packet.maskNonZeroHealth(4F);
+			ByteBuf expected = Unpooled.buffer(), actual = Unpooled.buffer();
+			try {
+				healthUpdates(expected, protocol, 4F, 0F, 4F);
+				encodePayload(packet, actual);
+				assertEquals(expected, actual, "protocol " + protocol);
+			} finally {
+				expected.release();
+				actual.release();
+			}
+			for (float[] health : new float[][]{{}, {0F}}) {
+				MutableEntityMetadataPacket unchanged = roundTrip(CLIENTBOUND, ENTITY_METADATA, protocol,
+					out -> healthUpdates(out, protocol, health));
+				unchanged.maskNonZeroHealth(4F);
+				assertFalse(unchanged.couldHaveBeenMutated());
+			}
+		}
+	}
+
+	private static void healthUpdates(ByteBuf out, int protocol, float... values) {
+		VARINT.encode(out, 12);
+		int healthIndex = protocol < 210 ? 6 : protocol < 477 ? 7 : protocol < 755 ? 8 : 9;
+		int floatSerializer = protocol < 107 || protocol >= 761 ? 3 : 2;
+		// Include a different serializer at the health index and a float at a different index.
+		metadataHeader(out, protocol, healthIndex, 0);
+		out.writeByte(7);
+		metadataHeader(out, protocol, healthIndex + 1, floatSerializer);
+		out.writeFloat(17F);
+		for (float value : values) {
+			metadataHeader(out, protocol, healthIndex, floatSerializer);
+			out.writeFloat(value);
+		}
+		out.writeByte(protocol < 107 ? 127 : 255);
+	}
+
+	private static void metadataHeader(ByteBuf out, int protocol, int index, int serializer) {
+		if (protocol < 107) out.writeByte(serializer << 5 | index);
+		else header(out, index, serializer);
 	}
 
 	private static MutableEntityMetadataPacket reencode(MutableEntityMetadataPacket packet) {

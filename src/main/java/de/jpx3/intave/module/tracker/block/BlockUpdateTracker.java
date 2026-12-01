@@ -82,10 +82,8 @@ public final class BlockUpdateTracker extends Module {
   }
 
   @OnSend(priority = LATER)
-  public void chunkUnload(User user, UnloadChunkPacket packet, Cancellable cancellable) {
-    if (!cancellable.isCancelled()) {
-      user.meta().connection().unloadClientChunk(packet.chunkX(0), packet.chunkZ(0));
-    }
+  public void chunkUnload(User user, UnloadChunkPacket packet) {
+    user.meta().connection().unloadClientChunk(packet.chunkX(0), packet.chunkZ(0));
   }
 
   @BukkitEventSubscription

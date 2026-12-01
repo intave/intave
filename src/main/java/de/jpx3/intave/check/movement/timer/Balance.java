@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.movement.timer;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
@@ -20,7 +19,6 @@ import de.jpx3.intave.check.movement.Timer;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.user.User;
@@ -41,7 +39,6 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
-import static de.jpx3.intave.packet.contract.PacketType.Server.RESPAWN;
 
 @Deprecated
 public final class Balance extends MetaCheckPart<Timer, Balance.BalanceMeta> {
@@ -54,20 +51,13 @@ public final class Balance extends MetaCheckPart<Timer, Balance.BalanceMeta> {
     this.highToleranceMode = parentCheck().highToleranceMode();
   }
 
-  @PacketSubscription(
-    packetsOut = {
-      RESPAWN
-    }
-  )
-  public void respawnTolerance(PacketEvent event) {
-    Player player = event.getPlayer();
+  public void respawnTolerance(Player player) {
     metaOf(player).lastRespawn = System.currentTimeMillis();
     metaOf(player).timerBalance -= TimeUnit.MILLISECONDS.toNanos(50);
   }
 
   @DispatchTarget
-  public void receiveMovement(PacketEvent event) {
-    Player player = event.getPlayer();
+  public void receiveMovement(Player player) {
     if (player == null) {
       return;
     }

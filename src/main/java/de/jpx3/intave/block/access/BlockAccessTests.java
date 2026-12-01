@@ -1,8 +1,22 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.access;
 
-import com.comphenix.protocol.wrappers.BlockPosition;
+import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.block.type.MaterialSearch;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.MaterialAndVariant;
 import de.jpx3.intave.test.*;
+import de.jpx3.intave.version.ServerProtocolVersion;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -66,5 +80,15 @@ public final class BlockAccessTests extends IntegrationTests {
   public void tearDown() {
     priorMaterial.restore();
     priorMaterialBelow.restore();
+  }
+
+  @Test(testCode = "wire-state", severity = Severity.ERROR)
+  public void readsPlacedBlockWireState() {
+    block.setType(Material.FURNACE, false);
+    BlockAccessor access = BlockAccess.global();
+    MaterialAndVariant resolved = BlockStates.materialAndVariantOf(ServerProtocolVersion.current(), access.wireStateId(block))
+      .orElseThrow(() -> new AssertionError("Unable to resolve the placed furnace's wire state"));
+    assertEquals(block.getType(), resolved.material());
+    assertEquals(access.variantIndexOf(block), resolved.variantId());
   }
 }

@@ -35,6 +35,9 @@ public interface EntityMetadataPacket extends PacketContract, PrimaryEntityAddre
 	Byte livingFlags();
 
 	@Nullable
+	Byte shulkerPeek();
+
+	@Nullable
 	Float health();
 
 	@Nullable

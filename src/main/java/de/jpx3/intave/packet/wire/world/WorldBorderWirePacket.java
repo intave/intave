@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.packet.wire.world;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.ConnectionState;
@@ -18,9 +19,11 @@ import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableWorldBorderPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.world.border.WorldBorder;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.enumValue;
 
@@ -125,6 +128,30 @@ public class WorldBorderWirePacket extends AbstractMutable implements MutableWor
 
 	public Action action() {
 		return action;
+	}
+
+	@Override
+	public @Nullable UnaryOperator<WorldBorder> snapshotBorderUpdate() {
+		double startSize = oldSize;
+		double targetSize = newSize;
+		long duration = lerpTime;
+		switch (action) {
+			case SET_SIZE:
+				return border -> border.withSize(targetSize);
+			case SET_CENTER:
+				Position target = center.immutable();
+				return border -> border.withCenterAt(target);
+			case LERP_SIZE:
+				return border -> border.withLerpingSize(startSize, targetSize, duration);
+			case INITIALIZE:
+				Position origin = center.immutable();
+				int limit = absoluteMaxSize;
+				return border -> border.withCenterAt(origin)
+					.withLerpingSize(startSize, targetSize, duration)
+					.withAbsoluteMaxSize(limit);
+			default:
+				return null;
+		}
 	}
 
 	public void setAction(Action action) {

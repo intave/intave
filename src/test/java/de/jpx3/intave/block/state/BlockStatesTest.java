@@ -24,8 +24,8 @@ import static org.junit.jupiter.api.Assertions.*;
 final class BlockStatesTest {
 	@Test
 	void protocolsShareTheInstanceForTheirRegistryFile() {
-		assertSame(BlockStates.registryFor(393), BlockStates.registryFor(401)); // both use 1.13.json
-		assertNotSame(BlockStates.registryFor(401), BlockStates.registryFor(404)); // 1.13.2.json
+		assertNotSame(BlockStates.registryFor(393), BlockStates.registryFor(401));
+		assertSame(BlockStates.registryFor(401), BlockStates.registryFor(404)); // 1.13.1 added the dead corals
 	}
 
 	@Test

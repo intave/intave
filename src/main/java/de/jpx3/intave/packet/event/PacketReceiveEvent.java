@@ -22,7 +22,11 @@ public final class PacketReceiveEvent extends PacketEvent {
 	public PacketReceiveEvent(
 		User user, PacketType.Client packetId, PacketContract packet
 	) {
-		super(user, packet);
+		this(user, packetId, packet, false);
+	}
+
+	public PacketReceiveEvent(User user, PacketType.Client packetId, PacketContract packet, boolean cancelled) {
+		super(user, packet, cancelled);
 		this.packetId = packetId;
 	}
 

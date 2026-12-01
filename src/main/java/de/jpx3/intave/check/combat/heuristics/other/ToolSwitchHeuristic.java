@@ -11,52 +11,41 @@
 
 package de.jpx3.intave.check.combat.heuristics.other;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.check.combat.heuristics.ClassicHeuristic;
 import de.jpx3.intave.check.combat.heuristics.HeuristicsClassicType;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.plib.reader.BlockDigReader;
-import de.jpx3.intave.packet.plib.reader.HeldItemSlotReader;
+import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.packet.contract.immutable.HeldItemSlotPacket;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
-import org.bukkit.entity.Player;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public class ToolSwitchHeuristic extends ClassicHeuristic<ToolSwitchHeuristic.ToolSwitchHeuristicMeta> {
   public ToolSwitchHeuristic(Heuristics parentCheck) {
     super(parentCheck, HeuristicsClassicType.TOOL_SWITCH, ToolSwitchHeuristicMeta.class);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      POSITION, POSITION_LOOK, LOOK, FLYING, VEHICLE_MOVE
-    }
-  )
-  public void receiveMovementPacket(PacketEvent event) {
-    Player player = event.getPlayer();
-    ToolSwitchHeuristicMeta meta = metaOf(player);
+  @OnReceive(stage = AFTER, priority = NORMAL)
+  public void clientTickUpdate(User user, OncePerTick packet) {
+    if (!user.meta().movement().countsAsClientTick(packet)) return;
+    ToolSwitchHeuristicMeta meta = metaOf(user);
     meta.ticksSinceLastBreak++;
     meta.ticksSinceLastStop++;
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      PacketType.Client.BLOCK_DIG
-    }
-  )
-  public void receiveBlockBreakAction(PacketEvent event, BlockDigReader reader) {
-    Player player = event.getPlayer();
-    PlayerDigAction digType = reader.action();
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public void receiveBlockBreakAction(User user, BlockDigPacket packet) {
+    PlayerDigAction digType = packet.action();
     if (digType == null) return;
-    ToolSwitchHeuristicMeta meta = metaOf(player);
+    ToolSwitchHeuristicMeta meta = metaOf(user);
 
     // Update breaking state ticks
     if (digType == PlayerDigAction.START_DESTROY_BLOCK) {
@@ -66,15 +55,11 @@ public class ToolSwitchHeuristic extends ClassicHeuristic<ToolSwitchHeuristic.To
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      PacketType.Client.HELD_ITEM_SLOT_IN
-    }
-  )
-  public void receiveHeldItemSlotChange(User user, HeldItemSlotReader reader) {
+  // PlayerHandTracker updates handSlot at FIRST in the same stage.
+  @OnReceive(priority = LATER)
+  public void receiveHeldItemSlotChange(User user, HeldItemSlotPacket packet) {
     int currentSlot = user.meta().inventory().handSlot();
-    int slot = reader.slot();
+    int slot = packet.slot();
     ToolSwitchHeuristicMeta meta = metaOf(user);
 
     // If a block break was recently started something is suspicious

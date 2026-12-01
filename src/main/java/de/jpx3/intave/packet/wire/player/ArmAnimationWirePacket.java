@@ -13,6 +13,9 @@ package de.jpx3.intave.packet.wire.player;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.packet.ConnectionState;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableArmAnimationPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.PlayerHand;
@@ -29,7 +32,8 @@ public final class ArmAnimationWirePacket {
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
 			Protocol47.class,
-			Protocol107.class
+			Protocol107.class,
+			Protocol777.class
 		));
 	}
 
@@ -96,13 +100,33 @@ public final class ArmAnimationWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 107;
+			return protocolVersion >= 107 && protocolVersion < 777;
 		}
 
 		@Override
 		public void setHand(PlayerHand value) {
 			markMutated();
 			this.hand = value;
+		}
+	}
+
+	static final class Protocol777 implements ArmAnimationPacket {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
+			StreamCodec.of(new Protocol777());
+
+		@Override
+		public boolean appliesTo(ConnectionState state, PacketType type) {
+			return state == ConnectionState.PLAY && type == PacketType.Client.PUNCH;
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 777;
+		}
+
+		@Override
+		public PlayerHand hand() {
+			return PlayerHand.MAIN_HAND;
 		}
 	}
 }

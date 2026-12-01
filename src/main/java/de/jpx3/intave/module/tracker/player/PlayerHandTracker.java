@@ -41,6 +41,7 @@ import org.bukkit.inventory.ItemStack;
 import java.util.Map;
 
 import static de.jpx3.intave.packet.ListenerPriority.*;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public class PlayerHandTracker extends Module {
 //  @BukkitEventSubscription
@@ -94,10 +95,7 @@ public class PlayerHandTracker extends Module {
   }
 
   @OnReceive(priority = FIRST)
-  public void receiveSlotSwitch(User user, Cancellable cancellable, HeldItemSlotPacket packet) {
-    if (cancellable.isCancelled()) {
-      return;
-    }
+  public void receiveSlotSwitch(User user, HeldItemSlotPacket packet) {
     InventoryMetadata inventoryData = user.meta().inventory();
 
     int slot = packet.slot();
@@ -126,11 +124,9 @@ public class PlayerHandTracker extends Module {
     }
   }
 
-  @OnReceive
-  public void receiveClientTickEnd(User user, Cancellable cancellable, ClientTickEndPacket packet) {
-    if (!cancellable.isCancelled()) {
-      user.meta().inventory().clearPreviousSpearThisTick();
-    }
+  @OnReceive(stage = AFTER, priority = NORMAL)
+  public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
+    user.meta().inventory().clearPreviousSpearThisTick();
   }
 
   @OnSend
@@ -162,6 +158,9 @@ public class PlayerHandTracker extends Module {
     User user, Cancellable cancellable, BlockInteractionPacket packet
   ) {
     if (!cancellable.isCancelled() && packet.isItemUseRequest()) {
+      if (packet instanceof Rotated) {
+        user.meta().movement().noteItemUseFacing(((Rotated) packet).rotation());
+      }
       receiveItemUseRequest(
         cancellable, user, packet.hand(), !packet.isDirectItemUseRequest()
       );
@@ -232,10 +231,7 @@ public class PlayerHandTracker extends Module {
   }
 
   @OnReceive(priority = LATER)
-  public void receiveBlockDigging(User user, Cancellable cancellable, BlockDigPacket packet) {
-    if (cancellable.isCancelled()) {
-      return;
-    }
+  public void receiveBlockDigging(User user, BlockDigPacket packet) {
     InventoryMetadata inventoryData = user.meta().inventory();
 
     PlayerDigAction digType = packet.action();
@@ -261,7 +257,6 @@ public class PlayerHandTracker extends Module {
 
     switch (digType) {
       case RELEASE_USE_ITEM:
-        inventoryData.clearViaVersionItemUseStateUncertainty();
       case DROP_ALL_ITEMS:
       case DROP_ITEM: {
         inventoryData.deactivateHand();

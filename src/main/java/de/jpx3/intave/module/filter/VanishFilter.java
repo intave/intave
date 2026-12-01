@@ -11,161 +11,89 @@
 
 package de.jpx3.intave.module.filter;
 
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
-import com.google.common.collect.Lists;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.module.linker.packet.PrioritySlot;
-import de.jpx3.intave.packet.plib.reader.PlayerInfoReader;
-import de.jpx3.intave.packet.plib.reader.PlayerInfoReader.PlayerInfoEntry;
-import de.jpx3.intave.packet.plib.reader.PlayerInfoRemoveReader;
-import de.jpx3.intave.share.PlayerInfoAction;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.PlayerInfoPacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerInfoRemovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerInfoPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerInfoRemovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableTabCompleteResponsePacket;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
-import static de.jpx3.intave.packet.contract.PacketType.Server.*;
+import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
+import static de.jpx3.intave.packet.ListenerPriority.LAST;
+import static de.jpx3.intave.share.PlayerInfoAction.*;
 
 public final class VanishFilter extends Filter {
   private final boolean disabled;
 
   public VanishFilter(IntavePlugin plugin) {
-    super("vanish");
+    super("vanish", plugin.settings());
     disabled = plugin.settings().getBoolean("command.fix-tab-kicks", false);
   }
 
-  @PacketSubscription(
-    packetsOut = {PLAYER_INFO}
-  )
-  public void on(Player player, Cancellable cancellable, PlayerInfoReader reader) {
-    if (player == null) {
-      return;
-    }
-    User user = UserRepository.userOf(player);
-    ProtocolMetadata protocol = user.meta().protocol();
-    Set<UUID> shownPlayers = protocol.shownPlayers;
-
-    Set<PlayerInfoAction> actions = reader.playerInfoActions();
-    if (actions.isEmpty() || actions.contains(null)) {
-      return;
-    }
-    List<PlayerInfoEntry> playerInfos = reader.playerInfoEntries();
-    if (playerInfos == null) {
-      return;
-    }
-
-    synchronized (protocol) {
-      Set<UUID> updatedShownPlayers = new HashSet<>(shownPlayers);
-
-      for (PlayerInfoAction action : actions) {
-        switch (action) {
-          case ADD_PLAYER:
-            playerInfos.forEach(data -> updatedShownPlayers.add(data.profileId()));
-            break;
-          case UPDATE_GAME_MODE:
-          case UPDATE_LATENCY:
-            playerInfos.removeIf(data -> !updatedShownPlayers.contains(data.profileId()));
-            break;
-          case REMOVE_PLAYER:
-            playerInfos.removeIf(data -> !updatedShownPlayers.remove(data.profileId()));
-            break;
-        }
-      }
-
-      if (playerInfos.isEmpty()) {
-        cancellable.setCancelled(true);
-        return;
-      }
-
-      Collections.shuffle(playerInfos);
-      if (reader.writePlayerInfoEntries(playerInfos)) {
-        shownPlayers.clear();
-        shownPlayers.addAll(updatedShownPlayers);
-      }
-    }
-  }
-
-  @PacketSubscription(
-//    engine = Engine.ASYNC_INTERNAL,
-    prioritySlot = PrioritySlot.EXTERNAL,
-    priority = ListenerPriority.MONITOR,
-    packetsOut = {
-      TAB_COMPLETE_OUT
-    }
-  )
-  public void receiveTabComplete(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
-    ProtocolMetadata protocol = user.meta().protocol();
-    Set<UUID> shownPlayers = protocol.shownPlayers;
-
-    PacketContainer packet = event.getPacket();
-    String[] stuff = packet.getStringArrays().readSafely(0);
-    if (stuff != null) {
-      List<String> playerNames = Bukkit.getOnlinePlayers().stream()
-        .map(Player::getName).collect(Collectors.toList());
-      List<String> hiddenPlayers = Lists.newArrayList();
+  @OnSend(cancellationPolicy = RECEIVE_CANCELLED)
+  public void filterPlayerInfo(User user, Cancellable cancellation, MutablePlayerInfoPacket packet) {
+    if (packet.actions().isEmpty()) return;
+    List<UUID> original = packet.playerIds();
+    List<UUID> visible = new ArrayList<>(original);
+    if (!packet.hasAction(ADD_PLAYER) && (packet.hasAction(UPDATE_GAME_MODE)
+        || packet.hasAction(UPDATE_LATENCY) || packet.hasAction(REMOVE_PLAYER))) {
+      ProtocolMetadata protocol = user.meta().protocol();
       synchronized (protocol) {
-        for (String name : playerNames) {
-          Player target = Bukkit.getPlayerExact(name);
-          if (target == null) {
-            continue;
-          }
-          if (!shownPlayers.contains(target.getUniqueId())) {
-            hiddenPlayers.add(name);
-          }
-        }
+        visible.retainAll(protocol.shownPlayers);
       }
-      List<String> newTabCompletions = Lists.newArrayList();
-      Arrays.stream(stuff).filter(string -> !hiddenPlayers.contains(string)).forEach(newTabCompletions::add);
-      if (newTabCompletions.size() != stuff.length) {
-        packet.getStringArrays().writeSafely(0, newTabCompletions.toArray(new String[0]));
-//        Synchronizer.synchronize(() -> {
-//          player.sendMessage("Removed " + (stuff.length - newTabCompletions.size()) + " hidden players from tab complete");
-//        });
-      }
-//      Synchronizer.synchronize(() -> {
-//        player.sendMessage("Tab: " + Arrays.toString(stuff) + " -> " + newTabCompletions);
-//      });
+    }
+    if (visible.isEmpty()) {
+      cancellation.setCancelled(true);
+      return;
+    }
+    Collections.shuffle(visible);
+    if (!original.equals(visible)) packet.setPlayerIds(visible);
+  }
+
+  @OnSend
+  public void trackPlayerInfo(User user, PlayerInfoPacket packet) {
+    ProtocolMetadata protocol = user.meta().protocol();
+    synchronized (protocol) {
+      if (packet.hasAction(ADD_PLAYER)) protocol.shownPlayers.addAll(packet.playerIds());
+      if (packet.hasAction(REMOVE_PLAYER)) protocol.shownPlayers.removeAll(packet.playerIds());
     }
   }
 
-//  @PacketSubscription(
-//    packetsOut = {
-//      SCOREBOARD_TEAM
-//    }
-//  )
-//  public void onTeam(PacketEvent event) {
-//    Player player = event.getPlayer();
-//    PacketContainer packet = event.getPacket();
-//    User user = UserRepository.userOf(player);
-//    ProtocolMetadata protocol = user.meta().protocol();
-//    Set<UUID> shownPlayers = protocol.shownPlayers;
-//    String teamName = packet.getStrings().readSafely(0);
-//    shownPlayers.removeIf(uuid -> teamName.contains(Bukkit.getPlayer(uuid).getName()));
-//  }
-
-  @PacketSubscription(
-    packetsOut = {
-      PLAYER_INFO_REMOVE
-    }
-  )
-  public void onRemoval(Player player, PlayerInfoRemoveReader reader) {
-    User user = UserRepository.userOf(player);
+  @OnSend(cancellationPolicy = RECEIVE_CANCELLED)
+  public void filterRemoval(User user, MutablePlayerInfoRemovePacket packet) {
     ProtocolMetadata protocol = user.meta().protocol();
-    Set<UUID> shownPlayers = protocol.shownPlayers;
-    List<UUID> uuids = reader.playersToRemove();
+    List<UUID> visible = new ArrayList<>(packet.playerIds());
     synchronized (protocol) {
-      uuids.removeIf(uuid -> !shownPlayers.contains(uuid));
+      if (visible.retainAll(protocol.shownPlayers)) packet.setPlayerIds(visible);
     }
+  }
+
+  @OnSend
+  public void trackRemoval(User user, PlayerInfoRemovePacket packet) {
+    ProtocolMetadata protocol = user.meta().protocol();
+    synchronized (protocol) {
+      protocol.shownPlayers.removeAll(packet.playerIds());
+    }
+  }
+
+  @OnSend(priority = LAST, cancellationPolicy = RECEIVE_CANCELLED)
+  public void sendCompletions(User user, MutableTabCompleteResponsePacket packet) {
+    ProtocolMetadata protocol = user.meta().protocol();
+    Set<String> hidden = new HashSet<>();
+    synchronized (protocol) {
+      for (Player player : Bukkit.getOnlinePlayers()) {
+        if (!protocol.shownPlayers.contains(player.getUniqueId())) hidden.add(player.getName());
+      }
+    }
+    packet.removeSuggestionsIf(hidden::contains);
   }
 
   @Override

@@ -17,25 +17,23 @@ import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.cleanup.GarbageCollector;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.BlockInteractionReader;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
-import org.bukkit.event.Cancellable;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_PLACE;
-import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ITEM;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 
 public final class BlockRotation extends PlayerCheckPart<PlacementAnalysis> {
 	private final List<Long> placementSpeedHistory = GarbageCollector.watch(new ArrayList<>());
@@ -46,24 +44,19 @@ public final class BlockRotation extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parentCheck);
 	}
 
-	@PacketSubscription(
-		priority = ListenerPriority.LOW,
-		packetsIn = {
-			BLOCK_PLACE, USE_ITEM
-		}
-	)
-	public void receivePlacementPacket(User user, Cancellable cancellable, BlockInteractionReader reader) {
+	@OnReceive(priority = EARLY)
+	public void receivePlacementPacket(User user, BlockInteractionPacket packet) {
 		MovementMetadata movement = user.meta().movement();
 		AbilityMetadata abilities = user.meta().abilities();
 
-		BlockPosition blockPosition = reader.nativeBlockPosition();
+		BlockPosition blockPosition = packet.blockPosition();
 
-		if (blockPosition == null || cancellable.isCancelled() || movement.isInVehicle()) {
+		if (blockPosition == null || movement.isInVehicle()) {
 			return;
 		}
 
-		int enumDirection = reader.enumDirection();
-		if (enumDirection == 255) {
+		Direction direction = packet.direction();
+		if (direction == null) {
 			return;
 		}
 
@@ -72,7 +65,7 @@ public final class BlockRotation extends PlayerCheckPart<PlacementAnalysis> {
 		Material heldItemType = user.meta().inventory().heldItemType();
 		boolean interactionIsPlacement = heldItemType != Material.AIR && heldItemType.isBlock() && !clickableInteraction && !abilities.inGameMode(GameMode.ADVENTURE);
 
-		if (!interactionIsPlacement || enumDirection < 2) {
+		if (!interactionIsPlacement || direction.axis().isVertical()) {
 			return;
 		}
 

@@ -12,6 +12,7 @@
 package de.jpx3.intave.packet.wire.block;
 
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.CarriedItem;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
 import de.jpx3.intave.share.PlayerHand;
 import org.junit.jupiter.api.Test;
@@ -36,9 +37,20 @@ final class BlockInteractionWirePacketCodecsTest {
 					}
 					out.writeByte(8).writeByte(4).writeByte(255);
 				});
+				CarriedItem carried = assertInstanceOf(CarriedItem.class, packet);
+				assertTrue(carried.hasCarriedItem());
+				if (empty) {
+					assertNull(carried.carriedItem());
+				} else {
+					var stack = carried.carriedItem();
+					assertEquals("diamond_sword", stack.type().path());
+					stack.setAmount(2);
+					assertEquals(1, carried.carriedItem().amount());
+				}
 				assertEquals(PlayerHand.MAIN_HAND, packet.hand());
 				assertEquals(face == 255, packet.isItemUseRequest());
 				assertEquals(face == 255, packet.isDirectItemUseRequest());
+				assertEquals(face, packet.directionId());
 				assertEquals(0.5, packet.hitPosition().x());
 				assertEquals(0.25, packet.hitPosition().y());
 				assertEquals(255.0 / 16, packet.hitPosition().z());

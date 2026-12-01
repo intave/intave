@@ -73,7 +73,6 @@ public class InteractEntityWirePacket extends AbstractMutable implements Mutable
 
 	@Override
 	public RawVector3d hitPosition() {
-		markMutated();
 		return this.hitPosition;
 	}
 

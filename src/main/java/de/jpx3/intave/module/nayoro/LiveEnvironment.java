@@ -1,39 +1,37 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.nayoro;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
 
 public final class LiveEnvironment implements Environment {
   private final User user;
   private final UserPlayerContainer player;
-  private final Map<String, Supplier<String>> propertySupplier = new HashMap<>();
 
   public LiveEnvironment(User user) {
     this.user = user;
     this.player = new UserPlayerContainer(user, this);
-    setupProperties();
   }
 
-  public void setupProperties() {
-    setupProperty("reducingDisabled", () -> Boolean.toString(AttackDispatcher.REDUCING_DISABLED));
-  }
-
-  private void setupProperty(String name, Supplier<String> supplier) {
-    propertySupplier.put(name, supplier);
-  }
-
+  @Override
   public Map<String, String> properties() {
-    Map<String, String> properties = new HashMap<>();
-    propertySupplier.forEach((name, supplier) -> properties.put(name, supplier.get()));
-    return properties;
+    return Collections.emptyMap();
   }
 
   @Override
@@ -70,7 +68,7 @@ public final class LiveEnvironment implements Environment {
 
   @Override
   public boolean property(String name) {
-    return Boolean.parseBoolean(propertySupplier.getOrDefault(name, () -> "false").get());
+    return false;
   }
 
   @Override

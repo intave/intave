@@ -17,6 +17,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.Motion;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufAllocator;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -61,6 +62,11 @@ public final class EntityVelocityWirePacket {
 		public Motion motion() {
 			markMutated();
 			return this.motion;
+		}
+
+		@Override
+		public Motion motionSnapshot() {
+			return motion.copy();
 		}
 
 		@Override
@@ -114,13 +120,18 @@ public final class EntityVelocityWirePacket {
 		public short velocityZ() {
 			return (short) quantize(motion.motionZ, rawZ);
 		}
+
+		@Override
+		public Motion motionSnapshot() {
+			return new Motion(velocityX() / 8000.0, velocityY() / 8000.0, velocityZ() / 8000.0);
+		}
 	}
 
 	static final class Protocol773 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol773> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol773::entityId,
-				Motion.LOW_PRECISION_STREAM_CODEC, Protocol773::motion,
+				Motion.LOW_PRECISION_STREAM_CODEC, packet -> packet.motion,
 				Protocol773::new
 			);
 
@@ -135,6 +146,19 @@ public final class EntityVelocityWirePacket {
 		@Override
 		public boolean appliesTo(int protocolVersion) {
 			return protocolVersion >= 773;
+		}
+
+		@Override
+		public Motion motionSnapshot() {
+			if (!couldHaveBeenMutated()) return super.motionSnapshot();
+			// All axes share a scale, so changing X or Z can also change the Y the client decodes.
+			ByteBuf encoded = ByteBufAllocator.DEFAULT.buffer(11);
+			try {
+				Motion.LOW_PRECISION_STREAM_CODEC.encode(encoded, motion);
+				return Motion.LOW_PRECISION_STREAM_CODEC.decode(encoded);
+			} finally {
+				encoded.release();
+			}
 		}
 	}
 }

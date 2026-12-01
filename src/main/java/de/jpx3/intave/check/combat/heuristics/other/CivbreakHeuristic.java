@@ -11,18 +11,18 @@
 
 package de.jpx3.intave.check.combat.heuristics.other;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.Heuristics;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.plib.reader.BlockDigReader;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_DIG;
+import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
 
 public final class CivbreakHeuristic extends MetaCheckPart<Heuristics, CivbreakHeuristic.CivbreakMeta> {
 
@@ -30,40 +30,20 @@ public final class CivbreakHeuristic extends MetaCheckPart<Heuristics, CivbreakH
     super(parentCheck, CivbreakMeta.class);
   }
 
-  /*
-  What is civbreak?
-  Civbreak abuses a server bug where you can instant break a block on a block position where you
-  already destroyed one block. So civbreak only sends multiple STOP_DESTROY_BLOCK packets after the
-  player destroyed the block once.
-   */
-  @PacketSubscription(
-    packetsIn = {
-      BLOCK_DIG
+  @OnReceive(priority = LATER, cancellationPolicy = RECEIVE_CANCELLED)
+  public void receiveDig(User user, BlockDigPacket packet, Cancellable cancellable) {
+    // Record an accepted start before InteractionRaytrace can hold it for replay.
+    if (packet.action() == PlayerDigAction.START_DESTROY_BLOCK && !cancellable.isCancelled()) {
+      metaOf(user).isMining = true;
+      return;
     }
-  )
-  public void receiveInteractionPacket(PacketEvent event, BlockDigReader reader) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+    if (packet.action() != PlayerDigAction.STOP_DESTROY_BLOCK) return;
     CivbreakMeta meta = metaOf(user);
-    PlayerDigAction playerDigType = reader.action();
-    if (playerDigType == null) return;
-    // Note: isMining should set to false on every action except START_DESTROY_BLOCK
-//    player.sendMessage("" + playerDigType);
-    if (playerDigType == PlayerDigAction.START_DESTROY_BLOCK) {
-      meta.isMining = true;
+    // Starting in 1.14 a client can legitimately stop again without sending another start.
+    if (!meta.isMining && user.protocolVersion() < ProtocolMetadata.VER_1_14) {
+      cancellable.setCancelled(true);
     }
-    if (playerDigType == PlayerDigAction.STOP_DESTROY_BLOCK) {
-      if (user.protocolVersion() < ProtocolMetadata.VER_1_14) {
-        if (!meta.isMining) {
-//          player.sendMessage("cancel");
-          event.setCancelled(true);
-        }
-      } else {
-        // TODO: fix civbreak on 1.14+
-        // players don't send a start break packet when destroying a block multiple times on 1.14+
-      }
-      meta.isMining = false;
-    }
+    meta.isMining = false;
   }
 
   public static final class CivbreakMeta extends CheckCustomMetadata {

@@ -18,16 +18,22 @@ import de.jpx3.intave.user.User;
 import org.bukkit.event.Cancellable;
 
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
-public abstract class PacketEvent implements AutoCloseable, Cancellable {
+public abstract class PacketEvent implements AutoCloseable {
 	private User user;
 	private PacketContract packet;
 	private boolean dirty;
 	private boolean cancelled;
 
 	public PacketEvent(User user, PacketContract packet) {
+		this(user, packet, false);
+	}
+
+	protected PacketEvent(User user, PacketContract packet, boolean cancelled) {
 		this.user = user;
 		this.packet = Objects.requireNonNull(packet, "packet cannot be null");
+		this.cancelled = cancelled;
 	}
 
 	public abstract PacketDirection direction();
@@ -49,19 +55,43 @@ public abstract class PacketEvent implements AutoCloseable, Cancellable {
 		return dirty || packet instanceof Mutable && ((Mutable) packet).couldHaveBeenMutated();
 	}
 
-	@Override
 	public boolean isCancelled() {
 		return cancelled;
 	}
 
-	@Override
-	public void setCancelled(boolean newCancelled) {
-		cancelled = newCancelled;
+	void setCancelled(boolean cancelled) {
+		this.cancelled = cancelled;
+	}
+
+	final void invokeWithCancellation(BiConsumer<PacketEvent, Cancellable> listener) {
+		Cancellation cancellation = new Cancellation();
+		try {
+			listener.accept(this, cancellation);
+		} finally {
+			cancellation.active = false;
+		}
 	}
 
 	@Override
 	public void close() throws Exception {
 		user = null;
 		packet = null;
+	}
+
+	private final class Cancellation implements Cancellable {
+		private boolean active = true;
+
+		@Override
+		public boolean isCancelled() {
+			return PacketEvent.this.isCancelled();
+		}
+
+		@Override
+		public void setCancelled(boolean value) {
+			if (!active) {
+				throw new IllegalStateException("The cancellation handle is outside its listener callback");
+			}
+			PacketEvent.this.setCancelled(value);
+		}
 	}
 }

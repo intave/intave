@@ -73,6 +73,13 @@ public final class MetadataBundle {
     return violation;
   }
 
+  public void completeClientTick() {
+    attack.tickComplete();
+    movement.completeClientTick();
+    ability.tickComplete();
+    inventory.tickComplete();
+  }
+
   public void setup() {
     movement.setup();
   }

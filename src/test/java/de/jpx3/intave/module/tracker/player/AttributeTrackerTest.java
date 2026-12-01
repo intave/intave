@@ -115,8 +115,7 @@ final class AttributeTrackerTest {
   }
 
   private static List<TypedPacketContract> dispatch(User user, MutableEntityAttributesPacket packet, boolean cancelled) {
-    PacketSendEvent event = new PacketSendEvent(user, UPDATE_ATTRIBUTES, packet);
-    event.setCancelled(cancelled);
+    PacketSendEvent event = new PacketSendEvent(user, UPDATE_ATTRIBUTES, packet, cancelled);
     return PacketEventBus.dispatch(event);
   }
 

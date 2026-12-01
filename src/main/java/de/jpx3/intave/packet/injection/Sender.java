@@ -14,7 +14,9 @@ package de.jpx3.intave.packet.injection;
 import de.jpx3.intave.packet.PacketDirection;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.*;
+import io.netty.util.ReferenceCountUtil;
 
+import java.nio.channels.ClosedChannelException;
 import java.util.List;
 
 @ChannelHandler.Sharable
@@ -58,6 +60,13 @@ final class Sender extends ChannelDuplexHandler {
 
 	@Override
 	public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
+		if (binding.isDisconnecting()) {
+			ReferenceCountUtil.release(message);
+			if (promise != context.voidPromise()) {
+				promise.tryFailure(new ClosedChannelException());
+			}
+			return;
+		}
 		if (!(message instanceof ByteBuf)) {
 			context.write(message, promise);
 			return;
@@ -162,11 +171,11 @@ final class Sender extends ChannelDuplexHandler {
 		final ByteBuf packet;
 		try {
 			packet = CompressionRescue.copyPacket(envelope);
-		} catch (RuntimeException failure) {
+		} catch (RuntimeException | Error failure) {
+			envelope.release();
+			this.binding.disconnectAfterDecodeFailure(PacketDirection.CLIENTBOUND, "Unreadable compression envelope");
 			this.binding.logPacketFailure(PacketDirection.CLIENTBOUND, "decoding compression envelope for", failure);
-			repairAfterCurrentMessage(context);
-			context.write(envelope, promise);
-			return;
+			throw failure;
 		}
 		envelope.release();
 		try {

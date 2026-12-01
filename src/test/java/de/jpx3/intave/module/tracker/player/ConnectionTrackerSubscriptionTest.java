@@ -16,6 +16,7 @@ import de.jpx3.intave.accessbackend.IntaveAccessService;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.packet.CancellationPolicy;
 import de.jpx3.intave.packet.ListenerPriority;
 import de.jpx3.intave.packet.ListenerStage;
 import de.jpx3.intave.packet.PacketDirection;
@@ -152,10 +153,12 @@ final class ConnectionTrackerSubscriptionTest {
   }
 
   @Test
-  void ignoresPacketsCancelledByLateObservers() {
+  void ignoresPacketsCancelledInTheMutableStage() {
     User user = client(777);
-    addObserver(CLIENTBOUND, ListenerStage.AFTER, ListenerPriority.LATER, event -> event.setCancelled(true));
-    addObserver(SERVERBOUND, ListenerStage.AFTER, ListenerPriority.LATER, event -> event.setCancelled(true));
+    PacketSubscription cancel = PacketSubscription.mutable((event, cancellation) -> cancellation.setCancelled(true));
+    PacketEventBus.addListener(cancel, KEEP_ALIVE_OUT);
+    PacketEventBus.addListener(cancel, KEEP_ALIVE_IN);
+    extraSubscriptions.add(cancel);
     send(user, 42, false);
     assertTrue(user.meta().connection().pendingKeepAliveIdentifiers().isEmpty());
     user.meta().connection().addPendingKeepAlive(42, System.currentTimeMillis());
@@ -225,34 +228,17 @@ final class ConnectionTrackerSubscriptionTest {
   }
 
   private static void send(User user, long id, boolean cancelled) {
-    PacketSendEvent event = new PacketSendEvent(user, KEEP_ALIVE_OUT, packet(CLIENTBOUND, user.protocolVersion(), id));
-    event.setCancelled(cancelled);
+    PacketSendEvent event = new PacketSendEvent(user, KEEP_ALIVE_OUT, packet(CLIENTBOUND, user.protocolVersion(), id), cancelled);
     PacketEventBus.dispatch(event);
   }
 
   private static void receive(User user, long id, boolean cancelled) {
-    PacketReceiveEvent event = new PacketReceiveEvent(user, KEEP_ALIVE_IN, packet(SERVERBOUND, user.protocolVersion(), id));
-    event.setCancelled(cancelled);
+    PacketReceiveEvent event = new PacketReceiveEvent(user, KEEP_ALIVE_IN, packet(SERVERBOUND, user.protocolVersion(), id), cancelled);
     PacketEventBus.dispatch(event);
   }
 
   private void addObserver(PacketDirection direction, ListenerStage stage, ListenerPriority priority, Consumer<PacketEvent> observer) {
-    PacketSubscription subscription = new PacketSubscription() {
-      @Override
-      public void onPacket(PacketEvent event) {
-        observer.accept(event);
-      }
-
-      @Override
-      public ListenerStage stage() {
-        return stage;
-      }
-
-      @Override
-      public ListenerPriority priority() {
-        return priority;
-      }
-    };
+    PacketSubscription subscription = PacketSubscription.of(stage, priority, CancellationPolicy.AUTOMATIC, observer);
     if (direction == CLIENTBOUND) PacketEventBus.addListener(subscription, KEEP_ALIVE_OUT);
     else PacketEventBus.addListener(subscription, KEEP_ALIVE_IN);
     extraSubscriptions.add(subscription);

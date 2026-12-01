@@ -11,48 +11,39 @@
 
 package de.jpx3.intave.check.other.protocolscanner;
 
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
-import com.comphenix.protocol.wrappers.EnumWrappers;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.other.ProtocolScanner;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.BlockDigReader;
+import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import org.bukkit.ChatColor;
-import org.bukkit.entity.Player;
 
-import java.util.Locale;
-
-import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_DIG;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class InvalidRelease extends CheckPart<ProtocolScanner> {
 	public InvalidRelease(ProtocolScanner parentCheck) {
 		super(parentCheck);
 	}
 
-	@PacketSubscription(packetsIn = BLOCK_DIG)
-	public void checkValidateRelease(PacketEvent event, BlockDigReader reader) {
-		PacketContainer packet = event.getPacket();
-		Player player = event.getPlayer();
-		User user = userOf(player);
-		PlayerDigAction digType = reader.action();
-		if (digType == null || user.protocolVersion() < 47) {
+	@OnReceive(stage = BEFORE)
+	public void checkValidateRelease(User user, BlockDigPacket packet) {
+		if (user.protocolVersion() < 47) {
 			return;
 		}
-		if (digType == PlayerDigAction.RELEASE_USE_ITEM) {
-			EnumWrappers.Direction face = packet.getDirections().readSafely(0);
+		if (packet.action() == PlayerDigAction.RELEASE_USE_ITEM) {
+			Direction face = packet.direction();
 			// Vanilla always sends DOWN
 			// Fix https://github.com/Raven-APlus/RavenAPlus/blob/master/src/main/java/keystrokesmod/module/impl/movement/noslow/IntaveNoSlow.java
-			if (face != EnumWrappers.Direction.DOWN) {
+			if (face != Direction.DOWN) {
 				Violation violation = Violation.builderFor(ProtocolScanner.class)
-					.forPlayer(player).withMessage("sent invalid release").withDetails("face " + face.name().toLowerCase(Locale.ROOT))
+					.forUser(user).withMessage("sent invalid release").withDetails("face " + (face == null ? "unknown" : face.getName()))
 					.withVL(3)
 					.build();
 				Modules.violationProcessor().processViolation(violation);

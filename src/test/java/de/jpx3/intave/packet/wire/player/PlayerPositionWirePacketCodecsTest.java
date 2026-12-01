@@ -12,18 +12,70 @@
 package de.jpx3.intave.packet.wire.player;
 
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerRotation;
 import de.jpx3.intave.packet.event.PacketEvent;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
-import static de.jpx3.intave.packet.wire.WirePacketTestSupport.decodePayload;
-import static de.jpx3.intave.packet.wire.WirePacketTestSupport.encodePayload;
+import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerPositionWirePacketCodecsTest {
+	@Test
+	void playerLookAccessorsStayCleanUntilTheRotationIsReplaced() {
+		for (int protocol : new int[]{47, 768}) {
+			for (PacketType.Client type : new PacketType.Client[]{PacketType.Client.LOOK, PacketType.Client.POSITION_LOOK}) {
+				MutablePlayerLookPacket packet = roundTrip(SERVERBOUND, type, protocol, buf -> {
+					if (type == PacketType.Client.POSITION_LOOK) buf.writeDouble(1).writeDouble(2).writeDouble(3);
+					buf.writeFloat(35).writeFloat(-12).writeByte(1);
+				});
+				Rotation rotation = packet.rotation();
+				assertEquals(new Rotation(35, -12), rotation);
+				rotation.setPitch(8);
+				assertEquals(35f, packet.yaw());
+				assertEquals(-12f, packet.pitch());
+				assertFalse(packet.couldHaveBeenMutated());
+
+				packet.setRotation(rotation);
+				assertEquals(8f, packet.pitch());
+				assertTrue(packet.couldHaveBeenMutated());
+			}
+		}
+	}
+
+	@Test
+	void mutablePlayerRotationEditsReachTheWire() {
+		for (int protocol : new int[]{47, 768}) {
+			for (PacketType.Client type : new PacketType.Client[]{PacketType.Client.LOOK, PacketType.Client.POSITION_LOOK}) {
+				MutablePlayerRotation packet = WirePackets.createPlayPacket(type, protocol);
+				assertFalse(packet.couldHaveBeenMutated());
+				Rotation live = packet.mutableRotation();
+				assertTrue(packet.couldHaveBeenMutated());
+				live.setPitch(-12);
+				packet.setYaw(35);
+				assertEquals(new Rotation(35, -12), live);
+				packet.setPitch(8);
+				assertEquals(new Rotation(35, 8), live);
+
+				ByteBuf output = Unpooled.buffer();
+				try {
+					encodePayload(packet, output);
+					MutablePlayerRotation decoded = decodePayload(packet.getClass(), output);
+					assertEquals(new Rotation(35, 8), decoded.rotation());
+				} finally {
+					output.release();
+				}
+			}
+		}
+	}
+
 	@Test
 	void unsupportedFieldsCannotBeAddedToPacketsThatDoNotCarryThem() {
 		assertNull(new PlayerPositionWirePacket.Protocol768().rotation());

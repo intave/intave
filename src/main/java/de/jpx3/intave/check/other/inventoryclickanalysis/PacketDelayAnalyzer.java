@@ -11,29 +11,28 @@
 
 package de.jpx3.intave.check.other.inventoryclickanalysis;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.other.InventoryClickAnalysis;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class PacketDelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, PacketDelayAnalyzer.TimingData> {
   public PacketDelayAnalyzer(InventoryClickAnalysis parentCheck) {
     super(parentCheck, TimingData.class);
   }
 
-  @PacketSubscription(
-    packetsIn = {WINDOW_CLICK}
-  )
-  public void receiveInventoryClick(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
-    TimingData meta = metaOf(player);
+  @OnReceive
+  public void receiveInventoryClick(User user, WindowClickHeaderPacket packet) {
+    Player player = user.player();
+    TimingData meta = metaOf(user);
     long difference = System.currentTimeMillis() - meta.lastMovementTimestamps;
     double averageMovementPacketTimestamp = user.meta().connection().averageMovementPacketTimestamp();
 
@@ -54,12 +53,11 @@ public final class PacketDelayAnalyzer extends MetaCheckPart<InventoryClickAnaly
 //    }
 //  }
 
-  @PacketSubscription(
-    packetsIn = {FLYING, POSITION, LOOK, POSITION_LOOK}
-  )
-  public void receiveMovement(PacketEvent event) {
-    Player player = event.getPlayer();
-    metaOf(player).lastMovementTimestamps = System.currentTimeMillis();
+  @OnReceive(stage = AFTER, priority = EARLY)
+  public void receiveMovement(User user, PlayerMovePacket packet) {
+    if (!user.meta().movement().ignoresMovement(packet) && !packet.isVehicleMove()) {
+      metaOf(user).lastMovementTimestamps = user.meta().movement().movementReceivedAt();
+    }
   }
 
   public static final class TimingData extends CheckCustomMetadata {

@@ -18,50 +18,101 @@ import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.EntityAnimation;
 import io.netty.buffer.ByteBuf;
 
-public class EntityAnimationWirePacket extends AbstractMutable implements MutableEntityAnimationPacket {
-	public static final StreamCodec<ByteBuf, ByteBuf, EntityAnimationWirePacket> STREAM_CODEC =
-		StreamCodec.compound(
-			ByteBufStreamCodecs.VARINT, EntityAnimationWirePacket::entityId,
-			ByteBufStreamCodecs.enumCodec(EntityAnimation.values(), ByteBufStreamCodecs.UNSIGNED_BYTE), EntityAnimationWirePacket::animation,
-			EntityAnimationWirePacket::new
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+public final class EntityAnimationWirePacket {
+	private EntityAnimationWirePacket() {
+	}
+
+	public static List<Class<?>> registeredClasses() {
+		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol47.class, Protocol777.class));
+	}
+
+	abstract static class Base extends AbstractMutable implements MutableEntityAnimationPacket {
+		private final List<EntityAnimation> animations;
+		private int entityId;
+		private int actionId;
+
+		Base(List<EntityAnimation> animations, int entityId, int actionId) {
+			this.animations = animations;
+			this.entityId = entityId;
+			this.actionId = actionId;
+		}
+
+		@Override
+		public int entityId() {
+			return entityId;
+		}
+
+		@Override
+		public void setEntityId(int value) {
+			markMutated();
+			entityId = value;
+		}
+
+		int actionId() {
+			return actionId;
+		}
+
+		@Override
+		public EntityAnimation animation() {
+			return actionId < animations.size() ? animations.get(actionId) : null;
+		}
+
+		@Override
+		public void setAnimation(EntityAnimation value) {
+			int id = animations.indexOf(value);
+			if (id < 0) throw new IllegalArgumentException("Unsupported entity animation: " + value);
+			markMutated();
+			actionId = id;
+		}
+	}
+
+	static final class Protocol47 extends Base {
+		private static final List<EntityAnimation> ANIMATIONS = Arrays.asList(EntityAnimation.values());
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.VARINT, Protocol47::entityId,
+			ByteBufStreamCodecs.UNSIGNED_BYTE, Protocol47::actionId,
+			Protocol47::new
 		);
 
-	protected int entityId;
-	protected EntityAnimation animation;
+		Protocol47() {
+			this(0, 0);
+		}
 
-	public EntityAnimationWirePacket() {
-		this(0, EntityAnimation.SWING);
+		Protocol47(int entityId, int actionId) {
+			super(ANIMATIONS, entityId, actionId);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 47 && protocolVersion < 777;
+		}
 	}
 
-	public EntityAnimationWirePacket(int entityId, EntityAnimation animation) {
-		this.entityId = entityId;
-		this.animation = animation;
-	}
+	static final class Protocol777 extends Base {
+		private static final List<EntityAnimation> ANIMATIONS = Arrays.asList(
+			EntityAnimation.WAKEUP, EntityAnimation.CRIT, EntityAnimation.CRIT_MAGIC
+		);
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.VARINT, Protocol777::entityId,
+			ByteBufStreamCodecs.UNSIGNED_BYTE, Protocol777::actionId,
+			Protocol777::new
+		);
 
-	@Override
-	public int entityId() {
-		return this.entityId;
-	}
+		Protocol777() {
+			this(0, 0);
+		}
 
-	@Override
-	public void setEntityId(int value) {
-		markMutated();
-		this.entityId = value;
-	}
+		Protocol777(int entityId, int actionId) {
+			super(ANIMATIONS, entityId, actionId);
+		}
 
-	@Override
-	public EntityAnimation animation() {
-		return this.animation;
-	}
-
-	@Override
-	public void setAnimation(EntityAnimation value) {
-		markMutated();
-		this.animation = value;
-	}
-
-	@Override
-	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 47;
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 777;
+		}
 	}
 }

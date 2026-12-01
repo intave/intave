@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.tracker.player;
 
+import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.check.movement.physics.environment.Pose;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -58,6 +59,57 @@ final class MetadataTrackerTest {
 	void unlinkTracker() throws Exception {
 		players.forEach(UserRepository::unregisterUser);
 		feedback.close();
+	}
+
+	@Test
+	void confirmsEachSentHealthValueOnlyOnItsOwnAcknowledgement() {
+		MinecraftVersion.setCurrent(new MinecraftVersion(1, 8, 8));
+		for (int protocol : new int[]{47, 776}) {
+			User user = client(protocol, Material.RED_BED);
+			var abilities = user.meta().abilities();
+			abilities.health = abilities.unsynchronizedHealth = 20F;
+			abilities.ticksToLastHealthUpdate = 7;
+			var packet = packet(user);
+			packet.setHealth(12.5F);
+			var first = send(user, packet, false);
+			assertEquals(2, first.size(), "Self health shares the metadata feedback request");
+			assertEquals(12.5F, abilities.unsynchronizedHealth);
+			packet.setHealth(0F);
+			var second = send(user, packet, false);
+			assertEquals(0F, abilities.unsynchronizedHealth);
+			assertEquals(20F, abilities.health);
+			assertEquals(7, abilities.ticksToLastHealthUpdate);
+
+			acknowledge(user, first.get(1));
+			assertEquals(12.5F, abilities.health);
+			assertEquals(0F, abilities.unsynchronizedHealth);
+			assertEquals(0, abilities.ticksToLastHealthUpdate);
+			abilities.ticksToLastHealthUpdate = 3;
+			acknowledge(user, second.get(1));
+			assertEquals(0F, abilities.health);
+			assertEquals(0, abilities.ticksToLastHealthUpdate);
+		}
+	}
+
+	@Test
+	void ignoresHealthOnCancelledOrOtherEntityPacketsAndAbsentHealthOnSelf() {
+		User user = client(776, Material.RED_BED);
+		var abilities = user.meta().abilities();
+		abilities.health = 18F;
+		abilities.unsynchronizedHealth = 15F;
+		abilities.ticksToLastHealthUpdate = 5;
+		var packet = packet(user);
+		packet.setHealth(1F);
+		assertTrue(send(user, packet, true).isEmpty());
+		packet.setEntityId(42);
+		assertEquals(1, send(user, packet, false).size());
+
+		var flagsOnly = packet(user);
+		flagsOnly.setEntityFlags((byte) 0);
+		acknowledge(user, send(user, flagsOnly, false).get(1));
+		assertEquals(18F, abilities.health);
+		assertEquals(15F, abilities.unsynchronizedHealth);
+		assertEquals(5, abilities.ticksToLastHealthUpdate);
 	}
 
 	@Test
@@ -225,8 +277,7 @@ final class MetadataTrackerTest {
 	}
 
 	private List<TypedPacketContract> send(User user, MutableEntityMetadataPacket packet, boolean cancelled) {
-		var event = new PacketSendEvent(user, ENTITY_METADATA, packet);
-		event.setCancelled(cancelled);
+		var event = new PacketSendEvent(user, ENTITY_METADATA, packet, cancelled);
 		return PacketEventBus.dispatch(event);
 	}
 

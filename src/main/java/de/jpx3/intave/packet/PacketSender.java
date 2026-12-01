@@ -17,8 +17,16 @@ import de.jpx3.intave.user.User;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
 
+import java.util.function.Supplier;
+
 @SuppressWarnings("resource")
 public final class PacketSender {
+	private static final ChannelFutureListener REPORT_SEND_FAILURE = future -> {
+		if (!future.isSuccess() && !future.isCancelled()) {
+			future.channel().pipeline().fireExceptionCaught(future.cause());
+		}
+	};
+
 	private PacketSender() {
 	}
 
@@ -27,10 +35,18 @@ public final class PacketSender {
 	}
 
 	public static ChannelFuture send(User user, TypedPacketContract packet) {
-		return bindingOf(user).send(packet).addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
+		return reportFailure(bindingOf(user).send(packet));
 	}
 
 	public static ChannelFuture sendSilently(User user, TypedPacketContract packet) {
-		return bindingOf(user).sendSilently(packet).addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
+		return reportFailure(bindingOf(user).sendSilently(packet));
+	}
+
+	public static ChannelFuture sendSilently(User user, Supplier<TypedPacketContract> packetFactory) {
+		return reportFailure(bindingOf(user).sendSilently(packetFactory));
+	}
+
+	private static ChannelFuture reportFailure(ChannelFuture future) {
+		return future.isCancelled() ? future : future.addListener(REPORT_SEND_FAILURE);
 	}
 }

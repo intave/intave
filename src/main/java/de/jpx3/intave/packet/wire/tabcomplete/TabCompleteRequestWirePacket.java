@@ -119,6 +119,7 @@ public final class TabCompleteRequestWirePacket {
 			return protocolVersion >= 107 && protocolVersion < 393;
 		}
 
+		@Override
 		public boolean assumeCommand() {
 			return assumeCommand;
 		}
@@ -138,6 +139,11 @@ public final class TabCompleteRequestWirePacket {
 
 		public Protocol393(int transactionId, String text) {
 			super(transactionId, text);
+		}
+
+		@Override
+		public boolean assumeCommand() {
+			return true;
 		}
 
 		@Override

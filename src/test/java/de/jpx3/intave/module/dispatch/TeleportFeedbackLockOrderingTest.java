@@ -1,23 +1,26 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.share.Motion;
-import de.jpx3.intave.share.Position;
-import de.jpx3.intave.share.PositionMoveRotation;
-import de.jpx3.intave.share.Relative;
-import de.jpx3.intave.share.Teleport;
+import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.List;
-import java.util.Queue;
+import java.util.*;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
@@ -41,8 +44,8 @@ class TeleportFeedbackLockOrderingTest {
     movement.setVerifiedLastPosition(new Position(0, 64, 0), "lock ordering baseline");
     movement.setBaseMotion(Motion.newEmpty());
     feedbackAndTeleportLock = user.meta().connection().feedbackAndTeleportLock;
-    controller = new TeleportController((u, task) -> scheduled.add(task), (u, teleport) -> {
-      // Model transmitTeleport's first tickFeedback call without a live server.
+    controller = new TestTeleportController(scheduled::add, teleport -> {
+      // Sending the first feedback request reacquires the teleport lock.
       feedbackAndTeleportLock.lock();
       try {
         sent.add(teleport);
@@ -123,7 +126,7 @@ class TeleportFeedbackLockOrderingTest {
 
   @Test
   void immediateCorrectionSchedulerReentersTheSharedLock() throws Exception {
-    TeleportController immediate = new TeleportController((u, task) -> task.run(), (u, teleport) -> {
+    TeleportController immediate = new TestTeleportController(Runnable::run, teleport -> {
       feedbackAndTeleportLock.lock();
       try {
         sent.add(teleport);
@@ -213,7 +216,7 @@ class TeleportFeedbackLockOrderingTest {
   @Test
   void failedNestedTransmissionReleasesTheSharedLock() {
     IllegalStateException failure = new IllegalStateException("transport failed");
-    TeleportController failing = new TeleportController((u, task) -> task.run(), (u, teleport) -> {
+    TeleportController failing = new TestTeleportController(Runnable::run, teleport -> {
       feedbackAndTeleportLock.lock();
       try {
         throw failure;

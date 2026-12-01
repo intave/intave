@@ -11,10 +11,6 @@
 
 package de.jpx3.intave.check.movement;
 
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.ProtocolLibrary;
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.wrappers.WrappedBlockData;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.check.MitigationStrategy;
@@ -29,7 +25,6 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.type.BlockTypeAccess;
-import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckConfiguration.CheckSettings;
 import de.jpx3.intave.check.CheckStatistics;
@@ -53,7 +48,6 @@ import de.jpx3.intave.diagnostic.KeyPressStudy;
 import de.jpx3.intave.diagnostic.message.DebugBroadcast;
 import de.jpx3.intave.diagnostic.message.MessageSeverity;
 import de.jpx3.intave.diagnostic.timings.Timings;
-import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.math.MathHelper;
@@ -62,7 +56,6 @@ import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.plib.PacketSender;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.player.ItemProperties;
@@ -73,12 +66,10 @@ import de.jpx3.intave.report.PhysicsReport;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.user.storage.ViolationBufferStorage;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
@@ -1036,7 +1027,7 @@ public final class Physics extends Check {
         debug += " nwbf";
       }
 
-      sendPacketWithExperience(player, movementData.simulationRateLimiter.counter());
+      user.sendExperienceLevel(movementData.simulationRateLimiter.counter());
 
       if (movementData.ticksPast(FIREWORK_ROCKETS) < 100) {
         debug += ChatColor.ITALIC + " frt:" + movementData.ticksPast(FIREWORK_ROCKETS) + " frp: " + movementData.fireworkRocketsPower + chatColor;
@@ -1240,18 +1231,6 @@ public final class Physics extends Check {
     return result.toString();
   }
 
-  private void sendPacketWithExperience(Player player, int level) {
-    User user = UserRepository.userOf(player);
-    BackgroundExecutors.execute(() -> {
-      PacketContainer packet = ProtocolLibrary.getProtocolManager().createPacket(PacketType.Play.Server.EXPERIENCE);
-      packet.getFloat().write(0, 0f);
-      packet.getIntegers().write(0, 0);
-      packet.getIntegers().write(1, level);
-      Synchronizer.synchronize(user, () ->
-        PacketSender.sendServerPacket(player, packet));
-    });
-  }
-
   private void refreshNearbyBlocks(User user, double x, double y, double z) {
     if (!refreshNearbyBlocksOnDetection()) {
       return;
@@ -1261,7 +1240,7 @@ public final class Physics extends Check {
     List<Position> positions = Collision.collectCollidingPositions(user, box, 16, Collectors.toList());
     Synchronizer.synchronize(user, () -> {
       for (Position position : positions) {
-        refreshBlock(player, position.toLocation(player.getWorld()));
+        user.sendBlockUpdate(position.toLocation(player.getWorld()));
       }
     });
   }
@@ -1382,20 +1361,6 @@ public final class Physics extends Check {
         break;
     }
     return color + permission + ChatColor.GRAY;
-  }
-
-  private void refreshBlock(Player player, Location location) {
-    PacketContainer packet = ProtocolLibrary.getProtocolManager().createPacket(PacketType.Play.Server.BLOCK_CHANGE);
-    if (!VolatileBlockAccess.isInLoadedChunk(location.getWorld(), location.getBlockX(), location.getBlockZ())) {
-      return;
-    }
-    Block block = VolatileBlockAccess.blockAccess(location);
-    Object handle = BlockVariantNativeAccess.nativeVariantAccess(block);
-    WrappedBlockData blockData = WrappedBlockData.fromHandle(handle);
-    com.comphenix.protocol.wrappers.BlockPosition position = new com.comphenix.protocol.wrappers.BlockPosition(location.getBlockX(), location.getBlockY(), location.getBlockZ());
-    packet.getBlockData().write(0, blockData);
-    packet.getBlockPositionModifier().write(0, position);
-    PacketSender.sendServerPacket(player, packet);
   }
 
   private static String resolveKeysFromInput(int forward, int strafe) {

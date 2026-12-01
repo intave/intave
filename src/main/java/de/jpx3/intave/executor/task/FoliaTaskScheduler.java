@@ -1,13 +1,20 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.executor.task;
 
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.user.User;
-import io.papermc.paper.threadedregions.scheduler.AsyncScheduler;
-import io.papermc.paper.threadedregions.scheduler.EntityScheduler;
-import io.papermc.paper.threadedregions.scheduler.GlobalRegionScheduler;
-import io.papermc.paper.threadedregions.scheduler.RegionScheduler;
-import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import io.papermc.paper.threadedregions.scheduler.*;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
@@ -15,10 +22,12 @@ import org.bukkit.entity.Entity;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 final class FoliaTaskScheduler implements TaskScheduler {
   private static final AsyncScheduler ASYNC_SCHEDULER;
@@ -54,6 +63,16 @@ final class FoliaTaskScheduler implements TaskScheduler {
   }
 
   private final Map<Task, ScheduledTask> scheduledTasks = new ConcurrentHashMap<>();
+
+  static <T> CompletableFuture<T> readOnEntityRegion(Entity entity, Supplier<T> read) {
+    EntityScheduler scheduler = ENTITY_SCHEDULER.apply(entity);
+    if (scheduler == null) return CompletableFuture.completedFuture(null);
+    CompletableFuture<Boolean> available = new CompletableFuture<>();
+    CompletableFuture<T> result = available.thenApply(present -> present ? read.get() : null);
+    if (scheduler.run(IntavePlugin.singletonInstance(), task -> available.complete(true),
+      () -> available.complete(false)) == null) available.complete(false);
+    return result;
+  }
 
   @Override
   public void startSync(Task task) {

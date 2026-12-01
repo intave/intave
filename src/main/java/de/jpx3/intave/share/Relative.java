@@ -11,13 +11,9 @@
 
 package de.jpx3.intave.share;
 
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.reflect.EquivalentConverter;
-import com.comphenix.protocol.wrappers.EnumWrappers;
 import com.google.common.collect.Maps;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.klass.locate.Locate;
 import io.netty.buffer.ByteBuf;
 
@@ -103,29 +99,6 @@ public enum Relative {
 
   public static Set<?> fromSet(Set<Relative> flags) {
     return nativeFromIndex(indexOf(flags));
-  }
-
-  private static Class<?> nativeClass = null;
-  private static EquivalentConverter<Relative> genericConverter;
-
-  public static Set<Relative> flagsFrom(PacketContainer packet) {
-    if (nativeClass == null) {
-      nativeClass = Lookup.serverClass("PacketPlayOutPosition$EnumPlayerTeleportFlags");
-    }
-    if (genericConverter == null) {
-      genericConverter = EnumWrappers.getGenericConverter(nativeClass, Relative.class);
-    }
-    return packet.getSets(genericConverter).read(0);
-  }
-
-  public static void writeFlags(PacketContainer packet, Set<Relative> flags) {
-    if (nativeClass == null) {
-      nativeClass = Lookup.serverClass("PacketPlayOutPosition$EnumPlayerTeleportFlags");
-    }
-    if (genericConverter == null) {
-      genericConverter = EnumWrappers.getGenericConverter(nativeClass, Relative.class);
-    }
-    packet.getSets(genericConverter).write(0, flags);
   }
 
   private static final Map<Integer, Set<?>> flagCache = Maps.newConcurrentMap();

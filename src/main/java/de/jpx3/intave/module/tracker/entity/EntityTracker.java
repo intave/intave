@@ -14,70 +14,62 @@ package de.jpx3.intave.module.tracker.entity;
 import ac.intave.samples.event.EntityMoveEvent;
 import ac.intave.samples.event.EntityRemoveEvent;
 import ac.intave.samples.event.EntitySpawnEvent;
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
-import com.comphenix.protocol.reflect.StructureModifier;
-import com.comphenix.protocol.wrappers.WrappedWatchableObject;
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.collision.entity.StaticEntityCollisions;
 import de.jpx3.intave.check.movement.physics.environment.Pose;
-import de.jpx3.intave.entity.EntityLookup;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
-import de.jpx3.intave.module.feedback.FeedbackObserver;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.module.nayoro.SampleTypes;
-import de.jpx3.intave.packet.plib.PacketSender;
-import de.jpx3.intave.packet.plib.PacketTypes;
-import de.jpx3.intave.packet.plib.reader.*;
-import de.jpx3.intave.player.fake.FakePlayer;
-import de.jpx3.intave.player.fake.IdentifierReserve;
-import de.jpx3.intave.share.ClientMath;
+import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.user.meta.*;
-import de.jpx3.intave.version.ServerProtocolVersion;
+import de.jpx3.intave.user.meta.AttackMetadata;
+import de.jpx3.intave.user.meta.ConnectionMetadata;
+import de.jpx3.intave.user.meta.InventoryMetadata;
+import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.world.Particles;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import org.bukkit.ChatColor;
-import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.FireworkMeta;
-import org.bukkit.inventory.meta.ItemMeta;
 
 import javax.annotation.Nullable;
-import java.util.*;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.OptionalInt;
+import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.module.feedback.FeedbackOptions.*;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
-import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
-import static de.jpx3.intave.user.meta.ConnectionMetadata.DecoySide.FIRST_IS_DECOY;
-import static de.jpx3.intave.user.meta.ConnectionMetadata.DecoySide.SECOND_IS_DECOY;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
 
 public final class EntityTracker extends Module {
   /*
-  TODO: when a entity gets spawned and the spawn packet gets send to the client and the entity gets teleported right after,
-   the check will try to create the entity by the teleport packet bevor the entity spawn packet can be executed
    TODO: maybe remove entities when their live gets below 0 for 20 ticks. Or debug if entities gets really removed in some kind of root command
    */
   private final EntityTypeResolver entityTypeResolver;
@@ -87,9 +79,12 @@ public final class EntityTracker extends Module {
 
   private final boolean NEW_POSITION_PROCESSING_1_9 = MinecraftVersions.VER1_9_0.atOrAbove();
 
-  public EntityTracker(IntavePlugin plugin) {
-    this.plugin = plugin;
-    this.entityTypeResolver = new EntityTypeResolver(plugin);
+  public EntityTracker() {
+    this(new EntityTypeResolver());
+  }
+
+  EntityTracker(EntityTypeResolver entityTypeResolver) {
+    this.entityTypeResolver = entityTypeResolver;
     this.coverageSelector = PeriodicEntityCoverageSelector.builder()
       .withRefreshIntervalInSeconds(1)
       .withDistanceRequirement(16)
@@ -110,258 +105,85 @@ public final class EntityTracker extends Module {
     coverageSelector.disableTask();
   }
 
-  @PacketSubscription(packetsOut = MOUNT, ignoreCancelled = false)
-  public void sendMountEntityPacket(User user, MountEntityReader reader) {
-    mountTracker.passengers(user, reader.entityId(), reader.mounts());
+  @OnSend(priority = LATER)
+  public void sendMountEntityPacket(User user, MountEntityPacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) {
+	    return;
+    }
+    int vehicleId = packet.entityId();
+    int[] passengers = packet.copyPassengerIds();
+    Modules.feedback().synchronize(user, event, () -> mountTracker.applyPassengers(user, vehicleId, passengers));
   }
 
-  @PacketSubscription(packetsOut = ATTACH_ENTITY, ignoreCancelled = false)
-  public void sendAttachEntityPacket(User user, AttachEntityReader reader) {
-    if (reader.isMount()) {
-      mountTracker.attachment(user, reader.entityId(), reader.vehicleId());
+  @OnSend(priority = LATER)
+  public void sendAttachEntityPacket(User user, AttachEntityPacket packet, PacketSendEvent event) {
+    if (event.isCancelled() || !packet.isMount()) {
+	    return;
+    }
+    int passengerId = packet.entityId();
+    int vehicleId = packet.vehicleId();
+    Modules.feedback().synchronize(user, event, () -> mountTracker.applyAttachment(user, passengerId, vehicleId));
+  }
+
+  @OnSend(priority = LATER)
+  public void sendEntitySpawn(User user, EntitySpawnPacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) {
+	    return;
+    }
+    EntityTypeData type = packet.typeData();
+    if (type == null) {
+      user.meta().connection().pendingEntityMoves().remove(packet.entityId());
+      return;
+    }
+    boolean player = "Player".equals(type.name());
+    boolean small = packet.initiallySmall(user.protocolVersion());
+    Entity entity = processEntitySpawn(user, packet.entityId(), type, packet.position(), player);
+    if (small) {
+	    entity.setTypeData(type.scaled(0.5));
     }
   }
 
-  @PacketSubscription(
-    packetsOut = {
-      SPAWN_ENTITY_LIVING, SPAWN_ENTITY, NAMED_ENTITY_SPAWN
-    },
-    ignoreCancelled = false
-  )
-  public void sendEntitySpawn(PacketEvent event) {
-    /* IMPORTANT: If the entity spawn packet gets synchronized the player could be spammed with transaction packets
-     *   which could cause a too many packets kick
-     *
-     * Also: When this packet gets synchronized (via appending the event on the next transaction packet) the entity_teleport and other entity move packets needs
-     *  to be verified too because these packets could come in the wrong order.
-     */
-//    plugin.eventService().transactionFeedbackService().requestPong(event.getPlayer(), event, this::processEntitySpawn);
-//    Thread.dumpStack();
-
-
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
+  @OnSend(priority = LATER)
+  public void receiveEntityDestroy(User user, EntityDestroyPacket packet, PacketSendEvent event) {
+    if (event.isCancelled() || packet.entityCount() == 0) {
+	    return;
+    }
+    Entity.Destroyed marker = new Entity.Destroyed();
+    int[] markedIds = new int[packet.entityCount()];
+    IntList detachedRockets = new IntArrayList();
     ConnectionMetadata connection = user.meta().connection();
-    Set<Integer> duplicatedEntityIds = connection.duplicatedEntityIds;
-    Map<Integer, Integer> duplicationOwners = connection.duplicationOwners;
-
-    Integer entityIdBoxed = event.getPacket().getIntegers().readSafely(0);
-    if (entityIdBoxed == null) {
-      return;
+    for (int i = 0; i < markedIds.length; i++) {
+      int id = packet.entityId(i);
+      Entity removed = connection.markForDeletion(id, marker);
+      markedIds[i] = id;
+      processEntityDestroy(user, id, removed, detachedRockets);
     }
-    int entityId = entityIdBoxed;
-    if (duplicatedEntityIds.contains(entityId)) {
-      return;
-    }
-    Entity entity = processEntitySpawn(player, event);
-    if (entity == null) {
-      return;
-    }
-    boolean isLivingEntity = (event.getPacketType() == PacketType.Play.Server.SPAWN_ENTITY_LIVING ||
-      event.getPacketType() == PacketType.Play.Server.NAMED_ENTITY_SPAWN) && entity.typeData().isLivingEntity();
-    boolean isPlayer = event.getPacketType() == PacketType.Play.Server.NAMED_ENTITY_SPAWN;
-    boolean hasRedTrustfactor = !user.trustFactor().atLeast(TrustFactor.ORANGE);
-    boolean oneInFourChance = ThreadLocalRandom.current().nextInt(4) == 0;
-
-    if (/*isLivingEntity && isPlayer *//*&& hasRedTrustfactor*//* && oneInFourChance*/ false) {
-      int newId = IdentifierReserve.acquireNew();
-      duplicatedEntityIds.add(newId);
-      duplicationOwners.put(newId, entityId);
-
-      boolean makeOwnerInvisible = ThreadLocalRandom.current().nextBoolean();
-      PacketContainer oldPacket = event.getPacket();
-      PacketContainer newPacket = oldPacket.deepClone();
-      modifyWatchablesOf((makeOwnerInvisible ? oldPacket : newPacket));
-      //is this correct? - yes it is
-      connection.shouldNotBeAttacked.add(entityId);
-      connection.decoySides.put(entityId, makeOwnerInvisible ? SECOND_IS_DECOY : FIRST_IS_DECOY);
-      entity.duplicationId = newId;
-      newPacket.getIntegers().write(0, newId);
-      PacketSender.sendServerPacket(player, newPacket);
-    }
-//    Modules.feedback().singleSynchronize(event.getPlayer(), event, this::processEntitySpawn, APPEND_ON_OVERFLOW);
-  }
-
-//  @PacketSubscription(
-//    packetsOut = {
-//      ANIMATION, ENTITY_EFFECT, ENTITY_VELOCITY, ENTITY_EQUIPMENT, ENTITY_HEAD_ROTATION, ENTITY_STATUS,
-//      REMOVE_ENTITY_EFFECT, UPDATE_ATTRIBUTES, USE_BED
-//    }
-//  )
-//  public void on(PacketEvent event) {
-//    Player player = event.getPlayer();
-//    User user = UserRepository.userOf(player);
-//    PacketContainer packet = event.getPacket();
-//    EntityIterable reader = PacketReaders.readerOf(packet);
-//
-//    for (Integer integer : reader) {
-//      Entity entity = user.meta().connection().entityBy(integer);
-//      if (entity == null) {
-//        continue;
-//      }
-//      if (entity.duplicationId != 0) {
-//        PacketContainer newPacket;
-//        try {
-//          newPacket = packet.deepClone();
-//        } catch (Exception exception) {
-//          System.out.println(exception.getClass().getSimpleName() + " while cloning packet " + packet.getType() + ": " + exception.getMessage());
-//          newPacket = packet.shallowClone();
-//        }
-//        newPacket.getIntegers().write(0, entity.duplicationId);
-//        PacketSender.sendServerPacket(event.getPlayer(), newPacket);
-//      }
-//    }
-//
-//    reader.release();
-//  }
-
-  private void modifyWatchablesOf(PacketContainer packet) {
-    List<WrappedWatchableObject> watchables = packet.getWatchableCollectionModifier().readSafely(0);
-    if (watchables != null) {
-      WrappedWatchableObject theObject = null;
-      for (WrappedWatchableObject watchableObject : watchables) {
-        if (watchableObject.getIndex() == 0) {
-          theObject = watchableObject;
-          break;
+    if (!detachedRockets.isEmpty()) {
+      Modules.feedback().synchronize(user, event, () -> {
+        for (int i = 0; i < detachedRockets.size(); i++) {
+          user.meta().movement().confirmFireworkRocketDetachment(detachedRockets.getInt(i));
         }
-      }
-      if (theObject != null) {
-        theObject.setDirtyState(false);
-        watchables = new ArrayList<>(watchables);
-        watchables.remove(theObject);
-        theObject = new WrappedWatchableObject(theObject.getIndex(), theObject.getValue());
-        byte original = (byte) theObject.getValue();
-        byte value = (byte) (original | 0x20);
-        theObject.setValue(value);
-        watchables.add(theObject);
-//        System.out.println("Modified watchable object new value: " + Integer.toBinaryString(value));
-      } /*else {
-        theObject = new WrappedWatchableObject(0, (byte) 0);
-        byte value = (byte) (0x20 | 0x01);
-        theObject.setValue(value);
-        watchables.add(theObject);
-//        System.out.println("Added watchable object new value: " + Integer.toBinaryString(value));
-      }*/
-      packet.getWatchableCollectionModifier().write(0, watchables);
+      });
     }
+    scheduleFeedback(user, () -> scheduleFeedback(user, () -> connection.removeEntitiesIfMarked(markedIds, marker)));
   }
 
-  private Entity processEntitySpawn(Player player, PacketEvent event) {
-    User user = UserRepository.userOf(player);
-    AttackMetadata attackData = user.meta().attack();
-    PacketType packetType = event.getPacketType();
-    PacketContainer packet = event.getPacket();
-    EntityTypeData typeData;
-    boolean entityIsPlayer = false;
-    Integer entityId = packet.getIntegers().read(0);
-    if (packetType == PacketType.Play.Server.SPAWN_ENTITY) {
-      // dead entities
-      typeData = entityTypeResolver.entityTypeDataOfDeadEntity(event);
-    } else if (packetType == PacketType.Play.Server.SPAWN_ENTITY_LIVING) {
-      // entities
-      typeData = entityTypeResolver.entityTypeDataOfLivingEntity(event);
-    } else {
-      // player
-      FakePlayer fakePlayer = attackData.fakePlayer();
-      String entityName;
-      if (fakePlayer != null && fakePlayer.identifier() == entityId) {
-        entityName = "Intave-Bot";
-      } else {
-        entityName = "Player";
-      }
-
-      HitboxSize hitBoxSize = HitboxSize.playerDefault();
-      entityIsPlayer = true;
-      typeData = new EntityTypeData(entityName, hitBoxSize, 105, true, 1);
-    }
-    if (typeData == null) {
-      if (IntaveControl.DEBUG) {
-        IntavePlugin.singletonInstance().logger().error("Cannot resolve entityType: " + entityId);
-      }
-      return null;
-    }
-    if ("ServerPlayer".equalsIgnoreCase(typeData.name())) {
-      entityIsPlayer = true;
-    }
-    return processPacketSpawnMob(user, packet, typeData, entityId, entityIsPlayer);
+  private void scheduleFeedback(User user, EmptyFeedbackCallback callback) {
+    Synchronizer.synchronize(user, () -> Modules.feedback().synchronize(user, callback));
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      ENTITY_DESTROY
-    },
-    ignoreCancelled = false
-  )
-  public void receiveEntityDestroy(PacketEvent event, Player player, EntityIterable iterable) {
-    IntList markedIds = new IntArrayList();
-    try {
-      iterable.forEach(entityId ->
-        enterEntityDestroy(event, player, entityId, markedIds)
-      );
-    } finally {
-      if (!markedIds.isEmpty()) {
-        scheduleMarkedRemoval(UserRepository.userOf(player), markedIds.toIntArray());
-      }
-    }
-  }
-
-  // one chain per destroy packet: the synchronizer always enqueues, so every id still gets the same two hops as before
-  private void scheduleMarkedRemoval(User user, int[] entityIds) {
-    ConnectionMetadata connection = user.meta().connection();
-    Synchronizer.synchronize(user, () -> {
-      user.tickFeedback(() -> {
-        Synchronizer.synchronize(user, () -> {
-          user.tickFeedback(() -> {
-            connection.removeEntitiesIfMarked(entityIds);
-          }/*, APPEND_ON_OVERFLOW*/);
-        });
-      }/*, APPEND_ON_OVERFLOW*/);
-    });
-  }
-
-  private void enterEntityDestroy(PacketEvent event, Player player, int entityID, IntList markedIds) {
-    // Entity destroy packets are NEVER to be synchronized
-    /*
-    Important: When the destroy entity packet is synchronised the spawn entity packet needs also be synchronized because:
-    When you respawn the server sends a destroy entity packet and a spawn entity packet pretty fast one after another and if the
-    destroy entity packet gets executed after the spawn packet the entity will be destroyed right after it gets spawned
-     */
-    User user = UserRepository.userOf(player);
-    ConnectionMetadata connection = user.meta().connection();
-    if (connection.duplicatedEntityIds.contains(entityID)) {
-      return;
-    }
-    processEntityDestroy(event, player, entityID, markedIds);
-  }
-
-  private void processEntityDestroy(PacketEvent event, Player player, int entityId, IntList markedIds) {
-    User user = UserRepository.userOf(player);
+  private void processEntityDestroy(User user, int entityId, Entity entity, IntList detachedRockets) {
     AttackMetadata attackData = user.meta().attack();
     ConnectionMetadata connection = user.meta().connection();
     MovementMetadata movementData = user.meta().movement();
 
-    Entity entity = connection.entityBy(entityId);//synchronizedEntityMap.get(entityId);
     if (entity != null && movementData.ridingEntity() == entity) {
       movementData.dismountRidingEntity("Entity Destroy");
     }
     if (entity != null && isFireworkRocket(entity.typeData())
       && movementData.beginFireworkRocketDetachment(entityId)) {
-      user.packetTickFeedback(event, () ->
-        movementData.confirmFireworkRocketDetachment(entityId)
-      );
+      detachedRockets.add(entityId);
     }
-
-    if (entity != null && entity.duplicationId != 0) {
-      connection.duplicatedEntityIds.remove(entity.duplicationId);
-      connection.shouldNotBeAttacked.remove(connection.duplicationOwners.remove(entity.duplicationId));
-      PacketContainer packet = new PacketContainer(PacketType.Play.Server.ENTITY_DESTROY);
-      packet.getIntegerArrays().write(0, new int[]{entity.duplicationId});
-      PacketSender.sendServerPacket(player, packet);
-    }
-
-    connection.markForDeletion(entityId);
-    markedIds.add(entityId);
 
     if (entity != null) {
       StaticEntityCollisions.enterEntityDespawn(user, entity);
@@ -387,20 +209,10 @@ public final class EntityTracker extends Module {
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGHEST,
-    packetsIn = {
-      POSITION, POSITION_LOOK, LOOK, FLYING, STEER_VEHICLE, CLIENT_TICK_END
-    }
-  )
-  public void receiveMovement(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
-    PacketType packetType = event.getPacketType();
-
-    boolean isClientTickEnd = PacketTypes.isClientEndTick(packetType);
-    if (user.meta().protocol().sendsClientTickEnd() && !isClientTickEnd) {
-      return;
+  @OnReceive(stage = BEFORE, priority = NORMAL)
+  public void receiveMovement(User user, OncePerTick packet, PacketReceiveEvent event) {
+    if (event.isCancelled() || !user.meta().movement().countsAsClientTick(packet)) {
+	    return;
     }
     ConnectionMetadata synchronizeData = user.meta().connection();
     MovementMetadata movement = user.meta().movement();
@@ -411,7 +223,7 @@ public final class EntityTracker extends Module {
       int ticksAfterPositionChange = entity.position.newPosRotationIncrements;
       entity.onUpdate();
       if (entity.tracingEnabled() && ticksAfterPositionChange > 0) {
-        nayoroEntityPositionUpdate(player, entity);
+        nayoroEntityPositionUpdate(user, entity);
       }
 
       if (user.receives(MessageChannel.DEBUG_HITBOXES)) {
@@ -439,180 +251,165 @@ public final class EntityTracker extends Module {
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      ENTITY_POSITION_SYNC
-    }
-  )
-  public void receivePositionSync(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
-    PacketContainer packet = event.getPacket();
-    Entity entity = wrappedEntityByEntityTeleportPacket(event);
-    if (entity == null) {
-      return;
-    }
-
-    if (entity.duplicationId != 0) {
-      PacketContainer newPacket = packet.deepClone();
-      newPacket.getIntegers().write(0, entity.duplicationId);
-      PacketSender.sendServerPacket(player, newPacket);
-    }
-
-    MovementMetadata movement = user.meta().movement();
-    double distanceBefore = entity.distanceToPlayerCache > 8 ? 10 : entity.immediateServerPosition.distance(movement.positionX, movement.positionY, movement.positionZ);
-    entity.immediateEntityPositionSync(packet);
-    double distanceAfter = distanceBefore > 8 ? 10 : entity.immediateServerPosition.distance(movement.positionX, movement.positionY, movement.positionZ);
-
-    if (entity.typeData().isLivingEntity() && entity.tracingEnabled()) {
-      EmptyFeedbackCallback task = () -> {
-        entity.verifiedPosition = false;
-        entity.handleEntityPositionSync(packet);
-        entity.clientSynchronized = true;
-        nayoroEntityPositionUpdate(player, entity);
-      };
-      FeedbackObserver observer = entity.feedbackTracker();
-      int options = entity.distanceToPlayerCache < 6 ? TRACER_ENTITY_IS_NEAR : TRACER_ENTITY_IS_FAR;
-      if (distanceBefore < 8 && distanceAfter < 8 && distanceBefore != distanceAfter) {
-        options |= distanceAfter < distanceBefore ? TRACER_ENTITY_MOVED_CLOSER : TRACER_ENTITY_MOVED_FARTHER;
-      }
-      user.tracedPacketTickFeedback(event, task, observer, options);
-    } else {
-      entity.handleEntityPositionSync(packet);
-      entity.clientSynchronized = false;
+  @OnSend(priority = LATER)
+  public void discardPositionRecoveries(User user, RespawnPacket packet, PacketSendEvent event) {
+    if (!event.isCancelled()) {
+	    user.meta().connection().pendingEntityMoves().clear();
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      ENTITY_TELEPORT
-    },
-    ignoreCancelled = false
-  )
-  public void receiveEntityTeleport(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
-    PacketContainer packet = event.getPacket();
-    Entity entity = wrappedEntityByEntityTeleportPacket(event);
+  @OnSend(priority = LATER)
+  public void receiveEntityMovement(User user, EntityRelativeMovePacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) {
+	    return;
+    }
+    Entity entity = entityByIdentifier(user, packet.entityId());
+    int protocol = user.protocolVersion();
+    boolean hasPosition = event.packetType() != ENTITY_LOOK;
     if (entity == null) {
+      Queue<Consumer<Entity>> moves = user.meta().connection().pendingEntityMoves().get(packet.entityId());
+      if (moves == null) {
+	      return;
+      }
+      RawVector3d[] deltas = new RawVector3d[packet.stepCount()];
+      for (int i = 0; i < deltas.length; i++) {
+	      deltas[i] = packet.delta(i);
+      }
+      moves.add(recovered -> {
+        Position target = recovered.updateImmediateMovement(deltas.length, i -> deltas[i], protocol);
+        recovered.confirmRelativeMove(target, protocol, hasPosition);
+      });
       return;
     }
-
-    if (entity.duplicationId != 0) {
-      PacketContainer newPacket = packet.deepClone();
-      newPacket.getIntegers().write(0, entity.duplicationId);
-      PacketSender.sendServerPacket(player, newPacket);
+    if (entity instanceof Entity.Destroyed) {
+	    return;
     }
 
-    MovementMetadata movement = user.meta().movement();
-    double distanceBefore = entity.distanceToPlayerCache > 8 ? 10 : entity.immediateServerPosition.distance(movement.positionX, movement.positionY, movement.positionZ);
-
-    entity.immediateEntityTeleport(user, packet);
-    double distanceAfter = distanceBefore > 8 ? 10 : entity.immediateServerPosition.distance(movement.positionX, movement.positionY, movement.positionZ);
-
-    if (entity.typeData().isLivingEntity() && entity.tracingEnabled()) {
-      EmptyFeedbackCallback task = () -> {
-        entity.verifiedPosition = false;
-        entity.handleEntityTeleport(user, packet);
-        entity.clientSynchronized = true;
-        nayoroEntityPositionUpdate(player, entity);
-      };
-      FeedbackObserver observer = entity.feedbackTracker();
-      int options = entity.distanceToPlayerCache < 6 ? TRACER_ENTITY_IS_NEAR : TRACER_ENTITY_IS_FAR;
-      if (distanceBefore < 8 && distanceAfter < 8 && distanceBefore != distanceAfter) {
-        options |= distanceAfter < distanceBefore ? TRACER_ENTITY_MOVED_CLOSER : TRACER_ENTITY_MOVED_FARTHER;
-      }
-      user.tracedPacketTickFeedback(event, task, observer, options);
-    } else {
-//      if (newTeleports) {
-//        entity.handleEntityTeleportModern(packet);
-//      } else {
-//      }
-      entity.handleEntityTeleport(user, packet);
-      entity.clientSynchronized = false;
-    }
+    double before = distanceToPlayer(user, entity);
+    Position target = entity.updateImmediateMovement(packet.stepCount(), packet::delta, protocol);
+    trackMovement(user, event, entity, before, () -> entity.confirmRelativeMove(target, protocol, hasPosition));
   }
 
-  private Entity wrappedEntityByEntityTeleportPacket(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
-    PacketContainer packet = event.getPacket();
-    Integer entityIdBoxed = packet.getIntegers().readSafely(0);
-    if (entityIdBoxed == null) {
-      return null;
+  @OnSend(priority = LATER)
+  public void receiveEntityPosition(User user, EntityPositionPacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) {
+	    return;
     }
-    int entityId = entityIdBoxed;
-    Entity entity = entityByIdentifier(user, entityId);
+    Entity entity = entityByIdentifier(user, packet.entityId());
+    boolean teleport = event.packetType() == ENTITY_TELEPORT;
     if (entity == null) {
-      org.bukkit.entity.Entity bukkitEntity = serverEntityByIdentifier(player, entityId);
-      if (bukkitEntity != null) {
-        return spawnMobByBukkitEntity(user, bukkitEntity);
-      } else {
-//      IntaveLogger.logger().info("Unable to create entity (id " + entityId + ")");
-//      throw new NullPointerException("entity could not be created");
+      if (packet.entityId() >= 0) {
+        prepareEntityPosition(user, packet, teleport);
       }
+      return;
     }
-    return entity;
+    if (entity instanceof Entity.Destroyed) {
+	    return;
+    }
+
+    int protocol = user.protocolVersion();
+    double before = distanceToPlayer(user, entity);
+    Position target = packet.absolutePosition(entity.immediateServerPosition);
+    entity.updateImmediatePosition(target, protocol, teleport);
+    trackMovement(user, event, entity, before, () -> entity.confirmPosition(target, protocol, teleport));
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      REL_ENTITY_MOVE, REL_ENTITY_MOVE_LOOK, ENTITY_LOOK
-    },
-    ignoreCancelled = false
-  )
-  public void receiveEntityMovement(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
-    PacketContainer packet = event.getPacket();
-    Integer entityIdBoxed = packet.getIntegers().read(0);
-    if (entityIdBoxed == null) {
-      return;
-    }
-    /* NOTE: An entity can't be created by the entityID when the entity doesn't
-     gets teleported afterwards because the Bukkit location isn't specific enough */
-
-    Entity entity = entityByIdentifier(user, entityIdBoxed);
-    if (entity == null) {
-      return;
+  private void prepareEntityPosition(User user, EntityPositionPacket packet, boolean teleport) {
+    ConnectionMetadata connection = user.meta().connection();
+    int id = packet.entityId();
+    int protocol = user.protocolVersion();
+    UnaryOperator<Position> update = packet.snapshotPositionUpdate();
+    Queue<Consumer<Entity>> moves = connection.pendingEntityMoves().computeIfAbsent(id, ignored -> new ArrayDeque<>());
+    moves.add(entity -> {
+      Position target = update.apply(entity.immediateServerPosition);
+      entity.updateImmediatePosition(target, protocol, teleport);
+      entity.confirmPosition(target, protocol, teleport);
+    });
+    if (moves.size() > 1) {
+	    return;
     }
 
-    if (entity.duplicationId != 0) {
-      PacketContainer newPacket = packet.deepClone();
-      newPacket.getIntegers().write(0, entity.duplicationId);
-      PacketSender.sendServerPacket(player, newPacket);
-    }
-
-    MovementMetadata movement = user.meta().movement();
-    double distanceBefore = entity.distanceToPlayerCache > 8 ? 10 : entity.immediateServerPosition.distance(movement.positionX, movement.positionY, movement.positionZ);
-    EntityMovementReader.Delta delta;
-    try (EntityMovementReader reader = PacketReaders.readerOf(packet)) {
-      delta = reader.read(ServerProtocolVersion.current());
-    }
-    long dx = delta.x(), dy = delta.y(), dz = delta.z();
-    double divisor = delta.divisor();
-    entity.applyImmediateRelativeMove(dx, dy, dz, divisor);
-    double distanceAfter = distanceBefore > 8 ? 10 : entity.immediateServerPosition.distance(movement.positionX, movement.positionY, movement.positionZ);
-
-    if (entity.typeData().isLivingEntity() && entity.tracingEnabled()) {
-      EmptyFeedbackCallback task = () -> {
-        entity.verifiedPosition = false;
-        entity.applyRelativeMove(dx, dy, dz, divisor);
-        nayoroEntityPositionUpdate(player, entity);
-      };
-      FeedbackObserver tracker = entity.feedbackTracker();
-      int options = entity.distanceToPlayerCache < 6 ? TRACER_ENTITY_IS_NEAR : TRACER_ENTITY_IS_FAR;
-      if (distanceBefore < 8 && distanceAfter < 8 && distanceBefore != distanceAfter) {
-        options |= distanceAfter < distanceBefore ? TRACER_ENTITY_MOVED_CLOSER : TRACER_ENTITY_MOVED_FARTHER;
+    CompletableFuture.supplyAsync(
+      () -> readServerEntity(user.player(), id, protocol), task -> Synchronizer.synchronize(user, task)
+    ).thenCompose(result -> result).whenCompleteAsync((entity, failure) -> {
+      if (!connection.pendingEntityMoves().remove(id, moves)) {
+	      return;
       }
-      user.tracedPacketTickFeedback(event, task, tracker, options);
-    } else {
-      entity.applyRelativeMove(dx, dy, dz, divisor);
+      if (failure != null) {
+        IntaveLogger.logger().error("Unable to recover entity " + id, failure);
+        return;
+      }
+      if (entity == null || connection.entityBy(id) != null) {
+	      return;
+      }
+      for (Consumer<Entity> move : moves) {
+	      move.accept(entity);
+      }
       entity.clientSynchronized = false;
+      registerEntity(user, entity);
+    }, user.binding().eventLoop());
+  }
+
+  private CompletableFuture<Entity> readServerEntity(Player observer, int id, int protocol) {
+    if (!observer.isOnline()) {
+	    return CompletableFuture.completedFuture(null);
     }
+    World world = observer.getWorld();
+    org.bukkit.entity.Entity target = entityTypeResolver.findServerEntity(world, id);
+    if (target == null) {
+	    return CompletableFuture.completedFuture(null);
+    }
+    return Tasks.readOnEntityRegion(target, () -> {
+      if (!target.isValid() || target.getWorld() != world) {
+	      return null;
+      }
+      EntityTypeData type = entityTypeResolver.entityTypeDataOfBukkitEntity(target);
+      Entity entity = new Entity(id, type, target.getType() == EntityType.PLAYER);
+      entity.spawnAt(Position.of(target.getLocation()), protocol);
+      if (target instanceof LivingEntity) {
+	      entity.health = (float) ((LivingEntity) target).getHealth();
+      }
+      return entity;
+    });
+  }
+
+  private double distanceToPlayer(User user, Entity entity) {
+    if (entity.distanceToPlayerCache > 8) {
+	    return 10;
+    }
+    MovementMetadata movement = user.meta().movement();
+    return entity.immediateServerPosition.distance(movement.positionX, movement.positionY, movement.positionZ);
+  }
+
+  private void trackMovement(
+    User user, PacketSendEvent event, Entity entity, double before, EmptyFeedbackCallback update
+  ) {
+    if (!entity.typeData().isLivingEntity() || !entity.tracingEnabled()) {
+      entity.untracedMovementGeneration++;
+      update.success();
+      entity.clientSynchronized = false;
+      return;
+    }
+    int options = entity.distanceToPlayerCache < 6 ? TRACER_ENTITY_IS_NEAR : TRACER_ENTITY_IS_FAR;
+    if (before < 8) {
+      double after = distanceToPlayer(user, entity);
+      if (after < 8 && after != before) {
+        options |= after < before ? TRACER_ENTITY_MOVED_CLOSER : TRACER_ENTITY_MOVED_FARTHER;
+      }
+    }
+    boolean absolute = event.packetType() == ENTITY_TELEPORT || event.packetType() == ENTITY_POSITION_SYNC;
+    long generation = entity.untracedMovementGeneration;
+    Modules.feedback().synchronize(user, event, () -> {
+      if (entity.untracedMovementGeneration != generation) {
+	      return;
+      }
+      entity.verifiedPosition = false;
+      update.success();
+      if (absolute) {
+	      entity.clientSynchronized = true;
+      }
+      nayoroEntityPositionUpdate(user, entity);
+    }, entity.feedbackTracker(), options);
   }
 
   private void nayoroEntitySpawn(User user, Entity entity) {
@@ -639,9 +436,9 @@ public final class EntityTracker extends Module {
     nayoro.emit(user, event);
   }
 
-  private void nayoroEntityPositionUpdate(Player player, Entity entity) {
+  private void nayoroEntityPositionUpdate(User user, Entity entity) {
     Nayoro nayoro = Modules.nayoro();
-    if (!nayoro.recordingActiveFor(UserRepository.userOf(player))) {
+    if (!nayoro.recordingActiveFor(user)) {
       return;
     }
     Entity.EntityPositionContext position = entity.position;
@@ -652,492 +449,164 @@ public final class EntityTracker extends Module {
       new ac.intave.samples.share.Rotation(0, 0),
       new ac.intave.samples.share.Rotation(0, 0)
     );
-    nayoro.emit(UserRepository.userOf(player), event);
+    nayoro.emit(user, event);
   }
 
-  private Entity spawnMobByBukkitEntity(User user, org.bukkit.entity.Entity bukkitEntity) {
-    Location location = bukkitEntity.getLocation();
-    int entityID = bukkitEntity.getEntityId();
-
-    long serverPosX;
-    long serverPosY;
-    long serverPosZ;
-
-    if (NEW_POSITION_PROCESSING_1_9) {
-      serverPosX = ClientMath.positionLong(location.getX());
-      serverPosY = ClientMath.positionLong(location.getY());
-      serverPosZ = ClientMath.positionLong(location.getZ());
-    } else {
-      serverPosX = ClientMath.floor(location.getX() * 32d);
-      serverPosY = ClientMath.floor(location.getY() * 32d);
-      serverPosZ = ClientMath.floor(location.getZ() * 32d);
-    }
-
-    EntityTypeData entityTypeData = entityTypeResolver.entityTypeDataOfBukkitEntity(bukkitEntity);
-
-    Entity entity = processEntitySpawn(
-      user,
-      entityID, entityTypeData,
-      serverPosX, serverPosY, serverPosZ,
-      bukkitEntity.getType() == EntityType.PLAYER
-    );
-
-    if (bukkitEntity instanceof LivingEntity) {
-      LivingEntity livingEntity = (LivingEntity) bukkitEntity;
-      entity.health = (float) livingEntity.getHealth();
-    }
-
+  Entity processEntitySpawn(User user, int entityId, EntityTypeData type, Position spawn, boolean player) {
+    Entity entity = new Entity(entityId, type, player);
+    entity.spawnAt(spawn, user.protocolVersion());
+    registerEntity(user, entity);
     return entity;
   }
 
-  private Entity processPacketSpawnMob(
-    User user, PacketContainer packet,
-    EntityTypeData entityTypeData,
-    int entityId, boolean isPlayer
-  ) {
-    if (NEW_POSITION_PROCESSING_1_9) {
-      StructureModifier<Double> doubles = packet.getDoubles();
-      Double posXBoxed = doubles.readSafely(0);
-      Double posYBoxed = doubles.read(1);
-      Double posZBoxed = doubles.read(2);
-
-      if (posXBoxed == null || posYBoxed == null || posZBoxed == null) {
-        return null;
-      }
-
-      double posX = posXBoxed;
-      double posY = posYBoxed;
-      double posZ = posZBoxed;
-
-      processEntitySpawnNewVersion(
-        user, entityTypeData, entityId,
-        posX, posY, posZ, isPlayer
-      );
-    } else {
-      // 1.8.x
-      Integer serverPosX;
-      Integer serverPosY;
-      Integer serverPosZ;
-
-      StructureModifier<Integer> integers = packet.getIntegers();
-      if (packet.getType() == PacketType.Play.Server.SPAWN_ENTITY_LIVING) {
-        // dead or living entities
-        serverPosX = integers.readSafely(2);
-        serverPosY = integers.readSafely(3);
-        serverPosZ = integers.readSafely(4);
-      } else {
-        // players
-        serverPosX = integers.readSafely(1);
-        serverPosY = integers.readSafely(2);
-        serverPosZ = integers.readSafely(3);
-      }
-      if (serverPosX == null || serverPosY == null || serverPosZ == null) {
-        return null;
-      }
-      return processEntitySpawn(
-        user, entityId, entityTypeData,
-        serverPosX, serverPosY, serverPosZ,
-        isPlayer
-      );
-    }
-
-    if (IntaveControl.DEBUG_ENTITY_TRACKING) {
-      HitboxSize size = entityTypeData.size();
-      String sizeToString = size == null ? "null" : "w:" + size.width() + " h:" + size.height();
-      user.sendMessage(ChatColor.GREEN + entityTypeData.name() + "/" + entityTypeData.typeId() + " as " + entityId + " with " + sizeToString);
-    }
-
-    return null;
-  }
-
-  private void processEntitySpawnNewVersion(
-    User user, EntityTypeData entityTypeData, int entityId,
-    double posX, double posY, double posZ,
-    boolean isPlayer
-  ) {
-    ConnectionMetadata synchronizeData = user.meta().connection();
-    Entity entity = createEntityOf(entityId, entityTypeData, isPlayer);
-    entity.serverPosX = ClientMath.positionLong(posX);
-    entity.serverPosY = ClientMath.positionLong(posY);
-    entity.serverPosZ = ClientMath.positionLong(posZ);
-    entity.setPositionAndRotationSpawnMob(posX, posY, posZ, posY);
-    synchronizeData.enterEntity(entity);
+  private void registerEntity(User user, Entity entity) {
+    user.meta().connection().enterEntity(entity);
     StaticEntityCollisions.enterEntitySpawn(user, entity);
   }
 
-  private Entity processEntitySpawn(
-    User user, int entityId, EntityTypeData entityTypeData,
-    long serverPosX, long serverPosY, long serverPosZ,
-    boolean player
-  ) {
-    ConnectionMetadata synchronizeData = user.meta().connection();
-    double posX = serverPosX / 32d;
-    double posY = serverPosY / 32d;
-    double posZ = serverPosZ / 32d;
-    Entity entity = createEntityOf(entityId, entityTypeData, player);
-    entity.serverPosX = serverPosX;
-    entity.serverPosY = serverPosY;
-    entity.serverPosZ = serverPosZ;
-    entity.setPositionAndRotationSpawnMob(posX, posY, posZ, posY);
-    synchronizeData.enterEntity(entity);
-    StaticEntityCollisions.enterEntitySpawn(user, entity);
-    return entity;
-  }
-
-  private Entity createEntityOf(
-    int entityId,
-    EntityTypeData entityTypeData,
-    boolean isPlayer
-  ) {
-    return new Entity(entityId, entityTypeData, isPlayer);
-  }
-
-  @PacketSubscription(
-    packetsIn = {
-      ATTACK_ENTITY, USE_ENTITY
-    },
-    priority = ListenerPriority.LOWEST
-  )
-  public void receiveUseEntity(PacketEvent event) {
-    User user = UserRepository.userOf(event.getPlayer());
-    PacketContainer packet = event.getPacket();
-    ConnectionMetadata connection = user.meta().connection();
-
-    Integer entityIdBoxed = packet.getIntegers().readSafely(0);
-    if (entityIdBoxed == null) {
-      return;
+  @OnSend(priority = LATER)
+  public void receiveEntityStatus(User user, EntityStatusPacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) {
+	    return;
     }
-    int entityId = entityIdBoxed;
-    Map<Integer, Integer> duplicationOwners = connection.duplicationOwners;
-    Set<Integer> shouldNotBeAttacked = connection.shouldNotBeAttacked;
-
-    if (duplicationOwners.containsKey(entityId)) {
-      int owner = duplicationOwners.get(entityId);
-      packet.getIntegers().write(0, owner);
+    Byte status = packet.status();
+    if (status == null || status != 3) {
+	    return;
+    }
+    Entity entity = entityByIdentifier(user, packet.entityId());
+    if (entity == null || entity instanceof Entity.Destroyed) {
+	    return;
     }
 
-    if (shouldNotBeAttacked.contains(entityId)) {
-      connection.markAttackInvalid = true;
-    }
-  }
-
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      ENTITY_STATUS
-    },
-    ignoreCancelled = false
-  )
-  public void receiveEntityStatus(User user, EntityStatusReader reader) {
-    if (!user.hasPlayer()) {
-      return;
-    }
-    Byte status = reader.status();
-    Entity entity = entityByIdentifier(user, reader.entityId());
-    if (entity == null || status == null || status != 3) {
-      return;
-    }
-    boolean synchronize = entity.clientSynchronized && entity.tracingEnabled();
-    if (synchronize) {
-      user.tracedTickFeedback(() -> updateDeadState(entity), entity.feedbackTracker());
+    if (entity.clientSynchronized && entity.tracingEnabled()) {
+      Modules.feedback().synchronize(user, event, entity::applyDeathStatus, entity.feedbackTracker(), 0);
     } else {
-      updateDeadState(entity);
+      entity.applyDeathStatus();
     }
   }
 
-  private void updateDeadState(Entity entity) {
-    entity.fakeDead = true;
-    entity.health = 0f;
-  }
-
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      ENTITY_METADATA
-    },
-    ignoreCancelled = false
-  )
-  public void receiveEntityMetadata(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
-    PacketContainer packet = event.getPacket();
-
-    EntityMetadataReader reader = PacketReaders.readerOf(packet);
-    int entityId = reader.entityId();
-
-    if (player.getEntityId() == entityId) {
-      synchronizePlayerHealth(player, reader);
-      reader.release();
-      return;
+  @OnSend(priority = LATER)
+  public void receiveEntityMetadata(User user, EntityMetadataPacket packet, PacketSendEvent event) {
+    if (event.isCancelled() || packet.entityId() == user.player().getEntityId()) {
+	    return;
     }
-
-    Entity entity = entityByIdentifier(user, entityId);
-    if (entity == null) {
-      reader.release();
-      return;
+    Entity entity = entityByIdentifier(user, packet.entityId());
+    if (entity == null || entity instanceof Entity.Destroyed) {
+	    return;
     }
-
-    if (entity.typeData().isShulker()) {
-      MovementMetadata movement = user.meta().movement();
-      double distance = entity.position.toPosition().distance(player.getLocation());
-      if (distance < 2) {
-        Object raw = reader.fetchRaw(17);
-        if (raw != null) {
-          user.tickFeedback(() -> {
-            movement.lowestShulkerY = Math.min(movement.lowestShulkerY, (int) entity.position.posY - 1);
-            movement.highestShulkerY = Math.max(movement.highestShulkerY, (int) entity.position.posY + 1);
-            movement.shulkerXToleranceRemaining = 20;
-            movement.shulkerYToleranceRemaining = 20;
-            movement.shulkerZToleranceRemaining = 20;
-          });
-        }
-      }
-    }
-
-    ConnectionMetadata connection = user.meta().connection();
-
-    if (connection.duplicatedEntityIds.contains(entityId)) {
-      reader.release();
-      return;
-    }
-
-//    Map<Integer, Integer> duplicationOwners = connection.duplicationOwners;
-    Map<Integer, ConnectionMetadata.DecoySide> decoySides = connection.decoySides;
-//    int targetId = duplicationOwners.get(entityId);
-
-//    if (duplicationOwners.containsKey(entityId)) {
-    if (entity.duplicationId != 0) {
-      // Rule #3151235: When editing metadata, do a deepClone().
-      reader.release();
-      event.setPacket(packet = event.getPacket().deepClone());
-      reader = PacketReaders.readerOf(packet);
-
-      PacketContainer packetCopy = packet.deepClone();
-      ConnectionMetadata.DecoySide decoySide = decoySides.get(entityId);
-      modifyWatchablesOf((decoySide == SECOND_IS_DECOY ? packet : packetCopy));
-      packetCopy.getIntegers().write(0, entity.duplicationId);
-      PacketSender.sendServerPacket(player, packetCopy);
-    }
-//    }
 
     EntityTypeData type = entity.typeData();
     if (type == null) {
-      reader.release();
-      return;
+	    return;
+    }
+    if (isFireworkRocket(type)) {
+      handleFirework(user, packet, event);
+    } else if (type.isLivingEntity()) {
+      applyLivingMetadata(user, entity, packet, event);
+      long revision = entity.applyMetadataAge(packet.baby(type));
+      refreshServerDimensions(user, entity, revision);
+    }
+  }
+
+  private void applyLivingMetadata(User user, Entity entity, EntityMetadataPacket packet, PacketSendEvent event) {
+    MovementMetadata movement = user.meta().movement();
+    boolean shulkerPeek = entity.typeData().isShulker() && packet.shulkerPeek() != null
+      && entity.position.toPosition().distance(movement.positionX, movement.positionY, movement.positionZ) < 2;
+    Float health = packet.health();
+    boolean traceHealth = health != null && entity.clientSynchronized && entity.tracingEnabled();
+    if (health != null && !traceHealth) {
+	    entity.health = health;
+    }
+    if (!traceHealth && !shulkerPeek) {
+	    return;
     }
 
-    boolean isLivingEntity = entity.typeData().isLivingEntity();
-    boolean isFireworkRocket = isFireworkRocket(type);
-    int entityTypeId = type.typeId();
-
-    // Firework
-    if (isFireworkRocket) {
-      handleFirework(event, player, entityId, reader);
-    } else if (isLivingEntity) {
-      // Health
-      processHealthMetadata(player, entity, reader);
-
-      // Entity Size
-      EntityTypeData entityTypedata = entityTypeResolver.entityTypeDataOfEntityMetadata(event, entityTypeId, reader);
-      if (entityTypedata != null) {
-        entity.setTypeData(entityTypedata);
+    Modules.feedback().synchronize(user, event, () -> {
+      if (traceHealth) {
+	      entity.health = health;
       }
+      if (shulkerPeek) {
+        int y = (int) entity.position.posY;
+        movement.lowestShulkerY = Math.min(movement.lowestShulkerY, y - 1);
+        movement.highestShulkerY = Math.max(movement.highestShulkerY, y + 1);
+        movement.shulkerXToleranceRemaining = 20;
+        movement.shulkerYToleranceRemaining = 20;
+        movement.shulkerZToleranceRemaining = 20;
+      }
+    }, traceHealth ? entity.feedbackTracker() : null, 0);
+  }
+
+  private void refreshServerDimensions(User user, Entity entity, long revision) {
+    if (entity.entityId() < 0) {
+	    return;
     }
-    reader.release();
+    int chunkX = (int) Math.floor(entity.immediateServerPosition.getX()) >> 4;
+    int chunkZ = (int) Math.floor(entity.immediateServerPosition.getZ()) >> 4;
+    Synchronizer.synchronize(user, () -> {
+      Player player = user.player();
+      if (!player.isOnline() || !entity.isCurrentSizeRevision(revision)) {
+	      return;
+      }
+      World world = player.getWorld();
+      if (Tasks.isFoliaServer()) {
+        Synchronizer.synchronize(world, chunkX, chunkZ, () -> readServerDimensions(user, world, entity, revision));
+      } else {
+        readServerDimensions(user, world, entity, revision);
+      }
+    });
+  }
+
+  private void readServerDimensions(User user, World world, Entity entity, long revision) {
+    if (!entity.isCurrentSizeRevision(revision) || entityByIdentifier(user, entity.entityId()) != entity) {
+	    return;
+    }
+    HitboxSize size = entityTypeResolver.serverDimensions(world, entity.entityId());
+    if (size == null) {
+	    return;
+    }
+    user.binding().eventLoop().execute(() -> {
+      if (entity.isCurrentSizeRevision(revision) && entityByIdentifier(user, entity.entityId()) == entity) {
+        entity.setTypeData(entity.spawnTypeData().withSize(size));
+      }
+    });
   }
 
   private static boolean isFireworkRocket(EntityTypeData type) {
-    return type != null && type.name() != null && type.name().contains("Firework");
+    return type != null && type.name().contains("Firework");
   }
 
-  private void handleFirework(PacketEvent event, Player player, int fireworkEntityId, EntityMetadataReader reader) {
-    if (!MinecraftVersions.VER1_11_0.atOrAbove()) {
-      return;
+  private void handleFirework(User user, EntityMetadataPacket packet, PacketSendEvent event) {
+    OptionalInt attached = packet.attachedEntityId();
+    if (attached == null || !attached.isPresent() || attached.getAsInt() != user.player().getEntityId()) {
+	    return;
     }
-    if (MinecraftVersions.VER1_14_0.atOrAbove()) {
-      processFireworkModern(event, player, fireworkEntityId, reader);
-    } else {
-      processFireworkLegacy(event, player, fireworkEntityId, reader);
-    }
-  }
-
-  private void processFireworkLegacy(
-    PacketEvent event, Player player,
-    int fireworkEntityId, EntityMetadataReader reader
-  ) {
-    User user = UserRepository.userOf(player);
-    Object value = reader.fetchRaw(7);
-    if (!(value instanceof Integer)) {
-      return;
-    }
-    int entityId = (int) value;
     MovementMetadata movement = user.meta().movement();
+    if (movement.pose() != Pose.FALL_FLYING && !(user.protocolVersion() >= VER_1_14 && movement.gliding)) {
+	    return;
+    }
+
+    int rocketId = packet.entityId();
     InventoryMetadata inventory = user.meta().inventory();
-    if (movement.pose() == Pose.FALL_FLYING && entityId == player.getEntityId()) {
-      int power = 1;
-      ItemStack firework = null;
-      // Choose firework item
-      if (inventory.heldItemType().name().contains(FIREWORK_IDENTIFIER)) {
-        firework = inventory.heldItem();
-      } else if (inventory.offhandItemType().name().contains(FIREWORK_IDENTIFIER)) {
-        firework = inventory.offhandItem();
+    int handSlot = inventory.handSlot();
+    long revision = movement.nextFireworkPowerRevision();
+    Synchronizer.synchronize(user, () -> {
+      if (!user.player().isOnline() || !movement.isCurrentFireworkPowerRevision(revision)) {
+	      return;
       }
-      // Only process if firework exists
-      if (firework != null) {
-        ItemMeta itemMeta = firework.getItemMeta();
-        if (itemMeta instanceof FireworkMeta) {
-          FireworkMeta fireworkMeta = (FireworkMeta) itemMeta;
-          power = Math.max(fireworkMeta.getPower(), 1);
+      int power = inventory.fireworkPower(handSlot);
+      user.binding().eventLoop().execute(() -> {
+        if (movement.isCurrentFireworkPowerRevision(revision)) {
+	        movement.fireworkRocketsPower = power;
         }
-      }
-      movement.fireworkRocketsPower = power;
-      synchronizeFireworkAttachment(event, user, movement, fireworkEntityId);
-    }
-  }
-
-  private static final int MODERN_ENTITY_ID_ACCESS_INDEX = MinecraftVersions.VER1_17_0.atOrAbove() ? 9 : 8;
-
-  private void processFireworkModern(
-    PacketEvent event, Player player,
-    int fireworkEntityId, EntityMetadataReader reader
-  ) {
-    User user = UserRepository.userOf(player);
-    Object value = reader.fetchRaw(MODERN_ENTITY_ID_ACCESS_INDEX);
-    if (!(value instanceof OptionalInt)) {
-      return;
-    }
-    OptionalInt optionalId = (OptionalInt) value;
-    if (!optionalId.isPresent()) {
-      return;
-    }
-    int entityId = optionalId.getAsInt();
-    MovementMetadata movement = user.meta().movement();
-    InventoryMetadata inventory = user.meta().inventory();
-    if ((movement.pose() == Pose.FALL_FLYING || movement.gliding) && entityId == player.getEntityId()) {
-      int power = 1;
-      ItemStack firework = null;
-      // Choose firework item
-      if (inventory.heldItemType().name().contains(FIREWORK_IDENTIFIER)) {
-        firework = inventory.heldItem();
-      } else if (inventory.offhandItemType().name().contains(FIREWORK_IDENTIFIER)) {
-        firework = inventory.offhandItem();
-      }
-      // Only process if firework exists
-      if (firework != null) {
-        ItemMeta itemMeta = firework.getItemMeta();
-        if (itemMeta instanceof FireworkMeta) {
-          FireworkMeta fireworkMeta = (FireworkMeta) itemMeta;
-          power = Math.max(fireworkMeta.getPower(), 1);
-        }
-      }
-      movement.fireworkRocketsPower = power;
-      synchronizeFireworkAttachment(event, user, movement, fireworkEntityId);
-    }
-  }
-
-  private void synchronizeFireworkAttachment(
-    PacketEvent event, User user,
-    MovementMetadata movement, int fireworkEntityId
-  ) {
-    if (movement.beginFireworkRocketAttachment(fireworkEntityId)) {
-      user.packetTickFeedback(event, () ->
-        movement.confirmFireworkRocketAttachment(fireworkEntityId)
-      );
-    }
-  }
-
-  private static final String FIREWORK_IDENTIFIER = "FIREWORK";
-
-  private void processHealthMetadata(
-    Player player, Entity entity,
-    EntityMetadataReader reader
-  ) {
-    Object raw = reader.fetchRaw(HEALTH_INDEX);
-    if (raw == null) {
-      return;
-    }
-    Float health = readHealthFromRaw(raw);
-    if (health != null) {
-      boolean synchronize = entity.clientSynchronized && entity.tracingEnabled();
-      if (synchronize) {
-        User user = UserRepository.userOf(player);
-        user.tracedTickFeedback(() -> updateHealthState(entity, health), entity.feedbackTracker());
-      } else {
-        updateHealthState(entity, health);
-      }
-    }
-  }
-
-  private void synchronizePlayerHealth(
-    Player player, EntityMetadataReader reader
-  ) {
-    Object raw = reader.fetchRaw(HEALTH_INDEX);
-    if (raw == null) {
-      return;
-    }
-    Float health = readHealthFromRaw(raw);
-    if (health != null) {
-      User user = UserRepository.userOf(player);
-      AbilityMetadata abilityData = user.meta().abilities();
-      abilityData.unsynchronizedHealth = health;
-      user.tickFeedback(() -> {
-        abilityData.health = health;
-        abilityData.ticksToLastHealthUpdate = 0;
       });
+    });
+    if (movement.beginFireworkRocketAttachment(rocketId)) {
+      Modules.feedback().synchronize(user, event, () -> movement.confirmFireworkRocketAttachment(rocketId));
     }
-  }
-
-  private static final boolean HEALTH_PROCESSING_1_10 = MinecraftVersions.VER1_10_0.atOrAbove();
-  private static final boolean HEALTH_PROCESSING_1_14 = MinecraftVersions.VER1_14_0.atOrAbove();
-
-  private static final int HEALTH_INDEX = resolveRequiredIndex();
-
-  private static int resolveRequiredIndex() {
-    int requiredIndex;
-    if (MinecraftVersions.VER1_17_0.atOrAbove()) {
-      requiredIndex = 9;
-    } else if (HEALTH_PROCESSING_1_14) {
-      requiredIndex = 8;
-    } else if (HEALTH_PROCESSING_1_10) {
-      requiredIndex = 7;
-    } else {
-      requiredIndex = 6;
-    }
-    return requiredIndex;
-  }
-
-  private Float readHealthFromRaw(Object rawValue) {
-    if (rawValue instanceof OptionalInt) {
-      OptionalInt optionalInt = (OptionalInt) rawValue;
-      if (!optionalInt.isPresent()) {
-        return null;
-      }
-      rawValue = optionalInt.getAsInt();
-    }
-    return ((Number) rawValue).floatValue();
-  }
-
-  private void updateHealthState(Entity entity, float health) {
-    entity.health = health;
-  }
-
-//  private final static Map<World, EquivalentConverter<Entity>> ENTITY_CONVERTER = GarbageCollector.watch(new HashMap<>());
-
-  @Nullable
-  public static org.bukkit.entity.Entity serverEntityByIdentifier(Player player, int entityID) {
-    if (entityID < 0) {
-      return null;
-    }
-    return EntityLookup.findEntity(player.getWorld(), entityID);
   }
 
   @Nullable
   public static Entity entityByIdentifier(User user, int entityID) {
-    return user.meta().connection().entityBy(entityID);
-  }
-
-  @Nullable
-  public static Entity entityByIdentifier(User user, Integer entityID) {
     return user.meta().connection().entityBy(entityID);
   }
 }

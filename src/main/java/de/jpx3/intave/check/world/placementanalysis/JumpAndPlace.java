@@ -11,15 +11,14 @@
 
 package de.jpx3.intave.check.world.placementanalysis;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.BlockInteractionReader;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.user.User;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -32,7 +31,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 // this does not work yet, like at all
 
@@ -55,14 +57,11 @@ public final class JumpAndPlace extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parentCheck);
 	}
 
-	@PacketSubscription(
-		priority = ListenerPriority.HIGH,
-		packetsIn = {
-			FLYING, LOOK, POSITION, POSITION_LOOK
+	@OnReceive(stage = AFTER, priority = NORMAL)
+	public void clientTickUpdate(User user, OncePerTick packet) {
+		if (!user.meta().movement().countsAsClientTick(packet)) {
+			return;
 		}
-	)
-	public void clientTickUpdate(PacketEvent event) {
-		Player player = event.getPlayer();
 		if (placedInThisTick || sneakChangedInThisTick) {
 //      player.sendMessage(sneakInThisTick + "("+startSneakInThisTick+","+stopSneakInThisTick+")/" + placedInThisTick);
 			if (placedInThisTick) {
@@ -103,14 +102,9 @@ public final class JumpAndPlace extends PlayerCheckPart<PlacementAnalysis> {
 		sneakDuration++;
 	}
 
-	@PacketSubscription(
-		priority = ListenerPriority.HIGH,
-		packetsIn = {
-			BLOCK_PLACE
-		}
-	)
-	public void receivePlacementPacket(User user, BlockInteractionReader reader) {
-		if (reader.enumDirection() == 255) {
+	@OnReceive(priority = LATER, stage = BEFORE)
+	public void receivePlacementPacket(User user, BlockInteractionPacket packet) {
+		if (!packet.hasDirection()) {
 			return;
 		}
 		Material material = user.meta().inventory().heldItemType();
@@ -120,37 +114,6 @@ public final class JumpAndPlace extends PlayerCheckPart<PlacementAnalysis> {
 		}
 		placedInThisTick = true;
 	}
-//
-//  @PacketSubscription(
-//    priority = ListenerPriority.HIGH,
-//    packetsIn = {
-//      ENTITY_ACTION_IN
-//    }
-//  )
-//  public void receiveEntityActionPacket(PacketEvent event) {
-//    Player player = event.getPlayer();
-//    PacketContainer packet = event.getPacket();
-//    PlayerActionReader reader = PacketReaders.readerOf(packet);
-//
-//    PlayerAction action = reader.playerAction();
-//    switch (action) {
-//      case START_SNEAKING:
-//        startSneakInThisTick = true;
-//        sneakChangedInThisTick = true;
-//        isSneaking = true;
-//        sneakDuration = 0;
-//        break;
-//      case STOP_SNEAKING:
-//        stopSneakInThisTick = true;
-//        sneakChangedInThisTick = true;
-//        isSneaking = false;
-//        lastSneakDuration = sneakDuration;
-//        sneakDuration = 0;
-//        break;
-//    }
-//
-//    reader.release();
-//  }
 
 	@BukkitEventSubscription
 	public void on(BlockPlaceEvent place) {

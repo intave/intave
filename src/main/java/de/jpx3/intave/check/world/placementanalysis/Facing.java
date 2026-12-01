@@ -15,41 +15,42 @@ import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.BlockInteractionReader;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ViolationMetadata;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.util.Vector;
 
+import static de.jpx3.intave.adapter.MinecraftVersions.VER1_14_0;
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_PLACE;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class Facing extends CheckPart<PlacementAnalysis> {
 	public Facing(PlacementAnalysis parentCheck) {
 		super(parentCheck);
 	}
 
-	@PacketSubscription(
-		packetsIn = {
-			BLOCK_PLACE
-		}
-	)
-	public void checkPlacementVector(User user, BlockInteractionReader reader) {
-		if (reader.enumDirection() == 255) {
+	@OnReceive(stage = BEFORE)
+	public void checkPlacementVector(User user, BlockInteractionPacket packet) {
+		// The original check read top-level cursor fields, which existed on servers before 1.14.
+		if (VER1_14_0.atOrAbove()) {
 			return;
 		}
-		Vector facing = reader.facingVector();
+		if (!packet.hasDirection()) {
+			return;
+		}
+		RawVector3d facing = packet.hitPosition();
 		if (facing == null) {
 			return;
 		}
-		double f1 = facing.getX();
-		double f2 = facing.getY();
-		double f3 = facing.getZ();
+		double f1 = facing.x();
+		double f2 = facing.y();
+		double f3 = facing.z();
 		if (f1 < 0 || f2 < 0 || f3 < 0 || f1 > 1 || f2 > 1 || f3 > 1) {
 			Violation violation = Violation.builderFor(PlacementAnalysis.class)
 				.forUser(user).withMessage(COMMON_FLAG_MESSAGE)

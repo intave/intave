@@ -12,7 +12,6 @@
 package de.jpx3.intave.module;
 
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
-import de.jpx3.intave.module.linker.packet.ProtocolLibSubscriptionLinker;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 
 import java.util.ArrayList;
@@ -41,10 +40,6 @@ final class ModulePool {
       BukkitEventSubscriptionLinker bukkitEventLinker = lookup(BukkitEventSubscriptionLinker.class);
       if (bukkitEventLinker != null) {
         bukkitEventLinker.registerEventsIn(module);
-      }
-      ProtocolLibSubscriptionLinker protocolLibSubscriptionLinker = lookup(ProtocolLibSubscriptionLinker.class);
-      if (protocolLibSubscriptionLinker != null) {
-        protocolLibSubscriptionLinker.linkSubscriptionsIn(module);
       }
       PacketPerfectSubscriptionLinker packetPerfectSubscriptionLinker = lookup(PacketPerfectSubscriptionLinker.class);
       if (packetPerfectSubscriptionLinker != null) {

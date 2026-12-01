@@ -190,8 +190,7 @@ final class EffectTrackerTest {
     }
 
     private void send(PacketType.Server type, PacketContract packet, boolean cancelled) {
-      PacketSendEvent event = new PacketSendEvent(user, type, packet);
-      event.setCancelled(cancelled);
+      PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
       List<TypedPacketContract> sent = PacketEventBus.dispatch(event);
       if (cancelled) {
         assertTrue(sent.isEmpty());

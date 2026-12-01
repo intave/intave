@@ -11,17 +11,16 @@
 
 package de.jpx3.intave.check.world.placementanalysis;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.block.Block;
@@ -35,8 +34,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.LOOK;
-import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class RotationSpeed extends PlayerCheckPart<PlacementAnalysis> {
 	private static final int QUEUE_SIZE = 12;
@@ -59,15 +58,11 @@ public final class RotationSpeed extends PlayerCheckPart<PlacementAnalysis> {
 		rotationLimit = (int) parentCheck.configuration().settings().doubleBy("rotation-limit", 3000);
 	}
 
-	@PacketSubscription(
-		priority = ListenerPriority.LOW,
-		packetsIn = {
-			POSITION_LOOK, LOOK
+	@OnReceive(stage = AFTER, priority = EARLY)
+	public void on(User user, PlayerMovePacket packet) {
+		if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove() || !packet.hasRotation()) {
+			return;
 		}
-	)
-	public void on(PacketEvent event) {
-		Player player = event.getPlayer();
-		User user = userOf(player);
 		MovementMetadata movementData = user.meta().movement();
 		float rotationMovement = Math.min(MathHelper.distanceInDegrees(movementData.rotationYaw, movementData.lastRotationYaw), 360);
 		long now = System.currentTimeMillis();

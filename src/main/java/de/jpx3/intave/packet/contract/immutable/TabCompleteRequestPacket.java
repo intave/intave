@@ -19,6 +19,9 @@ import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.TAB_COMPLETE_IN;
 
 public interface TabCompleteRequestPacket extends PacketContract, Textual {
+	/** Whether this request can complete a command even without a leading slash. */
+	default boolean assumeCommand() { return false; }
+
 	@Override
 	default boolean appliesTo(ConnectionState state, PacketType packetType) {
 		return state == PLAY && packetType == TAB_COMPLETE_IN;

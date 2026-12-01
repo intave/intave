@@ -64,9 +64,13 @@ public final class VehicleMoveWirePacket {
 		}
 
 		@Override
+		public boolean hasRotation() {
+			return rotation != null;
+		}
+
+		@Override
 		public Rotation rotation() {
-			markMutated();
-			return this.rotation;
+			return new Rotation(rotation.yaw(), rotation.pitch());
 		}
 
 		@Override

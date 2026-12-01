@@ -17,6 +17,7 @@ import de.jpx3.intave.packet.contract.mutable.MutablePlayerInfoRemovePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
 
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -43,24 +44,48 @@ public class PlayerInfoRemoveWirePacket extends AbstractMutable implements Mutab
 
 	protected List<UUID> playerIds;
 
+	// The mutable contract historically exposed live IDs. Reading them in AFTER must stay clean.
+	private final List<UUID> view = new AbstractList<UUID>() {
+		@Override public int size() { return playerIds.size(); }
+		@Override public UUID get(int index) { return playerIds.get(index); }
+
+		@Override public UUID set(int index, UUID value) {
+			UUID previous = playerIds.set(index, value);
+			markMutated();
+			return previous;
+		}
+
+		@Override public void add(int index, UUID value) {
+			playerIds.add(index, value);
+			modCount++;
+			markMutated();
+		}
+
+		@Override public UUID remove(int index) {
+			UUID previous = playerIds.remove(index);
+			modCount++;
+			markMutated();
+			return previous;
+		}
+	};
+
 	public PlayerInfoRemoveWirePacket() {
 		this(new ArrayList<>());
 	}
 
 	public PlayerInfoRemoveWirePacket(List<UUID> playerIds) {
-		this.playerIds = playerIds;
+		this.playerIds = new ArrayList<>(playerIds);
 	}
 
 	@Override
 	public List<UUID> playerIds() {
-		markMutated();
-		return this.playerIds;
+		return view;
 	}
 
 	@Override
 	public void setPlayerIds(List<UUID> value) {
 		markMutated();
-		this.playerIds = value;
+		this.playerIds = new ArrayList<>(value);
 	}
 
 	@Override

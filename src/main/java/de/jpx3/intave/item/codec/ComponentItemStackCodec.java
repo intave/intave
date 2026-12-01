@@ -46,14 +46,20 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 		}
 	};
 	private final int protocol;
+	private final boolean delimitedComponents;
 	private final ItemRegistry items;
 	private final ItemComponentTypeRegistry types;
 	private final Map<String, ValueCodec> values = new LinkedHashMap<>();
 
 	public ComponentItemStackCodec(int protocol) {
+		this(protocol, false);
+	}
+
+	public ComponentItemStackCodec(int protocol, boolean delimitedComponents) {
 		if (protocol < 766 || protocol > 777)
 			throw new IllegalArgumentException("Unsupported component item protocol " + protocol);
 		this.protocol = protocol;
+		this.delimitedComponents = delimitedComponents;
 		items = ItemRegistry.forProtocol(protocol);
 		types = ItemComponentTypeRegistry.forProtocol(protocol);
 		defineComponents();
@@ -105,7 +111,14 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 		Set<MinecraftKey> removals = new LinkedHashSet<>();
 		for (int i = 0; i < added; i++) {
 			MinecraftKey key = readType(input);
-			additions.put(key, values.get(key.path()).read(input, depth));
+			ValueCodec codec = values.get(key.path());
+			if (delimitedComponents && depth == 0) {
+				ByteBuf body = input.readSlice(count(input, input.readableBytes()));
+				additions.put(key, codec.read(body, depth));
+				if (body.isReadable()) throw new IllegalArgumentException("Trailing bytes in component " + key);
+			} else {
+				additions.put(key, codec.read(input, depth));
+			}
 		}
 		for (int i = 0; i < removed; i++) {
 			MinecraftKey key = readType(input);
@@ -141,7 +154,19 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 		VARINT.encode(output, patch.removed().size());
 		patch.added().forEach((key, value) -> {
 			writeType(output, key);
-			values.get(key.path()).write(output, value, depth);
+			ValueCodec codec = values.get(key.path());
+			if (delimitedComponents && depth == 0) {
+				ByteBuf body = output.alloc().buffer();
+				try {
+					codec.write(body, value, depth);
+					VARINT.encode(output, body.readableBytes());
+					output.writeBytes(body);
+				} finally {
+					body.release();
+				}
+			} else {
+				codec.write(output, value, depth);
+			}
 		});
 		patch.removed().forEach(key -> writeType(output, key));
 	}

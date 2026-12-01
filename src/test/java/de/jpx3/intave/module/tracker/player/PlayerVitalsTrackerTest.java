@@ -277,8 +277,7 @@ final class PlayerVitalsTrackerTest {
     }
 
     private List<TypedPacketContract> send(User user, PacketType.Server type, PacketContract packet, boolean cancelled) {
-      PacketSendEvent event = new PacketSendEvent(user, type, packet);
-      event.setCancelled(cancelled);
+      PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
       List<TypedPacketContract> sent = PacketEventBus.dispatch(event);
       if (!cancelled) {
         assertEquals(2, sent.size());

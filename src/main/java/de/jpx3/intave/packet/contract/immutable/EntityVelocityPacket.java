@@ -14,11 +14,15 @@ package de.jpx3.intave.packet.contract.immutable;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.share.Motion;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_VELOCITY;
 
 public interface EntityVelocityPacket extends PacketContract, SingleEntityAddressed, MotionUpdate {
+	/** An independent copy for listeners observing the final velocity. */
+	default Motion motionSnapshot() { return motion().copy(); }
+
 	@Override
 	default MotionUpdate.Mode motionMode() {
 		return MotionUpdate.Mode.OVERRIDE;

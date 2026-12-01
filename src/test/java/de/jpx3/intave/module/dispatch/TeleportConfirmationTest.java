@@ -1,25 +1,49 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.share.Relative;
+import de.jpx3.intave.module.linker.OneForAll;
+import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
+import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.*;
+import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import org.bukkit.Location;
+import org.bukkit.event.Cancellable;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;
+import java.util.OptionalInt;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.LONG_TELEPORT;
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TeleportConfirmationTest {
   private static final int[] ACKNOWLEDGEMENT_FORMATS = {47, 774, ProtocolMetadata.VER_26_3};
   private static final Position TARGET = new Position(100, 70, 0);
-  private final TeleportController controller = new TeleportController((u, task) -> task.run(), (u, tp) -> tp.allow());
+  private final TeleportController controller = new TestTeleportController(Runnable::run, Teleport::allow);
   private User user;
   private MovementMetadata movement;
 
@@ -67,11 +91,56 @@ class TeleportConfirmationTest {
     setup(774);
     controller.teleport(user, PositionMoveRotation.withoutMotion(TARGET, new Rotation(270, 20)), EnumSet.noneOf(Relative.class));
     confirm(new Rotation(270, 20));
-    movement.isTeleportConfirmationPacket = true;
-    movement.tickComplete(true, true, true);
     assertEquals(0, movement.ticksPast(TELEPORT));
     movement.tickComplete(true, true, true);
     assertEquals(1, movement.ticksPast(TELEPORT));
+  }
+
+  @Test
+  void aConfirmationAtTheCurrentPositionWinsOverItemUseSync() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+    var world = FakeWorldFactory.createWorld((method, args) -> null);
+    var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+      case "getWorld" -> world;
+      case "getLocation" -> new Location(world, 0, 64, 0);
+      case "isDead" -> false;
+      default -> null;
+    });
+    User user = UserFactory.createTestUserFor(player, 766);
+    var movement = user.meta().movement();
+    var target = new Position(0, 64, 0);
+    movement.setVerifiedLastPosition(target, "test");
+    var teleport = new Teleport(1, OptionalInt.of(7),
+      PositionMoveRotation.withoutMotion(target, Rotation.zero()), EnumSet.noneOf(Relative.class));
+    teleport.allow();
+    movement.pendingTeleports.get().add(teleport);
+    movement.sentTeleportIdBefore = true;
+    movement.lastTeleportAcceptId = 7;
+
+    var dispatcher = new MovementDispatcher();
+    var field = MovementDispatcher.class.getDeclaredField("teleportController");
+    field.setAccessible(true);
+    field.set(dispatcher, controller);
+    var linker = new PacketPerfectSubscriptionLinker();
+    try {
+      var provider = new OneForAll<MovementDispatcher, PacketEventSubscriber, User>(dispatcher);
+      linker.linkSubscription(provider, MovementDispatcher.class.getMethod("filterMovement", User.class, MutablePlayerMovePacket.class, Cancellable.class));
+      linker.linkSubscription(provider, MovementDispatcher.class.getMethod("classifyMovement", User.class, PlayerMovePacket.class, PacketReceiveEvent.class));
+      MutablePlayerMovePacket packet = WirePackets.createPlayPacket(POSITION_LOOK, 766);
+      packet.setPosition(target);
+      packet.setRotation(new Rotation(20, 10));
+      var event = new PacketReceiveEvent(user, POSITION_LOOK, packet);
+      long tick = movement.currentTick();
+      PacketEventBus.dispatch(event);
+      assertFalse(event.isCancelled());
+      assertTrue(teleport.wasAccepted());
+      assertTrue(movement.pendingTeleports.get().isEmpty());
+      assertEquals(new Rotation(20, 10), movement.lastRotation());
+      assertFalse(movement.countsAsClientTick(packet));
+      assertEquals(tick, movement.currentTick());
+    } finally {
+      linker.disable();
+    }
   }
 
   @Test

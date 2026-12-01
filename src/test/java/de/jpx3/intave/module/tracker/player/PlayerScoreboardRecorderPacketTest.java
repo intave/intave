@@ -14,11 +14,12 @@ package de.jpx3.intave.module.tracker.player;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.packet.CancellationPolicy;
+import de.jpx3.intave.packet.ListenerPriority;
 import de.jpx3.intave.packet.ListenerStage;
 import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableScoreboardObjectivePacket;
-import de.jpx3.intave.packet.event.PacketEvent;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
@@ -125,12 +126,8 @@ final class PlayerScoreboardRecorderPacketTest {
     dispatch(user, SCOREBOARD_OBJECTIVE, objective(protocol, "colored", 1, "", -1), false);
     assertEquals(Snapshot.empty(), board.snapshot("Player"));
 
-    PacketSubscription editor = new PacketSubscription() {
-      @Override public ListenerStage stage() { return ListenerStage.MUTABLE; }
-      @Override public void onPacket(PacketEvent event) {
-        ((MutableScoreboardObjectivePacket) event.packet()).setDisplayNameJson("{\"text\":\"Edited\",\"color\":\"gold\"}");
-      }
-    };
+    PacketSubscription editor = PacketSubscription.of(ListenerStage.MUTABLE, ListenerPriority.NORMAL, CancellationPolicy.AUTOMATIC,
+      event -> ((MutableScoreboardObjectivePacket) event.packet()).setDisplayNameJson("{\"text\":\"Edited\",\"color\":\"gold\"}"));
     PacketEventBus.addListener(editor, SCOREBOARD_OBJECTIVE);
     try {
       dispatch(user, SCOREBOARD_DISPLAY_OBJECTIVE, display(protocol, 1, "main"), false);
@@ -146,8 +143,7 @@ final class PlayerScoreboardRecorderPacketTest {
   }
 
   private static void dispatch(User user, PacketType.Server type, PacketContract packet, boolean cancelled) {
-    PacketSendEvent event = new PacketSendEvent(user, type, packet);
-    event.setCancelled(cancelled);
+    PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
     assertEquals(cancelled ? 0 : 1, PacketEventBus.dispatch(event).size());
   }
 }

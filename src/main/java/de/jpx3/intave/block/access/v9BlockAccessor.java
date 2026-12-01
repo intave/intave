@@ -1,13 +1,22 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.access;
 
-import com.comphenix.protocol.wrappers.BlockPosition;
-import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import net.minecraft.server.v1_9_R2.IBlockData;
 import net.minecraft.server.v1_9_R2.WorldServer;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -49,10 +58,7 @@ public final class v9BlockAccessor implements BlockAccessor {
     WorldServer worldServer = ((CraftWorld) world).getHandle();
     net.minecraft.server.v1_9_R2.BlockPosition blockposition = new net.minecraft.server.v1_9_R2.BlockPosition(blockPosition.getX(), blockPosition.getY(), blockPosition.getZ());
     User user = UserRepository.userOf(player);
-    Location location = blockPosition.toLocation(world);
-    Material material = VolatileBlockAccess.typeAccess(user, location);
-    int variant = VolatileBlockAccess.variantIndexAccess(user, location);
-    IBlockData rawVariant = (IBlockData) BlockVariantRegister.rawVariantOf(material, variant);
+    IBlockData rawVariant = (IBlockData) VolatileBlockAccess.rawVariantAccess(user, world, blockPosition);
     return rawVariant.getBlock().getDamage(rawVariant, ((CraftPlayer) player).getHandle(), worldServer, blockposition);
   }
 
@@ -62,10 +68,7 @@ public final class v9BlockAccessor implements BlockAccessor {
     WorldServer worldServer = ((CraftWorld) world).getHandle();
     net.minecraft.server.v1_9_R2.BlockPosition blockposition = new net.minecraft.server.v1_9_R2.BlockPosition(blockPosition.getX(), blockPosition.getY(), blockPosition.getZ());
     User user = UserRepository.userOf(player);
-    Location location = blockPosition.toLocation(world);
-    Material material = VolatileBlockAccess.typeAccess(user, location);
-    int variant = VolatileBlockAccess.variantIndexAccess(user, location);
-    IBlockData rawVariant = (IBlockData) BlockVariantRegister.rawVariantOf(material, variant);
+    IBlockData rawVariant = (IBlockData) VolatileBlockAccess.rawVariantAccess(user, world, blockPosition);
     return rawVariant.getBlock().a(worldServer, blockposition);
   }
 }

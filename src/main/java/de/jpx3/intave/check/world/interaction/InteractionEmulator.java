@@ -11,9 +11,6 @@
 
 package de.jpx3.intave.check.world.interaction;
 
-import de.jpx3.intave.share.PlayerHand;
-
-import com.comphenix.protocol.wrappers.BlockPosition;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.event.BucketAction;
@@ -37,10 +34,7 @@ import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.module.nayoro.SampleTypes;
 import de.jpx3.intave.module.tracker.player.AbilityTracker;
-import de.jpx3.intave.share.Direction;
-import de.jpx3.intave.share.MovingObjectPosition;
-import de.jpx3.intave.share.Position;
-import de.jpx3.intave.share.RawVector3d;
+import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -181,7 +175,7 @@ public final class InteractionEmulator implements EventProcessor {
       BlockCache blockStateAccess = userOf(player).blockCache();
 
       Position verifiedPosition = user.meta().movement().verifiedPosition();
-      if (verifiedPosition.distance(de.jpx3.intave.share.BlockPosition.fromProtocolLib(blockPosition)) < 2
+      if (verifiedPosition.distance(blockPosition) < 2
         && blockPosition.getY() < verifiedPosition.getBlockY()) {
         user.meta().movement().activeTick(NEARBY_COLLISION_INACCURACY);
       }
@@ -220,7 +214,7 @@ public final class InteractionEmulator implements EventProcessor {
     int originBlockY = blockAgainstLocation.getBlockY();
     int originBlockZ = blockAgainstLocation.getBlockZ();
     boolean replace = BlockInteractionAccess.replacedOnPlacement(
-      world, player, new BlockPosition(blockAgainstLocation.toVector())
+      world, player, new BlockPosition(blockAgainstLocation)
     );
 
     Location blockPlacementLocation = placementLocation(
@@ -279,8 +273,8 @@ public final class InteractionEmulator implements EventProcessor {
       }
 
       if (!movement.placementTrustChain.tryAction(
-        new de.jpx3.intave.share.BlockPosition(blockPlacementLocation),
-        new de.jpx3.intave.share.BlockPosition(blockAgainstLocation))) {
+        new BlockPosition(blockPlacementLocation),
+        new BlockPosition(blockAgainstLocation))) {
         return EmulationResult.FAILED_CRITICAL;
       }
 
@@ -297,13 +291,13 @@ public final class InteractionEmulator implements EventProcessor {
           world, blockX, blockY, blockZ, presentType, presentVariant, sequenceNumber
         );
       }
-      if (protocol.selfAcknowledgePlacements()) {
-        Synchronizer.synchronize(user, () -> {
-          user.tickFeedback(() ->
-            user.blockCache().moveClientSpeculationsToOverride(player.getWorld(), sequenceNumber)
-          );
-        });
-      }
+//      if (protocol.selfAcknowledgePlacements()) {
+//        Synchronizer.synchronize(user, () -> {
+//          user.tickFeedback(() ->
+//            user.blockCache().moveClientSpeculationsToOverride(player.getWorld(), sequenceNumber)
+//          );
+//        });
+//      }
 
       if (presentType != placedBlockType) {
         interaction.markPlacementEmulated();
@@ -377,7 +371,7 @@ public final class InteractionEmulator implements EventProcessor {
     int originBlockY = blockAgainstLocation.getBlockY();
     int originBlockZ = blockAgainstLocation.getBlockZ();
     boolean replace = BlockInteractionAccess.replacedOnPlacement(
-      world, player, new BlockPosition(blockAgainstLocation.toVector())
+      world, player, new BlockPosition(blockAgainstLocation)
     );
 
     // I don't want to hardcode this here, but where else should I put it?
@@ -516,7 +510,6 @@ public final class InteractionEmulator implements EventProcessor {
     Material itemTypeInHand = interaction.itemTypeInHand();
     Location placementLocation = clickedBlock == null ? null :
       clickedBlockLocation.clone().add(Direction.getFront(interaction.targetDirectionIndex()).normalVec());
-    emulateItemInteraction(player, itemTypeInHand);
     if (clickedBlock != null) {
       emulateInteractWithHandItem(player, clickedBlock, interaction.type(), placementLocation, itemTypeInHand);
       emulatePhysicalInteract(player, clickedBlock);
@@ -527,16 +520,6 @@ public final class InteractionEmulator implements EventProcessor {
   private EmulationResult emulateEmptyInteraction(Player player, Interaction interaction) {
     emulatePhysicalInteract(player, VolatileBlockAccess.blockAccess(interaction.targetBlock().toLocation(interaction.world())));
     return EmulationResult.SUCCEEDED;
-  }
-
-  private void emulateItemInteraction(
-    Player player, Material itemTypeInHand
-  ) {
-    User user = userOf(player);
-    if (itemTypeInHand != Material.AIR) {
-//      user.meta().movement().awaitClickMovementSkip = true;
-//      player.sendMessage("Awaiting click movement for interact with " + itemTypeInHand);
-    }
   }
 
   private final int fullWaterVariantIndex = BlockVariantReverseLookup.variantsOfConfiguration(

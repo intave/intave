@@ -11,17 +11,16 @@
 
 package de.jpx3.intave.check.combat.heuristics.combatpatterns.rotation;
 
-import com.comphenix.protocol.events.PacketEvent;
 import com.google.common.collect.Lists;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.check.combat.heuristics.ClassicHeuristic;
 import de.jpx3.intave.check.combat.heuristics.HeuristicsClassicType;
 import de.jpx3.intave.math.MathHelper;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.immutable.PlayerRotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -31,8 +30,8 @@ import org.bukkit.entity.Player;
 
 import java.util.List;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.LOOK;
-import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class RotationStandardDeviationHeuristic extends ClassicHeuristic<RotationStandardDeviationHeuristic.RotationStandardDeviationMeta> {
   private final IntavePlugin plugin;
@@ -42,15 +41,10 @@ public final class RotationStandardDeviationHeuristic extends ClassicHeuristic<R
     this.plugin = IntavePlugin.singletonInstance();
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      LOOK, POSITION_LOOK
-    }
-  )
-  public void receiveMovement(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+  @OnReceive(stage = AFTER, priority = EARLY)
+  public void receiveMovement(User user, PlayerRotation packet) {
+    if (user.meta().movement().ignoresMovement(packet) || user.meta().movement().isRiderLook(packet)) return;
+    Player player = user.player();
     MetadataBundle meta = user.meta();
     MovementMetadata movementData = meta.movement();
     AttackMetadata attackData = meta.attack();

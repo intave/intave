@@ -11,27 +11,19 @@
 
 package de.jpx3.intave.module.feedback;
 
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.adapter.ViaVersionAdapter;
 import de.jpx3.intave.diagnostic.LatencyStudy;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
-import de.jpx3.intave.packet.contract.immutable.PongPacket;
-import de.jpx3.intave.packet.contract.immutable.TransactionPacket;
+import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
-import de.jpx3.intave.user.meta.MetadataBundle;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 
@@ -40,11 +32,12 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.TimeUnit;
 
-import static de.jpx3.intave.module.feedback.FeedbackSender.*;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.module.feedback.FeedbackSender.MAX_USER_KEY;
+import static de.jpx3.intave.module.feedback.FeedbackSender.MIN_USER_KEY;
+import static de.jpx3.intave.packet.ListenerPriority.FIRST;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
 
 public final class FeedbackReceiver extends Module {
-  private static final boolean USE_PING_PACKETS = MinecraftVersions.VER1_17_0.atOrAbove();
   private static final long TIMEOUT = TimeUnit.SECONDS.toMillis(8);
   private static final long TIMEOUT_KICK = TimeUnit.SECONDS.toMillis(40);
   private static final long CHECK_TIMEOUT_KICK_TICKS = 20 * 10;
@@ -98,69 +91,34 @@ public final class FeedbackReceiver extends Module {
     });
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOWEST,
-    packetsIn = {
-	    TRANSACTION_IN, PONG
-    }
-  )
-  public void receiveAcknowledgementPacket(PacketEvent event) {
-    Player player = event.getPlayer();
-
-    // viaversion packet limit workaround
-    ViaVersionAdapter.decrementReceivedPackets(player, 2);
-
-    User user = UserRepository.userOf(player);
-    if (!user.hasPlayer()) {
-      return;
-    }
-    MetadataBundle meta = user.meta();
-    ConnectionMetadata connection = meta.connection();
-    FeedbackQueue feedbackQueue = connection.feedbackQueue();
-    PacketContainer packet = event.getPacket();
-    boolean noPingMask = user.meta().protocol().noPingMask();
-
-    if (!hasValidUserKey(packet, noPingMask)) {
-      if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
-        System.out.println("Received " + packet.getIntegers().readSafely(0) + " from " + player.getName() + " but no user key was found");
-      }
-      return;
-    }
-
-    short userKey = userKeyFrom(packet);
-    FeedbackRequest<?> response = feedbackQueue.peek(userKey);
-    if (response == null) {
-      if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
-        System.out.println("Received " + userKey + "/" + packet.getIntegers().readSafely(0) + " from " + player.getName() + " but no request was found");
-      }
-      return;
-    }
-
-    receiveAcknowledgement(user, response, event);
-  }
-
-  @OnReceive(priority = de.jpx3.intave.packet.ListenerPriority.FIRST)
+  @OnReceive(priority = FIRST)
   public void receivePong(User user, PongPacket packet, Cancellable cancellable) {
-    if ((packet.id() & 0xffff0000) == PING_MASK) {
-      receiveAcknowledgement(user, (short) packet.id(), cancellable);
+    FeedbackRequest<?> response = pendingRequest(user, (short) packet.id());
+    if (response != null && packet.id() == response.pingId()) {
+      receiveAcknowledgement(user, response, cancellable);
     }
   }
 
-  @OnReceive(priority = de.jpx3.intave.packet.ListenerPriority.FIRST)
+  @OnReceive(priority = FIRST)
   public void receiveTransaction(User user, TransactionPacket packet, Cancellable cancellable) {
-    if (packet.containerId() == 0) {
-      receiveAcknowledgement(user, packet.actionNumber(), cancellable);
+    if (packet.containerId() != 0) {
+      return;
+    }
+    FeedbackRequest<?> response = pendingRequest(user, packet.actionNumber());
+    if (response != null) {
+      receiveAcknowledgement(user, response, cancellable);
     }
   }
 
-  private void receiveAcknowledgement(User user, short key, Cancellable cancellable) {
+  private FeedbackRequest<?> pendingRequest(User user, short key) {
+    if (key < MIN_USER_KEY || key > MAX_USER_KEY) {
+      return null;
+    }
     FeedbackRequest<?> response = user.meta().connection().feedbackQueue().peek(key);
     if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
       System.out.println("Received " + key + " from " + user.player().getName() + " and found " + (response == null ? "no request" : response.userKey() + "/" + response.num()));
     }
-    if (response != null && response.nativeTransport()) {
-      receiveAcknowledgement(user, response, cancellable);
-    }
+    return response;
   }
 
   private void receiveAcknowledgement(User user, FeedbackRequest<?> response, Cancellable event) {
@@ -179,7 +137,7 @@ public final class FeedbackReceiver extends Module {
     if (received != expected) {
       for (FeedbackRequest<?> missedRequest : feedbackQueue.pollUpTo(Math.max(expected, received))) {
         if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
-          System.out.println("Emulating " + missedRequest.userKey() + "/" + missedRequest.num() + " for " + player.getName());
+          System.out.println("Emulating " + missedRequest.userKey() + "/" + missedRequest.num() + " for " + player.getName() + " " + missedRequest.debugContext());
         }
         receiveRequest(user, missedRequest);
       }
@@ -187,7 +145,7 @@ public final class FeedbackReceiver extends Module {
     }
 
     if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
-      System.out.println("Received " + userKey + "/" + response.num() + " from " + player.getName());
+      System.out.println("Received " + userKey + "/" + response.num() + " from " + player.getName() + " " + response.debugContext());
 //      Synchronizer.synchronize(() -> {
 //        player.sendMessage("Received " + userKey + "/" +response.num());
 //      });
@@ -217,29 +175,6 @@ public final class FeedbackReceiver extends Module {
 
     LatencyStudy.receivedTransactionAfter(passedTime);
     event.setCancelled(true);
-  }
-
-  private short userKeyFrom(PacketContainer packet) {
-    if (USE_PING_PACKETS) {
-      int inputInteger = packet.getIntegers().readSafely(0);
-      return (short) (inputInteger & 0xffff);
-    } else {
-      return packet.getShorts().readSafely(0);
-    }
-  }
-
-  private boolean hasValidUserKey(PacketContainer packet, boolean noPingMask) {
-    short shortInput;
-    if (USE_PING_PACKETS) {
-      int inputInteger = packet.getIntegers().readSafely(0);
-      if ((inputInteger & 0xffff0000) != PING_MASK && !noPingMask) {
-        return false;
-      }
-      shortInput = (short) (inputInteger & 0xffff);
-    } else {
-      shortInput = packet.getShorts().readSafely(0);
-    }
-    return shortInput <= MAX_USER_KEY && shortInput >= MIN_USER_KEY;
   }
 
   private void receiveRequest(User user, FeedbackRequest<?> feedbackRequest) {
@@ -273,40 +208,37 @@ public final class FeedbackReceiver extends Module {
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOWEST,
-    packetsIn = {
-      ATTACK_ENTITY, USE_ENTITY
-    }
-  )
-  public void cancelAttacksIfTransactionMissing(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
+  @OnReceive(priority = FIRST)
+  public void cancelAttacksIfTransactionMissing(User user, Cancellable cancellable, EntityUsePacket packet) {
     ConnectionMetadata connection = user.meta().connection();
     connection.eligibleForTransactionTimeout = true;
     if (oldestPendingTransaction(user) > TIMEOUT ||
       // Logically, this is part of the PacketDelayer,
       // but I've put this stuff in this if-clause to have a common place for
       // any transaction-related attack cancels
-      !connection.enqueuedPackets().isEmpty() ||
+      connection.outboundPacketBuffer().isBlinking() ||
       System.currentTimeMillis() - connection.timestampRequiredForAttack < 0
     ) {
-      event.setCancelled(true);
+      cancellable.setCancelled(true);
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGHEST,
-    packetsIn = {
-      BLOCK_DIG, BLOCK_PLACE, USE_ITEM
-    }
-  )
-  public void cancelInteractionsOnTimeout(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
+  // Run after BreakSpeedLimiter and before Civbreak and InteractionRaytrace.
+  @OnReceive
+  public void receiveDig(User user, Cancellable cancellable, BlockDigPacket packet) {
+    cancelInteractionsOnTimeout(user, cancellable);
+  }
+
+  // Reject timed-out interactions before InteractionRaytrace can hold one for replay.
+  @OnReceive(priority = LATER)
+  public void receiveBlockInteraction(User user, Cancellable cancellable, BlockInteractionPacket packet) {
+    cancelInteractionsOnTimeout(user, cancellable);
+  }
+
+  private void cancelInteractionsOnTimeout(User user, Cancellable cancellable) {
     user.meta().connection().eligibleForTransactionTimeout = true;
     if (oldestPendingTransaction(user) > TIMEOUT * 2) {
-      event.setCancelled(true);
+      cancellable.setCancelled(true);
     }
   }
 

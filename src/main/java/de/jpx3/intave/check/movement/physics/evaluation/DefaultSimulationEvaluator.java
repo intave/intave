@@ -548,7 +548,7 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
           if (abs(motionY) < 0.001) {
             limit = 0.06;
           }
-          if (movement.ticksPast(EDGE_SNEAKING) <= 3 && !disableEdgeSneakBypass && !protocol.emptyFlyingPacketsAreExplicitlySent()) {
+          if (movement.ticksPast(EDGE_SNEAKING) <= 3 && !disableEdgeSneakBypass && !protocol.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE()) {
             limit = Math.max(limit, 0.065);
           }
         } else {

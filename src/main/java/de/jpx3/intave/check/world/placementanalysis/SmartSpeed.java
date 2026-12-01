@@ -11,14 +11,13 @@
 
 package de.jpx3.intave.check.world.placementanalysis;
 
-import com.comphenix.protocol.PacketType;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.math.MathHelper;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.plib.reader.BlockInteractionReader;
-import de.jpx3.intave.packet.plib.reader.PlayerActionReader;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.PlayerActionPacket;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerAction;
@@ -32,7 +31,10 @@ import org.bukkit.util.Vector;
 import java.util.LinkedList;
 import java.util.List;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public class SmartSpeed extends PlayerCheckPart<PlacementAnalysis> {
 	private final List<Rotation> pastRotations = new LinkedList<>();
@@ -60,25 +62,16 @@ public class SmartSpeed extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parent);
 	}
 
-	@PacketSubscription(
-		packetsIn = {
-			BLOCK_PLACE, USE_ITEM
-		}
-	)
-	public void receivePlacementPacket(User user, PacketType packetType, BlockInteractionReader reader) {
-		if (packetType == PacketType.Play.Client.BLOCK_PLACE) {
-			int facing = reader.enumDirection();
-			if (facing == 255) {
+	@OnReceive(stage = BEFORE)
+	public void receivePlacementPacket(User user, BlockInteractionPacket packet) {
+		BlockPosition blockPosition = packet.blockPosition();
+		if (blockPosition != null) {
+			if (packet.isDirectItemUseRequest()) {
 				ticksSinceHardFaultClick = 0;
 			} else {
 				Material material = user.meta().inventory().heldItemType();
 				boolean hasPlaceable = material.isBlock() && material.isSolid();
 				if (!hasPlaceable) {
-					return;
-				}
-
-				BlockPosition blockPosition = reader.nativeBlockPosition();
-				if (blockPosition == null) {
 					return;
 				}
 
@@ -93,7 +86,7 @@ public class SmartSpeed extends PlayerCheckPart<PlacementAnalysis> {
 				if (placementHistory.size() > 100) {
 					placementHistory.remove(0);
 				}
-				Direction direction = reader.direction();
+				Direction direction = packet.direction();
 
 				double diff = blockPosition.getBlockY() - user.meta().movement().positionY;
 				boolean under = diff < 0 && diff > -2.5;
@@ -157,13 +150,11 @@ public class SmartSpeed extends PlayerCheckPart<PlacementAnalysis> {
 		}
 	}
 
-	@PacketSubscription(
-		priority = ListenerPriority.HIGH,
-		packetsIn = {
-			FLYING, POSITION_LOOK, LOOK, POSITION
+	@OnReceive(stage = AFTER, priority = NORMAL)
+	public void clientTickUpdate(User user, OncePerTick packet) {
+		if (!user.meta().movement().countsAsClientTick(packet)) {
+			return;
 		}
-	)
-	public void on(User user) {
 		MovementMetadata movementData = user.meta().movement();
 
 		float rotationMovement = Math.min(MathHelper.distanceInDegrees(movementData.rotationYaw, movementData.lastRotationYaw), 360);
@@ -248,14 +239,9 @@ public class SmartSpeed extends PlayerCheckPart<PlacementAnalysis> {
 //    return 0;
 //  }
 
-	@PacketSubscription(
-		priority = ListenerPriority.HIGH,
-		packetsIn = {
-			ENTITY_ACTION_IN
-		}
-	)
-	public void receiveEntityActionPacket(PlayerActionReader reader) {
-		PlayerAction action = reader.playerAction();
+	@OnReceive(priority = LATER, stage = BEFORE)
+	public void receiveEntityActionPacket(PlayerActionPacket packet) {
+		PlayerAction action = packet.playerAction();
 		if (action.isStartSneak()) {
 			startSneakInThisTick = true;
 			sneakChangedInThisTick = true;

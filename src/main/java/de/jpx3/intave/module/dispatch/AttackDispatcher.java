@@ -11,106 +11,60 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.ProtocolLibrary;
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.wrappers.WrappedAttribute;
-import com.google.common.collect.Lists;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.check.movement.physics.environment.AttackCooldown;
 import de.jpx3.intave.check.movement.physics.update.Reduce;
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.plib.PacketSender;
-import de.jpx3.intave.packet.plib.reader.EntityUseReader;
-import de.jpx3.intave.packet.plib.reader.WindowSingleItemReader;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.player.DamageModify;
-import de.jpx3.intave.player.fake.FakePlayer;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
-import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.util.Vector;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.function.Consumer;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.ATTACK_REDUCE;
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.ENTITY_USE;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
-import static de.jpx3.intave.packet.contract.PacketType.Server.RESPAWN;
-import static de.jpx3.intave.packet.contract.PacketType.Server.SET_SLOT;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 import static org.bukkit.event.entity.EntityDamageEvent.DamageModifier.BLOCKING;
 
 public final class AttackDispatcher extends Module {
-  public static boolean REDUCING_DISABLED;
   public static boolean COMBAT_SAMPLING = true;
 
   @Override
   public void enable() {
-    REDUCING_DISABLED = !MinecraftVersions.VER1_9_0.atOrAbove() &&
-      plugin.checks().searchCheck(Heuristics.class).configuration().settings().boolBy("disable-reducing", false);
     COMBAT_SAMPLING = plugin.checks().searchCheck(Heuristics.class).configuration().settings().boolBy("combat-sampling", true);
-    for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
-      disableReducing(onlinePlayer);
-    }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOW,
-    packetsIn = {FLYING, LOOK, POSITION, POSITION_LOOK}
-  )
-  public void receiveMovementForAttackCooldown(User user) {
-    if (!user.meta().protocol().sendsClientTickEnd()) {
-      tickAttackCooldown(user);
-    }
-  }
-
-  @PacketSubscription(
-    priority = ListenerPriority.LOW,
-    packetsIn = CLIENT_TICK_END
-  )
-  public void receiveClientTickEndForAttackCooldown(User user) {
-    if (user.meta().protocol().sendsClientTickEnd()) {
-      tickAttackCooldown(user);
-      user.meta().movement().inactiveTick(ATTACK_REDUCE);
-    }
-  }
-
-  private static void tickAttackCooldown(User user) {
+  @OnReceive(stage = BEFORE, priority = NORMAL)
+  public void tickAttackCooldown(User user, OncePerTick packet, PacketReceiveEvent event) {
+    if (event.isCancelled() || !user.meta().movement().countsAsClientTick(packet)) return;
     MetadataBundle meta = user.meta();
     AttackCooldown attackCooldown = meta.attack().attackCooldown();
     attackCooldown.observeHeldItem(meta.inventory().heldItem());
     attackCooldown.tick();
+    if (packet instanceof ClientTickEndPacket) {
+      meta.movement().inactiveTick(ATTACK_REDUCE);
+    }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOW,
-    packetsIn = {
-      ATTACK_ENTITY, USE_ENTITY
-    }
-  )
-  public void receiveUseEntity(
-    User user, EntityUseReader reader, Cancellable cancellable
-  ) {
+  @OnReceive(priority = EARLY)
+  public void receiveUseEntity(User user, Cancellable cancellable, EntityUsePacket packet) {
     Player player = user.player();
     if (player.isDead()) {
       cancellable.setCancelled(true);
@@ -122,8 +76,8 @@ public final class AttackDispatcher extends Module {
     ConnectionMetadata connectionData = meta.connection();
     MovementMetadata movementData = meta.movement();
 
-    int entityId = reader.entityId();
-    boolean isAttacking = reader.isAttackPacket();
+    int entityId = packet.entityId();
+    boolean isAttacking = packet.action() == ATTACK;
 
     AttackCooldown attackCooldown = attackData.attackCooldown();
     double attackSpeed = MinecraftVersions.VER1_9_0.below()
@@ -135,7 +89,7 @@ public final class AttackDispatcher extends Module {
       attackCooldown.reset();
     }
 
-	  InventoryMetadata inventoryData = user.meta().inventory();
+    InventoryMetadata inventoryData = meta.inventory();
     ItemStack itemStack = inventoryData.heldItem();
 
     double f = user.meta().abilities().attributeValue("generic.attackDamage");
@@ -177,93 +131,7 @@ public final class AttackDispatcher extends Module {
           );
         }
       }
-      FakePlayer fakePlayer = attackData.fakePlayer();
-      if (fakePlayer != null) {
-        fakePlayer.onAttack();
-        if (fakePlayer.identifier() == entityId) {
-          Consumer<FakePlayer> attackSubscriber = fakePlayer.attackSubscriber();
-          Vector location = fakePlayer.movement().location.toVector();
-          Vector actualLocation = new Vector(
-            attackData.fakePlayerLastReportedX,
-            attackData.fakePlayerLastReportedY,
-            attackData.fakePlayerLastReportedZ
-          );
-          if (location.distance(actualLocation) < 0.1) {
-            attackSubscriber.accept(fakePlayer);
-          }
-        }
-      }
     }
-  }
-
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      RESPAWN
-    }
-  )
-  public void sentRespawn(User user) {
-    Player player = user.player();
-    Synchronizer.synchronizeDelayed(user, () -> disableReducing(player), 4);
-  }
-
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      SET_SLOT
-    }
-  )
-  public void filterSharpness(WindowSingleItemReader reader) {
-    ItemStack item = reader.item().clone();
-    if (REDUCING_DISABLED) {
-      if (item.containsEnchantment(Enchantment.DAMAGE_ALL)) {
-        int level = item.getEnchantmentLevel(Enchantment.DAMAGE_ALL);
-        item.removeEnchantment(Enchantment.DAMAGE_ALL);
-        ItemMeta itemMeta = item.getItemMeta().clone();
-        if (!itemMeta.hasItemFlag(ItemFlag.HIDE_ENCHANTS)) {
-          List<String> lore = itemMeta.getLore() == null ? new ArrayList<>() : new ArrayList<>(itemMeta.getLore());
-          lore.add(ChatColor.GRAY + "Sharpness " + toRomanLiteral(level));
-          itemMeta.setLore(lore);
-        }
-        if (!itemMeta.hasEnchants()) {
-          itemMeta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-          itemMeta.addEnchant(Enchantment.DURABILITY, 0, true);
-        }
-        item.setItemMeta(itemMeta);
-      }
-    }
-//    if (IntaveControl.GOMME_MODE) {
-//      if (item.containsEnchantment(Enchantment.KNOCKBACK)) {
-//        int level = item.getEnchantmentLevel(Enchantment.KNOCKBACK);
-//        item.removeEnchantment(Enchantment.KNOCKBACK);
-//        ItemMeta itemMeta = item.getItemMeta().clone();
-//        if (!itemMeta.hasItemFlag(ItemFlag.HIDE_ENCHANTS)) {
-//          List<String> lore = itemMeta.getLore() == null ? new ArrayList<>() : new ArrayList<>(itemMeta.getLore());
-//          lore.add(ChatColor.GRAY + "Knockback " + toRoman(level));
-//          itemMeta.setLore(lore);
-//        }
-//        if (!itemMeta.hasEnchants()) {
-//          itemMeta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-//          itemMeta.addEnchant(Enchantment.DURABILITY, 0,true);
-//        }
-//        item.setItemMeta(itemMeta);
-//      }
-//    }
-    reader.setItem(item);
-  }
-
-  private static final int[] ROMAN_STEPS = {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};
-  private static final String[] ROMAN_LITERALS = {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"};
-
-  public static String toRomanLiteral(int number) {
-    StringBuilder roman = new StringBuilder();
-    for (int i = 0; i < ROMAN_STEPS.length; i++) {
-      while (number >= ROMAN_STEPS[i]) {
-        number -= ROMAN_STEPS[i];
-        roman.append(ROMAN_LITERALS[i]);
-      }
-    }
-    return roman.toString();
   }
 
   @BukkitEventSubscription
@@ -282,21 +150,5 @@ public final class AttackDispatcher extends Module {
     if (blockingDamageAbsorption < 0 && !user.meta().inventory().handActive()) {
       DamageModify.withNewDamageApplier(event, BLOCKING, current -> -0d);
     }
-  }
-
-  @BukkitEventSubscription
-  public void on(PlayerJoinEvent join) {
-    disableReducing(join.getPlayer());
-  }
-
-  private void disableReducing(Player player) {
-    if (!REDUCING_DISABLED) {
-      return;
-    }
-    PacketContainer packet = ProtocolLibrary.getProtocolManager().createPacket(PacketType.Play.Server.UPDATE_ATTRIBUTES);
-    packet.getIntegers().write(0, player.getEntityId());
-    WrappedAttribute attribute = WrappedAttribute.newBuilder().packet(packet).attributeKey("generic.attackDamage").baseValue(0).modifiers(Collections.emptyList()).build();
-    packet.getAttributeCollectionModifier().write(0, Lists.newArrayList(attribute));
-    PacketSender.sendServerPacket(player, packet);
   }
 }

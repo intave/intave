@@ -59,8 +59,7 @@ For more information, see a full list of checks [here](https://docs.intave.ac/me
 ### Testing
 
 Choose one of the `intave/run_X.X.X` gradle tasks corresponding to the Minecraft server version
-you want to test. Intave is then automatically installed on that server. In case of Intave failing to download
-ProtocolLib, make sure you manually install ProtocolLib on the server by moving it into the `plugins` directory.
+you want to test. Intave is then automatically installed on that server.
 
 By doing so, you can run the plugin directly in the IDE. Breakpoints and hotswapping is
 enabled!

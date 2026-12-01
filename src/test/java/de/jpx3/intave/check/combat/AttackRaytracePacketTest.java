@@ -1,0 +1,324 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.check.combat;
+
+import ac.intave.samples.event.AttackEvent;
+import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.check.Check;
+import de.jpx3.intave.check.MetaCheck;
+import de.jpx3.intave.check.world.InteractionRaytrace;
+import de.jpx3.intave.check.world.interaction.Interaction;
+import de.jpx3.intave.check.world.interaction.InteractionType;
+import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.nayoro.PacketEventDispatch;
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSubscription;
+import de.jpx3.intave.packet.injection.Binding;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.registry.PacketTypeRegistries;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.RawVector3d;
+import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
+import org.bukkit.Location;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import sun.reflect.ReflectionFactory;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+
+import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.packet.ConnectionState.PLAY;
+import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class AttackRaytracePacketTest {
+  private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
+  private final EmbeddedChannel channel = new EmbeddedChannel();
+  private MinecraftVersion previousVersion;
+  private Binding binding;
+
+  @BeforeEach
+  void setUp() throws ReflectiveOperationException {
+    Field version = field(MinecraftVersion.class, "currentVersion");
+    previousVersion = (MinecraftVersion) version.get(null);
+    version.set(null, MinecraftVersions.VER1_21_4);
+    channel.pipeline().addLast("via-decoder", new ChannelInboundHandlerAdapter());
+    channel.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
+    binding = Binding.bind(channel);
+    field(Binding.class, "connectionState").set(binding, PLAY);
+
+    linkCheck(AttackRaytrace.class, AttackRaytrace.AttackRaytraceMeta.class);
+  }
+
+  private void linkCheck(Class<? extends MetaCheck<?>> type, Class<?> meta) throws ReflectiveOperationException {
+    // The Bukkit plugin supplies configuration to the normal check constructor.
+    var check = type.cast(ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(type, Object.class.getConstructor()).newInstance());
+    field(Check.class, "enabled").setBoolean(check, true);
+    field(MetaCheck.class, "metaClass").set(check, meta);
+    linker.linkSubscriptionsIn(check);
+  }
+
+  @AfterEach
+  void tearDown() throws ReflectiveOperationException {
+    linker.disable();
+    binding.close();
+    channel.finishAndReleaseAll();
+    field(MinecraftVersion.class, "currentVersion").set(null, previousVersion);
+  }
+
+  @Test
+  void replaysTheHeldWirePacketsOnceInOrderBeforeTheClientTick() throws ReflectiveOperationException {
+    for (int protocol : new int[]{47, 107, 769, 775, 777}) {
+      User user = user(protocol);
+      Client type = protocol >= 775 ? ATTACK_ENTITY : USE_ENTITY;
+      ByteBuf attack = packet(type).writeByte(42);
+      if (type == USE_ENTITY) attack.writeByte(1);
+      if (protocol >= 735 && type == USE_ENTITY) attack.writeBoolean(true);
+      byte[] expectedAttack = ByteBufUtil.getBytes(attack);
+      assertFalse(channel.writeInbound(attack));
+      ByteBuf swing = packet(protocol >= 777 ? PUNCH : ARM_ANIMATION);
+      if (protocol >= 107 && protocol < 777) swing.writeByte(1); // off hand
+      byte[] expectedSwing = ByteBufUtil.getBytes(swing);
+      assertFalse(channel.writeInbound(swing));
+
+      // The target disappears before validation. Only held actions should be forwarded.
+      user.meta().connection().markForDeletion(42, new Entity.Destroyed());
+      user.meta().movement().inactiveTick(TELEPORT);
+      user.meta().movement().inactiveTick(TELEPORT);
+      // A hit that already passed the preliminary trace stays queued for validation only.
+      var meta = (AttackRaytrace.AttackRaytraceMeta) user.checkMetadata(AttackRaytrace.AttackRaytraceMeta.class);
+      meta.queuedActions.add(new AttackRaytrace.Attack(42, 0, user.meta().movement().pose(), user));
+      if (protocol >= 768) {
+        ByteBuf move = packet(FLYING).writeByte(1);
+        byte[] expectedMove = ByteBufUtil.getBytes(move);
+        assertTrue(channel.writeInbound(move));
+        assertNextPacket(expectedMove);
+        assertNull(channel.readInbound());
+      }
+      ByteBuf tick = protocol >= 768 ? packet(CLIENT_TICK_END) : packet(FLYING).writeByte(1);
+      byte[] expectedTick = ByteBufUtil.getBytes(tick);
+      assertTrue(channel.writeInbound(tick));
+      assertNextPacket(expectedAttack);
+      assertNextPacket(expectedSwing);
+      assertNextPacket(expectedTick);
+      assertTrue(channel.writeInbound(Unpooled.wrappedBuffer(expectedTick)));
+      assertNextPacket(expectedTick);
+      assertNull(channel.readInbound());
+    }
+  }
+
+  @Test
+  void notifiesPlacementPredictionAndTheAttackRecorderBeforeHoldingPackets() throws ReflectiveOperationException {
+    User user = user(769);
+    linkCheck(InteractionRaytrace.class, InteractionRaytrace.InteractionMeta.class);
+    var attacks = new ArrayList<AttackEvent>();
+    linker.linkSubscriptionsIn(new PacketEventDispatch((ignored, event) -> {
+      if (event instanceof AttackEvent attack) attacks.add(attack);
+    }));
+    var meta = (InteractionRaytrace.InteractionMeta) user.checkMetadata(InteractionRaytrace.InteractionMeta.class);
+    var placement = new Interaction(1, null, null, user.player(), null, 0, InteractionType.PLACE,
+      null, null, null, null, 0, 0, 0, 0);
+    meta.speculativeInteraction = placement;
+    assertFalse(channel.writeInbound(packet(USE_ENTITY).writeByte(42).writeByte(1).writeBoolean(false)));
+    assertEquals(1, attacks.size());
+    assertNull(meta.speculativeInteraction);
+    assertEquals(InteractionType.INTERACT, placement.type());
+
+    placement.overrideType(InteractionType.PLACE);
+    meta.speculativeInteraction = placement;
+    assertFalse(channel.writeInbound(packet(ARM_ANIMATION).writeByte(1)));
+    assertNull(meta.speculativeInteraction);
+    assertEquals(InteractionType.PLACE, placement.type());
+  }
+
+  @Test
+  void placementBookkeepingUsesTheClientSequenceEvenWithoutABlockTarget() throws ReflectiveOperationException {
+    linkCheck(InteractionRaytrace.class, InteractionRaytrace.InteractionMeta.class);
+    for (int protocol : new int[]{107, 759, 769}) {
+      User user = user(protocol);
+      var inventory = user.meta().inventory();
+      var connection = user.meta().connection();
+      connection.simulatedBlockAckNum = 14;
+      MutableBlockInteractionPacket use = WirePackets.createPlayPacket(USE_ITEM, protocol);
+      if (protocol >= 759) use.setSequenceNumber(83);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ITEM, use));
+      assertEquals(protocol >= 759 ? 83 : 14, inventory.lastBlockSequenceNumber);
+      assertEquals(protocol >= 759 ? 14 : 15, connection.simulatedBlockAckNum);
+
+      inventory.lastBlockSequenceNumber = -1;
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ITEM, use, true));
+      assertEquals(-1, inventory.lastBlockSequenceNumber);
+    }
+
+    User legacy = user(315);
+    legacy.meta().protocol().setProtocolVersion(315);
+    MutableBlockInteractionPacket place = WirePackets.createPlayPacket(USE_ITEM_ON, 315);
+    place.setHitPosition(new RawVector3d(0.5, Float.NaN, 0));
+    var invalid = new PacketReceiveEvent(legacy, USE_ITEM_ON, place);
+    PacketEventBus.dispatch(invalid);
+    assertTrue(invalid.isCancelled());
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void replaysTheCapturedPlacementOnceWithOnlyTheRequestedTargetChanges() throws ReflectiveOperationException {
+    linkCheck(InteractionRaytrace.class, InteractionRaytrace.InteractionMeta.class);
+    BlockPosition original = new BlockPosition(-3, 64, 5);
+    BlockPosition corrected = new BlockPosition(-4, 65, 6);
+    for (int protocol : new int[]{47, 769}) {
+      User user = user(protocol);
+      for (boolean retarget : new boolean[]{false, true}) {
+        var interaction = new Interaction(1, null, null, user.player(), original, 1, InteractionType.PLACE,
+          null, null, null, null, 0, 0, 0, 0);
+        ByteBuf input = placementBytes(protocol, original, Direction.UP);
+        ByteBuf expected = placementBytes(protocol, retarget ? corrected : original, retarget ? Direction.WEST : Direction.UP);
+        try {
+          MutableBlockInteractionPacket place = WirePackets.decodeServerboundPacket(PLAY, protocol, input);
+          interaction.holdPlacement(binding, place);
+          place.setHitPosition(RawVector3d.ZERO);
+          if (retarget) interaction.replay(corrected, Direction.WEST);
+          else interaction.replay();
+          interaction.replay();
+          assertNextPacket(ByteBufUtil.getBytes(expected));
+          assertNull(channel.readInbound());
+        } finally {
+          input.release();
+          expected.release();
+        }
+      }
+    }
+  }
+
+  private ByteBuf placementBytes(int protocol, BlockPosition position, Direction face) {
+    ByteBuf out = packet(USE_ITEM_ON);
+    if (protocol == 47) {
+      BlockPosition.LEGACY_STREAM_CODEC.encode(out, position);
+      out.writeByte(face.getIndex()).writeShort(276).writeByte(1).writeShort(7).writeByte(0);
+      return out.writeByte(8).writeByte(4).writeByte(12);
+    }
+    out.writeByte(1); // offhand
+    BlockPosition.WIRE_STREAM_CODEC.encode(out, position);
+    return out.writeByte(face.getIndex()).writeFloat(0.5f).writeFloat(0.25f).writeFloat(0.75f)
+      .writeBoolean(true).writeBoolean(true).writeByte(83);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void discardsHeldPlacementsWhenTheClientLeavesPlay() throws ReflectiveOperationException {
+    User user = user(769);
+    linkCheck(InteractionRaytrace.class, InteractionRaytrace.InteractionMeta.class);
+    var meta = (InteractionRaytrace.InteractionMeta) user.checkMetadata(InteractionRaytrace.InteractionMeta.class);
+    var held = new Interaction(1, (position, direction) -> fail("Replayed a placement from the previous session"),
+      null, user.player(), null, 0, InteractionType.PLACE, null, null, null, null, 0, 0, 0, 0);
+    var pending = (List<Interaction>) field(meta.getClass(), "interactionList").get(meta);
+    pending.add(held);
+    meta.speculativeInteraction = held;
+    meta.remainingBlockStart = 1;
+    meta.isBreakingBlock = user.meta().attack().inBreakProcess = true;
+    assertTrue(channel.writeInbound(packet(CONFIGURATION_ACK)));
+    ((ByteBuf) channel.readInbound()).release();
+    assertTrue(pending.isEmpty());
+    assertNull(meta.speculativeInteraction);
+    assertEquals(0, meta.remainingBlockStart);
+    assertFalse(meta.isBreakingBlock);
+    assertFalse(user.meta().attack().inBreakProcess);
+  }
+
+  @Test
+  void passesInteractionsAndDropsHeldAttacksDuringTeleport() throws ReflectiveOperationException {
+    User user = user(769);
+    ByteBuf interact = packet(USE_ENTITY).writeByte(42).writeByte(0).writeByte(1).writeBoolean(false);
+    byte[] expected = ByteBufUtil.getBytes(interact);
+    assertTrue(channel.writeInbound(interact));
+    assertNextPacket(expected);
+    ByteBuf attack = packet(USE_ENTITY).writeByte(42).writeByte(1).writeBoolean(true);
+    expected = ByteBufUtil.getBytes(attack);
+    var cancel = PacketSubscription.mutable((event, cancellation) -> cancellation.setCancelled(true));
+    PacketEventBus.addListener(cancel, USE_ENTITY);
+    try {
+      assertFalse(channel.writeInbound(attack));
+    } finally {
+      PacketEventBus.removeListener(cancel);
+    }
+    var meta = (AttackRaytrace.AttackRaytraceMeta) user.checkMetadata(AttackRaytrace.AttackRaytraceMeta.class);
+    assertTrue(meta.queuedActions.isEmpty());
+    assertFalse(channel.writeInbound(Unpooled.wrappedBuffer(expected)));
+    assertFalse(channel.writeInbound(packet(ARM_ANIMATION).writeByte(0)));
+    assertEquals(2, meta.queuedActions.size());
+    ByteBuf tick = packet(CLIENT_TICK_END);
+    byte[] expectedTick = ByteBufUtil.getBytes(tick);
+    assertTrue(channel.writeInbound(tick));
+    assertNextPacket(expectedTick);
+    assertNull(channel.readInbound());
+    assertTrue(meta.queuedActions.isEmpty());
+  }
+
+  private User user(int protocol) throws ReflectiveOperationException {
+    User user = UserFactory.createTestUserFor(FakePlayerFactory.createPlayer((name, args) ->
+      name.equals("getLocation") ? new Location(null, 0, 64, 0) : null), (ignored, method) -> switch (method) {
+      case "binding" -> binding;
+      case "protocolVersion" -> protocol;
+      default -> null;
+    });
+    field(Binding.class, "user").set(binding, user);
+    field(Binding.class, "protocolVersion").setInt(binding, protocol);
+    user.meta().movement().activeTick(TELEPORT);
+    user.meta().abilities().unsynchronizedHealth = 20;
+    var entity = new Entity(42, new EntityTypeData("Zombie", HitboxSize.playerDefault(), 1, true, 0), false);
+    entity.health = 20;
+    user.meta().connection().enterEntity(entity);
+    return user;
+  }
+
+  private ByteBuf packet(Client type) {
+    ByteBuf bytes = Unpooled.buffer();
+    VARINT.encode(bytes, PacketTypeRegistries.serverbound().idOf(PLAY, type, binding.protocolVersion()));
+    return bytes;
+  }
+
+  private void assertNextPacket(byte[] expected) {
+    ByteBuf next = channel.readInbound();
+    assertNotNull(next);
+    try {
+      assertArrayEquals(expected, ByteBufUtil.getBytes(next));
+    } finally {
+      next.release();
+    }
+  }
+
+  private static Field field(Class<?> owner, String name) throws ReflectiveOperationException {
+    Field field = owner.getDeclaredField(name);
+    field.setAccessible(true);
+    return field;
+  }
+}

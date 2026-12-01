@@ -14,15 +14,17 @@ package de.jpx3.intave.user;
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
 import ac.intave.cloud.protocol.packets.ServerboundReport;
-import com.comphenix.protocol.events.PacketEvent;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.access.UnsupportedFallbackOperationException;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.access.player.trust.TrustFactorResolver;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.block.access.BlockAccess;
+import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
+import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.physics.environment.Pose;
@@ -36,7 +38,13 @@ import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.placeholder.Placeholders;
 import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
+import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.player.ExperienceWirePacket;
 import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
 import de.jpx3.intave.report.Report;
@@ -46,10 +54,13 @@ import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.Storage;
+import de.jpx3.intave.version.ServerProtocolVersion;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -173,40 +184,16 @@ public interface User {
   /**
    * Same as {@link #tickFeedback(EmptyFeedbackCallback)}, but will bundle the transaction packet with the given event
    */
-  void packetTickFeedback(PacketEvent event, EmptyFeedbackCallback callback);
+  void packetTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback);
 
   /**
-   * Same as {@link #packetTickFeedback(PacketEvent, EmptyFeedbackCallback)}, but with options
+   * Same as {@link #packetTickFeedback(PacketSendEvent, EmptyFeedbackCallback)}, but with options
    * @param event the packet event
    * @param callback the callback
    * @param options the options, as defined in {@link FeedbackOptions}
    */
-  default void packetTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, int options) {
+  default void packetTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, int options) {
     packetTickFeedback(event, callback);
-  }
-
-  /**
-   * Same as {@link #tickFeedback(EmptyFeedbackCallback)}, but with a {@link FeedbackObserver}
-   * Feedback observer is notified when the packet is sent and when the response is received.
-   * @param callback the callback
-   * @param tracker a tracker
-   */
-  void tracedTickFeedback(EmptyFeedbackCallback callback, FeedbackObserver tracker);
-
-  /**
-   * Same as {@link #tracedTickFeedback(EmptyFeedbackCallback, FeedbackObserver)}, but with options
-   * @param callback the callback
-   * @param tracker a tracker
-   * @param options the options, as defined in {@link FeedbackOptions}
-   */
-  default void tracedTickFeedback(EmptyFeedbackCallback callback, FeedbackObserver tracker, int options) {
-    tracedTickFeedback(callback, tracker);
-  }
-
-  void tracedPacketTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, FeedbackObserver tracker);
-
-  default void tracedPacketTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, FeedbackObserver tracker, int options) {
-    tracedPacketTickFeedback(event, callback, tracker);
   }
 
   /**
@@ -216,38 +203,38 @@ public interface User {
    * @param before first before
    * @param after second before
    */
-  void doubleTickFeedback(PacketEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after);
+  void doubleTickFeedback(PacketSendEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after);
 
   /**
-   * Same as {@link #doubleTickFeedback(PacketEvent, EmptyFeedbackCallback, EmptyFeedbackCallback)}, but with options
+   * Same as {@link #doubleTickFeedback(PacketSendEvent, EmptyFeedbackCallback, EmptyFeedbackCallback)}, but with options
    * @param event the packet event
    * @param callback first callback
    * @param callback2 second callback
    * @param options the options, as defined in {@link FeedbackOptions}
    */
-  default void doubleTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, int options) {
+  default void doubleTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, int options) {
     doubleTickFeedback(event, callback, callback2);
   }
 
   /**
-   * Same as {@link #doubleTickFeedback(PacketEvent, EmptyFeedbackCallback, EmptyFeedbackCallback)}, but with a {@link FeedbackObserver}
+   * Same as {@link #doubleTickFeedback(PacketSendEvent, EmptyFeedbackCallback, EmptyFeedbackCallback)}, but with a {@link FeedbackObserver}
    * Feedback observer is notified when the packet is sent and when the response is received.
    * @param event the packet event
    * @param callback first callback
    * @param callback2 second callback
    * @param tracker a tracker
    */
-  void doubleTracedTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker);
+  void doubleTracedTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker);
 
   /**
-   * Same as {@link #doubleTracedTickFeedback(PacketEvent, EmptyFeedbackCallback, EmptyFeedbackCallback, FeedbackObserver)}, but with options
+   * Same as {@link #doubleTracedTickFeedback(PacketSendEvent, EmptyFeedbackCallback, EmptyFeedbackCallback, FeedbackObserver)}, but with options
    * @param event the packet event
    * @param callback first callback
    * @param callback2 second callback
    * @param tracker a tracker
    * @param options the options, as defined in {@link FeedbackOptions}
    */
-  default void doubleTracedTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker, int options) {
+  default void doubleTracedTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker, int options) {
     doubleTracedTickFeedback(event, callback, callback2, tracker);
   }
 
@@ -303,44 +290,6 @@ public interface User {
    * @return the player's permission cache
    */
   PermissionCache permissionCache();
-
-  /**
-   * Returns whether the next inbound packet will be ignored
-   *
-   * @return true if the next inbound packet is to be ignored, false if not
-   */
-  boolean shouldIgnoreNextInboundPacket();
-
-  /**
-   * Returns whether the next outbound packet should be ignored
-   *
-   * @return true if the next outbound packet is to be ignored, false if not
-   */
-  boolean shouldIgnoreNextOutboundPacket();
-
-  /**
-   * Ignore the next inbound packet.
-   * This option will reset automatically once the inbound packet has been ignored.
-   */
-  void ignoreNextInboundPacket();
-
-  /**
-   * Ignore the next outbound packet.
-   * This option will reset automatically once the outbound packet has been ignored.
-   */
-  void ignoreNextOutboundPacket();
-
-  /**
-   * Do not ignore the next inbound packet.
-   * This usually happens automatically after an inbound packet has been ignored.
-   */
-  void receiveNextInboundPacketAgain();
-
-  /**
-   * Do not ignore the next outbound packet.
-   * This usually happens automatically after an outbound packet has been ignored.
-   */
-  void receiveNextOutboundPacketAgain();
 
   Storage mainStorage();
 
@@ -633,6 +582,25 @@ public interface User {
   void movementCorrection(MovementCorrection correction);
 
   void sendVelocity(Motion motion);
+
+  default void sendExperienceLevel(int level) {
+    if (hasPlayer()) {
+      PacketSender.send(this, new ExperienceWirePacket(0, level, 0).typedTo(PacketType.Server.EXPERIENCE));
+    }
+  }
+
+  /** Sends the loaded block's state in this client's protocol. Call on the Bukkit thread. */
+  default boolean sendBlockUpdate(Location location) {
+    if (!VolatileBlockAccess.isInLoadedChunk(location.getWorld(), location.getBlockX(), location.getBlockZ())) return false;
+    int serverStateId = BlockAccess.global().wireStateId(VolatileBlockAccess.blockAccess(location));
+    int protocol = binding().protocolVersion();
+    OptionalInt state = BlockStates.clientStateId(ServerProtocolVersion.current(), serverStateId, protocol);
+    if (!state.isPresent()) return false;
+    MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(PacketType.Server.BLOCK_CHANGE, protocol);
+    packet.setBlockUpdate(new BlockUpdate(new BlockPosition(location), state.getAsInt()));
+    PacketSender.send(this, packet.typedTo(PacketType.Server.BLOCK_CHANGE));
+    return true;
+  }
 
   /**
    * Unregister a user

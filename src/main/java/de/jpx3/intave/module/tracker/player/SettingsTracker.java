@@ -16,22 +16,15 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket;
 import de.jpx3.intave.packet.contract.immutable.PayloadInPacket;
 import de.jpx3.intave.user.User;
-import org.bukkit.event.Cancellable;
 
 public final class SettingsTracker extends Module {
   @OnReceive
-  public void receiveClientOptions(User user, ClientSettingsPacket packet, Cancellable cancellable) {
-    if (cancellable.isCancelled()) {
-      return;
-    }
+  public void receiveClientOptions(User user, ClientSettingsPacket packet) {
     user.meta().protocol().setLocale(packet.locale());
   }
 
   @OnReceive
-  public void receivePayloadPacket(User user, PayloadInPacket packet, Cancellable cancellable) {
-    if (cancellable.isCancelled()) {
-      return;
-    }
+  public void receivePayloadPacket(User user, PayloadInPacket packet) {
     packet.clientBrand().ifPresent(user.meta().protocol()::setClientBrand);
   }
 }

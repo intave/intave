@@ -23,6 +23,7 @@ import io.netty.buffer.ByteBuf;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.OptionalInt;
 
 public final class BlockDigWirePacket {
 	private BlockDigWirePacket() {
@@ -174,7 +175,7 @@ public final class BlockDigWirePacket {
 		}
 	}
 
-	static final class Protocol759 extends Base {
+	static class Protocol759 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol759> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Base::actionId,
@@ -191,6 +192,11 @@ public final class BlockDigWirePacket {
 		public Protocol759(
 			int actionId, BlockPosition blockPosition, Direction direction, int sequence) {
 			super(actionId, blockPosition, direction, sequence);
+		}
+
+		@Override
+		public OptionalInt sequenceNumber() {
+			return OptionalInt.of(sequence);
 		}
 
 		@Override
@@ -216,7 +222,7 @@ public final class BlockDigWirePacket {
 		}
 	}
 
-	static final class Protocol777 extends Base {
+	static final class Protocol777 extends Protocol759 {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol777::actionId,

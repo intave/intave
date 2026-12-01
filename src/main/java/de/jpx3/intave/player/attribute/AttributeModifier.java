@@ -11,14 +11,11 @@
 
 package de.jpx3.intave.player.attribute;
 
-import com.comphenix.protocol.wrappers.WrappedAttributeModifier;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.share.MinecraftKey;
 import io.netty.buffer.ByteBuf;
 
-import java.util.HashSet;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.*;
@@ -82,51 +79,6 @@ public final class AttributeModifier {
 
 	public double amount() {
 		return amount;
-	}
-
-	@Deprecated
-	public static Set<AttributeModifier> fromProtocolLib(
-		Set<com.comphenix.protocol.wrappers.WrappedAttributeModifier> modifiers
-	) {
-		Set<AttributeModifier> set = new HashSet<>();
-		for (WrappedAttributeModifier modifier : modifiers) {
-			set.add(fromProtocolLib(modifier));
-		}
-		return set;
-	}
-
-	private final static boolean KEY_EXISTS;
-
-	static {
-		boolean keyExists;
-		try {
-			keyExists = com.comphenix.protocol.wrappers.WrappedAttributeModifier.class.getDeclaredMethod("getKey") != null;
-		} catch (Throwable e) {
-			keyExists = false;
-		}
-		KEY_EXISTS = keyExists;
-	}
-
-	private static AttributeModifier fromProtocolLib(
-		com.comphenix.protocol.wrappers.WrappedAttributeModifier protocolLibModifier
-	) {
-		if (KEY_EXISTS) {
-			return new AttributeModifier(
-				MinecraftKey.fromProtocolLib(protocolLibModifier.getKey()),
-				protocolLibModifier.getUUID(),
-				protocolLibModifier.getName(),
-				Operation.fromId(protocolLibModifier.getOperation().getId()),
-				protocolLibModifier.getAmount()
-			);
-		} else {
-			return new AttributeModifier(
-				MinecraftKey.withDefaultNamespace(protocolLibModifier.getName()),
-				protocolLibModifier.getUUID(),
-				protocolLibModifier.getName(),
-				Operation.fromId(protocolLibModifier.getOperation().getId()),
-				protocolLibModifier.getAmount()
-			);
-		}
 	}
 
 	@Override

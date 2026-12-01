@@ -11,21 +11,20 @@
 
 package de.jpx3.intave.check.combat.clickpatterns;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.ClickPatterns;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import org.bukkit.Material;
-import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.*;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
-import static de.jpx3.intave.packet.contract.PacketType.Client.ARM_ANIMATION;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class Entropy extends MetaCheckPart<ClickPatterns, Entropy.EntropyMeta> {
     private static final int BUFFER_TIMEOUT = 4000;
@@ -35,12 +34,8 @@ public final class Entropy extends MetaCheckPart<ClickPatterns, Entropy.EntropyM
         super(parentCheck, EntropyMeta.class);
     }
 
-    @PacketSubscription(
-            packetsIn = ARM_ANIMATION
-    )
-    public void receiveSwing(PacketEvent event) {
-        Player player = event.getPlayer();
-        User user = userOf(player);
+    @OnReceive(stage = BEFORE)
+    public void receiveSwing(User user, ArmAnimationPacket packet) {
         EntropyMeta meta = metaOf(user);
 
         // Calculating when the last swing was
@@ -73,7 +68,7 @@ public final class Entropy extends MetaCheckPart<ClickPatterns, Entropy.EntropyM
                 meta.vl += vlAdd;
                 if (meta.vl > 1) {
                     parentCheck().makeDetection(
-                            player,
+                            user.player(),
                             "low entropy",
                             "e:" + formatDouble(entropy, 3) + " t:" + formatDouble(length / 1000d, 2),
                             meta.vl > 0 ? 5 : 0
@@ -98,7 +93,7 @@ public final class Entropy extends MetaCheckPart<ClickPatterns, Entropy.EntropyM
                 meta.vl += vlAdd;
                 if (meta.vl > 3) {
                     parentCheck().makeDetection(
-                            player,
+                            user.player(),
                             "balanced entropy",
                             "sd:" + formatDouble(std, 3) + " t:" + formatDouble(length / 1000d, 2),
                             meta.vl > 0 ? 5 : 0

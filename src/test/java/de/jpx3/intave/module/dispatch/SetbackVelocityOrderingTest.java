@@ -188,8 +188,7 @@ class SetbackVelocityOrderingTest {
     final MovementMetadata movement = user.meta().movement();
     final Queue<Runnable> scheduled = new ArrayDeque<>();
     final List<Teleport> sent = new ArrayList<>();
-    final TeleportController controller = new TeleportController(
-      (u, task) -> scheduled.add(task), (u, teleport) -> sent.add(teleport));
+    final TeleportController controller = new TestTeleportController(scheduled::add, sent::add);
 
     Harness(boolean legacy) {
       MinecraftVersion.setCurrent(legacy ? MinecraftVersions.VER1_8_0 : MinecraftVersions.VER1_21_4);

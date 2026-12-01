@@ -11,48 +11,35 @@
 
 package de.jpx3.intave.module.filter;
 
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 
-import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
 
 public final class Filters extends Module {
   private final List<Filter> filters = new ArrayList<>();
 
+  @Override
   public void enable() {
-    setup(EquipmentFilter.class);
-    setup(HealthFilter.class);
-    setup(VanishFilter.class);
-    setup(CommandFilter.class);
-    setup(Log4JExploitFilter.class);
-    setup(EntityIdFilter.class);
-    linkEnabled();
-  }
-
-  private void setup(Class<? extends Filter> filterClass) {
-    try {
-      Constructor<? extends Filter> constructor = filterClass.getConstructor(IntavePlugin.class);
-      filters.add(constructor.newInstance(plugin));
-    } catch (Exception exception) {
-      try {
-        filters.add(filterClass.newInstance());
-      } catch (Exception exception1) {
-        throw new IntaveInternalException("Something went wrong setting up a filter", exception);
-      }
-    }
-  }
-
-  private void linkEnabled() {
+    filters.add(new HealthFilter(plugin));
+    filters.add(new VanishFilter(plugin));
+    filters.add(new CommandFilter(plugin));
+    filters.add(new Log4JExploitFilter(plugin));
+    filters.add(new EntityIdFilter());
+    filters.removeIf(filter -> !filter.enabled());
     for (Filter filter : filters) {
-      if (filter.enabled()) {
-//        System.out.println("Linking filter " + filter.getClass().getSimpleName());
-        Modules.linker().bukkitEvents().registerEventsIn(filter);
-        Modules.linker().protocolLib().linkSubscriptionsIn(filter);
-      }
+      Modules.linker().bukkitEvents().registerEventsIn(filter);
+      Modules.linker().packetPerfect().linkSubscriptionsIn(filter);
     }
+  }
+
+  @Override
+  public void disable() {
+    for (Filter filter : filters) {
+      Modules.linker().packetPerfect().removeSubscriptionsOf(filter);
+      Modules.linker().bukkitEvents().unregisterEventsIn(filter);
+    }
+    filters.clear();
   }
 }

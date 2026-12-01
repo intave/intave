@@ -153,12 +153,16 @@ public final class ProtocolMetadata {
     return protocolVersion <= VER_1_8 && !MinecraftVersions.VER1_9_0.atOrAbove();
   }
 
+  public boolean emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() {
+    return protocolVersion <= VER_1_8;
+  }
+
   public boolean supportsInventoryAchievementPacket() {
     return protocolVersion <= VER_1_11_1 && !outdatedClient();
   }
 
   public boolean supportsTeleportAccepts() {
-    return protocolVersion >= VER_1_9 && MinecraftVersions.VER1_9_0.atOrAbove();
+    return protocolVersion >= VER_1_9;
   }
 
   public boolean teleportAcceptIncludesPositionAndRotation() {
@@ -267,7 +271,7 @@ public final class ProtocolMetadata {
   }
 
   public boolean useItemMovementPacket() {
-    return protocolVersion >= VER_1_17 && protocolVersion <= VER_1_21_5;
+    return protocolVersion >= VER_1_17 && protocolVersion < VER_1_21;
   }
 
   public boolean maskedMotionPossible() {
@@ -378,12 +382,8 @@ public final class ProtocolMetadata {
     return protocolVersion <= VER_1_17 && MinecraftVersions.VER1_17_0.atOrAbove();
   }
 
-  public boolean sneakAsVehicleSteer() {
-    return MinecraftVersions.VER1_21.atOrAbove();
-  }
-
   public boolean sendsClientTickEnd() {
-    return protocolVersion >= VER_1_21_2 && MinecraftVersions.VER1_21_2.atOrAbove();
+    return protocolVersion >= VER_1_21_2;
   }
 
   public int entityPositionScale() {
@@ -434,15 +434,13 @@ public final class ProtocolMetadata {
   }
 
   public boolean sendsAttackSwingPackets() {
-    // 26.3 attacks imply their swing; Punch represents an attack on empty space.
-    // A 26.3 server also no longer exposes the old swing packet for translated clients.
-    return protocolVersion < VER_26_3 && MinecraftVersions.VER26_3.below();
+    // Every supported client sends a separate swing for a normal attack. From 26.3 it sends Punch.
+    return protocolVersion >= VER_1_8;
   }
 
   public boolean sendsPlacementSwingPackets() {
     // 26.3 predicts the placement animation locally, without ServerboundSwingPacket.
-    // The server must also expose that packet for this signal to be observable.
-    return protocolVersion < VER_26_3 && MinecraftVersions.VER26_3.below();
+    return protocolVersion < VER_26_3;
   }
 
   public void setLocale(String locale) {

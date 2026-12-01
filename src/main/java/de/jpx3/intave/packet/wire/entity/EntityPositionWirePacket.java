@@ -24,6 +24,7 @@ import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
 
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 public final class EntityPositionWirePacket {
 	private EntityPositionWirePacket() {
@@ -69,6 +70,11 @@ public final class EntityPositionWirePacket {
 		public Position position() {
 			if (position != null && !position.isImmutable()) markMutated();
 			return position;
+		}
+
+		@Override
+		public Position absolutePosition(Position base) {
+			return position.immutable();
 		}
 
 		@Override
@@ -190,6 +196,19 @@ public final class EntityPositionWirePacket {
 		public Set<Relative> flags() {
 			markMutated();
 			return flags;
+		}
+
+		@Override
+		public Position absolutePosition(Position base) {
+			return base.filtered(flags).add(position);
+		}
+
+		@Override
+		public UnaryOperator<Position> snapshotPositionUpdate() {
+			Position offset = position.immutable();
+			Set<Relative> relative = EnumSet.noneOf(Relative.class);
+			relative.addAll(flags);
+			return base -> base.filtered(relative).add(offset);
 		}
 
 		public void setFlags(Set<Relative> value) {

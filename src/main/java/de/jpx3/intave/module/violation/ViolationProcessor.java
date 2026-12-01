@@ -328,16 +328,11 @@ public final class ViolationProcessor extends Module {
     if (violationContext.completed() || violationContext.commands().isEmpty()) {
       return;
     }
-    for (String command : violationContext.commands()) {
-      executeCommand(violationContext, command);
-    }
+    violationContext.commands().forEach(this::executeCommand);
   }
 
-  private void executeCommand(ViolationContext violationContext, String command) {
-    Violation violation = violationContext.violation();
-    Player player = violation.findPlayer().orElseThrow(IllegalStateException::new);
-    User user = UserRepository.userOf(player);
-	  Synchronizer.synchronize(user, () -> {
+  private void executeCommand(String command) {
+    Synchronizer.synchronizeGlobal(() -> {
       String resolvedCommand = command.replace("{log-id}", "No Log-Id");
       plugin.logger().commandExecution(resolvedCommand);
       Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolvedCommand);

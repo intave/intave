@@ -1,15 +1,25 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.access;
 
-import com.comphenix.protocol.wrappers.BlockPosition;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
 import de.jpx3.intave.klass.rewrite.PatchyTranslateParameters;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.world.WorldHeight;
 import net.minecraft.server.v1_14_R1.*;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -70,6 +80,13 @@ public final class v14BlockAccessor implements BlockAccessor {
 
   @Override
   @PatchyAutoTranslation
+  public int wireStateId(Block block) {
+    IBlockAccess world = ((CraftWorld) block.getWorld()).getHandle();
+    return net.minecraft.server.v1_14_R1.Block.getCombinedId(world.getType(positionOfBlock(block)));
+  }
+
+  @Override
+  @PatchyAutoTranslation
   public Object nativeVariantOf(Block block) {
     int blockY = block.getY();
     if (blockY < WorldHeight.LOWER_WORLD_LIMIT || blockY > WorldHeight.UPPER_WORLD_LIMIT) {
@@ -95,10 +112,7 @@ public final class v14BlockAccessor implements BlockAccessor {
     WorldServer worldServer = ((CraftWorld) world).getHandle();
     net.minecraft.server.v1_14_R1.BlockPosition blockposition = positionOfNative(nativeBlockPosition);
     User user = UserRepository.userOf(player);
-    Location location = nativeBlockPosition.toLocation(world);
-    Material material = VolatileBlockAccess.typeAccess(user, location);
-    int variant = VolatileBlockAccess.variantIndexAccess(user, location);
-    IBlockData rawVariant = (IBlockData) BlockVariantRegister.rawVariantOf(material, variant);
+    IBlockData rawVariant = (IBlockData) VolatileBlockAccess.rawVariantAccess(user, world, nativeBlockPosition);
     return rawVariant.getBlock().getDamage(rawVariant, ((org.bukkit.craftbukkit.v1_14_R1.entity.CraftPlayer) player).getHandle(), worldServer, blockposition);
   }
 
@@ -107,10 +121,7 @@ public final class v14BlockAccessor implements BlockAccessor {
   public boolean replacementPlace(World world, Player player, BlockPosition nativeBlockPosition) {
     User user = UserRepository.userOf(player);
     int heldSlot = user.meta().inventory().handSlot();
-    Location location = nativeBlockPosition.toLocation(world);
-    Material material = VolatileBlockAccess.typeAccess(user, location);
-    int variant = VolatileBlockAccess.variantIndexAccess(user, location);
-    IBlockData rawVariant = (IBlockData) BlockVariantRegister.rawVariantOf(material, variant);
+    IBlockData rawVariant = (IBlockData) VolatileBlockAccess.rawVariantAccess(user, world, nativeBlockPosition);
     Object heldItem;
     if (INVENTORY_VIA_GETTER) {
       heldItem = ((org.bukkit.craftbukkit.v1_17_R1.entity.CraftPlayer) player).getHandle().getInventory().getItem(heldSlot).getItem();

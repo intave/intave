@@ -22,6 +22,8 @@ import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
 import de.jpx3.intave.packet.contract.immutable.TransactionPacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.connection.PongWirePacket;
 import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
 import de.jpx3.intave.user.User;
@@ -70,6 +72,17 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 		assertEquals(PacketType.Server.TRANSACTION_OUT, packet.type());
 		return new PacketReceiveEvent(user, PacketType.Client.TRANSACTION_IN,
 			new TransactionWirePacket(0, ((TransactionPacket) packet.contract()).actionNumber(), true));
+	}
+
+	public static PacketReceiveEvent queueAcknowledgement(User user, Runnable acknowledged) {
+		var event = new PacketSendEvent(user, PacketType.Server.UPDATE_HEALTH,
+			WirePackets.createPlayPacket(PacketType.Server.UPDATE_HEALTH, user.protocolVersion()));
+		Modules.feedback().synchronize(user, event, acknowledged::run);
+		return acknowledgement(user, event.sendAfter().get(0));
+	}
+
+	public void register(Module module) {
+		modules.put(module.getClass(), module);
 	}
 
 	@Override

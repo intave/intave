@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.world.interaction;
 
 import de.jpx3.intave.check.world.InteractionRaytrace;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.RawVector3d;
@@ -19,14 +20,13 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import de.jpx3.intave.share.PlayerDigAction;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 
 import java.util.Objects;
 
-import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
 import static de.jpx3.intave.check.world.interaction.InteractionType.EMPTY_INTERACT;
+import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
 
 public class RaytraceEvaluation {
   private final InteractionRaytrace interactionRaytrace;
@@ -125,7 +125,7 @@ public class RaytraceEvaluation {
   }
 
   private boolean interactionInHead(User user, Interaction interaction) {
-    com.comphenix.protocol.wrappers.BlockPosition blockPosition = interaction.targetBlock();
+    BlockPosition blockPosition = interaction.targetBlock();
     MovementMetadata movement = user.meta().movement();
     double xDiff = blockPosition.getX() - ClientMath.floor(movement.positionX);
     double yDiff = blockPosition.getY() - ClientMath.floor(movement.positionY + movement.eyeHeight());

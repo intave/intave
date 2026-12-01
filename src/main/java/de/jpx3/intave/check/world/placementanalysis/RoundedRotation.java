@@ -11,19 +11,19 @@
 
 package de.jpx3.intave.check.world.placementanalysis;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
 import de.jpx3.intave.check.world.PlacementAnalysis;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
 import de.jpx3.intave.user.MessageChannelSubscriptions;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.BLOCK_PLACEMENT;
-import static de.jpx3.intave.packet.contract.PacketType.Client.LOOK;
-import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class RoundedRotation extends PlayerCheckPart<PlacementAnalysis> {
 	private final static int MIN_ACTIVATION_DATA = 100;
@@ -37,14 +37,11 @@ public final class RoundedRotation extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parentCheck);
 	}
 
-	@PacketSubscription(
-		packetsIn = {
-			LOOK, POSITION_LOOK
+	@OnReceive(stage = AFTER, priority = EARLY)
+	public void receiveMovement(User user, PlayerMovePacket packet) {
+		if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove() || !packet.hasRotation()) {
+			return;
 		}
-	)
-	public void receiveMovement(PacketEvent event) {
-		Player player = event.getPlayer();
-		User user = UserRepository.userOf(player);
 
 		SimulationEnvironment movement = user.meta().movement();
 

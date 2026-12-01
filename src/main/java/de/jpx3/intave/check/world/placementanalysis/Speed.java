@@ -11,16 +11,15 @@
 
 package de.jpx3.intave.check.world.placementanalysis;
 
-import com.comphenix.protocol.PacketType;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.cleanup.GarbageCollector;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.plib.reader.BlockInteractionReader;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.EffectMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -36,8 +35,7 @@ import java.util.List;
 
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_PLACE;
-import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ITEM;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 //@Reserved
 public final class Speed extends PlayerCheckPart<PlacementAnalysis> {
@@ -53,13 +51,9 @@ public final class Speed extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parentCheck);
 	}
 
-	@PacketSubscription(
-		packetsIn = {
-			BLOCK_PLACE, USE_ITEM
-		}
-	)
-	public void receivePlacementPacket(PacketType type, BlockInteractionReader reader) {
-		if (type == PacketType.Play.Client.BLOCK_PLACE && reader.enumDirection() == 255) {
+	@OnReceive(stage = BEFORE)
+	public void receivePlacementPacket(BlockInteractionPacket packet) {
+		if (packet.hasBlockPosition() && packet.isDirectItemUseRequest()) {
 			lastHardFaultClick = System.currentTimeMillis();
 		}
 	}

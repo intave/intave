@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.diagnostic.timings;
 
-import com.comphenix.protocol.PacketType;
 import com.google.common.collect.Maps;
+import de.jpx3.intave.packet.contract.PacketType;
 import org.bukkit.ChatColor;
 import org.bukkit.event.Event;
 
@@ -84,7 +84,7 @@ public class Timings {
   }
 
   public static Timing packetTimingOf(PacketType type) {
-    String packetTypeName = type.name();
+    String packetTypeName = type.lookupName();
     return packetTimings.computeIfAbsent(packetTypeName, x -> {
       String name = !x.contains("_") ? firstUpper(x) : Arrays.stream(x.split("_")).map(Timings::firstUpper).collect(Collectors.joining());
       Timing timing = Timing.of("Packet/" + name);

@@ -15,19 +15,17 @@ import ac.intave.samples.event.EventSink;
 import ac.intave.samples.event.FlyStateUpdateEvent;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriber;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.module.linker.packet.PrioritySlot;
-import de.jpx3.intave.packet.plib.reader.AbilityInReader;
-import de.jpx3.intave.packet.plib.reader.AbilityOutReader;
-import de.jpx3.intave.packet.plib.reader.GameStateChangeReader;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.AbilityInPacket;
+import de.jpx3.intave.packet.contract.immutable.AbilityOutPacket;
+import de.jpx3.intave.packet.contract.immutable.GameStateChangePacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerToggleFlightEvent;
@@ -35,9 +33,7 @@ import org.bukkit.event.player.PlayerToggleFlightEvent;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.ABILITIES_IN;
-import static de.jpx3.intave.packet.contract.PacketType.Server.ABILITIES_OUT;
-import static de.jpx3.intave.packet.contract.PacketType.Server.GAME_STATE_CHANGE;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.GameStateChangeType.CHANGE_GAME_MODE;
 
 /** Keeps client observations independent of the server's flight permission and state. */
@@ -49,39 +45,33 @@ public final class PlayerFlightRecorder implements PacketEventSubscriber, Bukkit
     this.emitter = emitter;
   }
 
-  @PacketSubscription(priority = ListenerPriority.MONITOR, prioritySlot = PrioritySlot.EXTERNAL,
-    packetsIn = ABILITIES_IN, ignoreCancelled = false)
-  public void clientAbilities(User user, AbilityInReader reader) {
+  @OnReceive(stage = BEFORE)
+  public void clientAbilities(User user, AbilityInPacket packet) {
     State state = states.get(user);
     synchronized (state) {
       // A rejected request is still a client observation, not server confirmation.
-      state.clientFlying = reader.requestedFlying();
+      state.clientFlying = packet.requestedFlying();
       emitIfChanged(user, state);
     }
   }
 
-  @PacketSubscription(priority = ListenerPriority.MONITOR, prioritySlot = PrioritySlot.EXTERNAL,
-    packetsOut = ABILITIES_OUT)
-  public void serverAbilities(User user, Cancellable packet, AbilityOutReader reader) {
-    if (packet.isCancelled()) {
-      return;
-    }
+  @OnSend
+  public void serverAbilities(User user, AbilityOutPacket packet) {
     State state = states.get(user);
     synchronized (state) {
-      state.allowFlight = reader.flyingAllowed();
-      state.flySpeed = finiteSpeed(reader.flyingSpeed());
-      state.serverFlying = reader.flying();
+      state.allowFlight = packet.flyingAllowed();
+      state.flySpeed = finiteSpeed(packet.flyingSpeed());
+      state.serverFlying = packet.flying();
       emitIfChanged(user, state);
     }
   }
 
-  @PacketSubscription(priority = ListenerPriority.MONITOR, prioritySlot = PrioritySlot.EXTERNAL,
-    packetsOut = GAME_STATE_CHANGE)
-  public void gameMode(User user, Cancellable packet, GameStateChangeReader reader) {
-    if (packet.isCancelled() || reader.type() != CHANGE_GAME_MODE) {
+  @OnSend
+  public void gameMode(User user, GameStateChangePacket packet) {
+    if (packet.type() != CHANGE_GAME_MODE) {
       return;
     }
-    GameMode gameMode = GameMode.getByValue(reader.valueAsInt());
+    GameMode gameMode = GameMode.getByValue((int) (packet.value() + 0.5F));
     updateGameMode(user, gameMode);
   }
 

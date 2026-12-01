@@ -20,40 +20,42 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Constructor;
 
-import static com.comphenix.protocol.utility.MinecraftReflection.getPacketDataSerializerClass;
-
 public final class FriendlyByteBuf {
   public static ByteBuf from256Unpooled() {
     return wrapping(Unpooled.buffer(256, 2048));
   }
 
   public static ByteBuf wrapping(ByteBuf byteBuf) {
-    return intaveFriendlyWrapping(byteBuf);
-  }
-
-  private final static Constructor<?> friendlyBufConstructor;
-
-  static {
     try {
-      friendlyBufConstructor = getPacketDataSerializerClass().getConstructor(ByteBuf.class);
-    } catch (NoSuchMethodException e) {
-      throw new RuntimeException(e);
+      return (ByteBuf) friendlyBufConstructor.newInstance(byteBuf);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("Could not wrap the packet buffer", e);
     }
   }
 
-  private static ByteBuf intaveFriendlyWrapping(ByteBuf byteBuf) {
+  private static final Constructor<?> friendlyBufConstructor;
+  private static final MethodHandle readUtfMethod;
+
+  static {
+    Class<?> serializer = Locate.classByKey("PacketDataSerializer");
     try {
-      return (ByteBuf) friendlyBufConstructor.newInstance(byteBuf);
-    } catch (Throwable e) {
-      throw new RuntimeException(e);
+      friendlyBufConstructor = serializer.getConstructor(ByteBuf.class);
+      readUtfMethod = readUtfMethod(serializer);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("Could not access the server packet serializer " + serializer.getName(), e);
+    }
+  }
+
+  private static MethodHandle readUtfMethod(Class<?> serializer) throws IllegalAccessException {
+    try {
+      return MethodHandles.lookup().unreflect(serializer.getDeclaredMethod("readUtf", int.class));
+    } catch (NoSuchMethodException ignored) {
+      return MethodSearchBySignature.search(serializer, new Class<?>[]{int.class}, String.class).findFirstOrThrow();
     }
   }
 
   public static String readUtf(ByteBuf friendly, int maxLength) {
     try {
-      if (readUtfMethod == null) {
-        return "something went wrong";
-      }
       return (String) readUtfMethod.invoke(friendly, maxLength);
     } catch (Throwable e) {
       e.printStackTrace();
@@ -62,23 +64,5 @@ public final class FriendlyByteBuf {
   }
 
   public static void setup() {
-  }
-
-  private static final MethodHandle readUtfMethod;
-
-  static {
-    MethodHandle method;
-    Class<?> rfbbclassoptional = Locate.classByKey("PacketDataSerializer");
-    try {
-      method = MethodHandles.lookup().unreflect(rfbbclassoptional.getDeclaredMethod("readUtf", int.class));
-    } catch (NoSuchMethodException e) {
-      method = MethodSearchBySignature.ofClass(getPacketDataSerializerClass())
-        .withReturnType(String.class)
-        .withParameters(new Class[]{int.class})
-        .search().findFirst().get();
-    } catch (IllegalAccessException e) {
-      throw new RuntimeException(e);
-    }
-    readUtfMethod = method;
   }
 }

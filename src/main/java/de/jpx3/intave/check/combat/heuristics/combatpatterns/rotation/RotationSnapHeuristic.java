@@ -11,16 +11,16 @@
 
 package de.jpx3.intave.check.combat.heuristics.combatpatterns.rotation;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.check.combat.heuristics.ClassicHeuristic;
 import de.jpx3.intave.check.combat.heuristics.HeuristicsClassicType;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.plib.reader.EntityUseReader;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.user.User;
@@ -36,7 +36,11 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 
 public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHeuristic.RotationSnapHeuristicMeta> {
   // Defines how long after a block place, arm swing or attack the VL for mitigations should be increased. 
@@ -46,18 +50,9 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
     super(parentCheck, HeuristicsClassicType.ROTATION_SNAP, RotationSnapHeuristicMeta.class);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      ARM_ANIMATION
-    }
-  )
-  public void receiveSwingPacket(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
-    RotationSnapHeuristicMeta meta = metaOf(user);
-
-    meta.lastSwing = System.currentTimeMillis();
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public void receiveSwingPacket(User user, ArmAnimationPacket packet) {
+    metaOf(user).lastSwing = System.currentTimeMillis();
   }
 
   @BukkitEventSubscription
@@ -68,28 +63,11 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
     meta.lastBlockPlace.set(System.currentTimeMillis());
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      ATTACK_ENTITY, USE_ENTITY
-    }
-  )
-  public void receiveAttackPacket(
-    User user, EntityUseReader reader
-  ) {
-    if (reader.isAttackPacket()) {
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public void receiveAttackPacket(User user, EntityUsePacket packet) {
+    if (packet.action() == ATTACK) {
       metaOf(user).lastAttack = System.currentTimeMillis();
     }
-  }
-
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      POSITION_LOOK, LOOK
-    }
-  )
-  public void receiveRotationPacket(PacketEvent event) {
-    metaOf(userOf(event.getPlayer())).rotationPacketCounter++;
   }
 
   private double keysToRotation(int strafe, int forward) {
@@ -112,21 +90,18 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
     return (x - Math.floor(x / y) * y);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      FLYING, LOOK, POSITION, POSITION_LOOK
-    }
-  )
-  public void receiveMovementPacket(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+  @OnReceive(stage = AFTER, priority = EARLY)
+  public void receiveMovementPacket(User user, PlayerMovePacket packet) {
+    if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) return;
+    RotationSnapHeuristicMeta meta = metaOf(user);
+    if (packet.hasRotation()) meta.rotationPacketCounter++;
+    if (user.meta().movement().isRiderLook(packet)) return;
+    Player player = user.player();
     MovementMetadata movementData = user.meta().movement();
 
     if (movementData.ticksPast(TELEPORT) == 0) {
       return;
     }
-    RotationSnapHeuristicMeta meta = metaOf(user);
 
     if (movementData.offsetMotionX() != 0 && movementData.offsetMotionZ() != 0) {
       meta.internalViolation -= 0.01f;

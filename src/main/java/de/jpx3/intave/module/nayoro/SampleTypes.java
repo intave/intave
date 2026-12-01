@@ -11,14 +11,17 @@
 
 package de.jpx3.intave.module.nayoro;
 
+import ac.intave.samples.event.InventoryActionEvent.Action;
 import ac.intave.samples.share.*;
 import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.*;
+import java.util.function.Function;
 
 /** Converts Intave runtime values at the boundary of the samples API. */
 public final class SampleTypes {
@@ -84,7 +87,10 @@ public final class SampleTypes {
   }
 
   public static Item item(ItemStack itemStack) {
-    Inventory.Item item = Inventory.Item.fromItem(itemStack);
+    return item(Inventory.Item.fromItem(itemStack));
+  }
+
+  private static Item item(Inventory.Item item) {
     return new Item(
       item.type(), item.amount(), ItemCategory.valueOf(item.category().name()),
       item.glowing(), item.baseQuality(), item.enchantmentQuality()
@@ -100,11 +106,51 @@ public final class SampleTypes {
   }
 
   public static List<SlotUpdate> slotUpdates(Map<Integer, ItemStack> itemStacks) {
+    return slotUpdates(itemStacks, SampleTypes::nullableItem);
+  }
+
+  static Item wireItem(de.jpx3.intave.item.ItemStack stack) {
+    return stack == null ? null : item(Inventory.Item.fromWireItem(stack));
+  }
+
+  static Item hashedItem(HashedItemStack stack, int protocol) {
+    if (stack == null || stack.amount() <= 0 || "minecraft:air".equals(stack.type().fullKey())) return null;
+    // Click predictions carry the type and count, but only hashes for changed components.
+    return wireItem(new de.jpx3.intave.item.ItemStack(stack.type(), stack.amount(), protocol));
+  }
+
+  static <T> List<SlotUpdate> slotUpdates(Map<Integer, T> itemStacks, Function<T, Item> convert) {
     List<SlotUpdate> updates = new ArrayList<>(itemStacks.size());
     itemStacks.entrySet().stream()
       .sorted(Comparator.comparingInt(Map.Entry::getKey))
-      .forEach(entry -> updates.add(new SlotUpdate(entry.getKey(), nullableItem(entry.getValue()))));
+      .forEach(entry -> updates.add(new SlotUpdate(entry.getKey(), convert.apply(entry.getValue()))));
     return updates;
+  }
+
+  static Action clickAction(WindowClickType type, int slot, int button) {
+    switch (type) {
+      case PICKUP:
+        if (button == 0) return slot == -999 ? Action.DROP_CURSOR_STACK : Action.CLICK_PRIMARY;
+        if (button == 1) return slot == -999 ? Action.DROP_CURSOR_ONE : Action.CLICK_SECONDARY;
+        return Action.UNKNOWN;
+      case QUICK_MOVE: return Action.QUICK_MOVE;
+      case SWAP:
+        if (button >= 0 && button <= 8) return Action.SWAP_HOTBAR;
+        return button == 40 ? Action.SWAP_OFFHAND : Action.UNKNOWN;
+      case CLONE: return Action.CLONE;
+      case THROW:
+        if (button == 0) return Action.DROP_SLOT_ONE;
+        return button == 1 ? Action.DROP_SLOT_STACK : Action.UNKNOWN;
+      case QUICK_CRAFT:
+        switch (button & 3) {
+          case 0: return Action.DRAG_START;
+          case 1: return Action.DRAG_ADD_SLOT;
+          case 2: return Action.DRAG_END;
+          default: return Action.UNKNOWN;
+        }
+      case PICKUP_ALL: return Action.COLLECT_TO_CURSOR;
+      default: return Action.UNKNOWN;
+    }
   }
 
   public static Item[] items(ItemStack[] itemStacks) {

@@ -1,15 +1,28 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.share.Relative;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.junit.jupiter.api.Test;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.OptionalInt;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -86,7 +99,7 @@ class PendingTeleportRecoveryTest {
     final MovementMetadata movement;
     final List<Runnable> scheduled = new ArrayList<>();
     final List<Teleport> transmitted = new ArrayList<>();
-    final TeleportController controller = new TeleportController((u, work) -> scheduled.add(work), (u, packet) -> transmitted.add(packet));
+    final TeleportController controller = new TestTeleportController(scheduled::add, transmitted::add);
     final Teleport original;
 
     Scenario(int protocol) {

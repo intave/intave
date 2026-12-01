@@ -11,20 +11,21 @@
 
 package de.jpx3.intave.check.combat;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.combat.clickpatterns.*;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
 import de.jpx3.intave.user.User;
 import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.RECEIVE_MORE_KNOCKBACK;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.ARM_ANIMATION;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_13;
 
 public final class ClickPatterns extends Check {
@@ -51,12 +52,8 @@ public final class ClickPatterns extends Check {
     );
   }
 
-  @PacketSubscription(
-    packetsIn = ARM_ANIMATION
-  )
-  public void receiveSwing(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+  @OnReceive(priority = EARLY, stage = BEFORE)
+  public void receiveSwing(User user, ArmAnimationPacket packet) {
     decrementer.decrement(user, (MAX_VL_DEDUCTION_PER_MINUTE / 32) / 60d);
   }
 

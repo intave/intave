@@ -12,9 +12,12 @@
 package de.jpx3.intave.packet.injection;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelPipeline;
+import io.netty.util.ReferenceCountUtil;
 
 import java.util.List;
 
@@ -28,8 +31,24 @@ final class Receiver extends ChannelInboundHandlerAdapter {
 		this.binding = binding;
 	}
 
+	public void replay(ChannelPipeline pipeline, byte[] snapshot) {
+		ChannelHandlerContext context = pipeline.context(this);
+		if (context == null) {
+			throw new IllegalStateException("Packet receiver is no longer installed");
+		}
+		placement.repair(context, this);
+		if (!placement.isCurrent(pipeline)) {
+			throw new IllegalStateException("Packet decoder is missing");
+		}
+		pipeline.context(this).fireChannelRead(Unpooled.wrappedBuffer(snapshot));
+	}
+
 	@Override
 	public void channelRead(ChannelHandlerContext context, Object message) {
+		if (binding.isDisconnecting()) {
+			ReferenceCountUtil.release(message);
+			return;
+		}
 		if (!(message instanceof ByteBuf)) {
 			context.fireChannelRead(message);
 			return;
@@ -42,6 +61,10 @@ final class Receiver extends ChannelInboundHandlerAdapter {
 				packets = this.binding.onPacketReceive(original);
 			} catch (RuntimeException | Error failure) {
 				original.release();
+				if (binding.isDisconnecting()) {
+					// The failure is logged. Let our disconnect flush before vanilla closes the channel.
+					return;
+				}
 				throw failure;
 			}
 			if (packets.isEmpty()) {

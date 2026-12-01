@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.world.placementanalysis;
 
-import com.comphenix.protocol.PacketType;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.check.PlayerCheckPart;
@@ -19,11 +18,11 @@ import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.math.Histogram;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.BlockInteractionReader;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
@@ -33,7 +32,6 @@ import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
-import org.bukkit.event.Cancellable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,7 +40,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public class RotationFlick extends PlayerCheckPart<PlacementAnalysis> {
 	private final Histogram rotationHistogram = new Histogram(70, 90, 0.2, 100);
@@ -57,23 +56,18 @@ public class RotationFlick extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parentCheck);
 	}
 
-	@PacketSubscription(
-		priority = ListenerPriority.LOW,
-		packetsIn = {
-			BLOCK_PLACE, USE_ITEM
-		}
-	)
-	public void receivePlacementPacket(User user, Cancellable cancellable, BlockInteractionReader reader) {
+	@OnReceive(priority = EARLY)
+	public void receivePlacementPacket(User user, BlockInteractionPacket packet) {
 		MovementMetadata movement = user.meta().movement();
 		AbilityMetadata abilities = user.meta().abilities();
-		BlockPosition blockPosition = reader.nativeBlockPosition();
+		BlockPosition blockPosition = packet.blockPosition();
 
-		if (blockPosition == null || cancellable.isCancelled() || movement.isInVehicle()) {
+		if (blockPosition == null || movement.isInVehicle()) {
 			return;
 		}
 
-		int enumDirection = reader.enumDirection();
-		if (enumDirection == 255) {
+		Direction direction = packet.direction();
+		if (direction == null) {
 			return;
 		}
 
@@ -82,7 +76,7 @@ public class RotationFlick extends PlayerCheckPart<PlacementAnalysis> {
 		Material heldItemType = user.meta().inventory().heldItemType();
 		boolean interactionIsPlacement = heldItemType != Material.AIR && heldItemType.isBlock() && !clickableInteraction && !abilities.inGameMode(GameMode.ADVENTURE);
 
-		if (!interactionIsPlacement || enumDirection < 2) {
+		if (!interactionIsPlacement || direction.axis().isVertical()) {
 			return;
 		}
 
@@ -104,7 +98,6 @@ public class RotationFlick extends PlayerCheckPart<PlacementAnalysis> {
 
 		float eyeHeight = user.meta().movement().eyeHeight();
 		Position eyePosition = user.meta().movement().position().add(0, eyeHeight, 0);
-		Direction direction = Direction.getFront(enumDirection);
 
 		Position blockMidpoint = new Position(blockPosition.getX() + 0.5, blockPosition.getY() + 0.5, blockPosition.getZ() + 0.5);
 		blockMidpoint = blockMidpoint.add(direction.normalVec().clone().multiply(0.5));
@@ -193,13 +186,11 @@ public class RotationFlick extends PlayerCheckPart<PlacementAnalysis> {
 		return lockedOnX || lockedOnZ;
 	}
 
-	@PacketSubscription(
-		priority = ListenerPriority.LOW,
-		packetsIn = {
-			POSITION_LOOK, LOOK, POSITION, FLYING
+	@OnReceive(stage = AFTER, priority = EARLY)
+	public void on(User user, PlayerMovePacket packet) {
+		if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) {
+			return;
 		}
-	)
-	public void on(User user, PacketType packetType) {
 		MovementMetadata movementData = user.meta().movement();
 		float rotationMovement = Math.min(MathHelper.distanceInDegrees(movementData.rotationYaw, movementData.lastRotationYaw), 360);
 		rotationHistogram.add(movementData.rotationPitch);
@@ -214,7 +205,7 @@ public class RotationFlick extends PlayerCheckPart<PlacementAnalysis> {
 			return;
 		}
 //    player.sendMessage(ChatColor.GRAY + "" + movementData.rotationYaw + " " + (movementData.rotationYaw % 45));
-		if (packetType == PacketType.Play.Client.POSITION || packetType == PacketType.Play.Client.FLYING) {
+		if (!packet.hasRotation()) {
 			return;
 		}
 //    player.sendMessage(ChatColor.GRAY + "Rotation to " + movementData.rotationPitch + " " + MathHelper.formatDouble(rotationHistogram.mean(), 2) +  " " + MathHelper.formatDouble(rotationHistogram.variance(), 2));

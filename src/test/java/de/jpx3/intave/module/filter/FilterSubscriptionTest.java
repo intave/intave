@@ -1,0 +1,434 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.module.filter;
+
+import com.viaversion.nbt.tag.StringTag;
+import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.config.ConfigurationService;
+import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.*;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.ConnectionMetadata;
+import de.jpx3.intave.user.meta.MetadataBundle;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import org.bukkit.Bukkit;
+import org.bukkit.Server;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import sun.reflect.ReflectionFactory;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import static de.jpx3.intave.adapter.MinecraftVersions.*;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.TRUSTED_TAG;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
+import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
+import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.contract.PacketType.Server.*;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.encodePayload;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.share.PlayerInfoAction.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class FilterSubscriptionTest {
+  private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
+  private final List<String> kicks = new ArrayList<>();
+  private final YamlConfiguration settings = new YamlConfiguration();
+  private IntavePlugin plugin;
+  private MinecraftVersion previousVersion;
+  private Server previousServer;
+  private Player viewer;
+  private User user;
+  private int protocol = 47;
+  private boolean permitted;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    previousVersion = (MinecraftVersion) field(MinecraftVersion.class, "currentVersion").get(null);
+    MinecraftVersion.setCurrent(VER1_8_0);
+    previousServer = Bukkit.getServer();
+    viewer = player("Alice", 1);
+    Player hidden = player("Bob", 2);
+    var world = FakeWorldFactory.createWorld((name, args) -> null);
+    field(Bukkit.class, "server").set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class[]{Server.class},
+      (proxy, method, args) -> {
+        if (method.getName().equals("getWorlds")) return List.of(world);
+        if (method.getName().equals("getOnlinePlayers")) return List.of(viewer, hidden);
+        return null;
+      }));
+
+    plugin = withoutConstructor(IntavePlugin.class);
+    ConfigurationService config = new ConfigurationService();
+    field(ConfigurationService.class, "configuration").set(config, settings);
+    field(IntavePlugin.class, "configService").set(plugin, config);
+    MetadataBundle meta = withoutConstructor(MetadataBundle.class);
+    user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class[]{User.class}, (proxy, method, args) -> {
+      switch (method.getName()) {
+        case "player": return viewer;
+        case "hasPlayer": return true;
+        case "protocolVersion": return protocol;
+        case "meta": return meta;
+        case "kick": kicks.add((String) args[0]); return null;
+        default: throw new AssertionError(method);
+      }
+    });
+    ProtocolMetadata players = new ProtocolMetadata(user, protocol);
+    players.shownPlayers.add(viewer.getUniqueId());
+    field(MetadataBundle.class, "protocol").set(meta, players);
+  }
+
+  @AfterEach
+  void tearDown() throws Exception {
+    linker.disable();
+    field(Bukkit.class, "server").set(null, previousServer);
+    field(MinecraftVersion.class, "currentVersion").set(null, previousVersion);
+  }
+
+  @Test
+  void healthFilterFollowsItsSettingOnEveryServerVersion() {
+    for (MinecraftVersion version : List.of(VER1_8_0, VER1_19, VER1_19_3, VER1_21, VER26_3)) {
+      MinecraftVersion.setCurrent(version);
+      settings.set("filter.health", false);
+      assertFalse(new HealthFilter(plugin).enabled());
+      settings.set("filter.health", true);
+      assertTrue(new HealthFilter(plugin).enabled());
+    }
+  }
+
+  @Test
+  void masksOnlyOtherTrackedLivingEntitiesAcrossClientVersions() throws Exception {
+    MinecraftVersion.setCurrent(VER26_3);
+    ConnectionMetadata connection = new ConnectionMetadata(viewer);
+    field(MetadataBundle.class, "connection").set(user.meta(), connection);
+    connection.enterEntity(new Entity(viewer.getEntityId(), new EntityTypeData("Player", null, 0, true, 0), true));
+    connection.enterEntity(new Entity(2, new EntityTypeData("Sheep", null, 0, true, 0), false));
+    connection.enterEntity(new Entity(3, new EntityTypeData("AreaEffectCloud", null, 0, false, 0), false));
+    connection.enterEntity(new Entity(4, new EntityTypeData("WitherBoss", null, 0, true, 0), false));
+    connection.enterEntity(new Entity(5, new EntityTypeData("Wither", null, 0, true, 0), false));
+    connection.enterEntity(new Entity(6, new EntityTypeData("EnderDragon", null, 0, true, 0), false));
+    connection.markForDeletion(7, new Entity.Destroyed());
+    linker.linkSubscriptionsIn(new HealthFilter(plugin));
+
+    for (int client : List.of(47, 759, 761, 777)) {
+      protocol = client;
+      float masked = sendHealth(2, 40F);
+      assertTrue(masked >= 1F && masked <= 20F);
+      assertEquals(0F, sendHealth(2, 0F));
+      for (int id : List.of(viewer.getEntityId(), 3, 4, 5, 6, 7, 8)) {
+        assertEquals(40F, sendHealth(id, 40F));
+      }
+    }
+  }
+
+  private float sendHealth(int id, float health) {
+    MutableEntityMetadataPacket packet = WirePackets.createPlayPacket(ENTITY_METADATA, protocol);
+    packet.setEntityId(id);
+    packet.setHealth(health);
+    PacketEventBus.dispatch(new PacketSendEvent(user, ENTITY_METADATA, packet));
+    return packet.health();
+  }
+
+  @Test
+  void redirectsChatAndCompletionRequestsWithTheSamePermissionRules() {
+    settings.set("command.reroute./alerts", "/Intave Verbose");
+    settings.set("command.reroute./blocked", "/Root");
+    linker.linkSubscriptionsIn(new CommandFilter(plugin));
+    for (PacketType.Client type : List.of(CHAT_IN, TAB_COMPLETE_IN)) {
+      permitted = false;
+      assertEquals("/intavecommandforward", text(receive(type, "  /AlErTs ON  ")));
+      permitted = true;
+      assertEquals("/Intave Verbose on", text(receive(type, "  /AlErTs ON  ")));
+      assertFalse(receive(type, "  /blocked  ").dirty());
+      assertFalse(receive(type, "  Hello  ").dirty());
+    }
+  }
+
+  @Test
+  void clearsAndCancelsInvalidChatAndCommands() {
+    linker.linkSubscriptionsIn(new Log4JExploitFilter(plugin));
+    assertFalse(receive(CHAT_IN, "hello").isCancelled());
+    String lookup = "${date:today}";
+    assertFalse(receive(TAB_COMPLETE_IN, lookup).isCancelled());
+    var event = receive(CHAT_IN, lookup);
+    assertTrue(event.isCancelled());
+    assertEquals("", text(event));
+    assertEquals("", text(receive(CHAT_IN, lookup, true)));
+    assertEquals(List.of("Invalid message", "Invalid message"), kicks);
+    for (MinecraftVersion server : List.of(VER1_8_0, VER26_2)) {
+      MinecraftVersion.setCurrent(server);
+      protocol = 760;
+      assertTrue(receiveCommand(CHAT_COMMAND, "say " + lookup, true).isCancelled());
+      protocol = 776;
+      assertTrue(receiveCommand(CHAT_COMMAND, "say " + lookup, false).isCancelled());
+      assertTrue(receiveCommand(CHAT_COMMAND_SIGNED, "say " + lookup, true).isCancelled());
+    }
+  }
+
+  @Test
+  void filtersLegacySuggestionsByPermissionAndVisiblePlayers() {
+    MinecraftVersion.setCurrent(VER26_2);
+    linker.linkSubscriptionsIn(new CommandFilter(plugin));
+    linker.linkSubscriptionsIn(new VanishFilter(plugin));
+    assertEquals(List.of("Alice", "Bobcat", "Alice"), suggestions("Bob", "Alice", "/iac", "Bobcat", "/intave", "Alice").suggestions());
+    permitted = true;
+    assertEquals(List.of("/iac", "Alice"), suggestions("Bob", "/iac", "Alice").suggestions());
+    assertFalse(suggestions("Alice", "Bobcat").couldHaveBeenMutated());
+    assertTrue(suggestions("Bob").suggestions().isEmpty());
+  }
+
+  @Test
+  void filtersMixedVersionCommandsOnTheClientWire() {
+    settings.set("command.reroute./msg", "/intave verbose");
+    linker.linkSubscriptionsIn(new CommandFilter(plugin));
+    for (MinecraftVersion server : List.of(VER1_8_0, VER1_19, VER26_2)) {
+      MinecraftVersion.setCurrent(server);
+      for (int client : List.of(47, 340, 393, 758)) {
+        protocol = client;
+        assertEquals("/intavecommandforward", text(receive(CHAT_IN, "/iac")));
+        assertEquals("/intavecommandforward", text(receive(TAB_COMPLETE_IN, "/iac")));
+        assertEquals(client < 393 ? "iac" : "intavecommandforward", text(receive(TAB_COMPLETE_IN, "iac")));
+      }
+      for (int client : List.of(759, 760, 761, 765, 766, 770, 776, 777)) {
+        protocol = client;
+        assertEquals("intavecommandforward", text(receive(TAB_COMPLETE_IN, "iac")));
+        assertEquals("/intavecommandforward", text(receive(TAB_COMPLETE_IN, "/intave ")));
+        var signedType = client < 766 ? CHAT_COMMAND : CHAT_COMMAND_SIGNED;
+        if (client >= 766) assertEquals("intavecommandforward", text(receiveCommand(CHAT_COMMAND, "iac", false)));
+        assertEquals("intavecommandforward", text(receiveCommand(signedType, "iac", false)));
+        assertFalse(receiveCommand(signedType, "msg Alice hello", true).dirty());
+        MutableChatPacket chat = WirePackets.createPlayPacket(CHAT_IN, client);
+        chat.setText("/iac");
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, CHAT_IN, chat));
+        assertEquals("/iac", chat.text());
+      }
+      MutableTabCompleteResponsePacket packet = WirePackets.createPlayPacket(TAB_COMPLETE_OUT, protocol);
+      packet.setSuggestions(List.of("iac", "help"));
+      PacketEventBus.dispatch(new PacketSendEvent(user, TAB_COMPLETE_OUT, packet));
+      assertEquals(List.of("help"), packet.suggestions());
+      protocol = 47;
+      assertEquals(List.of("/help"), suggestions("/intave", "/help").suggestions());
+    }
+    protocol = 340;
+    PacketContract assumed = roundTrip(SERVERBOUND, TAB_COMPLETE_IN, protocol, out -> {
+      VARINT_STRING.encode(out, "iac");
+      out.writeBoolean(true).writeBoolean(false);
+    });
+    PacketReceiveEvent event = new PacketReceiveEvent(user, TAB_COMPLETE_IN, assumed);
+    PacketEventBus.dispatch(event);
+    assertEquals("intavecommandforward", text(event));
+  }
+
+  private PacketReceiveEvent receiveCommand(PacketType.Client type, String command, boolean signedArguments) {
+    byte[] signingData = new byte[0];
+    if (type == CHAT_COMMAND_SIGNED || protocol < 766) {
+      ByteBuf tail = Unpooled.buffer();
+      try {
+        tail.writeLong(13).writeLong(27);
+        VARINT.encode(tail, signedArguments ? 1 : 0);
+        if (signedArguments) {
+          VARINT_STRING.encode(tail, "message");
+          if (protocol < 761) VARINT.encode(tail, 256);
+          tail.writeZero(256);
+        }
+        if (protocol <= 760) {
+          tail.writeBoolean(true);
+          if (protocol == 760) tail.writeByte(0).writeBoolean(false);
+        } else {
+          tail.writeByte(2).writeMedium(7);
+          if (protocol >= 770) tail.writeByte(11);
+        }
+        signingData = new byte[tail.readableBytes()];
+        tail.readBytes(signingData);
+      } finally {
+        tail.release();
+      }
+    }
+    byte[] tail = signingData;
+    PacketContract packet = roundTrip(SERVERBOUND, type, protocol, out -> {
+      VARINT_STRING.encode(out, command);
+      out.writeBytes(tail);
+    });
+    PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet);
+    PacketEventBus.dispatch(event);
+    ByteBuf encoded = Unpooled.buffer();
+    try {
+      encodePayload(packet, encoded);
+      assertEquals(text(event), VARINT_STRING.decode(encoded));
+      byte[] remaining = new byte[encoded.readableBytes()];
+      encoded.readBytes(remaining);
+      assertArrayEquals(tail, remaining);
+    } finally {
+      encoded.release();
+    }
+    return event;
+  }
+
+  @Test
+  void translatedRootSuggestionsKeepTheirRangeAndNbtTooltips() {
+    linker.linkSubscriptionsIn(new CommandFilter(plugin));
+    linker.linkSubscriptionsIn(new VanishFilter(plugin));
+    List<String> names = List.of("Alice", "intave", "iac", "intave:intave", "intave:iac", "iachelp", "Bob");
+    for (int client : List.of(393, 764, 765, 776, 777)) {
+      protocol = client;
+      MinecraftVersion.setCurrent(client == 776 ? VER26_2 : VER1_8_0);
+      for (int start : List.of(0, 1, 5)) {
+        MutableTabCompleteResponsePacket packet = roundTrip(CLIENTBOUND, TAB_COMPLETE_OUT, client, out -> {
+          VARINT.encode(out, 17);
+          VARINT.encode(out, start);
+          VARINT.encode(out, 2);
+          VARINT.encode(out, names.size());
+          for (String name : names) {
+            VARINT_STRING.encode(out, name);
+            out.writeBoolean(true);
+            if (client < 765) VARINT_STRING.encode(out, "\"" + name + "\"");
+            else TRUSTED_TAG.encode(out, new StringTag(name));
+          }
+        });
+        PacketEventBus.dispatch(new PacketSendEvent(user, TAB_COMPLETE_OUT, packet));
+        List<String> expected = start == 5 ? names.subList(0, names.size() - 1) : List.of("Alice", "iachelp");
+        assertEquals(expected, packet.suggestions());
+        ByteBuf encoded = Unpooled.buffer();
+        try {
+          encodePayload(packet, encoded);
+          assertEquals(17, VARINT.decode(encoded));
+          assertEquals(start, VARINT.decode(encoded));
+          assertEquals(2, VARINT.decode(encoded));
+          assertEquals(expected.size(), VARINT.decode(encoded));
+          for (String name : expected) {
+            assertEquals(name, VARINT_STRING.decode(encoded));
+            assertTrue(encoded.readBoolean());
+            if (client < 765) assertEquals("\"" + name + "\"", VARINT_STRING.decode(encoded));
+            else assertEquals(new StringTag(name), TRUSTED_TAG.decode(encoded));
+          }
+          assertFalse(encoded.isReadable());
+        } finally {
+          encoded.release();
+        }
+      }
+    }
+  }
+
+  @Test
+  void tracksOnlyDeliveredPlayersAndPrunesUnknownUpdates() {
+    linker.linkSubscriptionsIn(new VanishFilter(plugin));
+    UUID id = UUID.randomUUID();
+    Set<UUID> shown = user.meta().protocol().shownPlayers;
+    for (int version : List.of(47, 759, 760, 761, 765, 768, 769, 777)) {
+      protocol = version;
+      MutablePlayerInfoPacket packet = WirePackets.createPlayPacket(PLAYER_INFO, version);
+      packet.setActions(Set.of(ADD_PLAYER));
+      packet.setPlayerIds(List.of(id));
+      PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO, packet, true));
+      assertFalse(shown.contains(id));
+      PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO, packet));
+      assertTrue(shown.contains(id));
+      packet.setActions(Set.of(UPDATE_LATENCY));
+      packet.setPlayerIds(List.of(UUID.randomUUID(), id));
+      PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO, packet));
+      assertEquals(List.of(id), packet.playerIds());
+      packet.setPlayerIds(List.of(UUID.randomUUID()));
+      PacketSendEvent unknown = new PacketSendEvent(user, PLAYER_INFO, packet);
+      PacketEventBus.dispatch(unknown);
+      assertTrue(unknown.isCancelled());
+      if (version < 761) {
+        packet.setActions(Set.of(REMOVE_PLAYER));
+        packet.setPlayerIds(List.of(id));
+        PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO, packet));
+      } else {
+        MutablePlayerInfoRemovePacket removal = WirePackets.createPlayPacket(PLAYER_INFO_REMOVE, version);
+        removal.setPlayerIds(List.of(UUID.randomUUID(), id));
+        PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO_REMOVE, removal, true));
+        assertTrue(shown.contains(id));
+        PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO_REMOVE, removal));
+        assertEquals(List.of(id), removal.playerIds());
+      }
+      assertFalse(shown.contains(id));
+    }
+  }
+
+  private PacketReceiveEvent receive(PacketType.Client type, String text) {
+    return receive(type, text, false);
+  }
+
+  private PacketReceiveEvent receive(PacketType.Client type, String text, boolean cancelled) {
+    PacketContract packet = roundTrip(SERVERBOUND, type, protocol, out -> {
+      if (type == TAB_COMPLETE_IN && protocol >= 393) VARINT.encode(out, 7);
+      VARINT_STRING.encode(out, text);
+      if (type == TAB_COMPLETE_IN && protocol < 393) {
+        if (protocol >= 107) out.writeBoolean(false);
+        out.writeBoolean(false);
+      }
+    });
+    PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet, cancelled);
+    PacketEventBus.dispatch(event);
+    return event;
+  }
+
+  private static String text(PacketReceiveEvent event) {
+    return ((MutableTextual) event.packet()).text();
+  }
+
+  private MutableTabCompleteResponsePacket suggestions(String... names) {
+    MutableTabCompleteResponsePacket packet = roundTrip(CLIENTBOUND, TAB_COMPLETE_OUT, 47, out -> {
+      VARINT.encode(out, names.length);
+      for (String name : names) VARINT_STRING.encode(out, name);
+    });
+    PacketEventBus.dispatch(new PacketSendEvent(user, TAB_COMPLETE_OUT, packet));
+    return packet;
+  }
+
+  private Player player(String name, int entityId) {
+    UUID id = UUID.randomUUID();
+    return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class[]{Player.class}, (proxy, method, args) -> {
+      switch (method.getName()) {
+        case "getUniqueId": return id;
+        case "getEntityId": return entityId;
+        case "getName": return name;
+        case "hasPermission": return permitted;
+        default: throw new AssertionError(method);
+      }
+    });
+  }
+
+  private static <T> T withoutConstructor(Class<T> type) throws Exception {
+    return type.cast(ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(type, Object.class.getConstructor()).newInstance());
+  }
+
+  private static Field field(Class<?> type, String name) throws Exception {
+    Field field = type.getDeclaredField(name);
+    field.setAccessible(true);
+    return field;
+  }
+}

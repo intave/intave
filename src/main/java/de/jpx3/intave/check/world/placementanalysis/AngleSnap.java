@@ -11,16 +11,14 @@
 
 package de.jpx3.intave.check.world.placementanalysis;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.entity.Player;
 
 import java.util.LinkedList;
 import java.util.List;
@@ -29,7 +27,8 @@ import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.BLOCK
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public class AngleSnap extends PlayerCheckPart<PlacementAnalysis> {
 	private final List<Float> rotationHistory = new LinkedList<>();
@@ -39,15 +38,11 @@ public class AngleSnap extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parentCheck);
 	}
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOW,
-    packetsIn = {
-      POSITION_LOOK, LOOK, POSITION, FLYING
+  @OnReceive(stage = AFTER, priority = NORMAL)
+  public void clientTickUpdate(User user, OncePerTick packet) {
+    if (!user.meta().movement().countsAsClientTick(packet)) {
+      return;
     }
-  )
-  public void on(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
     MovementMetadata movementData = user.meta().movement();
     float mod45 = ((movementData.rotationYaw  % 45) + 45) % 45;
     float distanceTo45Deg = Math.min(mod45, 45 - mod45);
@@ -75,7 +70,7 @@ public class AngleSnap extends PlayerCheckPart<PlacementAnalysis> {
 //          outputVL += (int) (vl * 3);
 					int outputVL = (int) vl * 3;
 					Violation violation = Violation.builderFor(PlacementAnalysis.class)
-						.forPlayer(player).withDefaultThreshold()
+						.forUser(user).withDefaultThreshold()
 						.withMessage(COMMON_FLAG_MESSAGE)
 						.withDetails((int) rotationSum + "deg snap to 45deg angle over " + maxHistory + " ticks")
 						.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)

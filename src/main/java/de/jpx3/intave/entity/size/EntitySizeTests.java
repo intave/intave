@@ -12,9 +12,11 @@
 package de.jpx3.intave.entity.size;
 
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.klass.Lookup;
+import de.jpx3.intave.entity.EntityLookup;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.entity.type.EntityTypeDataAccessor;
+import de.jpx3.intave.klass.Lookup;
+import de.jpx3.intave.module.tracker.entity.EntityTypeResolver;
 import de.jpx3.intave.reflect.access.ReflectiveHandleAccess;
 import de.jpx3.intave.test.IntegrationTests;
 import de.jpx3.intave.test.Severity;
@@ -61,15 +63,31 @@ public final class EntitySizeTests extends IntegrationTests {
   )
   public void testSheep() {
     World world = Bukkit.getWorlds().get(0);
-    // spawn sheep
-    Sheep sheep = world.spawn(new Location(world, 0,0,0), Sheep.class);
-    Object handle = ReflectiveHandleAccess.handleOf(sheep);
-    // get size
-    Class<?> entityClass = handle.getClass();
-    HitboxSize size = HitboxSizeAccess.dimensionsOfNMSEntityClass(entityClass);
-    sheep.remove();
-    if (size == null || Math.abs(size.width() - 0.9) > 0.01 || Math.abs(size.height() - 1.3) > 0.01) {
-      fail("Failed to fetch sheep size, is " + size);
+    Location location = world.getChunkAt(0, 0).getBlock(0, 0, 0).getLocation();
+    Sheep sheep = world.spawn(location, Sheep.class);
+    try {
+      Class<?> entityClass = ReflectiveHandleAccess.handleOf(sheep).getClass();
+      HitboxSize size = HitboxSizeAccess.dimensionsOfNMSEntityClass(entityClass);
+      if (size == null || Math.abs(size.width() - 0.9) > 0.01 || Math.abs(size.height() - 1.3) > 0.01) {
+        fail("Failed to fetch sheep size, is " + size);
+      }
+
+      org.bukkit.entity.Entity target = EntityLookup.findEntityUncached(world, sheep.getEntityId());
+      if (!sheep.equals(target)) fail("Could not resolve the spawned sheep for its metadata refresh");
+      sheep.setAdult();
+      HitboxSize adult = HitboxSizeAccess.dimensionsOfBukkit(target);
+      EntityTypeData recovered = new EntityTypeResolver().entityTypeDataOfBukkitEntity(target);
+      if (!recovered.isLivingEntity() || recovered.size().height() != adult.height()
+        || recovered.size().width() != adult.width()) {
+        fail("Missed-spawn recovery did not preserve the live sheep's type and dimensions");
+      }
+      sheep.setBaby();
+      HitboxSize baby = HitboxSizeAccess.dimensionsOfBukkit(target);
+      if (baby.width() >= adult.width() || baby.height() >= adult.height()) {
+        fail("Live sheep dimensions did not shrink after its age changed: " + adult + " to " + baby);
+      }
+    } finally {
+      sheep.remove();
     }
   }
 }

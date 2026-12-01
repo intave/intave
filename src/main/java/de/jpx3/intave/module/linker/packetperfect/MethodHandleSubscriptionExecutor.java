@@ -22,27 +22,28 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.util.Arrays;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 public final class MethodHandleSubscriptionExecutor {
 	private final Method calledMethod;
 	private final MethodHandle handle;
-	private final Function<PacketEvent, Object>[] argumentResolvers;
+	private final BiFunction<PacketEvent, Cancellable, Object>[] argumentResolvers;
 	private final int argumentCount;
-	private final int targetIndex;
+	private final int cancellableIndex;
 	private final Class<?> nativeTargetType;
 
 	public MethodHandleSubscriptionExecutor(Method calledMethod) {
 		this.calledMethod = calledMethod;
 		Class<?>[] parameterTypes = calledMethod.getParameterTypes();
 		this.handle = handleOf(calledMethod);
-		this.targetIndex = findTargetPosition(parameterTypes);
+		int targetIndex = findTargetPosition(parameterTypes);
+		this.cancellableIndex = Arrays.asList(parameterTypes).indexOf(Cancellable.class);
 		this.nativeTargetType = targetIndex == -1 ? null : parameterTypes[targetIndex];
-		this.argumentResolvers = argumentResolversFor(calledMethod, targetIndex, nativeTargetType);
+		this.argumentResolvers = argumentResolversFor(parameterTypes, targetIndex);
 		this.argumentCount = calledMethod.getParameterCount();
 	}
 
-	public void invoke(PacketEventSubscriber subscriber, PacketEvent event) {
+	public void invoke(PacketEventSubscriber subscriber, PacketEvent event, @Nullable Cancellable cancellation) {
 		User user = event.user();
 		if (user == null || !user.hasPlayer()) {
 			return;
@@ -57,7 +58,7 @@ public final class MethodHandleSubscriptionExecutor {
 				break;
 			case 1:
 				try {
-					handle.invoke(subscriber, argumentResolvers[0].apply(event));
+					handle.invoke(subscriber, argumentResolvers[0].apply(event, cancellation));
 				} catch (Throwable e) {
 					throw new RuntimeException(e);
 				}
@@ -66,8 +67,8 @@ public final class MethodHandleSubscriptionExecutor {
 				try {
 					handle.invoke(
 						subscriber,
-						argumentResolvers[0].apply(event),
-						argumentResolvers[1].apply(event)
+						argumentResolvers[0].apply(event, cancellation),
+						argumentResolvers[1].apply(event, cancellation)
 					);
 				} catch (Throwable e) {
 					throw new RuntimeException(e);
@@ -77,9 +78,9 @@ public final class MethodHandleSubscriptionExecutor {
 				try {
 					handle.invoke(
 						subscriber,
-						argumentResolvers[0].apply(event),
-						argumentResolvers[1].apply(event),
-						argumentResolvers[2].apply(event)
+						argumentResolvers[0].apply(event, cancellation),
+						argumentResolvers[1].apply(event, cancellation),
+						argumentResolvers[2].apply(event, cancellation)
 					);
 				} catch (Throwable e) {
 					throw new RuntimeException(e);
@@ -89,10 +90,10 @@ public final class MethodHandleSubscriptionExecutor {
 				try {
 					handle.invoke(
 						subscriber,
-						argumentResolvers[0].apply(event),
-						argumentResolvers[1].apply(event),
-						argumentResolvers[2].apply(event),
-						argumentResolvers[3].apply(event)
+						argumentResolvers[0].apply(event, cancellation),
+						argumentResolvers[1].apply(event, cancellation),
+						argumentResolvers[2].apply(event, cancellation),
+						argumentResolvers[3].apply(event, cancellation)
 					);
 				} catch (Throwable e) {
 					throw new RuntimeException(e);
@@ -102,11 +103,11 @@ public final class MethodHandleSubscriptionExecutor {
 				try {
 					handle.invoke(
 						subscriber,
-						argumentResolvers[0].apply(event),
-						argumentResolvers[1].apply(event),
-						argumentResolvers[2].apply(event),
-						argumentResolvers[3].apply(event),
-						argumentResolvers[4].apply(event)
+						argumentResolvers[0].apply(event, cancellation),
+						argumentResolvers[1].apply(event, cancellation),
+						argumentResolvers[2].apply(event, cancellation),
+						argumentResolvers[3].apply(event, cancellation),
+						argumentResolvers[4].apply(event, cancellation)
 					);
 				} catch (Throwable e) {
 					throw new RuntimeException(e);
@@ -115,7 +116,7 @@ public final class MethodHandleSubscriptionExecutor {
 			default:
 				Object[] arguments = new Object[argumentCount];
 				for (int i = 0; i < argumentCount; i++) {
-					arguments[i] = argumentResolvers[i].apply(event);
+					arguments[i] = argumentResolvers[i].apply(event, cancellation);
 				}
 				try {
 					handle.invokeWithArguments(subscriber, arguments);
@@ -134,29 +135,29 @@ public final class MethodHandleSubscriptionExecutor {
 		return nativeTargetType;
 	}
 
-	private static Function<PacketEvent, Object>[] argumentResolversFor(
-		Method method, int targetIndex, Class<?> nativeTargetType
-	) {
-		Class<?>[] parameterTypes = method.getParameterTypes();
+	boolean requestsCancellation() {
+		return cancellableIndex >= 0;
+	}
+
+	private BiFunction<PacketEvent, Cancellable, Object>[] argumentResolversFor(Class<?>[] parameterTypes, int targetIndex) {
 		int userIndex = findParameterPosition(parameterTypes, User.class);
 		int playerIndex = findParameterPosition(parameterTypes, Player.class);
-		int cancelableIndex = findParameterPosition(parameterTypes, Cancellable.class);
 		int packetEventIndex = findParameterPosition(parameterTypes, PacketEvent.class);
 
 		//noinspection unchecked
-		Function<PacketEvent, Object>[] resolvers = new Function[parameterTypes.length];
-		Arrays.fill(resolvers, (Function<Object, PacketEvent>) o -> null);
+		BiFunction<PacketEvent, Cancellable, Object>[] resolvers = new BiFunction[parameterTypes.length];
+		Arrays.fill(resolvers, (BiFunction<PacketEvent, Cancellable, Object>) (event, cancellation) -> null);
 
-		set(userIndex, resolvers, PacketEvent::user);
-		set(playerIndex, resolvers, o -> o.user().player());
-		set(cancelableIndex, resolvers, o -> o);
-		set(packetEventIndex, resolvers, o -> o);
-		set(targetIndex, resolvers, o -> nativeTargetType.cast(o.packet()));
+		set(userIndex, resolvers, (event, cancellation) -> event.user());
+		set(playerIndex, resolvers, (event, cancellation) -> event.user().player());
+		set(cancellableIndex, resolvers, (event, cancellation) -> cancellation);
+		set(packetEventIndex, resolvers, (event, cancellation) -> event);
+		set(targetIndex, resolvers, (event, cancellation) -> nativeTargetType.cast(event.packet()));
 
 		return resolvers;
 	}
 
-	private static void set(int index, Function<PacketEvent, Object>[] args, Function<PacketEvent, Object> value) {
+	private static void set(int index, BiFunction<PacketEvent, Cancellable, Object>[] args, BiFunction<PacketEvent, Cancellable, Object> value) {
 		if (index >= 0) {
 			args[index] = value;
 		}
@@ -196,7 +197,6 @@ public final class MethodHandleSubscriptionExecutor {
 				return i;
 			}
 		}
-		// Prefer an explicit Cancellable parameter over a PacketEvent that also implements it.
 		for (int i = 0; i < parameterTypes.length; i++) {
 			if (parameterType.isAssignableFrom(parameterTypes[i])) {
 				return i;

@@ -11,19 +11,20 @@
 
 package de.jpx3.intave.check.combat;
 
-import com.comphenix.protocol.PacketType;
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.player.AbilityTracker;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.plib.reader.EntityUseReader;
-import de.jpx3.intave.packet.plib.reader.PlayerMoveReader;
+import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -33,27 +34,25 @@ import org.bukkit.event.Cancellable;
 import java.util.ArrayList;
 import java.util.List;
 
+import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 
 public final class ClickSpeedLimiter extends MetaCheck<ClickSpeedLimiter.ClickSpeedLimiterMeta> {
 	private final int maxCPS;
 
-  public ClickSpeedLimiter(IntavePlugin plugin) {
+  public ClickSpeedLimiter() {
     super("ClickSpeedLimiter", "clickspeedlimiter", ClickSpeedLimiterMeta.class);
 	  this.maxCPS = configuration().settings().intInBoundsBy("max-cps", 8, 40, 20);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      ATTACK_ENTITY, USE_ENTITY
-    }
-  )
-  public void attackEntity(
-    User user, EntityUseReader reader, Cancellable cancellable
-  ) {
+  @OnReceive(priority = LATER, cancellationPolicy = RECEIVE_CANCELLED)
+  public void attackEntity(User user, Cancellable cancellable, EntityUsePacket packet) {
     ClickSpeedLimiterMeta meta = metaOf(user);
-    if (reader.isAttackPacket()) {
+    if (packet.action() == ATTACK) {
       if (user.protocolVersion() <= ProtocolMetadata.VER_1_8) {
         meta.attackCountArray[meta.attackArrayIndex]++;
       } else {
@@ -66,29 +65,21 @@ public final class ClickSpeedLimiter extends MetaCheck<ClickSpeedLimiter.ClickSp
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      FLYING, LOOK, POSITION, POSITION_LOOK
-    }
-  )
-  public void clientMovementUpdate(User user, PacketType packetType, PlayerMoveReader reader) {
-    clientTickUpdate(user, packetType, reader);
+  @OnReceive(stage = AFTER, priority = EARLY)
+  public void clientMovementUpdate(User user, PacketReceiveEvent event, PlayerMovePacket packet) {
+    if (!user.meta().movement().countsAsClientTick(packet)) return;
+    clientTickUpdate(user, event.packetId(), packet);
   }
 
-  @PacketSubscription(priority = ListenerPriority.HIGH, packetsIn = CLIENT_TICK_END)
-  public void clientTickEnd(User user, PacketType packetType) {
-    clientTickUpdate(user, packetType, null);
+  @OnReceive(stage = AFTER, priority = EARLY)
+  public void clientTickEnd(User user, ClientTickEndPacket packet) {
+    clientTickUpdate(user, CLIENT_TICK_END, null);
   }
 
-  private void clientTickUpdate(User user, PacketType pt, @Nullable PlayerMoveReader reader) {
+  private void clientTickUpdate(User user, Client pt, @Nullable PlayerMovePacket packet) {
     // TODO: Check rod right click spam
     ClickSpeedLimiterMeta meta = metaOf(user);
     ProtocolMetadata protocol = user.meta().protocol();
-    boolean sendsClientTickEnd = protocol.sendsClientTickEnd();
-    if (sendsClientTickEnd && reader != null) {
-      return;
-    }
 
     AbilityMetadata abilities = user.meta().abilities();
 
@@ -97,14 +88,13 @@ public final class ClickSpeedLimiter extends MetaCheck<ClickSpeedLimiter.ClickSp
     }
 
     boolean positionReminderPacket = user.protocolVersion() > ProtocolMetadata.VER_1_8
-      && !sendsClientTickEnd
-      && reader != null
-      && isPositionReminderPacket(reader, meta, protocol);
+      && packet != null
+      && isPositionReminderPacket(packet, meta, protocol);
 
     if (user.protocolVersion() <= ProtocolMetadata.VER_1_8) {
       // 1.8
       meta.countAccuratePositionPackets = 20;
-    } else if (sendsClientTickEnd) {
+    } else if (pt == CLIENT_TICK_END) {
       meta.attackCountArray[meta.attackArrayIndex] = meta.attacksDuringFlyingPackets.size();
       meta.countAccuratePositionPackets++;
     } else if (meta.lastMovePacketType != null) {
@@ -113,7 +103,7 @@ public final class ClickSpeedLimiter extends MetaCheck<ClickSpeedLimiter.ClickSp
 
       if (positionReminderPacket
         || movementData.receivedFlyingPacketIn(0)
-        || meta.lastMovePacketType.name().equals("FLYING") || meta.lastMovePacketType == PacketType.Play.Client.LOOK
+        || meta.lastMovePacketType == FLYING || meta.lastMovePacketType == LOOK
       ) {
         meta.countAccuratePositionPackets = 0;
         long now = System.currentTimeMillis();
@@ -154,15 +144,16 @@ public final class ClickSpeedLimiter extends MetaCheck<ClickSpeedLimiter.ClickSp
   }
 
   private boolean isPositionReminderPacket(
-    PlayerMoveReader reader, ClickSpeedLimiterMeta meta, ProtocolMetadata protocol
+    PlayerMovePacket packet, ClickSpeedLimiterMeta meta, ProtocolMetadata protocol
   ) {
-    if (!reader.hasMovement()) {
+    Position position = packet.position();
+    if (position == null) {
       return false;
     }
 
-    double positionX = reader.positionX();
-    double positionY = reader.positionY();
-    double positionZ = reader.positionZ();
+    double positionX = position.getX();
+    double positionY = position.getY();
+    double positionZ = position.getZ();
     boolean reminder = meta.hasReportedPosition && isWithinPositionReminderThreshold(
       protocol.protocolVersion(),
       positionX - meta.lastReportedPositionX,
@@ -223,7 +214,7 @@ public final class ClickSpeedLimiter extends MetaCheck<ClickSpeedLimiter.ClickSp
     }
   }
 
-  private void prepareNextTick(ClickSpeedLimiterMeta meta, PacketType pt) {
+  private void prepareNextTick(ClickSpeedLimiterMeta meta, Client pt) {
     meta.attacksDuringFlyingPackets.clear();
     meta.lastMovePacketType = pt;
 
@@ -237,7 +228,7 @@ public final class ClickSpeedLimiter extends MetaCheck<ClickSpeedLimiter.ClickSp
 
   public static final class ClickSpeedLimiterMeta extends CheckCustomMetadata {
     private long lastFlag;
-    PacketType lastMovePacketType;
+    Client lastMovePacketType;
     List<Long> attacksDuringFlyingPackets = new ArrayList<>();
     int[] attackCountArray = new int[20];
     int attackArrayIndex = 0;

@@ -11,11 +11,17 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
+import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.share.MinecraftKey;
 
 public interface EntitySpawnPacket extends PacketContract, SingleEntityAddressed, Positioned {
-	MinecraftKey entityType();
+	@Nullable MinecraftKey entityType();
+
+	@Nullable EntityTypeData typeData();
+
+	default boolean initiallySmall(int protocol) { return false; }
 
 	@Override
 	default boolean hasPosition() {

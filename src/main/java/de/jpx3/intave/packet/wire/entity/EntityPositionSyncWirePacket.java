@@ -127,6 +127,11 @@ public final class EntityPositionSyncWirePacket {
 		}
 
 		@Override
+		public Position absolutePosition(Position base) {
+			return path.endPosition().immutable();
+		}
+
+		@Override
 		public void setPosition(Position value) {
 			markMutated();
 			path = path.withEndPosition(value);

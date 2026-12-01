@@ -11,36 +11,116 @@
 
 package de.jpx3.intave.reflect;
 
-import com.comphenix.protocol.reflect.accessors.Accessors;
-import com.comphenix.protocol.reflect.accessors.FieldAccessor;
-import com.comphenix.protocol.utility.MinecraftFields;
+import de.jpx3.intave.klass.Lookup;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 public final class PlayerChannel {
-  private static volatile FieldAccessor channelAccessor;
-
   private PlayerChannel() {
   }
 
+  private static final class Server {
+    static final Access ACCESS = new Access(Lookup.craftBukkitClass("entity.CraftPlayer"));
+  }
+
+  public static @Nullable Player playerOf(Channel channel) {
+    return Server.ACCESS.playerOf(channel);
+  }
+
   public static Channel channelOf(Player player) {
-    Object networkManager = MinecraftFields.getNetworkManager(Objects.requireNonNull(player, "player"));
-    if (networkManager == null) {
-      throw new IllegalStateException("Could not find the network manager of " + player.getName());
-    }
-
-    FieldAccessor accessor = channelAccessor;
-    if (accessor == null || !accessor.getField().getDeclaringClass().isInstance(networkManager)) {
-      accessor = Accessors.getFieldAccessor(networkManager.getClass(), Channel.class, true);
-      channelAccessor = accessor;
-    }
-
-    Object channel = accessor.get(networkManager);
-    if (!(channel instanceof Channel)) {
+    Channel channel = findChannel(Objects.requireNonNull(player, "player"));
+    if (channel == null) {
       throw new IllegalStateException("Could not find the Netty channel of " + player.getName());
     }
-    return (Channel) channel;
+    return channel;
+  }
+
+  public static @Nullable Channel findChannel(Player player) {
+    return Server.ACCESS.findChannel(player);
+  }
+
+  static final class Access {
+    private final Method getHandle;
+    private final Method getBukkitEntity;
+    private final Field playListener;
+    private final Field serverPlayer;
+    private final Field connection;
+    private final Field channel;
+    private final Class<? extends ChannelHandler> connectionType;
+    private final Method getActiveListener;
+
+    Access(Class<?> craftPlayer) {
+      try {
+        getHandle = craftPlayer.getMethod("getHandle");
+        Class<?> playerType = getHandle.getReturnType();
+        getBukkitEntity = playerType.getMethod("getBukkitEntity");
+        playListener = fieldOfType(playerType, type -> type.getSimpleName().equals("PlayerConnection")
+          || type.getSimpleName().equals("ServerGamePacketListenerImpl"));
+        Class<?> playType = playListener.getType();
+        serverPlayer = fieldOfType(playType, playerType::equals);
+        connection = fieldOfType(playType, ChannelHandler.class::isAssignableFrom);
+        connectionType = connection.getType().asSubclass(ChannelHandler.class);
+        channel = fieldOfType(connectionType, Channel.class::isAssignableFrom);
+        getActiveListener = activeListenerGetter(connectionType);
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException("Could not resolve player connection members for " + craftPlayer.getName(), e);
+      }
+    }
+
+    private static Field fieldOfType(Class<?> owner, Predicate<Class<?>> matches) throws NoSuchFieldException {
+      for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+        for (Field field : type.getDeclaredFields()) {
+          if (!Modifier.isStatic(field.getModifiers()) && matches.test(field.getType())) {
+            field.setAccessible(true);
+            return field;
+          }
+        }
+      }
+      throw new NoSuchFieldException("No matching instance field on " + owner.getName());
+    }
+
+    private static Method activeListenerGetter(Class<?> connection) throws NoSuchMethodException {
+      // The zero-argument getter selects the active listener even when a disconnect listener is set.
+      for (Method method : connection.getMethods()) {
+        if (!Modifier.isStatic(method.getModifiers()) && method.getParameterCount() == 0
+          && method.getReturnType().getSimpleName().equals("PacketListener")) {
+          return method;
+        }
+      }
+      throw new NoSuchMethodException("No active packet listener getter on " + connection.getName());
+    }
+
+    @Nullable Player playerOf(Channel source) {
+      ChannelHandler manager = source.pipeline().get(connectionType);
+      if (manager == null) return null;
+      try {
+        Object listener = getActiveListener.invoke(manager);
+        if (!playListener.getType().isInstance(listener)) return null;
+        Object player = serverPlayer.get(listener);
+        return player == null ? null : (Player) getBukkitEntity.invoke(player);
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException("Could not read the player for " + source, e);
+      }
+    }
+
+    @Nullable Channel findChannel(Player player) {
+      if (!getHandle.getDeclaringClass().isInstance(player)) return null;
+      try {
+        Object handle = getHandle.invoke(player);
+        Object listener = handle == null ? null : playListener.get(handle);
+        Object manager = listener == null ? null : connection.get(listener);
+        return manager == null ? null : (Channel) channel.get(manager);
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException("Could not read the channel for " + player.getName(), e);
+      }
+    }
   }
 }

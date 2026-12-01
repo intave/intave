@@ -26,7 +26,8 @@ enum MapChunkFormat {
 	WITHOUT_TRUST_EDGES(763, 764),
 	UNNAMED_NBT(764, 770),
 	REGISTRY_HEIGHTMAPS(770, 775),
-	FLUID_COUNTS(775, Integer.MAX_VALUE);
+	FLUID_COUNTS(775, 777),
+	BYTE_LIGHT_MASKS(777, Integer.MAX_VALUE);
 
 	final int minimumProtocol, maximumProtocol;
 	final boolean fullChunk, ignoreOldData, heightmapTag, namedNbt, blockEntities, packedBlockEntities, light, trustEdges;

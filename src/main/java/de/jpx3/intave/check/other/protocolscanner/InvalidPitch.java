@@ -15,28 +15,25 @@ import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.other.ProtocolScanner;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.PlayerMoveReader;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerRotation;
 import de.jpx3.intave.user.User;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.LOOK;
-import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerStage.MUTABLE;
 
 public final class InvalidPitch extends CheckPart<ProtocolScanner> {
   public InvalidPitch(ProtocolScanner parentCheck) {
     super(parentCheck);
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      LOOK, POSITION_LOOK
-    }
-  )
-  public void receiveRotation(User user, PlayerMoveReader reader) {
-    float rotationPitch = reader.pitch();
+  @OnReceive(stage = MUTABLE, priority = EARLY)
+  public void receiveRotation(User user, MutablePlayerRotation packet) {
+    if (user.meta().movement().ignoresMovement(packet)) return;
+    float rotationPitch = packet.pitch();
     if (Math.abs(rotationPitch) > 90.000001f) {
-      reader.setPitch(0f);
+      packet.setPitch(0f);
       String message = "sent invalid rotation";
       String details = "pitch at " + MathHelper.formatDouble(rotationPitch, 4);
       Violation violation = Violation.builderFor(ProtocolScanner.class)

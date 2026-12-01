@@ -193,8 +193,7 @@ final class SettingsTrackerTest {
     try {
       // Settings and payload layouts are shared between play and configuration.
       WirePackets.encodePacket(PLAY, type, user.protocolVersion(), packet, before);
-      PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet);
-      event.setCancelled(cancelled);
+      PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet, cancelled);
       PacketEventBus.dispatch(event);
       assertFalse(event.dirty(), "Observing settings must not mark packets as mutated");
       assertEquals(cancelled, event.isCancelled());

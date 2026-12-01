@@ -11,13 +11,9 @@
 
 package de.jpx3.intave.check.combat.heuristics.other;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.Heuristics;
-import de.jpx3.intave.module.dispatch.AttackDispatcher;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
 import de.jpx3.intave.module.tracker.player.AbilityTracker;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
@@ -26,8 +22,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.ATTACK_REDUCE;
-import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION;
-import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_9;
 
 public final class AttackReduceIgnoreHeuristic extends MetaCheckPart<Heuristics, AttackReduceIgnoreHeuristic.AttackReduceMeta> {
@@ -38,14 +32,7 @@ public final class AttackReduceIgnoreHeuristic extends MetaCheckPart<Heuristics,
     this.plugin = IntavePlugin.singletonInstance();
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      POSITION, POSITION_LOOK
-    }
-  )
-  public void receiveMovement(PacketEvent event) {
-    Player player = event.getPlayer();
+  public void receiveMovement(Player player) {
     User user = userOf(player);
     MovementMetadata movementData = user.meta().movement();
     InventoryMetadata inventoryData = user.meta().inventory();
@@ -53,7 +40,7 @@ public final class AttackReduceIgnoreHeuristic extends MetaCheckPart<Heuristics,
     AbilityMetadata abilities = user.meta().abilities();
     ProtocolMetadata clientData = user.meta().protocol();
 
-    if (clientData.protocolVersion() >= VER_1_9 || AttackDispatcher.REDUCING_DISABLED) {
+    if (clientData.protocolVersion() >= VER_1_9) {
       return;
     }
 

@@ -15,10 +15,7 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
-import de.jpx3.intave.share.Motion;
-import de.jpx3.intave.share.Position;
-import de.jpx3.intave.share.Relative;
-import de.jpx3.intave.share.Rotation;
+import de.jpx3.intave.share.*;
 import io.netty.buffer.ByteBuf;
 
 import java.util.*;
@@ -41,6 +38,7 @@ public final class PlayerTeleportWirePacket {
 		protected Position position;
 		protected Rotation rotation;
 		protected Set<Relative> flags;
+		protected Motion motion;
 
 		protected Base() {
 			this(new Position(), new Rotation(0, 0), EnumSet.noneOf(Relative.class));
@@ -51,6 +49,28 @@ public final class PlayerTeleportWirePacket {
 			this.position = position;
 			this.rotation = rotation;
 			this.flags = flags;
+		}
+
+		@Override
+		public Teleport snapshotTeleport(long sequence) {
+			return Teleport.of(sequence, teleportId(),
+				new PositionMoveRotation(position, motion == null ? Motion.newEmpty() : motion, rotation),
+				flags, null, true);
+		}
+
+		@Override
+		public void setTeleport(Teleport teleport) {
+			setPosition(teleport.change().position());
+			setRotation(teleport.change().rotation());
+			Set<Relative> wireFlags = EnumSet.noneOf(Relative.class);
+			wireFlags.addAll(teleport.relativeSet());
+			if (motion == null) {
+				wireFlags.removeAll(Relative.RELATIVE_MOTION);
+			} else {
+				setMotion(teleport.change().motion());
+			}
+			setFlags(wireFlags);
+			teleport.id().ifPresent(this::setTeleportId);
 		}
 
 		@Override
@@ -263,8 +283,6 @@ public final class PlayerTeleportWirePacket {
 				Protocol768::new
 			);
 
-		protected Motion motion;
-
 		public Protocol768() {
 			this(
 				0,
@@ -279,7 +297,8 @@ public final class PlayerTeleportWirePacket {
 			Position position,
 			Motion motion,
 			Rotation rotation,
-			Set<Relative> flags) {
+			Set<Relative> flags
+		) {
 			super(position, rotation, flags, teleportId);
 			this.motion = motion;
 		}

@@ -21,24 +21,28 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.GameStateChangeType.CHANGE_GAME_MODE;
 
 public final class AbilityTracker extends Module {
-  @OnReceive(priority = LATER)
-  public void onAbilities(User user, AbilityInPacket packet, Cancellable event) {
-    AbilityMetadata abilityData = user.meta().abilities();
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public void observeClientFlight(User user, AbilityInPacket packet) {
     boolean flying = packet.requestedFlying();
     // The client has already toggled flight when it sends this request.
-    abilityData.acknowledgeClientFlying(flying);
+    user.meta().abilities().acknowledgeClientFlying(flying);
     user.sendMessage("§aClient flying: " + flying);
-    if (event.isCancelled() || !abilityData.allowFlying()) {
+  }
+
+  @OnReceive(priority = LATER)
+  public void onAbilities(User user, AbilityInPacket packet) {
+    AbilityMetadata abilityData = user.meta().abilities();
+    if (!abilityData.allowFlying()) {
       return;
     }
-    if (flying) {
+    if (packet.requestedFlying()) {
       abilityData.setFlying(true);
     } else {
       abilityData.disabledFlying = true;
@@ -100,12 +104,8 @@ public final class AbilityTracker extends Module {
   }
 
   @OnSend
-  public void outgoingPositionUpdate(User user, PlayerTeleportPacket packet, Cancellable event) {
-    if (event.isCancelled()) {
-      return;
-    }
-    MovementMetadata movementData = user.meta().movement();
-    movementData.criticalFlyingDisallowWasTeleported = movementData.criticalFlyingDisallowStacks == 1;
+  public void outgoingPositionUpdate(User user, PlayerTeleportPacket packet) {
+    user.meta().movement().recordTeleportDuringFlightRevocation();
   }
 
   @OnSend

@@ -24,9 +24,11 @@ Block -> {
   [1.17-26.3.0] -> "net/minecraft/world/level/block/Block"
   methods {
     [1.18-1.20.4] -> {
+      "getCombinedId(RIBlockData;)I" -> "i(RIBlockData;)I"
       "getDamage(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F" -> "a(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F"
     }
     [1.21-26.3.0] -> {
+      "getCombinedId(RIBlockData;)I" -> "getId(RIBlockData;)I"
       "getDamage(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F" -> "getDestroyProgress(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F"
     }
     [1.18-1.18.9] -> {

@@ -194,15 +194,15 @@ final class BlockUpdateTrackerTest {
   }
 
   @Test
-  void distantAndOverflowChunksAppendToTheNextFeedback() {
+  void distantAndOverflowChunksRequestTheirOwnFeedback() {
     for (boolean overflow : new boolean[]{false, true}) {
       Harness h = client(777);
       if (overflow) h.user.meta().connection().transactionPacketCounter = 151;
       int x = overflow ? 1 : 20;
       h.send(MAP_CHUNK, h.chunk(x, 0), false);
-      assertTrue(h.pending.isEmpty());
+      assertEquals(1, h.pending.size());
       assertFalse(h.user.meta().connection().hasClientChunk(x, 0));
-      h.send(BLOCK_CHANGED_ACK, new BlockChangedAckWirePacket(1), false);
+      assertEquals(0, h.count("invalidateOverridesInBounds"));
       h.acknowledge();
       assertTrue(h.user.meta().connection().hasClientChunk(x, 0));
       assertEquals(1, h.count("invalidateOverridesInBounds"));
@@ -326,8 +326,7 @@ final class BlockUpdateTrackerTest {
     }
 
     private void send(PacketType.Server type, PacketContract packet, boolean cancelled) {
-      var event = new PacketSendEvent(user, type, packet);
-      event.setCancelled(cancelled);
+      var event = new PacketSendEvent(user, type, packet, cancelled);
       var sent = PacketEventBus.dispatch(event);
       if (cancelled) assertTrue(sent.isEmpty());
       else {

@@ -59,8 +59,7 @@ public final class EntityUseWirePacket {
 		}
 
 		public EntityUseInteraction interaction() {
-			markMutated();
-			return new EntityUseInteraction(action(), hitPosition(), hand());
+			return new EntityUseInteraction(action, hitPosition, hand());
 		}
 
 		@Override
@@ -87,7 +86,6 @@ public final class EntityUseWirePacket {
 
 		@Override
 		public RawVector3d hitPosition() {
-			markMutated();
 			return action == EntityUseAction.INTERACT_AT ? hitPosition : null;
 		}
 

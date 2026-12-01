@@ -44,22 +44,6 @@ final class UseItemBrancher extends MovementSearchBrancher {
       && ItemProperties.isSwordItem(inventory.heldItem());
     if (!inventory.handActive()) {
       outputBranches.add(inputBranch.withHandActive(false));
-      if (inventory.viaVersionItemUseStateUncertain()
-        && itemUseStateObservable(inputBranch)) {
-        ItemProperties.ItemUseProfile profile = ItemProperties.itemUseProfile(
-          input.user(), inventory.heldItem()
-        );
-        if (profile != null) {
-          // The 1.17-1.21.5 client sends a position/rotation sync before
-          // use-item. ViaVersion can translate away the hand packet and its
-          // corresponding release while the client remains slowed, so retain
-          // both states after that sync until an explicit release is observed.
-          outputBranches.add(modernActiveBranch(
-            input, inputBranch, protocol,
-            profile.canSprint(), profile.speedMultiplier()
-          ));
-        }
-      }
       if (inventory.itemUseInterruptedBySlotSwitchThisTick()
         && itemUseStateObservable(inputBranch)) {
         // The selected-slot packet can race the movement that still used the

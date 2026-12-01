@@ -13,14 +13,18 @@ package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 
-public interface PlayerMovePacket extends PacketContract, Positioned, Rotated {
+public interface PlayerMovePacket extends OncePerTick, Positioned, Rotated {
 	boolean isVehicleMove();
+
+	@Override
+	default boolean countsAsClientTick(int clientProtocol) {
+		return clientProtocol < ClientTickEndPacket.FIRST_PROTOCOL && !isVehicleMove();
+	}
 
 	@Nullable
 	Boolean onGround();

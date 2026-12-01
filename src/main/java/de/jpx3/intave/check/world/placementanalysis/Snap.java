@@ -11,15 +11,14 @@
 
 package de.jpx3.intave.check.world.placementanalysis;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.ChatColor;
@@ -31,7 +30,8 @@ import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEP
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class Snap extends PlayerCheckPart<PlacementAnalysis> {
 	private static final int HISTORY_LENGTH = 6;
@@ -48,15 +48,11 @@ public final class Snap extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parentCheck);
 	}
 
-	@PacketSubscription(
-		priority = ListenerPriority.HIGH,
-		packetsIn = {
-			FLYING, LOOK, POSITION, POSITION_LOOK
+	@OnReceive(stage = AFTER, priority = NORMAL)
+	public void clientTickUpdate(User user, OncePerTick packet) {
+		if (!user.meta().movement().countsAsClientTick(packet)) {
+			return;
 		}
-	)
-	public void receiveMovementPacket(PacketEvent event) {
-		Player player = event.getPlayer();
-		User user = userOf(player);
 		MovementMetadata movementData = user.meta().movement();
 		if (movementData.ticksPast(TELEPORT) == 0) {
 			return;
@@ -118,7 +114,7 @@ public final class Snap extends PlayerCheckPart<PlacementAnalysis> {
 			if (Math.abs(yawMotion(1) - yawMotion(2)) < 5 && Math.abs(pitchMotion(1) - pitchMotion(2)) < 5) {
 				if (absYawDiff(yawAt(1), yawAt(3)) < 3 && absPitchDiff(pitchAt(1), pitchAt(3)) < 3) {
 					Violation violation = Violation.builderFor(PlacementAnalysis.class)
-						.forPlayer(player)
+						.forUser(user)
 						.withDefaultThreshold()
 						.withMessage(COMMON_FLAG_MESSAGE).withDetails("back snap")
 						.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)

@@ -23,6 +23,9 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.TAB_COMPLETE_OUT;
 public interface TabCompleteResponsePacket extends PacketContract {
 	List<String> suggestions();
 
+	/** Start of the Brigadier replacement range, or -1 for legacy string arrays. */
+	default int replacementStart() { return -1; }
+
 	@Override
 	default boolean appliesTo(ConnectionState state, PacketType packetType) {
 		return state == PLAY && packetType == TAB_COMPLETE_OUT;

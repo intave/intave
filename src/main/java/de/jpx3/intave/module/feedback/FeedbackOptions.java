@@ -1,10 +1,21 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.feedback;
 
 public final class FeedbackOptions {
   public static int SELF_SYNCHRONIZATION = 1;
-//  @Deprecated
+  @Deprecated
   public static int APPEND_ON_OVERFLOW = 2;
-//  @Deprecated
+  @Deprecated
   public static int APPEND = 4;
 
   public static int TRACER_ENTITY_IS_NEAR_IN_COMBAT = 1 << 16;

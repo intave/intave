@@ -13,7 +13,6 @@ package de.jpx3.intave.user;
 
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.FluidFlow;
@@ -29,6 +28,7 @@ import de.jpx3.intave.module.feedback.FeedbackObserver;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.Collider;
@@ -113,7 +113,9 @@ final class TestUser implements User {
 
   @Override
   public Binding binding() {
-    throw new UnsupportedOperationException("Test users do not have a packet binding");
+    Binding binding = (Binding) callback.apply(this, "binding");
+    if (binding == null) throw new UnsupportedOperationException("Test user has no packet binding");
+    return binding;
   }
 
   @Override
@@ -182,36 +184,6 @@ final class TestUser implements User {
   @Override
   public PermissionCache permissionCache() {
     return null;
-  }
-
-  @Override
-  public boolean shouldIgnoreNextInboundPacket() {
-    return (boolean) callback.apply(this, "shouldIgnoreNextInboundPacket");
-  }
-
-  @Override
-  public boolean shouldIgnoreNextOutboundPacket() {
-    return (boolean) callback.apply(this, "shouldIgnoreNextOutboundPacket");
-  }
-
-  @Override
-  public void ignoreNextInboundPacket() {
-
-  }
-
-  @Override
-  public void ignoreNextOutboundPacket() {
-
-  }
-
-  @Override
-  public void receiveNextInboundPacketAgain() {
-
-  }
-
-  @Override
-  public void receiveNextOutboundPacketAgain() {
-
   }
 
   @Override
@@ -484,27 +456,17 @@ final class TestUser implements User {
   }
 
   @Override
-  public void packetTickFeedback(PacketEvent event, EmptyFeedbackCallback callback) {
+  public void packetTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback) {
 
   }
 
   @Override
-  public void tracedTickFeedback(EmptyFeedbackCallback callback, FeedbackObserver tracker) {
-    
-  }
-
-  @Override
-  public void tracedPacketTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, FeedbackObserver tracker) {
+  public void doubleTickFeedback(PacketSendEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after) {
 
   }
 
   @Override
-  public void doubleTickFeedback(PacketEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after) {
-
-  }
-
-  @Override
-  public void doubleTracedTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker) {
+  public void doubleTracedTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker) {
 
   }
 }

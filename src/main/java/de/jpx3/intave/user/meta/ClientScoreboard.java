@@ -11,16 +11,7 @@
 
 package de.jpx3.intave.user.meta;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 
 /** A packet-fed copy of the scoreboard state visible to one client. */
 public final class ClientScoreboard {

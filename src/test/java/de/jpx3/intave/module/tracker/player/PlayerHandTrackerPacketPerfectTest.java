@@ -242,15 +242,13 @@ final class PlayerHandTrackerPacketPerfectTest {
 	}
 
 	private static PacketReceiveEvent receive(User user, PacketType.Client type, PacketContract packet, boolean cancelled) {
-		PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet);
-		event.setCancelled(cancelled);
+		PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet, cancelled);
 		PacketEventBus.dispatch(event);
 		return event;
 	}
 
 	private static List<TypedPacketContract> send(User user, PacketType.Server type, PacketContract packet, boolean cancelled) {
-		PacketSendEvent event = new PacketSendEvent(user, type, packet);
-		event.setCancelled(cancelled);
+		PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
 		return PacketEventBus.dispatch(event);
 	}
 

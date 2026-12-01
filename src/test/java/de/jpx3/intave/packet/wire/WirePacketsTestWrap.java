@@ -66,7 +66,7 @@ final class WirePacketsTestWrap {
 		assertInstanceOf(KeepAlivePacket.class, WirePackets.createPacket(PLAY, PacketType.Client.KEEP_ALIVE_IN, 768));
 		assertThrows(IllegalArgumentException.class, () -> WirePackets.createPacket(HANDSHAKING, PacketType.Client.START, 768));
 		assertThrows(IllegalArgumentException.class, () -> WirePackets.createPacket(PLAY, PacketType.Client.START, 768));
-		assertThrows(IllegalArgumentException.class, () -> WirePackets.createPacket(PLAY, PacketType.Client.CONFIGURATION_ACK, 768));
+		assertInstanceOf(ConfigurationAckPacket.class, WirePackets.createPacket(PLAY, PacketType.Client.CONFIGURATION_ACK, 768));
 		assertThrows(IllegalArgumentException.class, () -> WirePackets.createServerboundPacket(PLAY, -1, 768));
 		assertThrows(IllegalArgumentException.class, () -> WirePackets.createServerboundPacket(PLAY, Integer.MAX_VALUE, 768));
 	}

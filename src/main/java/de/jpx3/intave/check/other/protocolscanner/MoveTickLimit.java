@@ -14,14 +14,16 @@ package de.jpx3.intave.check.other.protocolscanner;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.other.ProtocolScanner;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.event.Cancellable;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.FIRST;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.MUTABLE;
 
 public final class MoveTickLimit extends PlayerCheckPart<ProtocolScanner> {
   private final int violationLevel;
@@ -32,14 +34,12 @@ public final class MoveTickLimit extends PlayerCheckPart<ProtocolScanner> {
     this.violationLevel = parentCheck.configuration().settings().intBy("packet-order-vl", 5);
   }
 
-  @PacketSubscription(
-    // MovementDispatcher identifies teleport and item-use movement at LOW priority.
-    priority = ListenerPriority.NORMAL,
-    packetsIn = {FLYING, LOOK, POSITION, POSITION_LOOK}
-  )
-  public void receiveMovement(Cancellable cancellable) {
-    User user = owningUser();
-    if (!user.meta().protocol().sendsClientTickEnd() || shouldIgnoreMovement(user.meta().movement())) {
+  @OnReceive(stage = MUTABLE, priority = FIRST)
+  public void receiveMovement(User user, Cancellable cancellable, MutablePlayerMovePacket packet) {
+    if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) {
+      return;
+    }
+    if (!user.meta().protocol().sendsClientTickEnd()) {
       return;
     }
 
@@ -56,18 +56,11 @@ public final class MoveTickLimit extends PlayerCheckPart<ProtocolScanner> {
       .withVL(violationLevel)
       .build();
     Modules.violationProcessor().processViolation(violation);
+    user.kick("Client protocol error");
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOWEST,
-    packetsIn = CLIENT_TICK_END
-  )
-  public void receiveClientTickEnd() {
+  @OnReceive(stage = AFTER, priority = FIRST)
+  public void receiveClientTickEnd(ClientTickEndPacket packet) {
     movementPacketsSinceTickEnd = 0;
-  }
-
-  static boolean shouldIgnoreMovement(MovementMetadata movement) {
-    return movement.isTeleportConfirmationPacket
-      || (movement.awaitClickMovementSkip && movement.dropPostTickMotionProcessing);
   }
 }

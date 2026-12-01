@@ -21,10 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class UserRepositoryTest {
 
@@ -34,8 +31,8 @@ class UserRepositoryTest {
     UUID storedId = UUID.randomUUID();
     UUID equalId = new UUID(storedId.getMostSignificantBits(), storedId.getLeastSignificantBits());
     AtomicInteger unregisterCalls = new AtomicInteger();
-    User user = user(unregisterCalls);
     Player player = player(storedId);
+    User user = user(player, unregisterCalls);
 
     UserRepository.manuallyRegisterUser(player, user);
     try {
@@ -57,6 +54,26 @@ class UserRepositoryTest {
     assertEquals(1, unregisterCalls.get());
   }
 
+  @Test
+  void loginAndJoinReuseTheSameUserAndAnOldQuitCannotRemoveIt() {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+    UUID id = UUID.randomUUID();
+    Player previousSession = player(id);
+    Player currentSession = player(id);
+    AtomicInteger unregisterCalls = new AtomicInteger();
+    User currentUser = user(currentSession, unregisterCalls);
+    UserRepository.manuallyRegisterUser(currentSession, currentUser);
+    try {
+      assertSame(currentUser, UserRepository.registerJoiningUser(currentSession));
+      UserRepository.unregisterUser(previousSession);
+      assertSame(currentUser, UserRepository.registerJoiningUser(currentSession));
+      assertEquals(0, unregisterCalls.get());
+    } finally {
+      UserRepository.unregisterUser(currentSession);
+    }
+    assertEquals(1, unregisterCalls.get());
+  }
+
   private static Player player(UUID id) {
     return (Player) Proxy.newProxyInstance(
       Player.class.getClassLoader(),
@@ -65,11 +82,14 @@ class UserRepositoryTest {
     );
   }
 
-  private static User user(AtomicInteger unregisterCalls) {
+  private static User user(Player player, AtomicInteger unregisterCalls) {
     return (User) Proxy.newProxyInstance(
       User.class.getClassLoader(),
       new Class<?>[]{User.class},
       (proxy, method, arguments) -> {
+        if (method.getName().equals("player")) {
+          return player;
+        }
         if (method.getName().equals("unregister")) {
           unregisterCalls.incrementAndGet();
         }

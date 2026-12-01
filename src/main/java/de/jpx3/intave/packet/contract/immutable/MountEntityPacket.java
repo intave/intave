@@ -21,6 +21,9 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.MOUNT;
 public interface MountEntityPacket extends PacketContract, PrimaryEntityAddressed {
 	int[] passengerIds();
 
+	/** Returns an independent snapshot in passenger order. */
+	int[] copyPassengerIds();
+
 	default int passengerCount() {
 		return passengerIds().length;
 	}

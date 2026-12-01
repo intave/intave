@@ -26,6 +26,7 @@ public final class EntityTypeData {
   private final boolean shulker;
   private final boolean fireball;
   private final boolean armorstand;
+  private final boolean boss;
   private final @Nullable RideableEntityType rideableType;
 
   public EntityTypeData(String entityName, HitboxSize hitBoxSize, int entityTypeId, boolean isLivingEntity, int creationId) {
@@ -40,6 +41,8 @@ public final class EntityTypeData {
     boolean fireball = false;
     boolean armorstand = false;
     String lowercaseName = entityName.toLowerCase(Locale.ROOT);
+    this.boss = lowercaseName.equals("enderdragon") || lowercaseName.equals("ender_dragon")
+      || lowercaseName.equals("wither") || lowercaseName.equals("witherboss");
     switch (lowercaseName) {
       case "boat":
       case "chestboat":
@@ -63,8 +66,20 @@ public final class EntityTypeData {
 	  rideableType = RideableEntityType.identifyFrom(entityName);
   }
 
+  public EntityTypeData withSize(HitboxSize size) {
+    return new EntityTypeData(entityName, size, entityTypeId, isLivingEntity, creationId);
+  }
+
+  public EntityTypeData scaled(double scale) {
+    return new EntityTypeData(entityName, hitBoxSize.scaled(scale), entityTypeId, isLivingEntity, 5);
+  }
+
   public boolean isLivingEntity() {
     return isLivingEntity && !"Egg".equalsIgnoreCase(entityName);
+  }
+
+  public boolean isBoss() {
+    return boss;
   }
 
   public boolean isBoat() {

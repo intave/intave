@@ -114,6 +114,14 @@ enum MetadataLayout {
 		return usesPackedHeaders() ? 6 : livingFlagsIndex() + 1;
 	}
 
+	int shulkerPeekIndex() {
+		if (protocol < 107) return -1;
+		if (protocol < 210) return 13;
+		if (protocol < 477) return 14;
+		if (protocol < 573) return 16;
+		return 17;
+	}
+
 	int poseIndex() {
 		return protocol < 477 ? -1 : 6;
 	}
@@ -154,6 +162,17 @@ enum MetadataLayout {
 		return type.isArmorStand() || protocol < 107 ? ValueType.BYTE : ValueType.BOOLEAN;
 	}
 
+	// Ageable mobs, zombies and piglins share a baby field. Other mobs reuse its slot.
+	private static final Set<String> BABY_TYPES = new HashSet<>(Arrays.asList(
+		"armadillo", "axolotl", "bee", "camel", "camelhusk", "cat", "chicken", "cow",
+		"donkey", "drowned", "entityhorse", "fox", "frog", "goat", "happyghast", "hoglin",
+		"horse", "husk", "llama", "mooshroom", "mule", "mushroomcow", "nautilus", "ocelot",
+		"ozelot", "panda", "parrot", "pig", "piglin", "pigzombie", "polarbear", "rabbit",
+		"sheep", "skeletonhorse", "sniffer", "strider", "traderllama", "turtle", "villager",
+		"wanderingtrader", "wolf", "zoglin", "zombie", "zombiehorse", "zombienautilus",
+		"zombiepigman", "zombievillager", "zombifiedpiglin"
+	));
+
 	int babyIndex(EntityTypeData type) {
 		if (!type.isLivingEntity()) return -1;
 		// AbstractPiglin inserted its immunity flag before Piglin's baby flag in 1.16.2.
@@ -166,6 +185,12 @@ enum MetadataLayout {
 			if (protocol < 573) return 13;
 			if (protocol < 755) return 14;
 			return 15;
+		}
+		String name = type.name().toLowerCase(Locale.ROOT);
+		if (name.equals("squid") || name.equals("glowsquid") || name.equals("dolphin")) {
+			if (protocol < 768) return -1;
+		} else if (!BABY_TYPES.contains(name)) {
+			return -1;
 		}
 		if (protocol < 107) return 12;
 		if (protocol < 210) return 11;

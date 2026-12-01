@@ -16,19 +16,19 @@ import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.other.InventoryClickAnalysis;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.WindowClickReader;
-import de.jpx3.intave.share.WindowClickType;
+import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import org.bukkit.Material;
-import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.WINDOW_CLICK;
+import java.util.List;
+
+import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.share.WindowClickType.PICKUP;
 
 public final class AutoTotem extends MetaCheckPart<InventoryClickAnalysis, AutoTotem.AutoTotemMeta> {
@@ -39,24 +39,19 @@ public final class AutoTotem extends MetaCheckPart<InventoryClickAnalysis, AutoT
     super(parentCheck, AutoTotemMeta.class);
   }
 
-  @PacketSubscription(
-    packetsIn = {WINDOW_CLICK}
-  )
-  public void receiveWindowClick(
-    User user, WindowClickReader reader, Cancellable cancellable
-  ) {
-    Player player = user.player();
-    int slot = reader.slot();
-    WindowClickType type = reader.clickType();
-    if (type != PICKUP) {
+  @OnReceive(cancellationPolicy = RECEIVE_CANCELLED)
+  public void receiveWindowClick(User user, Cancellable cancellable, WindowClickHeaderPacket packet) {
+    if (packet.clickType() != PICKUP) {
       return;
     }
-    String item = reader.clickedItemTypeIfPossible(player);
-    if ("TOTEM_OF_UNDYING".equalsIgnoreCase(item) || (slot != OFFHAND_SLOT && metaOf(user).vl > 4)) {
-      AutoTotemMeta meta = metaOf(user);
+    int slot = packet.slot();
+    List<String> items = user.meta().inventory().items();
+    boolean pickedUpTotem = packet.containerId() == 0 && items != null && slot >= 0 && slot < items.size()
+      && "TOTEM_OF_UNDYING".equalsIgnoreCase(items.get(slot));
+    AutoTotemMeta meta = metaOf(user);
+    if (pickedUpTotem || (slot != OFFHAND_SLOT && meta.vl > 4)) {
       meta.pickupClick = System.currentTimeMillis();
     } else if (slot == OFFHAND_SLOT) {
-      AutoTotemMeta meta = metaOf(user);
       if (meta.pickupClick > 0) {
         long timeSincePickup = System.currentTimeMillis() - meta.pickupClick;
         if (meta.locked) {
@@ -67,7 +62,7 @@ public final class AutoTotem extends MetaCheckPart<InventoryClickAnalysis, AutoT
         if (timeSincePickup < 100) {
           meta.sus = true;
           Violation violation = Violation.builderFor(InventoryClickAnalysis.class)
-            .forPlayer(player)
+            .forUser(user)
             .withMessage("might be using auto-totem")
             .withDetails(timeSincePickup + "ms delay")
             .withVL(meta.vl).build();

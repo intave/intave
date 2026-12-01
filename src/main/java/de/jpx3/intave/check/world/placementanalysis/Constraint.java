@@ -13,14 +13,17 @@ package de.jpx3.intave.check.world.placementanalysis;
 
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.plib.reader.BlockInteractionReader;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class Constraint extends PlayerCheckPart<PlacementAnalysis> {
 	private int backwardsStreak;
@@ -32,13 +35,11 @@ public final class Constraint extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parentCheck);
 	}
 
-	@PacketSubscription(
-		priority = ListenerPriority.HIGH,
-		packetsIn = {
-			FLYING, LOOK, POSITION, POSITION_LOOK
+	@OnReceive(stage = AFTER, priority = NORMAL)
+	public void clientTickUpdate(User user, OncePerTick packet) {
+		if (!user.meta().movement().countsAsClientTick(packet)) {
+			return;
 		}
-	)
-	public void receiveMovementPacket(User user) {
 		MovementMetadata movement = user.meta().movement();
 
 		if (movement.ticksPast(TELEPORT) == 0) {
@@ -75,12 +76,9 @@ public final class Constraint extends PlayerCheckPart<PlacementAnalysis> {
 //    player.sendMessage((bad ? ChatColor.RED : ChatColor.GRAY) + "bs" + backwardsStreak + " lbc" + lastBlockClicks + " bc" + blockClicks);
 	}
 
-	@PacketSubscription(
-		packetsIn = {USE_ITEM, BLOCK_PLACE},
-		priority = ListenerPriority.LOW
-	)
-	public void rightClick(BlockInteractionReader reader) {
-		if (reader.direction() == null) {
+	@OnReceive(priority = EARLY, stage = BEFORE)
+	public void rightClick(BlockInteractionPacket packet) {
+		if (packet.direction() == null) {
 			blockClicks++;
 		}
 	}

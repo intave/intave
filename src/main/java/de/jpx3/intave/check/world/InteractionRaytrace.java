@@ -11,18 +11,9 @@
 
 package de.jpx3.intave.check.world;
 
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.ProtocolLibrary;
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
-import com.comphenix.protocol.reflect.StructureModifier;
-import com.comphenix.protocol.wrappers.EnumWrappers;
-import com.comphenix.protocol.wrappers.MovingObjectPositionBlock;
-import com.comphenix.protocol.wrappers.WrappedBlockData;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
@@ -32,28 +23,31 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.block.variant.BlockVariant;
-import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.movement.physics.environment.Pose;
 import de.jpx3.intave.check.world.interaction.*;
+import de.jpx3.intave.entity.EntityLookup;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.plib.PacketSender;
-import de.jpx3.intave.packet.plib.reader.BlockDigReader;
-import de.jpx3.intave.packet.plib.reader.BlockInteractionReader;
-import de.jpx3.intave.packet.plib.reader.EntityReader;
-import de.jpx3.intave.packet.plib.reader.PacketReaders;
+import de.jpx3.intave.packet.ListenerStage;
+import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockBreakAnimationPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockChangedAckPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.*;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -63,21 +57,24 @@ import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.inventory.ItemStack;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.check.world.interaction.InteractionType.*;
 import static de.jpx3.intave.module.tracker.player.AbilityTracker.GameMode.CREATIVE;
+import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerPriority.LAST;
+import static de.jpx3.intave.packet.ListenerStage.MUTABLE;
+import static de.jpx3.intave.packet.PacketSender.send;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
-import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_BREAK_ANIMATION;
+import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_CHANGED_ACK;
 import static de.jpx3.intave.share.PlayerDigAction.*;
 
 public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.InteractionMeta> {
@@ -90,102 +87,81 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
     this.interactionEmulator = new InteractionEmulator(plugin);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.NORMAL,
-    packetsIn = {
-      BLOCK_PLACE, USE_ITEM, USE_ITEM_ON
-    }
-  )
-  public void receiveInteractionAndPlace(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+  @OnReceive(priority = LAST)
+  public void receiveInteractionAndPlace(User user, Cancellable cancellable, BlockInteractionPacket packet) {
+    Player player = user.player();
     InteractionMeta interactionMeta = metaOf(user);
     MetadataBundle meta = user.meta();
     MovementMetadata movementData = meta.movement();
     AbilityMetadata abilityMetadata = meta.abilities();
     InventoryMetadata inventory = meta.inventory();
-    PacketContainer packet = event.getPacket();
-    BlockInteractionReader reader = PacketReaders.readerOf(packet);
+    OptionalInt wireSequence = packet.sequenceNumber();
+    int sequence = wireSequence.orElseGet(() -> meta.connection().simulatedBlockAckNum++);
+    inventory.lastBlockSequenceNumber = sequence;
 
-    inventory.lastBlockSequenceNumber = reader.sequenceNumber(user);
+    BlockPosition blockPosition = packet.blockPosition();
+    if (blockPosition == null || movementData.isInVehicle()) {
+	    return;
+    }
+    int enumDirection = packet.directionId();
+    RawVector3d hit = meta.protocol().sendsFacings() ? packet.hitPosition() : null;
+    float facingX = hit == null ? -1 : (float) hit.x();
+    float facingY = hit == null ? -1 : (float) hit.y();
+    float facingZ = hit == null ? -1 : (float) hit.z();
+    if (Float.isNaN(facingX) || Float.isNaN(facingY) || Float.isNaN(facingZ)) {
+      wireSequence.ifPresent(value -> acknowledgeBlockChange(user, value));
+      cancellable.setCancelled(true);
+      return;
+    }
 
-    try {
-      com.comphenix.protocol.wrappers.BlockPosition blockPosition = reader.blockPosition();
-      if (blockPosition == null || event.isCancelled() || movementData.isInVehicle()) {
-        return;
-      }
-      int enumDirection = reader.enumDirection();
-      if (enumDirection == 255) {
-        // INTERACT IS EMPTY
-      }
+    World world = player.getWorld();
+    Material clickedType = VolatileBlockAccess.typeAccess(user, blockPosition);
+    boolean clickedIsInteractable = BlockInteractionAccess.isClickable(clickedType);
 
-      float facingX = -1;
-      float facingY = -1;
-      float facingZ = -1;
-      StructureModifier<Float> floatsInPacket = packet.getFloat();
-      if (floatsInPacket.size() >= 3 && meta.protocol().sendsFacings()) {
-        facingX = floatsInPacket.read(0);
-        facingY = floatsInPacket.read(1);
-        facingZ = floatsInPacket.read(2);
+    if (clickedType == Material.WHEAT || clickedType == BlockTypeAccess.FARMLAND) {
+      // not important
+      return;
+    }
 
-        if (Float.isNaN(facingX) || Float.isNaN(facingY) || Float.isNaN(facingZ)) {
-          if (MinecraftVersions.VER1_19.atOrAbove()) {
-            int sequenceNumber = packet.getIntegers().read(0);
-            acknowledgeBlockChange(player, sequenceNumber);
-          }
-          event.setCancelled(true);
-          return;
-        }
-      }
+    PlayerHand handSlot = packet.hand();
+    handSlot = handSlot == null ? PlayerHand.MAIN_HAND : handSlot;
 
-      World world = player.getWorld();
-      Material clickedType = VolatileBlockAccess.typeAccess(user, blockPosition.toLocation(world));
-      boolean clickedIsInteractable = BlockInteractionAccess.isClickable(clickedType);
+    ItemStack heldItem = inventory.heldItem();
+    Material heldItemType = heldItem == null ? Material.AIR : heldItem.getType();
+    Material offHandItemType = inventory.offhandItemType();
+    Material typeUsedInHand = handSlot == PlayerHand.MAIN_HAND ? heldItemType : offHandItemType;
+    if (typeUsedInHand == null) {
+      typeUsedInHand = Material.AIR;
+    }
 
-      if (clickedType == Material.WHEAT || clickedType == BlockTypeAccess.FARMLAND) {
-        // not important
-        return;
-      }
-
-      PlayerHand handSlot = reader.hand();
-      handSlot = handSlot == null ? PlayerHand.MAIN_HAND : handSlot;
-
-      ItemStack heldItem = inventory.heldItem();
-      Material heldItemType = heldItem == null ? Material.AIR : heldItem.getType();
-      Material offHandItemType = inventory.offhandItemType();
-      Material typeUsedInHand = handSlot == PlayerHand.MAIN_HAND ? heldItemType : offHandItemType;
-      if (typeUsedInHand == null) {
-        typeUsedInHand = Material.AIR;
-      }
-
-      Location placementLocation = interactionEmulator.placementLocation(
-        world, player, user.blockCache(),
-        typeUsedInHand, Direction.getFront(enumDirection),
-        blockPosition.toLocation(world)
-      );
-      int blockX = placementLocation.getBlockX();
-      int blockY = placementLocation.getBlockY();
-      int blockZ = placementLocation.getBlockZ();
+    Location placementLocation = interactionEmulator.placementLocation(
+      world, player, user.blockCache(),
+      typeUsedInHand, Direction.getFront(enumDirection),
+      blockPosition.toLocation(world)
+    );
+    int blockX = placementLocation.getBlockX();
+    int blockY = placementLocation.getBlockY();
+    int blockZ = placementLocation.getBlockZ();
 
 //      Material placedBlockType = VolatileBlockAccess.typeAccess(user, placementLocation);
-      int variant = VolatileBlockAccess.variantIndexAccess(user, placementLocation);
+    int variant = VolatileBlockAccess.variantIndexAccess(user, placementLocation);
 
-      boolean raytraceCollidesWithPosition = typeUsedInHand.isBlock() && Collision.playerInImaginaryBlock(
-        user, user.meta().movement(), world,
-        blockX, blockY, blockZ,
-        typeUsedInHand, 0
-      );
+    boolean raytraceCollidesWithPosition = typeUsedInHand.isBlock() && Collision.playerInImaginaryBlock(
+      user, user.meta().movement(), world,
+      blockX, blockY, blockZ,
+      typeUsedInHand, 0
+    );
 
 //      player.sendMessage(raytraceCollidesWithPosition + " " + blockX + " " + blockY + " " + blockZ + " " + typeUsedInHand + " " + variant);
 
-      Material presentType = user.blockCache().typeAt(blockX, blockY, blockZ);
+    Material presentType = user.blockCache().typeAt(blockX, blockY, blockZ);
 
-      boolean interactionIsPlacement = typeUsedInHand != Material.AIR
-        && typeUsedInHand.isBlock()
-        && !clickedIsInteractable
-        && !raytraceCollidesWithPosition
-        && typeUsedInHand != presentType
-        && !abilityMetadata.inGameMode(GameMode.ADVENTURE);
+    boolean interactionIsPlacement = typeUsedInHand != Material.AIR
+      && typeUsedInHand.isBlock()
+      && !clickedIsInteractable
+      && !raytraceCollidesWithPosition
+      && typeUsedInHand != presentType
+      && !abilityMetadata.inGameMode(GameMode.ADVENTURE);
 
 //      if (lockedBlocks.get(user).contains(
 //        new BlockPosition(blockX, blockY, blockZ)
@@ -193,121 +169,112 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
 //        interactionIsPlacement = false;
 //      }
 
-      InteractionType type = enumDirection == 255 ? EMPTY_INTERACT : (interactionIsPlacement ? InteractionType.PLACE : InteractionType.INTERACT);
+    InteractionType type = enumDirection == 255 ? EMPTY_INTERACT : (interactionIsPlacement ? InteractionType.PLACE : InteractionType.INTERACT);
 
-      if (IntaveControl.DEBUG_INTERACTION) {
-        user.sendMessage(type + " " + typeUsedInHand + " " + enumDirection + " " + presentType + "/" + typeUsedInHand);
-      }
+    if (IntaveControl.DEBUG_INTERACTION) {
+      user.sendMessage(type + " " + typeUsedInHand + " " + enumDirection + " " + presentType + "/" + typeUsedInHand);
+    }
 
-      Interaction interaction =
-        new Interaction(
-          interactionMeta.nextInteractionId++,
-          packet.shallowClone(),
-          world, player,
-          blockPosition, enumDirection, type,
-          typeUsedInHand,
-          handSlot == PlayerHand.MAIN_HAND
-            ? heldItem
-            : inventory.offhandItem(),
-          handSlot, null, facingX, facingY, facingZ,
-          reader.sequenceNumber(user)
-        );
+    Interaction interaction =
+      new Interaction(
+        interactionMeta.nextInteractionId++,
+        null,
+        world, player,
+        blockPosition, enumDirection, type,
+        typeUsedInHand,
+        handSlot == PlayerHand.MAIN_HAND
+          ? heldItem
+          : inventory.offhandItem(),
+        handSlot, null, facingX, facingY, facingZ,
+        sequence
+      );
 
-      boolean placementIs113Speculative = type == PLACE && meta.protocol().aquaticUpdate();
+    boolean placementIs113Speculative = type == PLACE && meta.protocol().aquaticUpdate();
 
-      if (placementIs113Speculative) {
-        interactionMeta.speculativeInteraction = interaction;
-      }
+    if (placementIs113Speculative) {
+      interactionMeta.speculativeInteraction = interaction;
+    }
 
-      boolean mustPostValidate = interactionMeta.remainingBlockStart > 0;// || !interactionMeta.interactionList.isEmpty();
-      PreprocessResult result = mustPostValidate ? PreprocessResult.ENFORCE_ROUTING : preprocessInteraction(interaction);
+    boolean mustPostValidate = interactionMeta.remainingBlockStart > 0;// || !interactionMeta.interactionList.isEmpty();
+    PreprocessResult result = mustPostValidate ? PreprocessResult.ENFORCE_ROUTING : preprocessInteraction(interaction);
 
-      switch (result) {
-        case FAILED_MINOR:
-          interactionMeta.interactionList.add(interaction);
-          interaction.doNotSendPacket();
-        case OK:
-          InteractionEmulator.EmulationResult emulate = interactionEmulator.emulate(interaction);
-          if (emulate.denyForward()) {
-            if (MinecraftVersions.VER1_19.atOrAbove()) {
-              int sequenceNumber = packet.getIntegers().read(0);
-              acknowledgeBlockChange(player, sequenceNumber);
-            }
-            if (blockPosition != null) {
-              refreshBlocksAround(player, blockPosition.toLocation(world));
-            }
-            event.setCancelled(true);
-            if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(player.getName())) {
-              System.out.println("[Intave/DID] PLACE/INITIAL/PREPRO/EMU_FAILED " + type + " " + typeUsedInHand + " " + enumDirection + " " + blockPosition.getY());
-            }
-            Violation violation = Violation.builderFor(InteractionRaytrace.class)
-              .forPlayer(player)
-              .withVL(0)
-              //            .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
-              .withMessage("performed erroneous block placement")
-              .withDetails("emulation failed for " + type + " with " + typeUsedInHand + " in hand, direction " + enumDirection + " at y " + blockPosition.getY())
-              .build();
-            Modules.violationProcessor().processViolation(violation);
-          } else {
-            if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(player.getName())) {
-              System.out.println("[Intave/DID] PLACE/INITIAL/PREPRO/EMU_SUCCESS " + type + " " + typeUsedInHand + " " + enumDirection + " " + blockPosition.getY());
-            }
+    switch (result) {
+      case FAILED_MINOR:
+        interactionMeta.interactionList.add(interaction);
+        interaction.doNotSendPacket();
+      case OK:
+        InteractionEmulator.EmulationResult emulate = interactionEmulator.emulate(interaction);
+        if (emulate.denyForward()) {
+          wireSequence.ifPresent(value -> acknowledgeBlockChange(user, value));
+          refreshBlocksAround(user, blockPosition.toLocation(world));
+          cancellable.setCancelled(true);
+          if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(player.getName())) {
+            System.out.println("[Intave/DID] PLACE/INITIAL/PREPRO/EMU_FAILED " + type + " " + typeUsedInHand + " " + enumDirection + " " + blockPosition.getY());
           }
-          break;
-        case FAILED_CRITICAL:
-        case ENFORCE_ROUTING:
-          interactionMeta.interactionList.add(interaction);
-          boolean usable = ItemProperties.canItemBeUsed(user, heldItem)
-            && !ItemProperties.isPotion(interaction.itemTypeInHand());
-          if (!usable || type == EMPTY_INTERACT) {
-            if (MinecraftVersions.VER1_19.atOrAbove() && enumDirection != 255) {
-              int sequenceNumber = packet.getIntegers().read(0);
-              acknowledgeBlockChange(player, sequenceNumber);
-            }
-            event.setCancelled(true);
-          } else {
-            interaction.doNotSendPacket();
-          }
-          if (interaction.type() == InteractionType.PLACE) {
-            interactionMeta.remainingBlockStart = 0;
-          }
-          break;
-        default:
-          break;
-      }
-      //       if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
-      //        if (resendLater) {
-      //          Synchronizer.synchronize(() -> {
-      //            player.sendMessage("%PH " + ChatColor.RED + "Await attack at " + (System.currentTimeMillis() % 1000) + " since prelim ray failed");
-      //          });
-      //        } else {
-      //          Synchronizer.synchronize(() -> {
-      //            player.sendMessage("%PH " + ChatColor.GREEN + "Allowing attack without hold at " + (System.currentTimeMillis() % 1000));
-      //          });
-      //        }
-      //      }
-      if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
-        if (!event.isCancelled()) {
-          user.sendMessage("%PH " + ChatColor.GREEN + "Allowing " + interaction.type().name() + " without hold at " + (System.currentTimeMillis() % 1000));
+          Violation violation = Violation.builderFor(InteractionRaytrace.class)
+            .forPlayer(player)
+            .withVL(0)
+            //            .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
+            .withMessage("performed erroneous block placement")
+            .withDetails("emulation failed for " + type + " with " + typeUsedInHand + " in hand, direction " + enumDirection + " at y " + blockPosition.getY())
+            .build();
+          Modules.violationProcessor().processViolation(violation);
         } else {
-          user.sendMessage("%PH " + ChatColor.RED + "Awaiting " + interaction.type().name() + " packet at " + (System.currentTimeMillis() % 1000) + ": prelim->"+ result);
+          if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(player.getName())) {
+            System.out.println("[Intave/DID] PLACE/INITIAL/PREPRO/EMU_SUCCESS " + type + " " + typeUsedInHand + " " + enumDirection + " " + blockPosition.getY());
+          }
         }
+        break;
+      case FAILED_CRITICAL:
+      case ENFORCE_ROUTING:
+        boolean usable = ItemProperties.canItemBeUsed(user, heldItem)
+          && !ItemProperties.isPotion(interaction.itemTypeInHand());
+        if (!usable || type == EMPTY_INTERACT) {
+          interaction.holdPlacement(user.binding(), packet);
+          if (enumDirection != 255) {
+	          wireSequence.ifPresent(value -> acknowledgeBlockChange(user, value));
+          }
+          cancellable.setCancelled(true);
+        } else {
+          interaction.doNotSendPacket();
+        }
+        interactionMeta.interactionList.add(interaction);
+        if (interaction.type() == InteractionType.PLACE) {
+          interactionMeta.remainingBlockStart = 0;
+        }
+        break;
+      default:
+        break;
+    }
+    //       if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
+    //        if (resendLater) {
+    //          Synchronizer.synchronize(() -> {
+    //            player.sendMessage("%PH " + ChatColor.RED + "Await attack at " + (System.currentTimeMillis() % 1000) + " since prelim ray failed");
+    //          });
+    //        } else {
+    //          Synchronizer.synchronize(() -> {
+    //            player.sendMessage("%PH " + ChatColor.GREEN + "Allowing attack without hold at " + (System.currentTimeMillis() % 1000));
+    //          });
+    //        }
+    //      }
+    if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
+      if (!cancellable.isCancelled()) {
+        user.sendMessage("%PH " + ChatColor.GREEN + "Allowing " + interaction.type().name() + " without hold at " + (System.currentTimeMillis() % 1000));
+      } else {
+        user.sendMessage("%PH " + ChatColor.RED + "Awaiting " + interaction.type().name() + " packet at " + (System.currentTimeMillis() % 1000) + ": prelim->"+ result);
       }
-    } finally {
-      reader.release();
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.NORMAL,
-    packetsIn = {
-      BLOCK_DIG
-    }
-  )
-  public void receiveBreak(PacketEvent event, BlockDigReader reader) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+  private void acknowledgeBlockChange(User user, int sequence) {
+    MutableBlockChangedAckPacket ack = WirePackets.createPlayPacket(BLOCK_CHANGED_ACK, user.protocolVersion());
+    ack.setSequenceNumber(sequence);
+    send(user, ack.typedTo(BLOCK_CHANGED_ACK));
+  }
 
+  @OnReceive(priority = LAST, cancellationPolicy = RECEIVE_CANCELLED)
+  public void receiveBreak(User user, Cancellable cancellable, BlockDigPacket packet) {
+    Player player = user.player();
     InteractionMeta interactionMeta = metaOf(user);
     MetadataBundle meta = user.meta();
     AttackMetadata attack = meta.attack();
@@ -315,23 +282,22 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
     InventoryMetadata inventoryData = meta.inventory();
     ProtocolMetadata protocol = meta.protocol();
 
-    receivedAnyTickContextPacket(user, false, "BLOCK_DIG");
+    PlayerDigAction playerDigType = packet.action();
+    boolean blockInteraction = playerDigType == START_DESTROY_BLOCK || playerDigType == STOP_DESTROY_BLOCK || playerDigType == ABORT_DESTROY_BLOCK;
+    if (cancellable.isCancelled() && !blockInteraction) {
+	    return;
+    }
+    receivedAnyTickContextPacket(user, false, BLOCK_DIG.name());
 
-    PacketContainer packet = event.getPacket();
-
-    com.comphenix.protocol.wrappers.BlockPosition blockPosition = reader.blockPosition();
-
-    if (blockPosition == null || event.isCancelled()) {
-      if (attack.inBreakProcess) {
-        attack.lastBreak = System.currentTimeMillis();
-      }
-      interactionMeta.isBreakingBlock = attack.inBreakProcess = false;
+    BlockPosition blockPosition = packet.blockPosition();
+    if (blockPosition == null || cancellable.isCancelled()) {
+      clearCancelledBreak(interactionMeta, attack);
       return;
     }
 
-    PlayerDigAction playerDigType = reader.action();
-    if (playerDigType == null) return;
-    boolean blockInteraction = playerDigType == START_DESTROY_BLOCK || playerDigType == STOP_DESTROY_BLOCK || playerDigType == ABORT_DESTROY_BLOCK;
+    if (playerDigType == null) {
+	    return;
+    }
     ItemStack heldItemStack = inventoryData.heldItem();
     Material heldItemType = inventoryData.heldItemType();
     if (blockInteraction && ItemProperties.isSwordItem(heldItemStack) && user.meta().abilities().inGameMode(GameMode.CREATIVE)) {
@@ -342,16 +308,12 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
         .withDetails("sword in creative mode")
         .build();
       Modules.violationProcessor().processViolation(violation);
-      event.setCancelled(true);
+      cancellable.setCancelled(true);
       return;
     }
 
-    float blockDamage = BlockInteractionAccess.blockDamage(player, inventoryData.heldItem(), blockPosition);
-    boolean instantBreak = blockDamage >= 1.0f || abilityData.inGameMode(CREATIVE);
-    boolean breakBlock = instantBreak || playerDigType == STOP_DESTROY_BLOCK;
-
-    EnumWrappers.Direction direction = packet.getDirections().readSafely(0);
-    int enumDirection = direction == null ? 0 : direction.ordinal();
+    Direction direction = packet.direction();
+    int enumDirection = direction == null ? 0 : direction.getIndex();
     boolean nullBlock = blockPosition.getX() == 0 && blockPosition.getY() == 0 && blockPosition.getZ() == 0;
 
     if (nullBlock && enumDirection == 0) {
@@ -360,23 +322,27 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
 
     if (protocol.isPreMinecraft8() &&
       nullBlock &&
-      direction == EnumWrappers.Direction.SOUTH &&
+      direction == Direction.SOUTH &&
       playerDigType == RELEASE_USE_ITEM
     ) {
       return;
     }
 
+    float blockDamage = BlockInteractionAccess.blockDamage(player, heldItemStack, blockPosition);
+    boolean instantBreak = blockDamage >= 1.0f || abilityData.inGameMode(CREATIVE);
+    boolean breakBlock = instantBreak || playerDigType == STOP_DESTROY_BLOCK;
     InteractionType type = breakBlock ? InteractionType.BREAK : InteractionType.START_BREAK;
     if (IntaveControl.DEBUG_INTERACTION) {
       user.sendMessage(type + "@" + user.blockCache().typeAt(blockPosition.getX(), blockPosition.getY(), blockPosition.getZ()) + "/" + blockDamage + " " + heldItemType + " " + playerDigType);
     }
 
+    OptionalInt sequence = packet.sequenceNumber();
     Interaction interaction = new Interaction(
       interactionMeta.nextInteractionId++,
-      packet.shallowClone(), player.getWorld(), player,
+      null, player.getWorld(), player,
       blockPosition, enumDirection, type,
       heldItemType, heldItemStack, PlayerHand.MAIN_HAND, playerDigType,
-      Float.NaN, Float.NaN, Float.NaN, -1
+      Float.NaN, Float.NaN, Float.NaN, sequence.orElse(-1)
     );
 
     if (interactionMeta.interactionList.isEmpty()) {
@@ -401,19 +367,17 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
         break;
       case FAILED_CRITICAL:
       case ENFORCE_ROUTING:
+        interaction.holdBreak(user.binding(), packet);
         interactionMeta.interactionList.add(interaction);
-        event.setCancelled(true);
-        if (MinecraftVersions.VER1_19.atOrAbove()) {
-          int sequenceNumber = packet.getIntegers().read(0);
-          acknowledgeBlockChange(player, sequenceNumber);
-        }
+        cancellable.setCancelled(true);
+        sequence.ifPresent(value -> acknowledgeBlockChange(user, value));
         if (type == START_BREAK) {
           interactionMeta.remainingBlockStart++;
         }
         break;
     }
     if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
-      if (!event.isCancelled()) {
+      if (!cancellable.isCancelled()) {
         user.sendMessage("%PH " + ChatColor.GREEN + "Allowing " + interaction.type().name() + " without hold at " + (System.currentTimeMillis() % 1000));
       } else {
         user.sendMessage("%PH " + ChatColor.RED + "Awaiting " + interaction.type().name() + " packet at " + (System.currentTimeMillis() % 1000) + ": prelim->"+ preprocess);
@@ -428,13 +392,11 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
   }
 
   @DispatchTarget
-  public boolean receiveMovement(PacketEvent event) {
-    Player player = event.getPlayer();
+  public boolean receiveMovement(User user) {
+    Player player = user.player();
     World world = player.getWorld();
-    User user = userOf(player);
     MovementMetadata movementData = user.meta().movement();
     InteractionMeta interactionMeta = metaOf(user);
-    receivedAnyTickContextPacket(user, false, "MOVEMENT");
     List<Interaction> interactionList = interactionMeta.interactionList;
     if (interactionList.isEmpty()) {
       return false;
@@ -451,26 +413,59 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
     return true;
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOWEST,
-    packetsIn = {
-      ARM_ANIMATION,
-      BLOCK_DIG,
-      BLOCK_PLACE,
-      TRANSACTION_IN,
-      PONG,
-      USE_ITEM,
-      USE_ENTITY,
-      FLYING,
-      POSITION,
-      POSITION_LOOK,
-      LOOK,
+  @OnReceive(stage = ListenerStage.BEFORE)
+  public void receivePlacementContext(User user, BlockInteractionPacket packet, PacketReceiveEvent event) {
+    if (!event.isCancelled()) {
+      receivedAnyTickContextPacket(user, false, event.packetId().name());
     }
-  )
-  public void receiveAnyTickContextPacket(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
-    receivedAnyTickContextPacket(user, event.getPacket().getType() == PacketType.Play.Client.ARM_ANIMATION, event.getPacketType().name());
+  }
+
+  @OnReceive(stage = ListenerStage.BEFORE)
+  public void leavePlay(User user, ConfigurationAckPacket packet) {
+    InteractionMeta meta = metaOf(user);
+    meta.interactionList.clear();
+    meta.speculativeInteraction = null;
+    meta.remainingBlockStart = 0;
+    clearCancelledBreak(meta, user.meta().attack());
+  }
+
+  @OnReceive(stage = ListenerStage.BEFORE)
+  public void receiveSwingContext(User user, ArmAnimationPacket packet, PacketReceiveEvent event) {
+    if (!event.isCancelled()) {
+      receivedAnyTickContextPacket(user, event.packetId() == ARM_ANIMATION, event.packetId().name());
+    }
+  }
+
+  @OnReceive(stage = ListenerStage.BEFORE)
+  public void receiveEntityUseContext(User user, EntityUsePacket packet, PacketReceiveEvent event) {
+    if (!event.isCancelled() && event.packetId() == USE_ENTITY) {
+      receivedAnyTickContextPacket(user, false, USE_ENTITY.name());
+    }
+  }
+
+  @OnReceive(stage = MUTABLE, priority = EARLY)
+  public void receiveMovementContext(User user, MutablePlayerMovePacket packet) {
+    if (packet.isVehicleMove() || user.meta().movement().ignoresMovement(packet)) {
+	    return;
+    }
+    receivedAnyTickContextPacket(user, false, "MOVEMENT");
+  }
+
+  private void clearCancelledBreak(InteractionMeta interaction, AttackMetadata attack) {
+    if (attack.inBreakProcess) {
+      attack.lastBreak = System.currentTimeMillis();
+    }
+    interaction.isBreakingBlock = attack.inBreakProcess = false;
+  }
+
+  @OnReceive(stage = ListenerStage.BEFORE)
+  public void receiveTransaction(User user, TransactionPacket packet) {
+    receivedAnyTickContextPacket(user, false, TRANSACTION_IN.lookupName());
+  }
+
+  @OnReceive(stage = ListenerStage.BEFORE)
+  public void receivePong(User user, PongPacket packet) {
+    receivedAnyTickContextPacket(user, false, PONG.lookupName());
   }
 
   private void receivedAnyTickContextPacket(
@@ -535,8 +530,9 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
             throw new IllegalStateException("Unexpected value: " + i);
         }
 
-        playerLocation.setYaw(movementData.rotationYaw);
-        playerLocation.setPitch(movementData.rotationPitch);
+        Rotation facing = movementData.interactionFacing();
+        playerLocation.setYaw(facing.yaw());
+        playerLocation.setPitch(facing.pitch());
         Location playerLocationmdf = playerLocation.clone();
         playerLocationmdf.setYaw(movementData.lastRotationYaw);
 
@@ -593,9 +589,9 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
       if (IntaveControl.DEBUG_INTERACTION) {
         if (raytraceFailed) {
           // check if target block appears in any raytrace
-          boolean targetBlockAppears = evaluations.stream().anyMatch(e -> e.raycastResult() != null && e.raycastResult().getBlockPos().distanceTo(interaction.targetBlock().toVector()) < 0.1);
+          boolean targetBlockAppears = evaluations.stream().anyMatch(e -> e.raycastResult() != null && e.raycastResult().getBlockPos().distanceTo(interaction.targetBlock()) < 0.1);
           boolean reverseRaytrace = reverseRaytrace(user, new Position(movementData.positionX, movementData.positionY + Raytracing.resolvePlayerEyeHeight(player), movementData.positionZ), interaction);
-          boolean incorrectButNotBadBlockFace = placementWasBehindTargetedBlock(user, interaction.targetBlockAsPosition(), interaction.targetDirection().getIndex());
+          boolean incorrectButNotBadBlockFace = placementWasBehindTargetedBlock(user, interaction.targetBlock(), interaction.targetDirection().getIndex());
           boolean recentlyFlagged = System.currentTimeMillis() - metaOf(user).lastInteractionFlag < 10_000;
 
 //          player.sendMessage(ChatColor.GRAY + "Preprocess failed " + (targetBlockAppears ? "but target block appears" : "and target block does not appear") + (reverseRaytrace ? " and reverse raytrace succeeded" : " and reverse raytrace failed"));
@@ -639,7 +635,7 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
     }
 //    user.player().sendMessage(interaction.targetBlock() + " ");
     RawVector3d playerEyesNativeVec = playerEyes.toNativeVec();
-    List<Position> edges = edgesOf(interaction.targetBlockAsPosition());
+    List<Position> edges = edgesOf(interaction.targetBlock());
     Player player = user.player();
     World world = player.getWorld();
     for (Position from : edges) {
@@ -719,62 +715,63 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
 
     int index = 0;
     boolean estimateMouseDelayFix = interactionMeta.estimateMouseDelayFix;
-    for (int poses = 0; poses < (sneakUncertainty ? 2 : 1); poses++)
-      POSE:{
-        Pose selectedPose = sneakUncertainty ? (poses == 0 ? Pose.STANDING : Pose.CROUCHING) : currentPose;
-        estimateMouseDelayFix = interactionMeta.estimateMouseDelayFix;
-        index = 0;
-        do {
-          double xDisplacement = possibleXDisplacements[index / possibleZDisplacements.length];
-          double zDisplacement = possibleZDisplacements[index % possibleZDisplacements.length];
-          Location shiftedPlayerLocation = playerLocation.clone();
-          Location shiftedPlayerLocationmdf = playerLocationmdf.clone();
-          if (xDisplacement != 0 || zDisplacement != 0) {
-            shiftedPlayerLocation.add(xDisplacement, 0, zDisplacement);
-            shiftedPlayerLocationmdf.add(xDisplacement, 0, zDisplacement);
-          }
-          RaytraceEvaluation evaluation = singleRaytrace(user, interaction, estimateMouseDelayFix ? shiftedPlayerLocationmdf : shiftedPlayerLocation, selectedPose);
-          if (evaluation == null) {
-            // critical error, ignore detection
-            if (interaction.targetBlock().toLocation(world).distance(player.getLocation()) < 6) {
-              forwardInteractionToServer(interaction, null, interaction.targetBlock().toLocation(world), interaction.targetBlock().toLocation(world), false, false, false);
-            }
-//          player.sendMessage(ChatColor.RED + "Critical error, interaction ignored");
-            return;
-          }
-          evaluations.add(evaluation);
-          if (evaluation.isInvalid()) {
-            // try again with mouse delay fix toggled differently
-            estimateMouseDelayFix = !estimateMouseDelayFix;
-            evaluation = singleRaytrace(user, interaction, estimateMouseDelayFix ? shiftedPlayerLocationmdf : shiftedPlayerLocation, selectedPose);
-            if (evaluation == null) {
-              // critical error, ignore the detection
-              if (interaction.targetBlock().toLocation(world).distance(player.getLocation()) < 6) {
-                forwardInteractionToServer(interaction, null, interaction.targetBlock().toLocation(world), interaction.targetBlock().toLocation(world), false, false, false);
-              }
-//            player.sendMessage(ChatColor.RED + "Critical error, interaction ignored");
-              return;
-            }
-            evaluations.add(evaluation);
-            if (evaluation.isValid()) {
-              interactionMeta.estimateMouseDelayFix = estimateMouseDelayFix;
-              break POSE;
-            }
-          } else {
-            break POSE;
-          }
-          index++;
-          // Limit the amount of shifted locations granted when they are used excessively
-          if (index > 8 && interactionMeta.speculativePositionsUsed > 8) {
-            ratelimited = true;
-            break;
-          }
-          if (index > 16 && interactionMeta.speculativePositionsUsed > 4) {
-            ratelimited = true;
-            break;
-          }
-        } while (index < numChecks);
-      }
+    for (int poses = 0; poses < (sneakUncertainty ? 2 : 1); poses++) {
+	    POSE:{
+	      Pose selectedPose = sneakUncertainty ? (poses == 0 ? Pose.STANDING : Pose.CROUCHING) : currentPose;
+	      estimateMouseDelayFix = interactionMeta.estimateMouseDelayFix;
+	      index = 0;
+	      do {
+	        double xDisplacement = possibleXDisplacements[index / possibleZDisplacements.length];
+	        double zDisplacement = possibleZDisplacements[index % possibleZDisplacements.length];
+	        Location shiftedPlayerLocation = playerLocation.clone();
+	        Location shiftedPlayerLocationmdf = playerLocationmdf.clone();
+	        if (xDisplacement != 0 || zDisplacement != 0) {
+	          shiftedPlayerLocation.add(xDisplacement, 0, zDisplacement);
+	          shiftedPlayerLocationmdf.add(xDisplacement, 0, zDisplacement);
+	        }
+	        RaytraceEvaluation evaluation = singleRaytrace(user, interaction, estimateMouseDelayFix ? shiftedPlayerLocationmdf : shiftedPlayerLocation, selectedPose);
+	        if (evaluation == null) {
+	          // critical error, ignore detection
+	          if (interaction.targetBlock().toLocation(world).distance(player.getLocation()) < 6) {
+	            forwardInteractionToServer(interaction, null, interaction.targetBlock().toLocation(world), interaction.targetBlock().toLocation(world), false, false, false);
+	          }
+	//          player.sendMessage(ChatColor.RED + "Critical error, interaction ignored");
+	          return;
+	        }
+	        evaluations.add(evaluation);
+	        if (evaluation.isInvalid()) {
+	          // try again with mouse delay fix toggled differently
+	          estimateMouseDelayFix = !estimateMouseDelayFix;
+	          evaluation = singleRaytrace(user, interaction, estimateMouseDelayFix ? shiftedPlayerLocationmdf : shiftedPlayerLocation, selectedPose);
+	          if (evaluation == null) {
+	            // critical error, ignore the detection
+	            if (interaction.targetBlock().toLocation(world).distance(player.getLocation()) < 6) {
+	              forwardInteractionToServer(interaction, null, interaction.targetBlock().toLocation(world), interaction.targetBlock().toLocation(world), false, false, false);
+	            }
+	//            player.sendMessage(ChatColor.RED + "Critical error, interaction ignored");
+	            return;
+	          }
+	          evaluations.add(evaluation);
+	          if (evaluation.isValid()) {
+	            interactionMeta.estimateMouseDelayFix = estimateMouseDelayFix;
+	            break POSE;
+	          }
+	        } else {
+	          break POSE;
+	        }
+	        index++;
+	        // Limit the amount of shifted locations granted when they are used excessively
+	        if (index > 8 && interactionMeta.speculativePositionsUsed > 8) {
+	          ratelimited = true;
+	          break;
+	        }
+	        if (index > 16 && interactionMeta.speculativePositionsUsed > 4) {
+	          ratelimited = true;
+	          break;
+	        }
+	      } while (index < numChecks);
+	    }
+    }
 
     if (index > 1) {
       // used a shifted location
@@ -902,21 +899,20 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
     if (response == ResponseType.RAYTRACE_CAST) {
       if (hitMiss || raycastResult == null) {
         if (refreshBlocks && (targetLocation != null)) {
-          refreshBlocksAround(player, targetLocation);
+          refreshBlocksAround(user, targetLocation);
           blockStateAccess.invalidateOverride(targetLocation.getBlockX(), targetLocation.getBlockY(), targetLocation.getBlockZ());
         }
         if (canBeReceivedAsIsWithoutProblems) {
-          receiveExcludedPacket(player, interaction.thePacket());
+          interaction.replay();
         }
       } else {
-        PacketContainer packet = interaction.thePacket();
         if (flag && !canBeReceivedAsIsWithoutProblems) {
           // check if player collides with placement location
           {
             World world = player.getWorld();
             Material material = user.meta().inventory().heldItemType();
             int dat = 0;
-            boolean replace = BlockInteractionAccess.replacedOnPlacement(world, player, new com.comphenix.protocol.wrappers.BlockPosition(raycastLocation.toVector()));
+            boolean replace = BlockInteractionAccess.replacedOnPlacement(world, player, new BlockPosition(raycastLocation));
             Location placementLocation = replace ? raycastLocation : raycastLocation.clone().add(raycastResult.sideHit.directionVector().convertToBukkitVec());
             boolean raytraceCollidesWithPosition = material.isBlock() && Collision.playerInImaginaryBlock(
               user, user.meta().movement(), world,
@@ -924,39 +920,31 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
               material, dat
             );
             if (raytraceCollidesWithPosition) {
-              refreshBlocksAround(player, targetLocation);
+              refreshBlocksAround(user, targetLocation);
               blockStateAccess.invalidateOverride(targetLocation.getBlockX(), targetLocation.getBlockY(), targetLocation.getBlockZ());
               return;
             }
           }
-          writeEnumDirection(packet, raycastResult.sideHit);
-          com.comphenix.protocol.wrappers.BlockPosition bp =
-            new com.comphenix.protocol.wrappers.BlockPosition(
-              raycastLocation.getBlockX(),
-              raycastLocation.getBlockY(),
-              raycastLocation.getBlockZ()
-            );
-          writeBlockPosition(packet, bp);
+          interaction.replay(new BlockPosition(raycastLocation), raycastResult.sideHit);
+        } else {
+          interaction.replay();
         }
-        receiveExcludedPacket(player, packet);
         if (refreshBlocks && flag) {
-          refreshBlocksAround(player, targetLocation);
+          refreshBlocksAround(user, targetLocation);
         }
       }
     } else {
       if (flag && !canBeReceivedAsIsWithoutProblems) {
         if (refreshBlocks) {
-          refreshBlocksAround(player, targetLocation);
+          refreshBlocksAround(user, targetLocation);
         }
       } else {
-        receiveExcludedPacket(player, interaction.thePacket());
+        interaction.replay();
       }
     }
   }
 
-  private void refreshBlocksAround(Player player, Location targetLocation) {
-    // add rate limit
-    User user = userOf(player);
+  private void refreshBlocksAround(User user, Location targetLocation) {
     ConnectionMetadata connection = user.meta().connection();
     RateLimiter refreshBlockRatelimit = connection.refreshBlockRatelimit;
     if (refreshBlockRatelimit.tryAcquire()) {
@@ -964,23 +952,14 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
         if (IntaveControl.DEBUG_INTERACTION_REFRESHES) {
           user.sendMessage("Refreshed blocks around " + targetLocation);
         }
-        player.updateInventory();
-        refreshBlock(player, targetLocation);
+        user.player().updateInventory();
+        refreshBlock(user, targetLocation);
         for (Direction direction : Direction.values()) {
           Location placedBlock = targetLocation.clone().add(direction.normalVec());
-          refreshBlock(player, placedBlock);
+          refreshBlock(user, placedBlock);
         }
       });
     }
-  }
-
-  private void acknowledgeBlockChange(Player player, int sequenceNumber) {
-    if (!MinecraftVersions.VER1_19.atOrAbove()) {
-      return;
-    }
-    PacketContainer ack = new PacketContainer(PacketType.Play.Server.BLOCK_CHANGED_ACK);
-    ack.getIntegers().write(0, sequenceNumber);
-    PacketSender.sendServerPacket(player, ack);
   }
 
   private boolean performFlag(
@@ -1123,19 +1102,14 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
     return Math.abs(pos.getY() - playerPos.getY());
   }
 
-  @PacketSubscription(
-    packetsOut = BLOCK_BREAK_ANIMATION
-  )
-  public void clearInvalidBreakingUpdates(PacketEvent event) {
-    PacketContainer packet = event.getPacket();
-    EntityReader entityReader = PacketReaders.readerOf(packet);
-    Entity entity = entityReader.entityBy(event);
-    entityReader.release();
+  @OnSend
+  public void clearInvalidBreakingUpdates(Player viewer, MutableBlockBreakAnimationPacket packet) {
+    Entity entity = EntityLookup.findEntity(viewer.getWorld(), packet.entityId());
 
     if (entity instanceof Player && UserRepository.hasUser((Player) entity)) {
       User breakingUser = UserRepository.userOf((Player) entity);
       if (!metaOf(breakingUser).isBreakingBlock) {
-        packet.getIntegers().write(1, 11);
+        packet.setProgress(11);
       }
     }
   }
@@ -1190,60 +1164,15 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
     return type.name().toLowerCase().replace("_", "").replace("block", "");
   }
 
-  private void refreshBlock(Player player, Location location) {
-    PacketContainer packet = ProtocolLibrary.getProtocolManager().createPacket(PacketType.Play.Server.BLOCK_CHANGE);
-    if (!VolatileBlockAccess.isInLoadedChunk(location.getWorld(), location.getBlockX(), location.getBlockZ())) {
-      return;
-    }
-    Block block = VolatileBlockAccess.blockAccess(location);
-    Object handle = BlockVariantNativeAccess.nativeVariantAccess(block);
-    WrappedBlockData blockData = WrappedBlockData.fromHandle(handle);
-    com.comphenix.protocol.wrappers.BlockPosition position = new com.comphenix.protocol.wrappers.BlockPosition(location.getBlockX(), location.getBlockY(), location.getBlockZ());
-    packet.getBlockData().write(0, blockData);
-    packet.getBlockPositionModifier().write(0, position);
-    PacketSender.sendServerPacket(player, packet);
-    if (IntaveControl.DEBUG_INTERACTION_PACKET_ROUTING) {
+  private void refreshBlock(User user, Location location) {
+    if (user.sendBlockUpdate(location) && IntaveControl.DEBUG_INTERACTION_PACKET_ROUTING) {
       System.out.println("[Intave/DIPR] REFRESHED BLOCK " + location);
     }
-  }
-
-  private void receiveExcludedPacket(Player player, PacketContainer packet) {
-    if (IntaveControl.DEBUG_INTERACTION_PACKET_ROUTING) {
-      System.out.println("[Intave/DIPR] ROUTED PACKET " + packet.getType() + " " + packet.getHandle().getClass().getSimpleName());
-    }
-    userOf(player).ignoreNextInboundPacket();
-    PacketSender.receiveClientPacketFrom(player, packet);
   }
 
   @Override
   public boolean performLinkage() {
     return true;
-  }
-
-  private static final boolean BLOCK_DATA_WRAPPED_IN_MOVING_OBJECT_POSITION = MinecraftVersions.VER1_14_0.atOrAbove();
-
-  private void writeBlockPosition(PacketContainer packet, com.comphenix.protocol.wrappers.BlockPosition blockPosition) {
-    if (BLOCK_DATA_WRAPPED_IN_MOVING_OBJECT_POSITION && !packet.getType().equals(PacketType.Play.Client.BLOCK_DIG)) {
-      MovingObjectPositionBlock raytraceSent = packet.getMovingBlockPositions().readSafely(0);
-      raytraceSent.setBlockPosition(blockPosition);
-      packet.getMovingBlockPositions().write(0, raytraceSent);
-    } else {
-      packet.getBlockPositionModifier().write(0, blockPosition);
-    }
-  }
-
-  private void writeEnumDirection(PacketContainer packet, Direction direction) {
-    if (BLOCK_DATA_WRAPPED_IN_MOVING_OBJECT_POSITION && !packet.getType().equals(PacketType.Play.Client.BLOCK_DIG)) {
-      MovingObjectPositionBlock raytraceSent = packet.getMovingBlockPositions().readSafely(0);
-      raytraceSent.setDirection(direction.toDirection());
-      packet.getMovingBlockPositions().write(0, raytraceSent);
-    } else {
-      if (packet.getDirections().size() > 0) {
-        packet.getDirections().write(0, direction.toDirection());
-      } else {
-        packet.getIntegers().write(0, direction.getIndex());
-      }
-    }
   }
 
   public enum ResponseType {

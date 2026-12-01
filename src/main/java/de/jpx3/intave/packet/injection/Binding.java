@@ -21,6 +21,7 @@ import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.immutable.BundleDelimiterPacket;
 import de.jpx3.intave.packet.contract.immutable.HandshakePacket;
 import de.jpx3.intave.packet.contract.mutable.Mutable;
+import de.jpx3.intave.packet.contract.mutable.MutableDisconnectPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -40,7 +41,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
@@ -53,12 +58,15 @@ public final class Binding implements AutoCloseable {
 	private final Channel channel;
 	private final Receiver receiver;
 	private final Sender sender;
+	private final Registries registries = new Registries(this);
 	private final AtomicBoolean closed = new AtomicBoolean();
 	private volatile ConnectionState connectionState = ConnectionState.HANDSHAKING;
+	private int playSession;
 	private volatile int protocolVersion = -1;
 	private int bundleDelimiterId = -1;
 	private BundleDelimiterPacket bundleDelimiter;
 	private boolean bundleOpen;
+	private volatile boolean disconnecting;
 
 	private Binding(Channel channel, HandlerPlacement receivePlacement, HandlerPlacement sendPlacement) {
 		this.channel = channel;
@@ -95,54 +103,125 @@ public final class Binding implements AutoCloseable {
 		return ((Sender) context.handler()).binding();
 	}
 
+	public EventLoop eventLoop() {
+		return channel.eventLoop();
+	}
+
+	public void executeOnEventLoop(Runnable task) {
+		EventLoop loop = eventLoop();
+		if (loop.inEventLoop()) {
+			task.run();
+		} else {
+			loop.execute(task);
+		}
+	}
+
 	public int protocolVersion() {
 		return protocolVersion;
 	}
 
+	public Registries registries() {
+		return registries;
+	}
+
+	public Runnable prepareReplay(PacketType.Client type, PacketContract packet) {
+		if (!eventLoop().inEventLoop() || connectionState != ConnectionState.PLAY) {
+			throw new IllegalStateException("Capture inbound packets on the PLAY connection's event loop");
+		}
+		ByteBuf encoded = channel.alloc().buffer();
+		byte[] snapshot;
+		try {
+			WirePackets.encodePacket(ConnectionState.PLAY, type, protocolVersion, packet, encoded);
+			snapshot = new byte[encoded.readableBytes()];
+			encoded.readBytes(snapshot);
+		} finally {
+			encoded.release();
+		}
+		int session = playSession;
+		return new Runnable() {
+			private boolean consumed;
+
+			@Override
+			public void run() {
+				if (!eventLoop().inEventLoop()) {
+					throw new IllegalStateException("Replay inbound packets on the connection's event loop");
+				}
+				if (consumed) {
+					return;
+				}
+				consumed = true;
+				if (session == playSession && isActivePlayConnection()) {
+					receiver.replay(channel.pipeline(), snapshot);
+				}
+			}
+		};
+	}
+
+	/** The returned future is cancelled if the connection is outside active PLAY at dispatch. */
 	public ChannelFuture send(TypedPacketContract packet) {
-		return send(packet, true);
-	}
-
-	public ChannelFuture sendSilently(TypedPacketContract packet) {
-		return send(packet, false);
-	}
-
-	private ChannelFuture send(TypedPacketContract packet, boolean withEvent) {
 		Objects.requireNonNull(packet, "packet");
+		return send(() -> packet, true);
+	}
+
+	/** Sends with the same PLAY requirement as {@link #send(TypedPacketContract)}, bypassing subscriptions. */
+	public ChannelFuture sendSilently(TypedPacketContract packet) {
+		Objects.requireNonNull(packet, "packet");
+		return sendSilently(() -> packet);
+	}
+
+	/** Builds and writes on the event loop. Outside active PLAY, skips the factory and cancels the future. */
+	public ChannelFuture sendSilently(Supplier<TypedPacketContract> packetFactory) {
+		return send(packetFactory, false);
+	}
+
+	/** @deprecated Use {@link #sendSilently(Supplier)}. */
+	@Deprecated
+	public ChannelFuture sendSilentlyOnEventLoop(Supplier<TypedPacketContract> packetFactory) {
+		return sendSilently(packetFactory);
+	}
+
+	private ChannelFuture send(Supplier<TypedPacketContract> packetFactory, boolean withEvent) {
+		Objects.requireNonNull(packetFactory, "packetFactory");
 		ChannelPromise promise = channel.newPromise();
 		Runnable send = () -> {
-			if (!promise.setUncancellable()) {
-				return;
-			}
 			try {
-				if (closed.get() || !channel.isActive()) {
-					throw new IllegalStateException("Connection is closed");
+				if (!isActivePlayConnection()) {
+					promise.cancel(false);
+					return;
 				}
-				if (connectionState != ConnectionState.PLAY || !(packet.type() instanceof PacketType.Server)) {
+				if (!promise.setUncancellable()) {
+					return;
+				}
+				TypedPacketContract packet = packetFactory.get();
+				if (!(packet.type() instanceof PacketType.Server)) {
 					throw new IllegalArgumentException("Expected a clientbound play packet on a play connection");
 				}
-				ByteBuf encoded = channel.alloc().buffer();
-				try {
-					WirePackets.encodePacket(connectionState, packet, protocolVersion, encoded);
-				} catch (RuntimeException | Error failure) {
-					encoded.release();
-					throw failure;
-				}
-				sender.send(channel.pipeline(), encoded, promise, withEvent);
+				writePacket(packet, promise, withEvent);
 			} catch (RuntimeException | Error failure) {
 				promise.tryFailure(failure);
 			}
 		};
 		try {
-			if (channel.eventLoop().inEventLoop()) {
-				send.run();
-			} else {
-				channel.eventLoop().execute(send);
-			}
+			executeOnEventLoop(send);
 		} catch (RuntimeException failure) {
-			promise.tryFailure(failure);
+			if (failure instanceof RejectedExecutionException && !isActivePlayConnection()) {
+				promise.cancel(false);
+			} else {
+				promise.tryFailure(failure);
+			}
 		}
 		return promise;
+	}
+
+	private void writePacket(TypedPacketContract packet, ChannelPromise promise, boolean withEvent) {
+		ByteBuf encoded = channel.alloc().buffer();
+		try {
+			WirePackets.encodePacket(connectionState, packet, protocolVersion, encoded);
+		} catch (RuntimeException | Error failure) {
+			encoded.release();
+			throw failure;
+		}
+		sender.send(channel.pipeline(), encoded, promise, withEvent);
 	}
 
 	List<ByteBuf> onPacketReceive(ByteBuf message) {
@@ -153,7 +232,7 @@ public final class Binding implements AutoCloseable {
 					handshake = WirePackets.createPacket(SERVERBOUND, ConnectionState.HANDSHAKING, message);
 				} catch (RuntimeException failure) {
 					logPacketFailure(SERVERBOUND, "decoding handshake", failure);
-					channel.close();
+					disconnectAfterDecodeFailure(SERVERBOUND, "Handshake");
 					return Collections.emptyList();
 				}
 				if (handshake == null) {
@@ -168,20 +247,16 @@ public final class Binding implements AutoCloseable {
 				this.bundleDelimiter = bundleDelimiterId >= 0
 					? WirePackets.createPlayPacket(PacketType.Server.BUNDLE_DELIMITER, protocolVersion)
 					: null;
-				this.connectionState = handshake.nextConnectionState();
+				transitionTo(handshake.nextConnectionState());
 				return Collections.singletonList(message);
 			}
 
+			PacketContract packet = decodePacket(SERVERBOUND, message);
 			int packetId = packetIdFromHeader(message);
 			ConnectionState nextState = nextStateAfterReceiving(packetId);
 			try {
-				// id -> type
-				PacketType.Client packetType = PacketTypeRegistries.serverbound().typeOf(this.connectionState, packetId, this.protocolVersion);
-				if (packetType != null) {
-					PacketContract packet = WirePackets.decodePacket(SERVERBOUND, this.connectionState, this.protocolVersion, message);
-					if (packet == null) {
-						return Collections.singletonList(message);
-					}
+				if (packet != null) {
+					PacketType.Client packetType = PacketTypeRegistries.serverbound().typeOf(this.connectionState, packetId, this.protocolVersion);
 					User nullableUser = tryGetUser();
 					PacketReceiveEvent event = new PacketReceiveEvent(nullableUser, packetType, packet);
 					PacketEventBus.dispatch(event);
@@ -201,10 +276,7 @@ public final class Binding implements AutoCloseable {
 				}
 				return Collections.singletonList(message);
 			} finally {
-				if (nextState != ConnectionState.PLAY) {
-					bundleOpen = false;
-				}
-				this.connectionState = nextState;
+				transitionTo(nextState);
 			}
 		} catch (RuntimeException | Error failure) {
 			logPacketFailure(SERVERBOUND, "processing", failure);
@@ -214,7 +286,20 @@ public final class Binding implements AutoCloseable {
 
 	List<ByteBuf> onPacketSend(ByteBuf message) {
 		try {
-			return processPacketSend(message);
+			List<ByteBuf> outgoing = processPacketSend(message);
+			try {
+				registries.onPacketSend(outgoing);
+			} catch (RuntimeException | Error failure) {
+				String detail = outgoing.size() == 1 ? describeFailedPacket(CLIENTBOUND, outgoing.get(0)) : "Configuration registry data";
+				disconnectAfterDecodeFailure(CLIENTBOUND, detail);
+				for (ByteBuf packet : outgoing) {
+					if (packet != message) {
+						packet.release();
+					}
+				}
+				throw failure;
+			}
+			return outgoing;
 		} catch (RuntimeException | Error failure) {
 			logPacketFailure(CLIENTBOUND, "processing", failure);
 			throw failure;
@@ -222,18 +307,17 @@ public final class Binding implements AutoCloseable {
 	}
 
 	private List<ByteBuf> processPacketSend(ByteBuf message) {
+		PacketContract packet = decodePacket(CLIENTBOUND, message);
 		int packetId = packetIdFromHeader(message);
 		ConnectionState nextState = nextStateAfterSentPacket(packetId);
 		try {
-			User nullableUser = tryGetUser();
 			PacketType.Server packetType = PacketTypeRegistries.clientbound().typeOf(this.connectionState, packetId, this.protocolVersion);
+			if (packetType == PacketType.Server.LOGIN && connectionState == ConnectionState.PLAY && user == null) {
+				registerJoiningUser();
+			}
 
-			if (packetType != null) {
-				PacketContract packet = WirePackets.decodePacket(CLIENTBOUND, this.connectionState, this.protocolVersion, message);
-				if (packet == null) {
-					return Collections.singletonList(message);
-				}
-				PacketSendEvent sendEvent = new PacketSendEvent(nullableUser, packetType, packet);
+			if (packet != null) {
+				PacketSendEvent sendEvent = new PacketSendEvent(tryGetUser(), packetType, packet);
 				PacketSendPlan plan = PacketEventBus.dispatchSendPlan(sendEvent);
 				BundleDelimiterPacket delimiterPacket = connectionState == ConnectionState.PLAY ? bundleDelimiter : null;
 				List<TypedPacketContract> outgoingPackets = plan.outgoingPackets(delimiterPacket, bundleOpen);
@@ -269,7 +353,70 @@ public final class Binding implements AutoCloseable {
 			}
 			return Collections.singletonList(message);
 		} finally {
-			this.connectionState = nextState;
+			transitionTo(nextState);
+		}
+	}
+
+	private PacketContract decodePacket(PacketDirection direction, ByteBuf message) {
+		try {
+			return WirePackets.decodePacket(direction, connectionState, protocolVersion, message);
+		} catch (RuntimeException | Error failure) {
+			disconnectAfterDecodeFailure(direction, describeFailedPacket(direction, message));
+			throw failure;
+		}
+	}
+
+	private String describeFailedPacket(PacketDirection direction, ByteBuf message) {
+		String description = "Unreadable packet ID";
+		try {
+			int id = packetIdFromHeader(message);
+			description = "Packet ID " + id;
+			PacketTypeRegistry<?> registry = direction == SERVERBOUND ? PacketTypeRegistries.serverbound() : PacketTypeRegistries.clientbound();
+			PacketType type = registry.typeOf(connectionState, id, protocolVersion);
+			if (type != null) {
+				description = type.registryName() + " (ID " + id + ")";
+			}
+		} catch (RuntimeException ignored) {
+			// A malformed header or unavailable registry must still allow the disconnect.
+		}
+		return description;
+	}
+
+	boolean isDisconnecting() {
+		return disconnecting;
+	}
+
+	void disconnectAfterDecodeFailure(PacketDirection direction, String packetDescription) {
+		if (disconnecting) {
+			return;
+		}
+		disconnecting = true;
+		if (!channel.isActive() || connectionState == ConnectionState.HANDSHAKING || connectionState == ConnectionState.STATUS) {
+			channel.close();
+			return;
+		}
+		try {
+			channel.config().setAutoRead(false);
+			MutableDisconnectPacket disconnect = WirePackets.createPacket(connectionState, PacketType.Server.DISCONNECT, protocolVersion);
+			String summary = direction == SERVERBOUND
+				? "The server could not read a packet from your Minecraft client."
+				: "The server could not process an outgoing packet.";
+			disconnect.setReasonText(summary + "\n" + packetDescription + " | Phase " + connectionState + " | Protocol " + protocolVersion
+				+ "\nPlease reconnect. If this happens again, share this message with server staff.");
+			if (bundleOpen) {
+				// The client buffers packets until the closing delimiter arrives.
+				writePacket(bundleDelimiter.typedTo(PacketType.Server.BUNDLE_DELIMITER), channel.newPromise(), false);
+			}
+			ChannelPromise sent = channel.newPromise();
+			writePacket(disconnect.typedTo(PacketType.Server.DISCONNECT), sent, false);
+			sent.addListener(ChannelFutureListener.CLOSE);
+			if (!sent.isDone()) {
+				ScheduledFuture<?> timeout = eventLoop().schedule((Runnable) channel::close, 5, TimeUnit.SECONDS);
+				channel.closeFuture().addListener(ignored -> timeout.cancel(false));
+			}
+		} catch (RuntimeException | Error failure) {
+			channel.close();
+			logPacketFailure(CLIENTBOUND, "sending disconnect", failure);
 		}
 	}
 
@@ -306,12 +453,27 @@ public final class Binding implements AutoCloseable {
 		}
 	}
 
+	private void registerJoiningUser() {
+		try {
+			Player player = PlayerChannel.playerOf(channel);
+			if (player != null) {
+				user = UserRepository.registerJoiningUser(player);
+			}
+		} catch (RuntimeException | LinkageError failure) {
+			// Forward the login so Bukkit's join handler can finish registration.
+			logPacketFailure(CLIENTBOUND, "registering user for", failure);
+		}
+	}
+
 	public User tryGetUser() {
 		if (this.user == null) {
 			for (Player otherPlayer : Bukkit.getOnlinePlayers()) {
 				Channel otherChannel = PlayerChannel.channelOf(otherPlayer);
 				if (matchesChannel(otherChannel)) {
-					this.user = UserRepository.userOf(otherPlayer);
+					User registered = UserRepository.userOf(otherPlayer);
+					if (registered.hasPlayer() && registered.player() == otherPlayer) {
+						this.user = registered;
+					}
 					break;
 				}
 			}
@@ -325,6 +487,10 @@ public final class Binding implements AutoCloseable {
 
 	public ConnectionState connectionState() {
 		return this.connectionState;
+	}
+
+	public boolean isActivePlayConnection() {
+		return !disconnecting && !closed.get() && channel.isActive() && connectionState == ConnectionState.PLAY;
 	}
 
 	@Override
@@ -343,6 +509,18 @@ public final class Binding implements AutoCloseable {
 		if (context != null && context.handler() == handler) {
 			pipeline.remove(name);
 		}
+	}
+
+	private void transitionTo(ConnectionState nextState) {
+		if (connectionState == nextState) {
+			return;
+		}
+		if (connectionState == ConnectionState.PLAY) {
+			playSession++;
+			bundleOpen = false;
+		}
+		registries.onStateChange(connectionState, nextState);
+		connectionState = nextState;
 	}
 
 	private ConnectionState nextStateAfterReceiving(int packetId) {

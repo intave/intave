@@ -143,4 +143,8 @@ public final class Rotation implements Serializable {
 	public static Rotation of(float yaw, float pitch) {
 		return new Rotation(yaw, pitch);
 	}
+
+	public Rotation copy() {
+		return new Rotation(yaw, pitch);
+	}
 }

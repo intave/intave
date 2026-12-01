@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.executor;
 
 import de.jpx3.intave.IntaveLogger;
@@ -18,7 +29,6 @@ import java.util.Queue;
 import java.util.concurrent.Executor;
 
 public final class Synchronizer {
-  private static final BukkitScheduler scheduler = Bukkit.getScheduler();
   private static final Method IS_OWNED_BY_CURRENT_REGION = foliaApiMethod(
     "isOwnedByCurrentRegion",
     Entity.class
@@ -38,6 +48,7 @@ public final class Synchronizer {
       synchronizationExecutor = cachedProcessQueue::add;
     } catch (NoSuchFieldException exception) {
       IntavePlugin.singletonInstance().logger().error("Your version of spigot has removed support for task-queueing. We will switch to bukkit's scheduling service");
+      BukkitScheduler scheduler = Bukkit.getScheduler();
       synchronizationExecutor = command -> scheduler.runTask(IntavePlugin.singletonInstance(), command);
     } catch (Exception exception) {
       throw new IllegalStateException(exception);
@@ -46,9 +57,14 @@ public final class Synchronizer {
 
   @Deprecated
   public static void synchronize(Runnable runnable) {
+    synchronizeGlobal(runnable);
+  }
+
+  /** Runs on Folia's global region or Bukkit's main thread. */
+  public static void synchronizeGlobal(Runnable runnable) {
     Runnable wrapped = wrapped(runnable);
     if (Tasks.isFoliaServer()) {
-      Tasks.delayedNamed("Synchronizer.synchronize", wrapped, 0).startSync();
+      Tasks.delayedNamed("Synchronizer.synchronizeGlobal", wrapped, 0).startSync();
     } else {
       synchronizationExecutor.execute(wrapped);
     }
@@ -58,7 +74,7 @@ public final class Synchronizer {
     if (Tasks.isFoliaServer()) {
       Tasks.delayedNamed("Synchronizer.synchronize", wrapped(runnable), 0).startUserSync(user);
     } else {
-      synchronize(runnable);
+      synchronizeGlobal(runnable);
     }
   }
 
@@ -85,16 +101,20 @@ public final class Synchronizer {
     if (!Tasks.isFoliaServer()) {
       return Bukkit.isPrimaryThread();
     }
+    return isOwnedByCurrentRegion(user.player());
+  }
+
+  public static boolean isOwnedByCurrentRegion(Entity entity) {
     try {
-      return (boolean) IS_OWNED_BY_CURRENT_REGION.invoke(null, user.player());
+      return (boolean) IS_OWNED_BY_CURRENT_REGION.invoke(null, entity);
     } catch (InvocationTargetException exception) {
       Throwable cause = exception.getCause();
       if (cause instanceof ClassCastException || cause instanceof UnsupportedOperationException) {
         return isGlobalTickThread();
       }
-      throw new IllegalStateException("Unable to determine the player's owning region", exception);
+      throw new IllegalStateException("Unable to determine the entity's owning region", exception);
     } catch (ReflectiveOperationException exception) {
-      throw new IllegalStateException("Unable to determine the player's owning region", exception);
+      throw new IllegalStateException("Unable to determine the entity's owning region", exception);
     }
   }
 

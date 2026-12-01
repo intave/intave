@@ -11,296 +11,177 @@
 
 package de.jpx3.intave.module.feedback;
 
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.ProtocolLibrary;
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.movement.Timer;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
 import de.jpx3.intave.diagnostic.LatencyStudy;
 import de.jpx3.intave.diagnostic.message.DebugBroadcast;
 import de.jpx3.intave.diagnostic.message.MessageCategory;
 import de.jpx3.intave.diagnostic.message.MessageSeverity;
 import de.jpx3.intave.module.Module;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.player.AbilityTracker;
+import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.immutable.ConfigurationAckPacket;
+import de.jpx3.intave.packet.contract.immutable.PrimaryEntityAddressed;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.entity.Player;
-
-import java.util.Deque;
-import java.util.concurrent.DelayQueue;
+import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.access.player.trust.TrustFactor.RED;
+import static de.jpx3.intave.packet.CancellationPolicy.AUTOMATIC;
+import static de.jpx3.intave.packet.ListenerPriority.FIRST;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 
 public final class PacketDelayer extends Module {
+  private static final Server[] DELAYABLE = {
+    SPAWN_ENTITY, SPAWN_ENTITY_EXPERIENCE_ORB, SPAWN_ENTITY_LIVING, NAMED_ENTITY_SPAWN,
+    SPAWN_ENTITY_PAINTING, SPAWN_ENTITY_WEATHER, ENTITY_LOOK, ENTITY_MOVE_LOOK,
+    REL_ENTITY_MOVE, REL_ENTITY_MOVE_LOOK, ENTITY_DESTROY, ENTITY_STATUS, ENTITY_METADATA,
+    ENTITY_EQUIPMENT, ENTITY_HEAD_ROTATION, ENTITY_TELEPORT, ENTITY_VELOCITY, ENTITY_SOUND,
+    ENTITY_EFFECT, REMOVE_ENTITY_EFFECT, WORLD_PARTICLES, CUSTOM_SOUND_EFFECT, NAMED_SOUND_EFFECT,
+    ANIMATION, CHAT_OUT, PLAYER_INFO, PLAYER_INFO_REMOVE
+  };
+  private final PacketSubscription subscription = PacketSubscription.mutable(FIRST, AUTOMATIC,
+    (event, cancellation) -> enqueueOutgoingPackets((PacketSendEvent) event, cancellation));
   private boolean reverseBlink;
   private boolean reverseLag;
   private boolean lowTolerance;
 
   @Override
   public void enable() {
-    Timer timerCheck = plugin.checks().searchCheck(Timer.class);
-    this.reverseBlink = timerCheck.reverseBlink();
-    this.reverseLag = timerCheck.reverseLag();
-    this.lowTolerance = timerCheck.lowToleranceMode();
+    Timer timer = plugin.checks().searchCheck(Timer.class);
+    enable(timer.reverseBlink(), timer.reverseLag(), timer.lowToleranceMode());
   }
 
-//  @PacketSubscription(
-//    priority = ListenerPriority.LOWEST,
-//    packetsIn = {
-//      USE_ENTITY
-//    }
-//  )
-//  public void microLagDelayAttack(PacketEvent event) {
-//    Player player = event.getPlayer();
-//    User user = UserRepository.userOf(player);
-//    ConnectionMetadata connection = user.meta().connection();
-//    MovementMetadata movement = user.meta().movement();
-//
-//    PacketContainer packetContainer = event.getPacket();
-//    PacketType packetType = event.getPacketType();
-//
-//    if (user.justJoined() || !(microLag) || user.trustFactor().atLeast(TrustFactor.YELLOW)) {
-//      return;
-//    }
-//
-//    if (connection.eligibleForTransactionTimeout) {
-//      // is lagging
-//      boolean delayAttack = false;
-//
-//      if (delayAttack) {
-//        connection.attacksQueued++;
-//        event.setCancelled(true);
-//      }
-//    }
-//  }
-
-  @PacketSubscription(
-    priority = ListenerPriority.LOWEST,
-    packetsOut = {
-      SPAWN_ENTITY,
-      SPAWN_ENTITY_EXPERIENCE_ORB,
-      SPAWN_ENTITY_LIVING,
-      NAMED_ENTITY_SPAWN,
-      SPAWN_ENTITY_PAINTING,
-      SPAWN_ENTITY_WEATHER,
-      ENTITY_LOOK,
-      ENTITY_MOVE_LOOK,
-      REL_ENTITY_MOVE,
-      REL_ENTITY_MOVE_LOOK,
-      ENTITY_DESTROY,
-      ENTITY_STATUS,
-      ENTITY_METADATA,
-      ENTITY_EQUIPMENT,
-      ENTITY_HEAD_ROTATION,
-      ENTITY_TELEPORT,
-      ENTITY_VELOCITY,
-      ENTITY_SOUND,
-      ENTITY_EFFECT,
-      REMOVE_ENTITY_EFFECT,
-      WORLD_PARTICLES,
-      CUSTOM_SOUND_EFFECT,
-      NAMED_SOUND_EFFECT,
-      ANIMATION,
-      CHAT_OUT,
-      // required for spawn entity player consistency logic
-      PLAYER_INFO,
-      PLAYER_INFO_REMOVE
+  void enable(boolean reverseBlink, boolean reverseLag, boolean lowTolerance) {
+    PacketEventBus.removeListener(subscription);
+    this.reverseBlink = reverseBlink;
+    this.reverseLag = reverseLag;
+    this.lowTolerance = lowTolerance;
+    if (reverseBlink || reverseLag) {
+      PacketEventBus.addListener(subscription, DELAYABLE);
     }
-  )
-  public void enqueueOutgoingPackets(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
+  }
+
+  @Override
+  public void disable() {
+    PacketEventBus.removeListener(subscription);
+  }
+
+  @OnReceive(stage = BEFORE)
+  public void leavePlay(User user, ConfigurationAckPacket packet) {
+    ConnectionMetadata connection = user.meta().connection();
+    connection.outboundPacketBuffer().clear();
+    connection.delayedPackets = 0;
+    connection.lastBlinkState = false;
+    connection.blinkDeactivated = 0;
+    connection.timestampRequiredForAttack = 0;
+  }
+
+  private void enqueueOutgoingPackets(PacketSendEvent event, Cancellable cancellation) {
+    User user = event.user();
+    if (user == null || !user.hasPlayer() || user.justJoined()) {
+      return;
+    }
     MetadataBundle meta = user.meta();
     ConnectionMetadata connection = meta.connection();
-    ProtocolMetadata protocol = meta.protocol();
-    SimulationEnvironment movement = meta.movement();
-
-    PacketContainer packetContainer = event.getPacket();
-    PacketType packetType = event.getPacketType();
-
-//    if (event.getPacketType() == PacketType.Play.Server.PLAYER_INFO) {
-////      connection.lastRespawn = System.currentTimeMillis();
-//      System.out.println("Player info packet for " + event.getPacket().getPlayerInfoDataLists().read(0));
-//      Thread.dumpStack();
-//    }
-
-//    if (event.getPacketType() == PacketType.Play.Server.PLAYER_INFO_REMOVE) {
-//      System.out.println("Player info remove packet for " + event.getPacket().getEntityModifier(player.getWorld()).read(0).getUniqueId());
-//    }
-
-    // spawn player
-//    if (packetType == PacketType.Play.Server.NAMED_ENTITY_SPAWN) {
-//      System.out.println("Named entity spawn packet for " + packetContainer.getUUIDs().read(0));
-//      Thread.dumpStack();
-//    }
-
-    if (user.justJoined() || !(reverseBlink || reverseLag)) {
+    OutboundPacketBuffer buffer = connection.outboundPacketBuffer();
+    if (buffer.isReplay(event.packet())) {
       return;
     }
-
-    if (connection.ignorePacketEnqueue) {
-      return;
+    Player player = user.player();
+    switch (event.packetType()) {
+      case ANIMATION:
+      case ENTITY_STATUS:
+      case ENTITY_METADATA:
+      case ENTITY_TELEPORT:
+      case ENTITY_VELOCITY:
+        if (((PrimaryEntityAddressed) event.packet()).entityId() == player.getEntityId()) {
+          return;
+        }
+        break;
+      default:
+        break;
     }
 
     long now = System.currentTimeMillis();
-    long playerLatencyGain = connection.transactionPingAverage() - LatencyStudy.pingAverage();
+    long averagePing = LatencyStudy.pingAverage();
+    long playerPing = connection.transactionPingAverage();
+    long playerLatencyGain = playerPing - averagePing;
     boolean lowToleranceMode = lowTolerance && user.trustFactor().atOrBelow(RED);
-    boolean significantPingGain = playerLatencyGain * (lowToleranceMode ? 1.5 : 1) > user.trustFactorSetting("timer.pg"); // ping gain
-    boolean delayRequested = now - connection.lastDelayRequest < 60 * 1000;
-    boolean delayPackets = significantPingGain || delayRequested;
-
-    long lastMovementPacket = now - connection.lastMovementPacket();
-    long oldestTransactionPacket = oldestPendingTransaction(user);
-    long positionTimeoutTolerance = protocol.emptyFlyingPacketsAreExplicitlySent() ? 0 : 1100;
-
+    boolean significantPingGain = playerLatencyGain * (lowToleranceMode ? 1.5 : 1) > user.trustFactorSetting("timer.pg");
+    boolean delayRequested = now - connection.lastDelayRequest < 60_000;
     long lagTolerance = user.trustFactorSetting("timer.lt");
-
-    boolean transactionTimeout = oldestTransactionPacket * (lowToleranceMode ? 1.25 : 1) > lagTolerance + connection.transactionPingAverage() + ((double)LatencyStudy.pingAverage() / 2d);
-    boolean activeExclude = movement.isInVehicle() || meta.abilities().inGameModeIncludePending(AbilityTracker.GameMode.SPECTATOR);
-    long positionBlockTolerance = connection.transactionPingAverage() + LatencyStudy.pingAverage() / 2 + lagTolerance + positionTimeoutTolerance;
-    boolean positionTimeout = !activeExclude && lastMovementPacket > positionBlockTolerance;
-
-    boolean idAddressed = packetType == PacketType.Play.Server.ANIMATION ||
-      packetType == PacketType.Play.Server.ENTITY_STATUS ||
-      packetType == PacketType.Play.Server.ENTITY_METADATA ||
-      packetType == PacketType.Play.Server.ENTITY_TELEPORT ||
-      packetType == PacketType.Play.Server.ENTITY_VELOCITY;
-
-    if (idAddressed) {
-      Integer entityId = packetContainer.getIntegers().read(0);
-      if (entityId != null && entityId == player.getEntityId()) {
-        return;
-      }
-    }
-
-    Deque<Object> enqueuedPackets = connection.enqueuedPackets();
-    DelayQueue<DelayedPacket> delayedPackets = connection.delayedPackets();
-    boolean tooManyPackets = enqueuedPackets.size() > 8000;
-    boolean requestBuffer = (transactionTimeout || positionTimeout);
-
+    FeedbackRequest<?> oldest = connection.feedbackQueue().peek();
+    long transactionAge = oldest == null ? 0 : oldest.passedTime();
+    boolean transactionTimeout = transactionAge * (lowToleranceMode ? 1.25 : 1) > lagTolerance + playerPing + averagePing / 2.0;
+    long positionTimeoutTolerance = meta.protocol().emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() ? 0 : 1100;
+    boolean activeExclude = meta.movement().isInVehicle() || meta.abilities().inGameModeIncludePending(AbilityTracker.GameMode.SPECTATOR);
+    boolean positionTimeout = !activeExclude && now - connection.lastMovementPacket() > playerPing + averagePing / 2 + lagTolerance + positionTimeoutTolerance;
+    boolean requestBuffer = transactionTimeout || positionTimeout;
     if (!requestBuffer && connection.lastBlinkState) {
       connection.blinkDeactivated = now;
     }
     connection.lastBlinkState = requestBuffer;
 
-    long afterBlink = enqueuedPackets.size() > 500 ? 750 : 250;
-    long sinceLastRespawn = now - connection.lastRespawn;
-
-    boolean activatePacketBuffer = !player.isDead() && !tooManyPackets && sinceLastRespawn > 3000
-      && (requestBuffer || (now - connection.blinkDeactivated < afterBlink));
-
-    if (activatePacketBuffer && reverseBlink) {
-      // put all delayed packets into the enqueuedPacket queue
-      if (!delayedPackets.isEmpty()) {
-        DelayedPacket[] delayedObjectsArray = delayedPackets.toArray(new DelayedPacket[0]);
-        delayedPackets.clear();
-        for (DelayedPacket delayedPacket : delayedObjectsArray) {
-          enqueuedPackets.offerLast(delayedPacket.packet());
-        }
-      }
-      if (enqueuedPackets.isEmpty()) {
+    int blinkCount = buffer.isBlinking() ? buffer.size() : 0;
+    long afterBlink = blinkCount > 500 ? 750 : 250;
+    if (reverseBlink && !player.isDead() && blinkCount <= 8000 && now - connection.lastRespawn > 3000
+      && (requestBuffer || now - connection.blinkDeactivated < afterBlink)) {
+      if (!buffer.isBlinking()) {
         connection.firstEnqueue = now;
       }
-      enqueuedPackets.offerLast(packetContainer.getHandle());
+      buffer.holdForBlink(event, user.binding().protocolVersion());
+      cancellation.setCancelled(true);
       connection.lastBufferEnqueue = now;
-      event.setCancelled(true);
-    } else if (!enqueuedPackets.isEmpty()) {
-      int enqueuedPacketAmount = enqueuedPackets.size();
-      if (enqueuedPacketAmount > 100) {
-        // send up to 10 packets in the queue by poll
-        for (int i = 0; i < 10; i++) {
-          Object packet = enqueuedPackets.pollFirst();
-          if (packet == null) break;
-          connection.ignorePacketEnqueue = true;
-          try {
-            sendPacket(player, packet);
-          } finally {
-            connection.ignorePacketEnqueue = false;
-          }
-        }
-        enqueuedPackets.offerLast(packetContainer.getHandle());
-        event.setCancelled(true);
-      } else {
-        int limit = enqueuedPacketAmount;
-        // send all packets in the queue by poll
-        while (!enqueuedPackets.isEmpty() && limit-- > 0) {
-          Object packet = enqueuedPackets.pollFirst();
-          if (packet == null) {
-            break;
-          }
-          connection.ignorePacketEnqueue = true;
-          try {
-            sendPacket(player, packet);
-          } finally {
-            connection.ignorePacketEnqueue = false;
-          }
-        }
-      }
-      if (connection.lastBufferNotification + 30000 < now) {
-        connection.lastBufferNotification = now;
-        long delay = now - connection.firstEnqueue;
-        String message = player.getName() + " got " + enqueuedPacketAmount + " packets buffered ("+delay+"ms).";
-        String shortMessage = player.getName() + " " + enqueuedPacketAmount + " packets halted";
-        MessageSeverity severity = enqueuedPacketAmount > 1000 ? MessageSeverity.MEDIUM : MessageSeverity.LOW;
-        DebugBroadcast.broadcast(player, MessageCategory.PKBF, severity, message, shortMessage);
-//        SibylBroadcast.broadcast(message);
-//        if (IntaveControl.GOMME_MODE) {
-//          System.out.println(message);
-//        }
-//        Bukkit.broadcastMessage(message);
-      }
+      connection.delayedPackets = 0;
+      return;
+    }
+
+    long nowNanos = System.nanoTime();
+    buffer.releaseBefore(event, nowNanos);
+    if (blinkCount > 0) {
       connection.lastBufferEnqueue = now;
       connection.timestampRequiredForAttack = now + 250;
-    } else if (!delayedPackets.isEmpty()) {
-      DelayedPacket obj;
-      while ((obj = delayedPackets.poll()) != null) {
-        Object packet = obj.packet();
-        connection.ignorePacketEnqueue = true;
-        try {
-          sendPacket(player, packet);
-        } finally {
-          connection.ignorePacketEnqueue = false;
-        }
+      if (buffer.isBlinking()) {
+        buffer.holdForBlink(event, user.binding().protocolVersion());
+        cancellation.setCancelled(true);
+      }
+      if (connection.lastBufferNotification + 30_000 < now) {
+        connection.lastBufferNotification = now;
+        String message = player.getName() + " got " + blinkCount + " packets buffered (" + (now - connection.firstEnqueue) + "ms).";
+        String shortMessage = player.getName() + " " + blinkCount + " packets halted";
+        MessageSeverity severity = blinkCount > 1000 ? MessageSeverity.MEDIUM : MessageSeverity.LOW;
+        DebugBroadcast.broadcast(player, MessageCategory.PKBF, severity, message, shortMessage);
+      }
+      if (buffer.isBlinking()) {
+        return;
       }
     }
-    if (delayPackets && reverseLag) {
-      long requestedDelay = Math.max(delayRequested ? 100 : 0, (long) (Math.max(playerLatencyGain, 100) / 2d));
+
+    if (reverseLag && (significantPingGain || delayRequested)) {
+      long requestedDelay = Math.max(delayRequested ? 100 : 0, Math.max(playerLatencyGain, 100) / 2);
       long delay = Math.min(connection.delayedPackets++ / 2, requestedDelay);
-      long scheduledTime = System.nanoTime() + delay * 1_000_000;
-      scheduledTime = Math.max(connection.lastDelaySlot + 1, scheduledTime);
-      connection.lastDelaySlot = scheduledTime;
-      delayedPackets.add(new DelayedPacket(packetContainer.getHandle(), scheduledTime));
-      event.setCancelled(true);
-      if (connection.lastDelayNotification + 30000 < now) {
+      buffer.delayUntil(event, user.binding().protocolVersion(), nowNanos + delay * 1_000_000);
+      cancellation.setCancelled(true);
+      if (connection.lastDelayNotification + 30_000 < now) {
         connection.lastDelayNotification = now;
         String message = player.getName() + " is being delayed by " + requestedDelay + "ms.";
-//        SibylBroadcast.broadcast(message);
         String shortMessage = player.getName() + " " + requestedDelay + "ms delayed";
         MessageSeverity severity = requestedDelay > 50 ? MessageSeverity.MEDIUM : MessageSeverity.LOW;
         DebugBroadcast.broadcast(player, MessageCategory.PKDL, severity, message, shortMessage);
       }
     } else {
       connection.delayedPackets = 0;
+      if (buffer.size() > 0) {
+        buffer.delayUntil(event, user.binding().protocolVersion(), nowNanos);
+        cancellation.setCancelled(true);
+      }
     }
-  }
-
-  private void sendPacket(Player player, Object packet) {
-    if (packet == null) {
-      return;
-    }
-    ProtocolLibrary.getProtocolManager().sendServerPacket(player, PacketContainer.fromPacket(packet), true);
-  }
-
-  private long oldestPendingTransaction(User user) {
-    ConnectionMetadata connection = user.meta().connection();
-    FeedbackRequest<?> peek = connection.feedbackQueue().peek();
-    return peek == null ? 0 : peek.passedTime();
   }
 }

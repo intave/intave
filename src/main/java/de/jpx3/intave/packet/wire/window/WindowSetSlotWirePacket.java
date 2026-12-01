@@ -13,8 +13,8 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.packet.contract.immutable.WindowItemsPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowSetSlotPacket;
-import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Arrays;
@@ -43,11 +43,10 @@ public final class WindowSetSlotWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements WindowSetSlotPacket {
+	static abstract class Base extends SlotItemWirePacket implements WindowSetSlotPacket, WindowItemsPacket {
 		protected int containerId;
 		protected int stateId;
 		protected int slot;
-		protected ItemStack item;
 		private final boolean hasStateId;
 
 		Base(int protocol) {
@@ -70,8 +69,13 @@ public final class WindowSetSlotWirePacket {
 		}
 
 		@Override
-		public ItemStack item() {
-			return item == null ? null : item.copy();
+		public boolean hasCarriedItem() {
+			return slot == -1;
+		}
+
+		@Override
+		public ItemStack carriedItem() {
+			return hasCarriedItem() ? item() : null;
 		}
 
 		protected static <P extends Base> StreamCodec<ByteBuf, ByteBuf, P> codec(int protocol, Supplier<P> factory) {

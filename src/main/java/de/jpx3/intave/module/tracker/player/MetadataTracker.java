@@ -22,6 +22,7 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
@@ -46,8 +47,17 @@ public final class MetadataTracker extends Module {
 		@Nullable Pose newPose = user.meta().protocol().applyModernCollider() ? packet.pose() : null;
 		@Nullable Byte livingFlags = packet.livingFlags();
 		long itemUseSequence = user.meta().inventory().activeItemUseSequence();
+		@Nullable Float health = packet.health();
+		AbilityMetadata abilities = user.meta().abilities();
+		if (health != null) {
+			abilities.unsynchronizedHealth = health;
+		}
 
 		Modules.feedback().synchronize(user, event, () -> {
+			if (health != null) {
+				abilities.health = health;
+				abilities.ticksToLastHealthUpdate = 0;
+			}
 			MovementMetadata movement = user.meta().movement();
 			InventoryMetadata inventory = user.meta().inventory();
 			if (bedUpdate != null) {

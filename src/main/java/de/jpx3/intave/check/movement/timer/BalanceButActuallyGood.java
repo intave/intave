@@ -11,15 +11,12 @@
 
 package de.jpx3.intave.check.movement.timer;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.Timer;
 import de.jpx3.intave.executor.IntaveThreadFactory;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -33,7 +30,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.module.feedback.FeedbackOptions.SELF_SYNCHRONIZATION;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 
 @Deprecated
 public final class BalanceButActuallyGood extends MetaCheckPart<Timer, BalanceButActuallyGood.MovementFrequencyData> {
@@ -91,26 +87,14 @@ public final class BalanceButActuallyGood extends MetaCheckPart<Timer, BalanceBu
     }
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      POSITION_LOOK, POSITION, FLYING, LOOK
-    }
-  )
-  public void clientTickUpdate(PacketEvent event) {
-    Player player = event.getPlayer();
+  public void clientTickUpdate(Player player) {
     User user = userOf(player);
     MovementFrequencyData frequencyData = metaOf(user);
 
     frequencyData.balance--;
   }
 
-  @PacketSubscription(
-    packetsOut = {
-      PacketType.Server.POSITION
-    }
-  )
-  public void catchTeleport(PacketEvent event) {
-    Player player = event.getPlayer();
+  public void catchTeleport(Player player) {
     User user = UserRepository.userOf(player);
     MovementFrequencyData frequencyData = metaOf(user);
 

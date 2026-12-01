@@ -11,16 +11,12 @@
 
 package de.jpx3.intave.module.actionbar;
 
-import com.comphenix.protocol.PacketType;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.check.EventProcessor;
 import de.jpx3.intave.check.combat.clickpatterns.Kurtosis;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.plib.reader.BlockDigReader;
-import de.jpx3.intave.packet.plib.reader.EntityUseReader;
-import de.jpx3.intave.packet.plib.reader.PlayerMoveReader;
+import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
@@ -31,34 +27,37 @@ import org.bukkit.Material;
 import java.util.*;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 import static de.jpx3.intave.share.PlayerDigAction.DROP_ITEM;
 import static java.lang.Math.pow;
 
-public final class ClickFeeder implements EventProcessor {
+public final class ClickFeeder implements PacketEventSubscriber {
   private final UserLocal<ClickBufferData> bufferData = UserLocal.withInitial(ClickBufferData::new);
 
-  @PacketSubscription(priority = ListenerPriority.HIGH, packetsIn = USE_ENTITY)
-  public void clientAttackUpdate(User user, EntityUseReader reader) {
-    ClickBufferData bufferData = this.bufferData.get(user);
-    if (reader.isAttackPacket()) {
-      bufferData.recordAttack(System.currentTimeMillis());
+  @OnReceive
+  public void clientAttackUpdate(User user, EntityUsePacket packet) {
+    if (packet.action() == ATTACK) {
+      bufferData.get(user).recordAttack(System.currentTimeMillis());
     }
   }
 
-  @PacketSubscription(priority = ListenerPriority.HIGH, packetsIn = ARM_ANIMATION)
-  public void clientSwingUpdate(User user) {
+  @OnReceive
+  public void clientSwingUpdate(User user, ArmAnimationPacket packet) {
     ClickBufferData bufferData = this.bufferData.get(user);
-    bufferData.recordClick(System.currentTimeMillis());
-    if (System.currentTimeMillis() - bufferData.lastMove > 200) {
+    long now = System.currentTimeMillis();
+    bufferData.recordClick(now);
+    if (now - bufferData.lastTickTime > 200) {
       bufferData.desynchronizedClick = true;
     }
   }
 
-  @PacketSubscription(priority = ListenerPriority.HIGH, packetsIn = BLOCK_DIG)
-  public void clientDigUpdate(User user, BlockDigReader reader) {
-    ClickBufferData bufferData = this.bufferData.get(user);
-    if (reader.action() == DROP_ITEM && user.meta().inventory().heldItemType() == Material.AIR) {
+  @OnReceive(priority = LATER)
+  public void clientDigUpdate(User user, BlockDigPacket packet) {
+    if (!packet.hasAction()) return;
+    if (packet.action() == DROP_ITEM && user.meta().inventory().heldItemType() == Material.AIR) {
       UUID actionTarget = user.actionTarget();
       if (actionTarget != null) {
         User actionTargetUser = UserRepository.userOf(actionTarget);
@@ -72,72 +71,30 @@ public final class ClickFeeder implements EventProcessor {
         }
       }
     } else {
+      bufferData.get(user).recordPlace(System.currentTimeMillis());
+    }
+  }
+
+  @OnReceive(priority = LATER)
+  public void clientUseItemUpdate(User user, BlockInteractionPacket packet) {
+    if (packet.isDirectItemUseRequest()) {
+      bufferData.get(user).recordPlace(System.currentTimeMillis());
+    }
+  }
+
+  @OnReceive(stage = AFTER, priority = NORMAL)
+  public void clientTickUpdate(User user, OncePerTick packet) {
+    if (!user.meta().movement().countsAsClientTick(packet)) return;
+    int clientProtocol = user.protocolVersion();
+
+    ClickBufferData bufferData = this.bufferData.get(user);
+    if (bufferData.places > 0) {
+      // The break tracker processes dig packets downstream of PacketPerfect.
       bufferData.breakingBlock = user.meta().attack().inBreakProcess;
-      bufferData.recordPlace(System.currentTimeMillis());
     }
-  }
-
-  @PacketSubscription(priority = ListenerPriority.HIGH, packetsIn = USE_ITEM)
-  public void clientUseItemUpdate(User user) {
-    ClickBufferData bufferData = this.bufferData.get(user);
-    bufferData.breakingBlock = user.meta().attack().inBreakProcess;
-    bufferData.recordPlace(System.currentTimeMillis());
-  }
-
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      FLYING, LOOK, POSITION, POSITION_LOOK
-    }
-  )
-  public void clientMovementUpdate(User user, PacketType packetType, PlayerMoveReader reader) {
-    clientTickUpdate(user, packetType, reader);
-  }
-
-  @PacketSubscription(priority = ListenerPriority.HIGH, packetsIn = CLIENT_TICK_END)
-  public void clientTickEnd(User user, PacketType packetType) {
-    clientTickUpdate(user, packetType, null);
-  }
-
-  private void clientTickUpdate(User user, PacketType packetType, @Nullable PlayerMoveReader reader) {
-    ProtocolMetadata protocol = user.meta().protocol();
-    boolean sendsClientTickEnd = protocol.sendsClientTickEnd();
-
-    if (sendsClientTickEnd && reader != null) {
-      return;
-    }
-
-    ClickBufferData bufferData = this.bufferData.get(user);
-    boolean positionReminderPacket = user.protocolVersion() > ProtocolMetadata.VER_1_8
-      && !sendsClientTickEnd
-      && reader != null
-      && isPositionReminderPacket(reader, bufferData, protocol);
-    TickSample sample = resolveTickSample(bufferData.clicks, bufferData.attacks, bufferData.places);
-    long now = System.currentTimeMillis();
-
-    if (user.anyActionSubscriptions()) {
-      boolean reconstructTicks = false;
-      int ticksToAdvance = 1;
-      if (user.protocolVersion() > ProtocolMetadata.VER_1_8
-        && !sendsClientTickEnd
-        && bufferData.lastMovePacketType != null
-      ) {
-        SimulationEnvironment movement = user.meta().movement();
-        reconstructTicks = positionReminderPacket
-          || movement.receivedFlyingPacketIn(0)
-          || bufferData.lastMovePacketType.name().equals("FLYING")
-          || bufferData.lastMovePacketType == PacketType.Play.Client.LOOK;
-        if (reconstructTicks) {
-          ticksToAdvance = positionReminderPacket
-            ? 20
-            : Math.max(1, (int) ((now - bufferData.lastTickTimeStamp) / 50f));
-        }
-      }
-      if (reconstructTicks) {
-        appendBufferedTicks(bufferData, now, ticksToAdvance);
-      } else {
-        bufferData.append(sample.action, sample.intensity);
-      }
+    boolean watched = user.anyActionSubscriptions();
+    bufferData.finishTick(packet, clientProtocol, System.currentTimeMillis(), watched);
+    if (watched) {
       String text;
       if (bufferData.anyVisible < 15) {
         text = ChatColor.GRAY + "Intave Recordbar Display";
@@ -184,51 +141,6 @@ public final class ClickFeeder implements EventProcessor {
       }
     } else {
       bufferData.anyVisible = 0;
-    }
-    bufferData.attacks = 0;
-    bufferData.clicks = 0;
-    bufferData.places = 0;
-    bufferData.attackTimestamps.clear();
-    bufferData.clickTimestamps.clear();
-    bufferData.placeTimestamps.clear();
-    bufferData.desynchronizedClick = false;
-    bufferData.lastMove = now;
-    bufferData.lastMovePacketType = packetType;
-    bufferData.lastTickTimeStamp = now;
-  }
-
-  private boolean isPositionReminderPacket(
-    PlayerMoveReader reader, ClickBufferData bufferData, ProtocolMetadata protocol
-  ) {
-    if (!reader.hasMovement()) {
-      return false;
-    }
-
-    double positionX = reader.positionX();
-    double positionY = reader.positionY();
-    double positionZ = reader.positionZ();
-    double offsetX = positionX - bufferData.lastReportedPositionX;
-    double offsetY = positionY - bufferData.lastReportedPositionY;
-    double offsetZ = positionZ - bufferData.lastReportedPositionZ;
-    double distanceSquared = offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ;
-    double movementThresholdSquared = protocol.protocolVersion() >= ProtocolMetadata.VER_1_18_2
-      ? 0.0002 * 0.0002
-      : 9.0E-4;
-    boolean reminder = bufferData.hasReportedPosition && distanceSquared <= movementThresholdSquared;
-    bufferData.hasReportedPosition = true;
-    bufferData.lastReportedPositionX = positionX;
-    bufferData.lastReportedPositionY = positionY;
-    bufferData.lastReportedPositionZ = positionZ;
-    return reminder;
-  }
-
-  static void appendBufferedTicks(ClickBufferData bufferData, long now, int ticksToAdvance) {
-    for (int age = ticksToAdvance - 1; age >= 0; age--) {
-      int clicks = countAtAge(bufferData.clickTimestamps, now, age);
-      int attacks = countAtAge(bufferData.attackTimestamps, now, age);
-      int places = countAtAge(bufferData.placeTimestamps, now, age);
-      TickSample sample = resolveTickSample(clicks, attacks, places);
-      bufferData.append(sample.action, sample.intensity);
     }
   }
 
@@ -282,13 +194,9 @@ public final class ClickFeeder implements EventProcessor {
     private final int[] tabVisibility = new int[totalTabs];
     private final String[] tabNames = {"Basic", "History", "Streak", "Stats"};
     private int tab = 0;
-    private long lastMove;
-    private PacketType lastMovePacketType;
-    private long lastTickTimeStamp = System.currentTimeMillis();
-    private boolean hasReportedPosition;
-    private double lastReportedPositionX;
-    private double lastReportedPositionY;
-    private double lastReportedPositionZ;
+    private long lastTickTime;
+    private boolean lastMoveHadNoPosition;
+    private @Nullable Position lastReportedPosition;
 
     private int currentClickStreak;
 
@@ -303,6 +211,54 @@ public final class ClickFeeder implements EventProcessor {
 
     public ClickBufferData(User user) {
       this.user = user;
+    }
+
+    void finishTick(OncePerTick packet, int clientProtocol, long now, boolean watched) {
+      boolean sparseMovement = clientProtocol > ProtocolMetadata.VER_1_8 && packet instanceof PlayerMovePacket;
+      Position position = sparseMovement ? ((PlayerMovePacket) packet).position() : null;
+      boolean moveWithoutPosition = sparseMovement && position == null;
+      boolean positionReminder = position != null && recordPosition(position, clientProtocol);
+      // Use wire movement here. The movement simulator has not processed this packet yet.
+      boolean estimateElapsedTicks = lastMoveHadNoPosition
+        || (moveWithoutPosition && clientProtocol < ProtocolMetadata.VER_1_18_2);
+      if (watched) {
+        if (positionReminder) {
+          appendBufferedTicks(now, 20);
+        } else if (sparseMovement && lastTickTime != 0 && estimateElapsedTicks) {
+          int ticksToAdvance = Math.max(1, (int) ((now - lastTickTime) / 50f));
+          appendBufferedTicks(now, ticksToAdvance);
+        } else {
+          TickSample sample = resolveTickSample(clicks, attacks, places);
+          append(sample.action, sample.intensity);
+        }
+      }
+      attacks = 0;
+      clicks = 0;
+      places = 0;
+      attackTimestamps.clear();
+      clickTimestamps.clear();
+      placeTimestamps.clear();
+      desynchronizedClick = false;
+      lastTickTime = now;
+      lastMoveHadNoPosition = moveWithoutPosition;
+    }
+
+    private boolean recordPosition(Position position, int clientProtocol) {
+      double thresholdSquared = clientProtocol >= ProtocolMetadata.VER_1_18_2 ? 0.0002 * 0.0002 : 9.0E-4;
+      boolean reminder = lastReportedPosition != null && position.distanceSquared(lastReportedPosition) <= thresholdSquared;
+      lastReportedPosition = position.immutable();
+      return reminder;
+    }
+
+    void appendBufferedTicks(long now, int ticksToAdvance) {
+      for (int age = ticksToAdvance - 1; age >= 0; age--) {
+        TickSample sample = resolveTickSample(
+          countAtAge(clickTimestamps, now, age),
+          countAtAge(attackTimestamps, now, age),
+          countAtAge(placeTimestamps, now, age)
+        );
+        append(sample.action, sample.intensity);
+      }
     }
 
     public synchronized void append(TickAction action, int intensity) {

@@ -19,6 +19,7 @@ import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.contract.mutable.Mutable;
 import de.jpx3.intave.packet.contract.mutable.MutableClientCommandPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableTabCompleteResponsePacket;
 import de.jpx3.intave.packet.wire.entity.EntityPositionSyncWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
 import de.jpx3.intave.packet.wire.player.PlayerGroundWirePacket;
@@ -147,20 +148,29 @@ final class WirePacketCodecsTest {
 	}
 
 	@Test
-	void nbtAndRegistryDependentPacketsAreNotRegistered() {
-		for (int protocol : registry(SERVERBOUND).supportedProtocolVersions()) {
-			assertUnsupported(SERVERBOUND, PacketType.Client.SET_CREATIVE_SLOT, protocol);
-			for (PacketType packetType : new PacketType[] {
-						PacketType.Server.ENTITY_EQUIPMENT,
-						PacketType.Server.BLOCK_ACTION,
-						PacketType.Server.SPAWN_ENTITY
-					}) {
-				assertUnsupported(CLIENTBOUND, packetType, protocol);
+	void onlyPlayerLookAndPositionLookImplementPlayerRotation() {
+		WirePackets.registeredClientPackets().forEach((type, implementations) -> {
+			boolean carriesPlayerRotation = type == PacketType.Client.LOOK || type == PacketType.Client.POSITION_LOOK;
+			for (Class<?> implementation : implementations) {
+				assertEquals(carriesPlayerRotation, PlayerRotation.class.isAssignableFrom(implementation), implementation.getName());
 			}
-			if (protocol >= 765) {
-				assertUnsupported(CLIENTBOUND, PacketType.Server.TAB_COMPLETE_OUT, protocol);
+		});
+	}
+
+	@Test
+	void opaqueClientboundPacketsRoundTripOnEveryProtocolThatCarriesThem() {
+		PacketType.Server[] types = {
+			PacketType.Server.SPAWN_ENTITY_EXPERIENCE_ORB, PacketType.Server.SPAWN_ENTITY_PAINTING,
+			PacketType.Server.SPAWN_ENTITY_WEATHER, PacketType.Server.ENTITY_EQUIPMENT,
+			PacketType.Server.ENTITY_HEAD_ROTATION, PacketType.Server.ENTITY_SOUND, PacketType.Server.WORLD_PARTICLES,
+			PacketType.Server.CUSTOM_SOUND_EFFECT, PacketType.Server.NAMED_SOUND_EFFECT, PacketType.Server.CHAT_OUT
+		};
+		byte[] payload = {0, 3, 10, -1, 0, -128, 1, 42};
+		for (int protocol : registry(CLIENTBOUND).supportedProtocolVersions()) {
+			for (PacketType.Server type : types) {
+				if (registry(CLIENTBOUND).idOf(PLAY, type, protocol) < 0 || (type == PacketType.Server.CHAT_OUT && protocol < 759)) continue;
+				roundTrip(CLIENTBOUND, type, protocol, output -> output.writeBytes(payload));
 			}
-			if (protocol >= 775) assertUnsupported(CLIENTBOUND, PacketType.Server.UPDATE_TIME, protocol);
 		}
 	}
 
@@ -203,6 +213,34 @@ final class WirePacketCodecsTest {
 							b.writeByte(1);
 						});
 		assertEquals("{\"text\":\"Score\"}", objective.displayNameJson());
+	}
+
+	@Test
+	void filteringSuggestionsKeepsEachRetainedTooltipAndTheReplacementRange() {
+		MutableTabCompleteResponsePacket suggestions = roundTrip(CLIENTBOUND, PacketType.Server.TAB_COMPLETE_OUT, 764, out -> {
+			out.writeBytes(new byte[]{11, 3, 7, 3});
+			for (String text : List.of("first", "hidden", "last")) {
+				ByteBufStreamCodecs.VARINT_STRING.encode(out, text);
+				out.writeBoolean(true);
+				ByteBufStreamCodecs.VARINT_STRING.encode(out, "\"" + text + " tooltip\"");
+			}
+		});
+		suggestions.removeSuggestionsIf("missing"::equals);
+		assertFalse(suggestions.couldHaveBeenMutated());
+		suggestions.removeSuggestionsIf("hidden"::equals);
+		ByteBuf out = Unpooled.buffer();
+		try {
+			encodePayload(suggestions, out);
+			for (int value : new int[]{11, 3, 7, 2}) assertEquals(value, ByteBufStreamCodecs.VARINT.decode(out));
+			for (String text : List.of("first", "last")) {
+				assertEquals(text, ByteBufStreamCodecs.VARINT_STRING.decode(out));
+				assertTrue(out.readBoolean());
+				assertEquals("\"" + text + " tooltip\"", ByteBufStreamCodecs.VARINT_STRING.decode(out));
+			}
+			assertFalse(out.isReadable());
+		} finally {
+			out.release();
+		}
 	}
 
 	@Test

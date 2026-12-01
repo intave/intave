@@ -53,6 +53,16 @@ public final class EntityDestroyWirePacket {
 		}
 
 		@Override
+		public int entityCount() {
+			return entityIds.length;
+		}
+
+		@Override
+		public int entityId(int index) {
+			return entityIds[index];
+		}
+
+		@Override
 		public void setEntityIds(int[] value) {
 			markMutated();
 			this.entityIds = value;

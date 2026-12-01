@@ -12,25 +12,18 @@
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.MotionUpdate;
+import de.jpx3.intave.packet.contract.immutable.PlayerTeleportPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
-import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.share.*;
-import de.jpx3.intave.user.User;
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
-import org.bukkit.entity.Player;
+import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.PositionMoveRotation;
+import de.jpx3.intave.share.Relative;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Proxy;
 import java.util.EnumSet;
-import java.util.OptionalInt;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -38,47 +31,40 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class TeleportMotionCompanionTest {
 	@Test
 	void companionsUseClientWireFormatsWithoutSharingTeleportMotion() throws Exception {
-		Field currentVersion = MinecraftVersion.class.getDeclaredField("currentVersion");
-		currentVersion.setAccessible(true);
-		MinecraftVersion previous = (MinecraftVersion) currentVersion.get(null);
-		try {
+		try (var feedback = new NativeFeedbackTestSupport()) {
 			MinecraftVersion.setCurrent(new MinecraftVersion("1.20.4"));
-			TeleportController controller = new TeleportController();
-			Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
-				(proxy, method, arguments) -> method.getName().equals("getEntityId") ? 42 : null);
 			for (int protocol : new int[]{47, 755, 761, 765, 766, 767, 768, 773, 776, 777}) {
-				User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
-					(proxy, method, arguments) -> method.getName().equals("player") ? player
-						: method.getName().equals("protocolVersion") ? protocol : null);
-				for (boolean additive : new boolean[]{false, true}) {
-					Teleport teleport = new Teleport(1, OptionalInt.empty(),
-						new PositionMoveRotation(new Position(1, 64, 2), new Motion(0.125, -0.25, 0.5), Rotation.zero()),
-						EnumSet.noneOf(Relative.class));
-					teleport.setAdditiveMotionPacket(additive);
-					TypedPacketContract companion = controller.motionCompanionPacket(user, teleport);
-					assertEquals(additive ? PacketType.Server.EXPLOSION : PacketType.Server.ENTITY_VELOCITY, companion.type());
-					ByteBuf encoded = Unpooled.buffer();
-					try {
-						WirePackets.encodePacket(ConnectionState.PLAY, companion, protocol, encoded);
-						MotionUpdate decoded = (MotionUpdate) WirePackets.decodePacket(PacketDirection.CLIENTBOUND, ConnectionState.PLAY, protocol, encoded);
-						assertEquals(-0.25, decoded.motion().motionY(), 0.001);
-						if (additive) {
-							assertEquals(-1.0E9, ((MutableExplosionPacket) decoded).y());
-							assertEquals(0, ((MutableExplosionPacket) decoded).power());
-							if (protocol == 777) assertEquals(0, encoded.getByte(encoded.writerIndex() - 1));
-						}
-						((MotionUpdate) companion.contract()).motion().setMotionY(99);
-						assertEquals(-0.25, teleport.change().motion().motionY());
-					} finally {
-						encoded.release();
-					}
-					MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
-					assertNull(controller.motionCompanionPacket(user, teleport));
-					MinecraftVersion.setCurrent(new MinecraftVersion("1.20.4"));
+				verifyTeleport(protocol, Motion.newEmpty(), false);
+				verifyTeleport(protocol, new Motion(0.125, -0.25, 0.5), false);
+				verifyTeleport(protocol, new Motion(0.125, -0.25, 0.5), true);
+			}
+		}
+	}
+
+	private void verifyTeleport(int protocol, Motion motion, boolean additive) throws Exception {
+		try (var client = new NativeTeleportFeedbackTest.Client(protocol)) {
+			var target = PositionMoveRotation.withoutRotation(new Position(1, 64, 2), motion);
+			var flags = additive ? EnumSet.of(Relative.DELTA_Y) : EnumSet.noneOf(Relative.class);
+			client.controller.teleport(client.user, target, flags);
+
+			client.read(client.feedbackType);
+			PlayerTeleportPacket position = client.read(Server.POSITION);
+			assertEquals(target.position(), position.position());
+			if (protocol >= 768) {
+				assertEquals(motion, position.motion());
+			} else if (!motion.isZero()) {
+				MotionUpdate companion = client.read(additive ? Server.EXPLOSION : Server.ENTITY_VELOCITY);
+				assertEquals(motion, companion.motion());
+				if (additive) {
+					assertEquals(-1.0E9, ((MutableExplosionPacket) companion).y());
+					assertEquals(0, ((MutableExplosionPacket) companion).power());
 				}
 			}
-		} finally {
-			currentVersion.set(null, previous);
+			client.read(client.feedbackType);
+			assertNull(client.channel.readOutbound());
+			Motion expected = motion.copy();
+			motion.setMotionY(99);
+			assertEquals(expected, client.pending().change().motion());
 		}
 	}
 }

@@ -26,6 +26,8 @@ public interface MutableEntityMetadataPacket extends EntityMetadataPacket, Mutab
 
 	void setHealth(float health);
 
+	void maskNonZeroHealth(float replacement);
+
 	void setPose(Pose pose);
 
 	void setBedPosition(Optional<BlockPosition> position);

@@ -173,14 +173,12 @@ final class ItemCrashTrackerTest {
 	}
 
 	private void send(PacketType.Server type, PacketContract packet, boolean cancelled) {
-		PacketSendEvent event = new PacketSendEvent(user, type, packet);
-		event.setCancelled(cancelled);
+		PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
 		PacketEventBus.dispatch(event);
 	}
 
 	private PacketReceiveEvent receive(PacketType.Client type, PacketContract packet, boolean cancelled) {
-		PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet);
-		event.setCancelled(cancelled);
+		PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet, cancelled);
 		PacketEventBus.dispatch(event);
 		return event;
 	}

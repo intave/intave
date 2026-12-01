@@ -233,14 +233,12 @@ final class AbilityTrackerTest {
     private void requestFlight(boolean flying, boolean cancelled) {
       MutableAbilityInPacket packet = WirePackets.createPlayPacket(PacketType.Client.ABILITIES_IN, user.protocolVersion());
       packet.setRequestedFlying(flying);
-      PacketReceiveEvent event = new PacketReceiveEvent(user, PacketType.Client.ABILITIES_IN, packet);
-      event.setCancelled(cancelled);
+      PacketReceiveEvent event = new PacketReceiveEvent(user, PacketType.Client.ABILITIES_IN, packet, cancelled);
       PacketEventBus.dispatch(event);
     }
 
     private void send(PacketType.Server type, PacketContract packet, boolean cancelled) {
-      PacketSendEvent event = new PacketSendEvent(user, type, packet);
-      event.setCancelled(cancelled);
+      PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
       List<TypedPacketContract> sent = PacketEventBus.dispatch(event);
       if (cancelled) {
         assertTrue(sent.isEmpty());

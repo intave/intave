@@ -11,14 +11,18 @@
 
 package de.jpx3.intave.adapter;
 
-import com.comphenix.protocol.ProtocolLibrary;
 import com.google.common.collect.Lists;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.adapter.viaversion.*;
+import de.jpx3.intave.packet.injection.Binding;
+import de.jpx3.intave.reflect.PlayerChannel;
+import de.jpx3.intave.version.ServerProtocolVersion;
+import io.netty.channel.Channel;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -76,13 +80,23 @@ public final class ViaVersionAdapter {
   public static int protocolVersionOf(Player player) {
     if (foundLinkage()) {
       return access.protocolVersionOf(player);
-    } else {
-      if (player.hasMetadata("intave.testplayer.protocolversion")) {
-        return player.getMetadata("intave.testplayer.protocolversion").get(0).asInt();
-      } else {
-        return ProtocolLibrary.getProtocolManager().getProtocolVersion(player);
+    }
+    if (player.hasMetadata("intave.testplayer.protocolversion")) {
+      return player.getMetadata("intave.testplayer.protocolversion").get(0).asInt();
+    }
+    return nativeProtocolVersion(PlayerChannel.findChannel(player));
+  }
+
+  static int nativeProtocolVersion(@Nullable Channel channel) {
+    if (channel != null) {
+      try {
+        int protocol = Binding.of(channel).protocolVersion();
+        if (protocol > 0) return protocol;
+      } catch (IllegalStateException noBinding) {
+        // A player already online when Intave starts has no captured handshake.
       }
     }
+    return ServerProtocolVersion.current();
   }
 
   public static void decrementReceivedPackets(Player player, int amount) {

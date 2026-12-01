@@ -13,6 +13,7 @@ package de.jpx3.intave.module.feedback;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
+import de.jpx3.intave.annotate.Nullable;
 import org.bukkit.entity.Player;
 
 import java.util.concurrent.TimeUnit;
@@ -27,14 +28,23 @@ public class FeedbackRequest<T> {
   private final int options;
 
   private boolean preThreadInjectionPassed = false;
-  private boolean nativeTransport;
+  private int pingId;
+  private @Nullable String debugSource;
 
-  void useNativeTransport() {
-    nativeTransport = true;
+  void setDebugSource(@Nullable String debugSource) {
+    this.debugSource = debugSource;
   }
 
-  boolean nativeTransport() {
-    return nativeTransport;
+  String debugContext() {
+    return debugSource == null ? "[transport=native]" : "[transport=native, source=" + debugSource + "]";
+  }
+
+  void useUnmaskedPing() {
+    pingId = userKey;
+  }
+
+  int pingId() {
+    return pingId;
   }
 
   FeedbackRequest(
@@ -47,6 +57,7 @@ public class FeedbackRequest<T> {
     this.observer = observer;
     this.obj = obj;
     this.userKey = userKey;
+    this.pingId = FeedbackSender.PING_MASK | Short.toUnsignedInt(userKey);
     this.key = key;
     this.options = options;
     this.created = System.nanoTime();

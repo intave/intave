@@ -11,19 +11,15 @@
 
 package de.jpx3.intave.check.movement.timer;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.Timer;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.entity.Player;
-
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 
 @Deprecated
 public final class PacketLoss extends MetaCheckPart<Timer, PacketLoss.PacketLossMeta> {
@@ -38,13 +34,7 @@ public final class PacketLoss extends MetaCheckPart<Timer, PacketLoss.PacketLoss
     this.balanceButActuallyGood = balanceButActuallyGood;
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      POSITION_LOOK, POSITION, FLYING, LOOK
-    }
-  )
-  public void clientTickUpdate(PacketEvent event) {
-    Player player = event.getPlayer();
+  public void clientTickUpdate(Player player) {
     User user = userOf(player);
 
     long now = System.currentTimeMillis();

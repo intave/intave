@@ -157,6 +157,20 @@ final class EntityPositionWirePacketTest {
 	}
 
 	@Test
+	void absoluteTargetsSnapshotMutableCoordinatesWithoutMarkingThePacketDirty() {
+		Position endpoint = Position.mutableOf(4, 5, 6);
+		var teleport = new EntityPositionWirePacket.Protocol107(42, endpoint, Rotation.zero(), false);
+		var sync = new EntityPositionSyncWirePacket.Protocol777(42, EntityPositionPath.linear(endpoint), Rotation.zero(), false);
+		Position teleportTarget = teleport.absolutePosition(Position.immutableEmpty());
+		Position syncTarget = sync.absolutePosition(Position.immutableEmpty());
+		endpoint.setX(8);
+		assertEquals(4, teleportTarget.getX());
+		assertEquals(4, syncTarget.getX());
+		assertFalse(teleport.couldHaveBeenMutated());
+		assertFalse(sync.couldHaveBeenMutated());
+	}
+
+	@Test
 	void malformedPositionPathsAreRejected() {
 		for (byte[] bytes : new byte[][] {{2}, {1, 0}, {1, 127}, {0, 0}}) {
 			ByteBuf buffer = Unpooled.wrappedBuffer(bytes);

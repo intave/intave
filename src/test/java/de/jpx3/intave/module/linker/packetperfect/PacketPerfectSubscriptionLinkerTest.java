@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.linker.packetperfect;
 
 import de.jpx3.intave.check.EventProcessor;
+import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.tracker.player.InventoryTracker;
 import de.jpx3.intave.packet.ListenerPriority;
@@ -23,10 +24,7 @@ import de.jpx3.intave.packet.contract.immutable.KeepAlivePacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerInputPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowClickPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableKeepAlivePacket;
-import de.jpx3.intave.packet.event.PacketEventBus;
-import de.jpx3.intave.packet.event.PacketReceiveEvent;
-import de.jpx3.intave.packet.event.PacketSendEvent;
-import de.jpx3.intave.packet.event.PacketSubscription;
+import de.jpx3.intave.packet.event.*;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.connection.PingWirePacket;
 import de.jpx3.intave.user.MessageChannel;
@@ -42,6 +40,8 @@ import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static de.jpx3.intave.packet.CancellationPolicy.DONT_RECEIVE_CANCELLED;
+import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.keepAlive;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -90,7 +90,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		PacketSubscription[] clickSubscriptions = subscriptions.get().get(PacketType.Client.WINDOW_CLICK);
 		assertNotNull(clickSubscriptions);
 		assertEquals(1, clickSubscriptions.length);
-		assertEquals(ListenerStage.AFTER, clickSubscriptions[0].stage());
+		assertEquals(ListenerStage.MUTABLE, clickSubscriptions[0].stage());
 		assertEquals(ListenerPriority.LAST, clickSubscriptions[0].priority());
 		List<MessageChannel> debugChecks = new ArrayList<>();
 		User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
@@ -106,8 +106,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		for (int protocol : new int[]{47, 107, 755, 756, 768, 770, 777}) {
 			for (boolean cancelled : new boolean[]{false, true}) {
 				PacketContract packet = WirePackets.createPlayPacket(PacketType.Client.WINDOW_CLICK, protocol);
-				PacketReceiveEvent event = new PacketReceiveEvent(user, PacketType.Client.WINDOW_CLICK, packet);
-				event.setCancelled(cancelled);
+				PacketReceiveEvent event = new PacketReceiveEvent(user, PacketType.Client.WINDOW_CLICK, packet, cancelled);
 				PacketEventBus.dispatch(event);
 				assertEquals(++expectedCalls, debugChecks.size());
 				assertEquals(MessageChannel.DEBUG_INVENTORY, debugChecks.get(expectedCalls - 1));
@@ -214,7 +213,8 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		List<TypedPacketContract> result = PacketEventBus.dispatch(event);
 
 		assertSame(event, subscriber.event);
-		assertSame(event, subscriber.cancellable);
+		assertNotSame(event, subscriber.cancellable);
+		assertThrows(IllegalStateException.class, () -> subscriber.cancellable.setCancelled(false));
 		assertSame(user, subscriber.user);
 		assertSame(player, subscriber.player);
 		assertSame(packet, subscriber.packet);
@@ -232,6 +232,43 @@ public final class PacketPerfectSubscriptionLinkerTest {
 
 		assertSame(subscriber.replacement, event.packet());
 		assertEquals(Collections.singletonList(subscriber.replacement.typedTo(PacketType.Server.KEEP_ALIVE_OUT)), result);
+	}
+
+	@Test
+	void checksLiveCancellationBeforeEachListenerInBothDirections() {
+		CancellationSubscriber subscriber = new CancellationSubscriber();
+		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
+		for (boolean restore : new boolean[]{false, true}) {
+			subscriber.restore = restore;
+			List<String> expected = restore ? List.of("before", "edit", "cancel", "restore", "after")
+				: List.of("before", "edit", "cancel", "restore");
+			PacketReceiveEvent receive = new PacketReceiveEvent(user(true), PacketType.Client.KEEP_ALIVE_IN, keepAlive(0));
+			PacketEventBus.dispatch(receive);
+			assertEquals(!restore, receive.isCancelled());
+			assertEquals(expected, subscriber.calls);
+			subscriber.calls.clear();
+
+			PacketSendEvent send = new PacketSendEvent(user(true), PacketType.Server.KEEP_ALIVE_OUT, keepAlive(0));
+			assertEquals(restore ? List.of(send.typedPacket()) : List.of(), PacketEventBus.dispatch(send));
+			assertEquals(expected, subscriber.calls);
+			subscriber.calls.clear();
+		}
+	}
+
+	@Test
+	void rejectsAnExplicitObserverStageForCancellableParameters() throws ReflectiveOperationException {
+		PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
+		var subscriber = new ConflictingStagesSubscriber();
+		assertThrows(IllegalStateException.class, () -> linker.linkSubscriptionsIn(subscriber));
+		for (String name : List.of("before", "after")) {
+			var method = subscriber.getClass().getMethod(name, Cancellable.class, KeepAlivePacket.class);
+			IllegalStateException failure = assertThrows(IllegalStateException.class,
+				() -> linker.linkSubscription(new OneForAll<>(subscriber), method));
+			assertTrue(failure.getMessage().contains(method.getName()));
+			assertTrue(failure.getMessage().contains("MUTABLE"));
+			assertTrue(subscriptions.get().isEmpty());
+			assertTrue(sendSubscriptions.get().isEmpty());
+		}
 	}
 
 	@Test
@@ -466,6 +503,69 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		@OnSend
 		public void onKeepAlive(MutableKeepAlivePacket packet, PacketSendEvent event) {
 			event.setPacket(replacement);
+		}
+	}
+
+	public static final class ConflictingStagesSubscriber implements PacketEventSubscriber {
+		@OnReceive(stage = ListenerStage.BEFORE)
+		public void before(Cancellable cancellation, KeepAlivePacket packet) {}
+
+		@OnReceive
+		@OnSend(stage = ListenerStage.AFTER)
+		public void after(Cancellable cancellation, KeepAlivePacket packet) {}
+	}
+
+	public static final class CancellationSubscriber implements PacketEventSubscriber {
+		private final List<String> calls = new ArrayList<>();
+		private boolean restore;
+
+		@OnReceive(stage = ListenerStage.BEFORE)
+		@OnSend(stage = ListenerStage.BEFORE)
+		public void before(KeepAlivePacket packet, PacketEvent event) {
+			assertFalse(event instanceof Cancellable);
+			calls.add("before");
+		}
+
+		@OnReceive(priority = ListenerPriority.FIRST)
+		@OnSend(priority = ListenerPriority.FIRST)
+		public void edit(MutableKeepAlivePacket packet, PacketEvent event) {
+			assertFalse(event instanceof Cancellable);
+			calls.add("edit");
+		}
+
+		@OnReceive(priority = ListenerPriority.EARLY)
+		@OnSend(priority = ListenerPriority.EARLY)
+		public void cancel(KeepAlivePacket packet, Cancellable cancellation) {
+			cancellation.setCancelled(true);
+			calls.add("cancel");
+		}
+
+		@OnReceive
+		@OnSend
+		public void automatic(MutableKeepAlivePacket packet) {
+			fail("AUTOMATIC delivered a cancelled packet");
+		}
+
+		@OnReceive(cancellationPolicy = DONT_RECEIVE_CANCELLED)
+		@OnSend(cancellationPolicy = DONT_RECEIVE_CANCELLED)
+		public void skip(KeepAlivePacket packet, Cancellable cancellation) {
+			fail("DONT_RECEIVE_CANCELLED delivered a cancelled packet");
+		}
+
+		@OnReceive(stage = ListenerStage.MUTABLE, priority = ListenerPriority.LAST, cancellationPolicy = RECEIVE_CANCELLED)
+		@OnSend(stage = ListenerStage.MUTABLE, priority = ListenerPriority.LAST, cancellationPolicy = RECEIVE_CANCELLED)
+		public void restore(KeepAlivePacket packet, Cancellable cancellation) {
+			assertTrue(cancellation.isCancelled());
+			if (restore) cancellation.setCancelled(false);
+			calls.add("restore");
+		}
+
+		@OnReceive(stage = ListenerStage.AFTER, cancellationPolicy = RECEIVE_CANCELLED)
+		@OnSend(stage = ListenerStage.AFTER, cancellationPolicy = RECEIVE_CANCELLED)
+		public void after(KeepAlivePacket packet, PacketEvent event) {
+			assertFalse(event.isCancelled());
+			assertFalse(event instanceof Cancellable);
+			calls.add("after");
 		}
 	}
 

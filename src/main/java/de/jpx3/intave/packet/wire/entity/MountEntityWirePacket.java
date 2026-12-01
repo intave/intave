@@ -65,6 +65,11 @@ public class MountEntityWirePacket extends AbstractMutable implements MutableMou
 	}
 
 	@Override
+	public int[] copyPassengerIds() {
+		return passengerIds.clone();
+	}
+
+	@Override
 	public void setPassengerIds(int[] value) {
 		markMutated();
 		this.passengerIds = value;

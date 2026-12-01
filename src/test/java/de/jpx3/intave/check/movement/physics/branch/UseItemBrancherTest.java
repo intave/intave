@@ -34,9 +34,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 @SuppressWarnings("deprecation")
 final class UseItemBrancherTest {
@@ -391,20 +389,9 @@ final class UseItemBrancherTest {
       InventoryMetadata inventory = user.meta().inventory();
       inventory.setHeldItemSlot(0);
 
-      inventory.noteUseItemMovementSync();
-      List<MovementSearchBranch> uncertainBranches = branches(
-        user, true, environment(user)
-      );
-      assertEquals(2, uncertainBranches.size());
-      assertFalse(uncertainBranches.get(0).moveConfig().isHandActive());
-      assertTrue(uncertainBranches.get(1).moveConfig().isHandActive());
-
-      inventory.clearViaVersionItemUseStateUncertainty();
-      List<MovementSearchBranch> releasedBranches = branches(
-        user, true, environment(user)
-      );
-      assertEquals(1, releasedBranches.size());
-      assertFalse(releasedBranches.get(0).moveConfig().isHandActive());
+      List<MovementSearchBranch> inactiveBranches = branches(user, true);
+      assertEquals(1, inactiveBranches.size());
+      assertFalse(inactiveBranches.get(0).moveConfig().isHandActive());
 
       inventory.activateHandIfUsable(PlayerHand.MAIN_HAND);
 

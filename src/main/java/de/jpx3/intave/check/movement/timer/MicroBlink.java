@@ -11,23 +11,21 @@
 
 package de.jpx3.intave.check.movement.timer;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.Timer;
 import de.jpx3.intave.math.ContingencyTable;
 import de.jpx3.intave.math.Histogram;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.EntityUseReader;
+import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.event.Cancellable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -36,8 +34,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.*;
-import static de.jpx3.intave.packet.contract.PacketType.Client.ATTACK_ENTITY;
-import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ENTITY;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 
 public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> {
@@ -46,15 +42,10 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
     onEnable();
   }
 
-  @PacketSubscription(
-    packetsIn = {ATTACK_ENTITY, USE_ENTITY}
-  )
-  public void receiveUseEntity(
-    User user, EntityUseReader reader, Cancellable cancellable
-  ) {
-    if (reader.useAction() == ATTACK) {
-      MicroBlinkMeta meta = metaOf(user);
-      meta.lastAttack = System.currentTimeMillis();
+  @OnReceive
+  public void receiveUseEntity(User user, EntityUsePacket packet) {
+    if (packet.action() == ATTACK) {
+      metaOf(user).lastAttack = System.currentTimeMillis();
     }
   }
 
@@ -73,8 +64,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
   }
 
   @DispatchTarget
-  public void receiveMovement(PacketEvent event) {
-    User user = userOf(event.getPlayer());
+  public void receiveMovement(User user) {
     MicroBlinkMeta meta = metaOf(user);
     MovementMetadata movement = user.meta().movement();
     double horizontalDistance = movement.sentOffsetMotion().horizontalLength();

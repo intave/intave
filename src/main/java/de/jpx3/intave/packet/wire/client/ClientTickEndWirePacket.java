@@ -25,6 +25,6 @@ public final class ClientTickEndWirePacket extends AbstractMutable implements Cl
 
 	@Override
 	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 768;
+		return protocolVersion >= FIRST_PROTOCOL;
 	}
 }

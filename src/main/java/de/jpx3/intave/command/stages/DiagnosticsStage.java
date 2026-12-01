@@ -15,12 +15,6 @@ import ac.intave.samples.event.AttackEvent;
 import ac.intave.samples.event.BlockPlaceEvent;
 import ac.intave.samples.event.EventSink;
 import ac.intave.samples.share.Classifier;
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.ProtocolLibrary;
-import com.comphenix.protocol.ProtocolManager;
-import com.comphenix.protocol.events.PacketAdapter;
-import com.comphenix.protocol.events.PacketEvent;
-import com.comphenix.protocol.injector.PacketFilterManager;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import de.jpx3.intave.IntavePlugin;
@@ -86,7 +80,6 @@ import org.bukkit.util.Vector;
 
 import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
-import java.lang.reflect.Field;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
@@ -107,7 +100,6 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   private static DiagnosticsStage singletonInstance;
   private final IntavePlugin plugin;
 
-  private final Map<UUID, PacketAdapter> adapterMap = GarbageCollector.watch(new HashMap<>());
   private final Set<UUID> cancelBlockYPlayers = GarbageCollector.watch(ConcurrentHashMap.newKeySet());
 
   //  private final Set<UUID> damageDebug = GarbageCollector.watch(new HashSet<>());
@@ -144,14 +136,12 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     }
     String intaveVersion = IntavePlugin.fullVersion();
     String serverVersion = Bukkit.getName() + "@" + Bukkit.getVersion();
-    String protocolLibVersion = ProtocolLibrary.getPlugin().getDescription().getVersion();
     sender.sendMessage(ChatColor.GRAY + "Spigot is " + ChatColor.WHITE + serverVersion);
-    sender.sendMessage(ChatColor.GRAY + "ProtocolLib is " + ChatColor.WHITE + protocolLibVersion);
     sender.sendMessage(ChatColor.GRAY + "Intave is " + ChatColor.WHITE + intaveVersion);
 
     TextComponent message = new TextComponent("[Copy report message to chat]");
     message.setColor(net.md_5.bungee.api.ChatColor.GRAY);
-    message.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "Environment: `" + playerVersion + "`,`" + serverVersion + "`,`" + protocolLibVersion + "`,`" + intaveVersion + "`"));
+    message.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "Environment: `" + playerVersion + "`,`" + serverVersion + "`,`" + intaveVersion + "`"));
 
     if (player != null) {
       // Send the message to the player
@@ -348,49 +338,6 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   public void etxTraceCommand(User user) {
     user.sendMessage(ChatColor.DARK_PURPLE + "Toggled tracing entity trackings");
     user.meta().connection().debugEntityTracing = !user.meta().connection().debugEntityTracing;
-  }
-
-  @SubCommand(
-    selectors = {"platrace"},
-    usage = "",
-    description = "Sample attack protocollib trace",
-    permission = "intave.command.diagnostics.performance"
-  )
-  public void attackTraceCommand(User user) {
-    try {
-      Player player = user.player();
-      ProtocolManager protocolManager = ProtocolLibrary.getProtocolManager();
-      PacketFilterManager packetFilterManager = (PacketFilterManager) protocolManager;
-      Field inboundListeners = null;
-      try {
-        inboundListeners = packetFilterManager.getClass().getDeclaredField("inboundListeners");
-        inboundListeners.setAccessible(true);
-      } catch (NoSuchFieldException e) {
-        throw new RuntimeException(e);
-      }
-//      SortedPacketListenerList sortedPacketListenerList;
-//      try {
-//        sortedPacketListenerList = (SortedPacketListenerList) inboundListeners.get(packetFilterManager);
-//      } catch (IllegalAccessException e) {
-//        throw new RuntimeException(e);
-//      }
-//
-//      PacketContainer packet = new PacketContainer(PacketType.Play.Client.USE_ENTITY);
-//      packet.getIntegers().write(0, 0);
-//      packet.getEntityUseActions().write(0, EntityUseAction.ATTACK);
-//
-//      PacketEvent event = PacketEvent.fromClient(packet.getHandle(), packet, player);
-//      Collection<PrioritizedListener<PacketListener>> listeners = sortedPacketListenerList.getListener(PacketType.Play.Client.USE_ENTITY);
-//      if (listeners != null) {
-//        for (PrioritizedListener<PacketListener> listener : listeners) {
-//          listener.getListener().onPacketReceiving(event);
-//          player.sendMessage("Listener " + listener.getListener().getClass() + " " + listener.getPriority() + ", cancelled: " + event.isCancelled());
-//        }
-//      }
-    } catch (Exception exception) {
-      exception.printStackTrace();
-      user.sendMessage("Invalid protocollib version? Error: " + exception.getMessage());
-    }
   }
 
   @SubCommand(
@@ -724,31 +671,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     permission = "intave.command.diagnostics.performance"
   )
   public void simulateNoFeedback(User user) {
-    Player player = user.player();
-    UUID userId = player.getUniqueId();
-
-    user.sendMessage(ChatColor.RED + "You will need to wait one minute to get feedback again.");
-    PacketAdapter adapter = new PacketAdapter(IntavePlugin.singletonInstance(), PacketType.Play.Server.TRANSACTION, PacketType.Play.Server.PING) {
-      final long timeout = System.currentTimeMillis() + 60000;
-
-      @Override
-      public void onPacketSending(PacketEvent event) {
-        if (System.currentTimeMillis() > timeout) {
-          ProtocolLibrary.getProtocolManager().removePacketListener(this);
-          adapterMap.remove(userId);
-
-          user.sendMessage(IntavePlugin.prefix() + ChatColor.GREEN + "You can now get feedback again.");
-          return;
-        }
-        event.setCancelled(true);
-      }
-
-      @Override
-      public void onPacketReceiving(PacketEvent event) {
-      }
-    };
-    adapterMap.put(userId, adapter);
-    ProtocolLibrary.getProtocolManager().addPacketListener(adapter);
+    Modules.feedback().simulateNoFeedback(user);
   }
 
   @SubCommand(
@@ -840,7 +763,6 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
       printStream.println("Static environment");
       printStream.println(" Time: " + LocalDateTime.now().format(MESSAGE_DATE_FORMATTER));
       printStream.println(" Intave: " + IntavePlugin.fullVersion());
-      printStream.println(" ProtocolLib: " + Bukkit.getPluginManager().getPlugin("ProtocolLib").getDescription().getVersion());
       if (Bukkit.getPluginManager().getPlugin("ViaVersion") != null) {
         printStream.println(" ViaVersion: " + Bukkit.getPluginManager().getPlugin("ViaVersion").getDescription().getVersion());
       } else {

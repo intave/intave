@@ -18,14 +18,7 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.type.MaterialSearch;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.test.After;
-import de.jpx3.intave.test.Before;
-import de.jpx3.intave.test.BlockStorage;
-import de.jpx3.intave.test.FakePlayerFactory;
-import de.jpx3.intave.test.IntegrationTests;
-import de.jpx3.intave.test.MockEmptyInventory;
-import de.jpx3.intave.test.Severity;
-import de.jpx3.intave.test.Test;
+import de.jpx3.intave.test.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
@@ -37,11 +30,7 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.function.Predicate;
 
 public final class DoorInteractionTests extends IntegrationTests {

@@ -11,17 +11,16 @@
 
 package de.jpx3.intave.check.world.placementanalysis.clicking;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.Violation;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import org.bukkit.Material;
-import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayDeque;
@@ -30,7 +29,7 @@ import java.util.Queue;
 
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_PLACE;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class Stability extends PlayerCheckPart<PlacementAnalysis> {
 	private static final int BUFFER_TIMEOUT = 4000;
@@ -45,12 +44,11 @@ public final class Stability extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parentCheck);
 	}
 
-	@PacketSubscription(
-		packetsIn = BLOCK_PLACE
-	)
-	public void receiveSwing(PacketEvent event) {
-		Player player = event.getPlayer();
-		User user = userOf(player);
+	@OnReceive(stage = BEFORE)
+	public void receiveSwing(User user, BlockInteractionPacket packet) {
+		if (!packet.hasBlockPosition()) {
+			return;
+		}
 
 		// Calculating when the last swing was
 		long lastSwing = this.lastSwing;
@@ -88,7 +86,7 @@ public final class Stability extends PlayerCheckPart<PlacementAnalysis> {
 				vl += vlAdd;
 				if (vl > 2) {
 					Violation violation = Violation.builderFor(PlacementAnalysis.class)
-						.forPlayer(player).withDefaultThreshold()
+						.forUser(user).withDefaultThreshold()
 						.withMessage(COMMON_FLAG_MESSAGE)
 						.withDetails("clicking stability")
 						.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)

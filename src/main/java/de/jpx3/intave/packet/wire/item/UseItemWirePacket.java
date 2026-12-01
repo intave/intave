@@ -15,6 +15,7 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.*;
@@ -86,6 +87,11 @@ public final class UseItemWirePacket {
 		}
 
 		@Override
+		public boolean hasDirection() {
+			return false;
+		}
+
+		@Override
 		public void setDirection(Direction value) {
 			markMutated();
 			if (value != null) throw new IllegalArgumentException("Item use has no face");
@@ -94,6 +100,11 @@ public final class UseItemWirePacket {
 		@Override
 		public RawVector3d hitPosition() {
 			return null;
+		}
+
+		@Override
+		public boolean hasHitPosition() {
+			return false;
 		}
 
 		@Override
@@ -181,7 +192,7 @@ public final class UseItemWirePacket {
 		}
 	}
 
-	static class Protocol767 extends UseItemWirePacket.Protocol759 {
+	static class Protocol767 extends UseItemWirePacket.Protocol759 implements Rotated {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol767> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.enumCodec(PlayerHand.values()), Base::hand,
@@ -206,9 +217,9 @@ public final class UseItemWirePacket {
 			return protocolVersion >= 767;
 		}
 
+		@Override
 		public Rotation rotation() {
-			markMutated();
-			return rotation;
+			return new Rotation(rotation.yaw(), rotation.pitch());
 		}
 	}
 }

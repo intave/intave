@@ -29,7 +29,6 @@ import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ClientScoreboard;
 import de.jpx3.intave.user.meta.ClientScoreboard.Snapshot;
-import org.bukkit.event.Cancellable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -63,10 +62,7 @@ public final class PlayerScoreboardRecorder extends Module {
   }
 
   @OnSend(priority = LAST)
-  public void sentObjective(User user, Cancellable event, ScoreboardObjectivePacket packet) {
-    if (event.isCancelled()) {
-      return;
-    }
+  public void sentObjective(User user, ScoreboardObjectivePacket packet) {
     ClientScoreboard scoreboard = user.meta().connection().clientScoreboard();
     if (packet.action() == ScoreboardObjectiveAction.REMOVE) {
       scoreboard.removeObjective(packet.objectiveName());
@@ -76,18 +72,12 @@ public final class PlayerScoreboardRecorder extends Module {
   }
 
   @OnSend(priority = LAST)
-  public void sentDisplay(User user, Cancellable event, ScoreboardDisplayPacket packet) {
-    if (event.isCancelled()) {
-      return;
-    }
+  public void sentDisplay(User user, ScoreboardDisplayPacket packet) {
     user.meta().connection().clientScoreboard().setDisplayObjective(packet.displaySlot(), packet.objectiveName());
   }
 
   @OnSend(priority = LAST)
-  public void sentScore(User user, Cancellable event, ScoreboardScorePacket packet) {
-    if (event.isCancelled()) {
-      return;
-    }
+  public void sentScore(User user, ScoreboardScorePacket packet) {
     ClientScoreboard scoreboard = user.meta().connection().clientScoreboard();
     if (packet.removed()) {
       scoreboard.resetScore(packet.owner(), packet.objectiveName());
@@ -120,10 +110,7 @@ public final class PlayerScoreboardRecorder extends Module {
   }
 
   @OnSend(priority = LAST)
-  public void sentTeam(User user, Cancellable event, ScoreboardTeamPacket packet) {
-    if (event.isCancelled()) {
-      return;
-    }
+  public void sentTeam(User user, ScoreboardTeamPacket packet) {
     ClientScoreboard scoreboard = user.meta().connection().clientScoreboard();
     switch (packet.action()) {
       case CREATE:

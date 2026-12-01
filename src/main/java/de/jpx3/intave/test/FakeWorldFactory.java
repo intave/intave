@@ -1,12 +1,21 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.test;
 
-import com.comphenix.protocol.utility.ByteBuddyGenerated;
 import de.jpx3.intave.IntavePlugin;
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.description.ByteCodeElement;
 import net.bytebuddy.description.modifier.ModifierContributor;
 import net.bytebuddy.description.modifier.Visibility;
-import net.bytebuddy.dynamic.DynamicType;
 import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
 import net.bytebuddy.dynamic.scaffold.subclass.ConstructorStrategy;
 import net.bytebuddy.implementation.FieldAccessor;
@@ -60,7 +69,7 @@ public final class FakeWorldFactory {
 		ElementMatcher.Junction<ByteCodeElement> callbackFilter = ElementMatchers.not(ElementMatchers.isDeclaredBy(Object.class)
 			.or(ElementMatchers.isDeclaredBy(FakeWorld.class)));
 		try {
-			return createSubclass(FakeWorld.class, ConstructorStrategy.Default.NO_CONSTRUCTORS)
+			return new ByteBuddy().subclass(FakeWorld.class, ConstructorStrategy.Default.NO_CONSTRUCTORS)
 				.name(FakePlayerFactory.class.getPackage().getName() + ".WorldGenerator" + UUID.randomUUID().toString().substring(0, 8) + COUNTER++)
 				.implement(new Type[]{World.class})
 				.defineField("server", Server.class, new ModifierContributor.ForField[]{Visibility.PRIVATE})
@@ -78,9 +87,5 @@ public final class FakeWorldFactory {
 		} catch (Exception exception) {
 			throw new RuntimeException(exception);
 		}
-	}
-
-	private static <T> DynamicType.Builder.MethodDefinition.ImplementationDefinition.Optional<T> createSubclass(Class<T> clz, ConstructorStrategy.Default constructorStrategy) {
-		return (new ByteBuddy()).subclass(clz, constructorStrategy).implement(ByteBuddyGenerated.class);
 	}
 }

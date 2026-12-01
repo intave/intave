@@ -13,20 +13,15 @@ package de.jpx3.intave.check.combat.heuristics.testing;
 
 import ac.intave.samples.event.ClickEvent;
 import ac.intave.samples.event.PlayerMoveEvent;
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.module.linker.nayoro.NayoroRelay;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
 import de.jpx3.intave.module.nayoro.PlayerContainer;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import org.bukkit.entity.Player;
 
 import java.util.UUID;
-
-import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_DIG;
-import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_PLACE;
 
 public final class TestingHeuristic extends MetaCheckPart<Heuristics, TestingHeuristic.ExampleMeta> {
   public TestingHeuristic(Heuristics parent) {
@@ -52,13 +47,7 @@ public final class TestingHeuristic extends MetaCheckPart<Heuristics, TestingHeu
 //    player.debug("Entity " + event.entityId() + " moved to " + event.x() + "," + event.y() + "," + event.z());
 //  }
 
-  @PacketSubscription(
-    packetsIn = {
-      BLOCK_PLACE, BLOCK_DIG
-    }
-  )
-  public void receiveInteractionPacket(PacketEvent event) {
-    Player player = event.getPlayer();
+  public void receiveInteractionPacket(Player player) {
     User user = userOf(player);
     ExampleMeta exampleMeta = metaOf(user);
   }

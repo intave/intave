@@ -1,10 +1,21 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.version;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -23,18 +34,18 @@ class ProtocolVersion263Test {
   }
 
   @Test
-  void swingChecksRequireBothClientAndServerToExposeTheOldPacket() {
+  void attackSwingsAreObservableAcrossThePunchPacketTransition() {
     MinecraftVersion previous = MinecraftVersion.current();
     try {
       MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
       ProtocolMetadata protocol = new ProtocolMetadata(null, 776);
       assertTrue(protocol.sendsAttackSwingPackets());
       protocol.setProtocolVersion(777);
-      assertFalse(protocol.sendsAttackSwingPackets());
+      assertTrue(protocol.sendsAttackSwingPackets());
       MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
-      assertFalse(protocol.sendsAttackSwingPackets());
+      assertTrue(protocol.sendsAttackSwingPackets());
       protocol.setProtocolVersion(776);
-      assertFalse(protocol.sendsAttackSwingPackets());
+      assertTrue(protocol.sendsAttackSwingPackets());
     } finally {
       MinecraftVersion.setCurrent(previous);
     }
@@ -52,7 +63,7 @@ class ProtocolVersion263Test {
       MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
       assertFalse(protocol.sendsPlacementSwingPackets());
       protocol.setProtocolVersion(776);
-      assertFalse(protocol.sendsPlacementSwingPackets());
+      assertTrue(protocol.sendsPlacementSwingPackets());
     } finally {
       MinecraftVersion.setCurrent(previous);
     }

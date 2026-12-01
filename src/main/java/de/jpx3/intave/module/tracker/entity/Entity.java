@@ -11,24 +11,23 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
-import com.comphenix.protocol.events.PacketContainer;
 import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.module.feedback.FeedbackObserver;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
-import de.jpx3.intave.packet.plib.reader.EntityMovementReader;
-import de.jpx3.intave.packet.plib.reader.PacketReaders;
 import de.jpx3.intave.share.*;
-import de.jpx3.intave.user.User;
-import de.jpx3.intave.version.ServerProtocolVersion;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.*;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.IntFunction;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 
@@ -39,9 +38,10 @@ public class Entity {
   this type of entity ensures that the synchrosized packets are handled correctly.
   */
   private static Entity DESTROYED_ENTITY;
-  private static final boolean POSITION_PROCESSING_1_9 = MinecraftVersions.VER1_9_0.atOrAbove();
-  private static final boolean POSITION_PROCESSING_1_21_3 = MinecraftVersions.VER1_21_3.atOrAbove();
+  private static final int PROTOCOL_1_16_2 = 751;
   private EntityTypeData typeData;
+  private final EntityTypeData spawnTypeData;
+  private volatile long metadataSizeRevision;
 
   private final int entityId;
 
@@ -86,9 +86,8 @@ public class Entity {
   private boolean enabledResponseTracing;
   private boolean ticked;
   private boolean wasTracedLastCycle;
-
-  // experimental stuff
-  public int duplicationId;
+  // An untraced move applies immediately and supersedes older pending movement callbacks.
+  long untracedMovementGeneration;
 
   /**
    * Internal value - do not change
@@ -105,6 +104,7 @@ public class Entity {
   ) {
     this.isPlayer = isPlayer;
     this.entityId = entityId;
+    this.spawnTypeData = typeData;
     this.typeData = typeData;
 
     this.position = new EntityPositionContext();
@@ -121,7 +121,21 @@ public class Entity {
     return typeData;
   }
 
+  EntityTypeData spawnTypeData() {
+    return spawnTypeData;
+  }
+
+  long applyMetadataAge(Boolean baby) {
+    if (baby != null) setTypeData(baby ? spawnTypeData.scaled(0.5) : spawnTypeData);
+    return ++metadataSizeRevision;
+  }
+
+  boolean isCurrentSizeRevision(long revision) {
+    return metadataSizeRevision == revision;
+  }
+
   public void setTypeData(EntityTypeData typeData) {
+    boundingBox = null;
     this.typeData = typeData;
   }
 
@@ -236,102 +250,109 @@ public class Entity {
     }
   }
 
-  public void immediateEntityTeleport(User user, PacketContainer packet) {
-    double newPosX;
-    double newPosY;
-    double newPosZ;
-    if (POSITION_PROCESSING_1_21_3) {
-      PositionMoveRotation posMoveRot = PositionMoveRotation.firstFrom(packet);
-      Set<Relative> flags = Relative.flagsFrom(packet);
-      Position old = immediateServerPosition.filtered(flags);
-      Position change = posMoveRot.position();
-      newPosX = old.getX() + change.getX();
-      newPosY = old.getY() + change.getY();
-      newPosZ = old.getZ() + change.getZ();
-    } else if (POSITION_PROCESSING_1_9) {
-      newPosX = packet.getDoubles().read(0);
-      newPosY = packet.getDoubles().read(1);
-      newPosZ = packet.getDoubles().read(2);
-      immServerPosX = ClientMath.positionLong(newPosX);
-      immServerPosY = ClientMath.positionLong(newPosY);
-      immServerPosZ = ClientMath.positionLong(newPosZ);
-    } else {
-      immServerPosX = packet.getIntegers().read(1);
-      immServerPosY = packet.getIntegers().read(2);
-      immServerPosZ = packet.getIntegers().read(3);
-      newPosX = immServerPosX / 32.0;
-      newPosY = immServerPosY / 32.0;
-      newPosZ = immServerPosZ / 32.0;
-    }
-    // Always set on 1.16+ as they removed the threshold
-    boolean samePosition =
-      Math.abs(immediateServerPosition.getX() - newPosX) < 0.03125d &&
-        Math.abs(immediateServerPosition.getY() - newPosY) < 0.015625d &&
-        Math.abs(immediateServerPosition.getZ() - newPosZ) < 0.03125d;
-    if (samePosition && user.protocolVersion() < 735 /* 1.16 protocol version */) {
-      return;
-    }
-    immediateServerPosition.setX(newPosX);
-    immediateServerPosition.setY(newPosY);
-    immediateServerPosition.setZ(newPosZ);
+  void applyDeathStatus() {
+    fakeDead = true;
+    health = 0f;
   }
 
-  /**
-   * Handles a teleportation. Packets: ENTITY_TELEPORT
-   *
-   * @param user   user which received the packet
-   * @param packet contains information about the entity teleportation
-   */
-  public void handleEntityTeleport(User user, PacketContainer packet) {
-    double newPosX;
-    double newPosY;
-    double newPosZ;
-    boolean immediateTeleport = false;
-    if (POSITION_PROCESSING_1_21_3) {
-      PositionMoveRotation posMoveRot = PositionMoveRotation.firstFrom(packet);
-      Set<Relative> flags = Relative.flagsFrom(packet);
-      Position old = position.toPosition().filtered(flags);
-      Position change = posMoveRot.position();
-      newPosX = old.getX() + change.getX();
-      newPosY = old.getY() + change.getY();
-      newPosZ = old.getZ() + change.getZ();
-      serverPosX = ClientMath.positionLong(newPosX);
-      serverPosY = ClientMath.positionLong(newPosY);
-      serverPosZ = ClientMath.positionLong(newPosZ);
-      immediateTeleport = squaredDistanceTo(newPosX, newPosY, newPosZ) > 4096;
-    } else if (POSITION_PROCESSING_1_9) {
-      newPosX = packet.getDoubles().read(0);
-      newPosY = packet.getDoubles().read(1);
-      newPosZ = packet.getDoubles().read(2);
-      serverPosX = ClientMath.positionLong(newPosX);
-      serverPosY = ClientMath.positionLong(newPosY);
-      serverPosZ = ClientMath.positionLong(newPosZ);
-    } else {
-      serverPosX = packet.getIntegers().read(1);
-      serverPosY = packet.getIntegers().read(2);
-      serverPosZ = packet.getIntegers().read(3);
-      newPosX = serverPosX / 32.0;
-      newPosY = serverPosY / 32.0;
-      newPosZ = serverPosZ / 32.0;
-    }
+  private static long fixedCoordinate(double coordinate, int protocol) {
+    if (protocol < ProtocolMetadata.VER_1_9) return ClientMath.floor_double_long(coordinate * 32);
+    if (protocol >= ProtocolMetadata.VER_1_19_3) return Math.round(coordinate * 4096);
+    return ClientMath.positionLong(coordinate);
+  }
 
+  void spawnAt(Position spawn, int protocol) {
+    if (protocol < ProtocolMetadata.VER_1_9) {
+      spawn = new Position(fixedCoordinate(spawn.getX(), protocol) / 32.0,
+        fixedCoordinate(spawn.getY(), protocol) / 32.0, fixedCoordinate(spawn.getZ(), protocol) / 32.0);
+    }
+    updateImmediatePosition(spawn, protocol, false);
+    setConfirmedBase(spawn, protocol);
+    setPositionAndRotationSpawnMob(spawn.getX(), spawn.getY(), spawn.getZ(), spawn.getY());
+  }
+
+  private void setConfirmedBase(Position target, int protocol) {
+    serverPosX = fixedCoordinate(target.getX(), protocol);
+    serverPosY = fixedCoordinate(target.getY(), protocol);
+    serverPosZ = fixedCoordinate(target.getZ(), protocol);
+    codec.setBase(target);
+  }
+
+  void updateImmediatePosition(Position target, int protocol, boolean teleport) {
+    // Since 1.21.2 only position sync resets the delta codec on an absolute update.
+    if (!teleport || protocol < ProtocolMetadata.VER_1_21_2) {
+      immServerPosX = fixedCoordinate(target.getX(), protocol);
+      immServerPosY = fixedCoordinate(target.getY(), protocol);
+      immServerPosZ = fixedCoordinate(target.getZ(), protocol);
+      immediateCodec.setBase(target);
+    }
+    if (teleport && protocol < ProtocolMetadata.VER_1_16
+      && isSmallTeleport(immediateServerPosition.getX(), immediateServerPosition.getY(), immediateServerPosition.getZ(), target)) {
+      return;
+    }
+    immediateServerPosition.setX(target.getX());
+    immediateServerPosition.setY(target.getY());
+    immediateServerPosition.setZ(target.getZ());
+  }
+
+  private boolean isSmallTeleport(double x, double y, double z, Position target) {
+    return Math.abs(x - target.getX()) < 0.03125 && Math.abs(y - target.getY()) < 0.015625
+      && Math.abs(z - target.getZ()) < 0.03125;
+  }
+
+  Position updateImmediateMovement(int steps, IntFunction<RawVector3d> delta, int protocol) {
+    if (steps == 0 && protocol < PROTOCOL_1_16_2) return applyImmediateDelta(RawVector3d.ZERO, protocol);
+    Position target = immediateServerPosition;
+    for (int i = 0; i < steps; i++) {
+      target = applyImmediateDelta(delta.apply(i), protocol);
+    }
+    return target.immutable();
+  }
+
+  private Position applyImmediateDelta(RawVector3d delta, int protocol) {
+    Position target;
+    if (protocol >= ProtocolMetadata.VER_1_19_3) {
+      target = immediateCodec.decode(Math.round(delta.x() * 4096), Math.round(delta.y() * 4096),
+        Math.round(delta.z() * 4096), Position::new);
+    } else {
+      double scale = protocol < ProtocolMetadata.VER_1_9 ? 32 : 4096;
+      boolean keepUnmovedAxes = protocol >= PROTOCOL_1_16_2;
+      target = new Position(
+        keepUnmovedAxes && delta.x() == 0 ? immediateServerPosition.getX() : immServerPosX / scale + delta.x(),
+        keepUnmovedAxes && delta.y() == 0 ? immediateServerPosition.getY() : immServerPosY / scale + delta.y(),
+        keepUnmovedAxes && delta.z() == 0 ? immediateServerPosition.getZ() : immServerPosZ / scale + delta.z()
+      );
+    }
+    updateImmediatePosition(target, protocol, false);
+    return target;
+  }
+
+  void confirmRelativeMove(Position target, int protocol, boolean hasPosition) {
+    if (hasPosition) setConfirmedBase(target, protocol);
+    setRelativeMoveTarget(target.getX(), target.getY(), target.getZ());
+  }
+
+  void confirmPosition(Position target, int protocol, boolean teleport) {
+    if (!teleport) {
+      handleEntityPositionSync(target);
+      return;
+    }
+    if (protocol < ProtocolMetadata.VER_1_21_2) setConfirmedBase(target, protocol);
+    double newPosX = target.getX(), newPosY = target.getY(), newPosZ = target.getZ();
+    boolean immediateTeleport = protocol >= ProtocolMetadata.VER_1_21_2 && squaredDistanceTo(newPosX, newPosY, newPosZ) > 4096;
     if (immediateTeleport) {
+      position.newPosRotationIncrements = 0;
       setPosition(newPosX, newPosY, newPosZ);
       pushDebug("TP(Set position)", -1, newPosX, newPosY, newPosZ);
     } else {
-      // Always set on 1.16+ as they removed the threshold
-      boolean samePosition =
-        Math.abs(position.posX - newPosX) < 0.03125d
-          && Math.abs(position.posY - newPosY) < 0.015625d
-          && Math.abs(position.posZ - newPosZ) < 0.03125d;
-      if (samePosition && user.protocolVersion() < 735 /* 1.16 protocol version */) {
+      if (protocol < ProtocolMetadata.VER_1_16 && isSmallTeleport(position.posX, position.posY, position.posZ, target)) {
         setPositionAndRotationEntityLiving(position.posX, position.posY, position.posZ, 3);
       } else {
         setPositionAndRotationEntityLiving(newPosX, newPosY, newPosZ, 3);
       }
       pushDebug("TP(Set lerp target)", -1, newPosX, newPosY, newPosZ);
     }
-    double alternativeNewPosY = (double) this.serverPosY / 32d + 0.015625d;
+    double alternativeNewPosY = protocol < ProtocolMetadata.VER_1_9 ? newPosY + 0.015625 : newPosY;
     if (Math.abs(position.posX - newPosX) < 0.03125d &&
       Math.abs(alternativePosition.posY - alternativeNewPosY) < 0.015625d &&
       Math.abs(position.posZ - newPosZ) < 0.03125d) {
@@ -339,14 +360,6 @@ public class Entity {
     } else {
       setAlternativeYPosition(alternativeNewPosY);
     }
-  }
-
-  public void handleEntityPositionSync(PacketContainer packet) {
-    PositionMoveRotation posMoveRot;
-    try (EntityMovementReader reader = PacketReaders.readerOf(packet)) {
-      posMoveRot = reader.readPositionSync(ServerProtocolVersion.current());
-    }
-    handleEntityPositionSync(posMoveRot.position());
   }
 
   /**
@@ -357,12 +370,10 @@ public class Entity {
     double newPosX = position.getX();
     double newPosY = position.getY();
     double newPosZ = position.getZ();
-    codec.setBase(position);
-    serverPosX = ClientMath.positionLong(newPosX);
-    serverPosY = ClientMath.positionLong(newPosY);
-    serverPosZ = ClientMath.positionLong(newPosZ);
+    setConfirmedBase(position, ProtocolMetadata.VER_1_21_2);
     boolean instantTeleport = squaredDistanceTo(newPosX, newPosY, newPosZ) > 4096;
     if (instantTeleport) {
+      this.position.newPosRotationIncrements = 0;
       setPosition(newPosX, newPosY, newPosZ);
       pushDebug("TP(Set position)", -1, newPosX, newPosY, newPosZ);
     } else {
@@ -371,37 +382,11 @@ public class Entity {
     }
   }
 
-  public void immediateEntityPositionSync(PacketContainer packet) {
-    double newPosX;
-    double newPosY;
-    double newPosZ;
-    PositionMoveRotation posMoveRot;
-    try (EntityMovementReader reader = PacketReaders.readerOf(packet)) {
-      posMoveRot = reader.readPositionSync(ServerProtocolVersion.current());
-    }
-    Position position = posMoveRot.position();
-    newPosX = position.getX();
-    newPosY = position.getY();
-    newPosZ = position.getZ();
-    immediateCodec.setBase(position);
-    immediateServerPosition.setX(newPosX);
-    immediateServerPosition.setY(newPosY);
-    immediateServerPosition.setZ(newPosZ);
-  }
-
   private double squaredDistanceTo(double newX, double newY, double newZ) {
     double d = newX - position.posX;
     double e = newY - position.posY;
     double f = newZ - position.posZ;
     return d * d + e * e + f * f;
-  }
-
-  public void immediateEntityMovement(PacketContainer packet) {
-    EntityMovementReader.Delta delta;
-    try (EntityMovementReader reader = PacketReaders.readerOf(packet)) {
-      delta = reader.read(ServerProtocolVersion.current());
-    }
-    applyImmediateRelativeMove(delta.x(), delta.y(), delta.z(), delta.divisor());
   }
 
   public void applyImmediateRelativeMove(long dx, long dy, long dz, double divisor) {
@@ -417,19 +402,6 @@ public class Entity {
   }
 
   /**
-   * Handles relative movement. Packets: REL_ENTITY_MOVE, REL_ENTITY_MOVE_LOOK or ENTITY_LOOK
-   *
-   * @param packet contains information about the entity movement
-   */
-  public void handleEntityMovement(User user, PacketContainer packet, boolean sync) {
-    EntityMovementReader.Delta delta;
-    try (EntityMovementReader reader = PacketReaders.readerOf(packet)) {
-      delta = reader.read(ServerProtocolVersion.current());
-    }
-    applyRelativeMove(delta.x(), delta.y(), delta.z(), delta.divisor());
-  }
-
-  /**
    * Applies a relative move delta (e.g. Pos/PosRot packets), decoupled from packet decoding so it can be
    * replayed from recorded ground-truth data. {@code divisor} is the fixed-point scale of the protocol's
    * move packet (4096 on 1.9+, 32 before that).
@@ -442,6 +414,10 @@ public class Entity {
     double newPosY = (double) serverPosY / divisor;
     double newPosZ = (double) serverPosZ / divisor;
 
+    setRelativeMoveTarget(newPosX, newPosY, newPosZ);
+  }
+
+  private void setRelativeMoveTarget(double newPosX, double newPosY, double newPosZ) {
     // 3 is used to interpolate the entity position in new client ticks
     setPositionAndRotationEntityLiving(newPosX, newPosY, newPosZ, 3);
     setAlternativeYPosition(newPosY);
@@ -672,8 +648,10 @@ public class Entity {
   }
 
   public static final class Destroyed extends Entity {
+    private static final EntityTypeData TYPE = new EntityTypeData("destroyed", HitboxSize.zero(), -1, false, 8);
+
     public Destroyed() {
-      super(0, new EntityTypeData("destroyed", HitboxSize.zero(), -1, false, 8), false);
+      super(0, TYPE, false);
     }
 
     @Override
@@ -683,7 +661,7 @@ public class Entity {
 
   @Override
   public String toString() {
-    if (this == DESTROYED_ENTITY) {
+    if (this instanceof Destroyed) {
       return "E[Destroyed]";
     }
     if (typeData == null) {

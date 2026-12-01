@@ -32,6 +32,11 @@ public interface BlockInteractionPacket extends PacketContract, BlockAddressed, 
 	@Nullable
 	Direction direction();
 
+	default int directionId() {
+		Direction direction = direction();
+		return direction == null ? 255 : direction.getIndex();
+	}
+
 	@Nullable
 	RawVector3d hitPosition();
 

@@ -16,13 +16,15 @@ import java.util.OptionalInt;
 import java.util.Set;
 
 public final class Teleport {
+	public enum LegacyMotionPacket { NONE, ENTITY_VELOCITY, EXPLOSION }
+
 	private final long uniqueId;
 	private final OptionalInt id;
 	private final PositionMoveRotation change;
 	private final Set<Relative> relativeSet;
 	private volatile boolean allowed = false;
 	private volatile boolean accepted = false;
-	private Boolean additiveMotionPacket;
+	private LegacyMotionPacket legacyMotionPacket = LegacyMotionPacket.NONE;
 	private Boolean simulatedOnGround;
 
 	public Teleport(
@@ -46,6 +48,11 @@ public final class Teleport {
 
 	public boolean matchesId(int id) {
 		return !this.id.isPresent() || this.id.getAsInt() == id;
+	}
+
+	public boolean matchesConfirmation(int acceptedId, Position expectedPosition, Position reportedPosition) {
+		return isAllowed() && !wasAccepted() && matchesId(acceptedId)
+			&& expectedPosition.isWithin(reportedPosition, 0.001);
 	}
 
 	public PositionMoveRotation change() {
@@ -123,12 +130,8 @@ public final class Teleport {
 		this.simulatedOnGround = onGround;
 	}
 
-	public Boolean additiveMotionPacket() {
-		return additiveMotionPacket;
-	}
-
-	public void setAdditiveMotionPacket(Boolean additiveMotionPacket) {
-		this.additiveMotionPacket = additiveMotionPacket;
+	public LegacyMotionPacket legacyMotionPacket() {
+		return legacyMotionPacket;
 	}
 
 	@Override
@@ -171,14 +174,15 @@ public final class Teleport {
 
 	public static Teleport of(
 		long sequence, OptionalInt id, PositionMoveRotation change,
-		Set<Relative> relativeSet, Boolean onGround, boolean nativeMotion
+		Set<Relative> relativeSet, Boolean onGround, boolean positionIncludesMotion
 	) {
 		Set<Relative> flags = EnumSet.noneOf(Relative.class);
 		flags.addAll(relativeSet);
-		Boolean additive = null;
+		LegacyMotionPacket legacyMotionPacket = LegacyMotionPacket.NONE;
 		Motion motion = change.motion().copy();
-		if (!nativeMotion && !motion.isZero()) {
-			additive = isAdditiveMotion(flags);
+		if (!positionIncludesMotion && !motion.isZero()) {
+			boolean additive = isAdditiveMotion(flags);
+			legacyMotionPacket = additive ? LegacyMotionPacket.EXPLOSION : LegacyMotionPacket.ENTITY_VELOCITY;
 			motion = encodeLegacyMotion(motion, additive);
 			flags = effectiveMotionFlags(flags, additive);
 		}
@@ -188,7 +192,7 @@ public final class Teleport {
 			motion, new Rotation(change.rotation().yaw(), change.rotation().pitch())
 		), flags
 		);
-		teleport.setAdditiveMotionPacket(additive);
+		teleport.legacyMotionPacket = legacyMotionPacket;
 		teleport.setSimulatedOnGround(onGround);
 		return teleport;
 	}

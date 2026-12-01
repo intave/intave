@@ -11,12 +11,16 @@
 
 package de.jpx3.intave.block.state;
 
+import com.google.common.collect.BiMap;
+import com.google.common.collect.HashBiMap;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import de.jpx3.intave.IntaveLogger;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.MaterialAndVariant;
+import de.jpx3.intave.share.MinecraftKey;
 
 import java.io.IOException;
 import java.util.*;
@@ -42,6 +46,7 @@ public final class BlockStates {
 
 	private final boolean legacy;
 	private final Map<Integer, BlockState> legacyStates = new TreeMap<>();
+	private final BiMap<Integer, MinecraftKey> blockNames = HashBiMap.create();
 	private final NavigableMap<Integer, Block> blocks = new TreeMap<>();
 	private final Map<String, List<BlockState>> defaultsByName;
 
@@ -53,6 +58,8 @@ public final class BlockStates {
 				if (id < 0 || id >= 4096 || legacyStates.put(id, state) != null) {
 					throw new IllegalStateException("Invalid legacy registry ID: " + id);
 				}
+				int blockId = id >> 4;
+				blockNames.computeIfAbsent(blockId, LegacyBlockNames.BY_ID::get);
 			}
 		} else {
 			int end = 0;
@@ -61,6 +68,8 @@ public final class BlockStates {
 					throw new IllegalStateException("Noncontiguous block registry at " + block.start);
 				}
 				this.blocks.put(block.start, block);
+				// Vanilla assigns states by iterating the block registry in numeric ID order.
+				blockNames.put(blockNames.size(), block.nameKey());
 				end = block.end;
 			}
 		}
@@ -69,6 +78,20 @@ public final class BlockStates {
 
 	public static Set<Integer> supportedProtocolVersions() {
 		return Registries.BY_PROTOCOL.keySet();
+	}
+
+	public static @Nullable MinecraftKey blockKey(int protocolVersion, int blockId) {
+		return registryFor(protocolVersion).blockNames.get(blockId);
+	}
+
+	public static int blockId(int protocolVersion, MinecraftKey key) {
+		Integer id = registryFor(protocolVersion).blockNames.inverse().get(key);
+		if (id == null) throw new IllegalArgumentException("Unknown block " + key + " for protocol " + protocolVersion);
+		return id;
+	}
+
+	public static boolean hasBlock(int protocolVersion, MinecraftKey key) {
+		return registryFor(protocolVersion).blockNames.containsValue(key);
 	}
 
 	public static BlockState stateOf(int protocolVersion, int stateId) {
@@ -95,21 +118,34 @@ public final class BlockStates {
 	 */
 	public static BlockState translate(int sourceProtocol, int stateId, int targetProtocol) {
 		BlockState source = stateOf(sourceProtocol, stateId);
+		BlockState result = translate(sourceProtocol, source, targetProtocol);
+		if (result == null)
+			throw new UnsupportedOperationException("Block state " + source + " from protocol " + sourceProtocol
+				+ " cannot be represented in protocol " + targetProtocol);
+		return result;
+	}
+
+	/** The equivalent wire ID, or empty if the client cannot represent the server's state. */
+	public static OptionalInt clientStateId(int serverProtocol, int serverStateId, int clientProtocol) {
+		if (serverProtocol == clientProtocol) return OptionalInt.of(serverStateId);
+		BlockState source = registryFor(serverProtocol).stateOf(serverStateId);
+		if (source == null) return OptionalInt.empty();
+		BlockState target = translate(serverProtocol, source, clientProtocol);
+		return target == null ? OptionalInt.empty() : OptionalInt.of(target.id());
+	}
+
+	private static BlockState translate(int sourceProtocol, BlockState source, int targetProtocol) {
 		if (sourceProtocol == targetProtocol) {
 			return source;
 		}
 		BlockStates target = registryFor(targetProtocol);
 		String name = LegacyProperties.nameForTarget(source, sourceProtocol, targetProtocol);
 		if (source.legacy() && target.legacy) {
-			BlockState candidate = target.stateOf(stateId);
+			BlockState candidate = target.stateOf(source.id());
 			if (candidate != null && LegacyProperties.name(candidate).equals(name))
 				return candidate;
 		}
-		BlockState result = name == null ? null : target.find(name, LegacyProperties.propertiesForTarget(source, targetProtocol));
-		if (result == null)
-			throw new UnsupportedOperationException("Block state " + source + " from protocol " + sourceProtocol
-				+ " cannot be represented in protocol " + targetProtocol);
-		return result;
+		return name == null ? null : target.find(name, LegacyProperties.propertiesForTarget(source, targetProtocol));
 	}
 
 	static BlockStates registryFor(int protocol) {
@@ -218,6 +254,18 @@ public final class BlockStates {
 
 	private static final class Registries {
 		private static final Map<Integer, BlockStates> BY_PROTOCOL = loadRegistries();
+	}
+
+	private static final class LegacyBlockNames {
+		private static final Map<Integer, MinecraftKey> BY_ID = load();
+
+		private static Map<Integer, MinecraftKey> load() {
+			String json = Resources.resourceFromJarOrBuild(DIRECTORY + "legacy_block_names.json").readAsString();
+			Map<Integer, MinecraftKey> names = new HashMap<>();
+			decodeFromString(stringMapCodec(STRING), json).forEach((id, key) ->
+				names.put(Integer.parseInt(id), MinecraftKey.from(key)));
+			return names;
+		}
 	}
 }
 

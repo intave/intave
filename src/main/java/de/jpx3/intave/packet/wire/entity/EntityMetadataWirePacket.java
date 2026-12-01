@@ -21,6 +21,7 @@ import de.jpx3.intave.share.BlockPosition;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
+import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -69,6 +70,11 @@ public final class EntityMetadataWirePacket {
 		public void setEntityId(int entityId) {
 			markMutated();
 			this.entityId = entityId;
+		}
+
+		@Override
+		public Byte shulkerPeek() {
+			return (Byte) value(layout.shulkerPeekIndex(), ValueType.BYTE);
 		}
 
 		private Object value(int index, ValueType type) {
@@ -159,6 +165,18 @@ public final class EntityMetadataWirePacket {
 		}
 
 		@Override
+		public void maskNonZeroHealth(float replacement) {
+			for (int i = 0; i < entries.size(); i++) {
+				Entry entry = entries.get(i);
+				if (entry.index == layout.healthIndex() && entry.value instanceof Float && (float) entry.value != 0.0F) {
+					byte[] bytes = ByteBuffer.allocate(Float.BYTES).putFloat(replacement).array();
+					entries.set(i, new Entry(entry.index, entry.serializer, replacement, bytes));
+					markMutated();
+				}
+			}
+		}
+
+		@Override
 		public void setPose(Pose pose) {
 			Objects.requireNonNull(pose);
 			int id;
@@ -241,6 +259,10 @@ public final class EntityMetadataWirePacket {
 
 		final void read(ByteBuf in) {
 			entityId = VARINT.decode(in);
+			readEntries(in);
+		}
+
+		final void readEntries(ByteBuf in) {
 			int header;
 			while ((header = in.readUnsignedByte()) != layout.terminator()) {
 				int index = layout.fieldIndex(header);

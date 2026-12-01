@@ -1,8 +1,16 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.player;
 
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.ProtocolLibrary;
-import com.comphenix.protocol.events.PacketContainer;
 import de.jpx3.intave.access.player.storage.EmptyStorageGateway;
 import de.jpx3.intave.access.player.storage.StorageGateway;
 import de.jpx3.intave.executor.BackgroundExecutors;
@@ -11,7 +19,6 @@ import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.packet.plib.PacketSender;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.storage.PlayerStorage;
@@ -111,19 +118,11 @@ public final class StorageLoader extends Module {
   private void recurringLevelSet(Player player, int tick, int level) {
     User user = UserRepository.userOf(player);
     Synchronizer.synchronizeDelayed(user, () -> {
-      sendPacketWithExperience(player, tick > 0 ? level : player.getLevel());
+      user.sendExperienceLevel(tick > 0 ? level : player.getLevel());
       if (tick > 0) {
         recurringLevelSet(player, tick - 1, level);
       }
     }, 5);
-  }
-
-  private void sendPacketWithExperience(Player player, int level) {
-    PacketContainer packet = ProtocolLibrary.getProtocolManager().createPacket(PacketType.Play.Server.EXPERIENCE);
-    packet.getFloat().write(0, 0f);
-    packet.getIntegers().write(0, 0);
-    packet.getIntegers().write(1, level);
-    PacketSender.sendServerPacket(player, packet);
   }
 
   public void saveStorageFor(Player player) {

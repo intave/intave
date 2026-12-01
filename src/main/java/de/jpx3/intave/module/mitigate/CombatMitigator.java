@@ -11,16 +11,17 @@
 
 package de.jpx3.intave.module.mitigate;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.plib.reader.EntityVelocityReader;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
@@ -109,23 +110,15 @@ public final class CombatMitigator extends Module {
     return y;
   }
 
-  @PacketSubscription(
-    packetsIn = PacketType.Client.ARM_ANIMATION
-  )
-  public void onArmAnimationPacket(
-    User user, PacketEvent event
-  ) {
+  @OnReceive
+  public void onArmAnimationPacket(User user, ArmAnimationPacket packet) {
     user.meta().punishment().lastSwing = System.currentTimeMillis();
   }
 
-  @PacketSubscription(
-    packetsOut = PacketType.Server.ENTITY_VELOCITY
-  )
-  public void onVelocityPacket(
-    User user, PacketEvent event, EntityVelocityReader reader
-  ) {
+  @OnSend
+  public void onVelocityPacket(User user, MutableEntityVelocityPacket packet) {
     int entityId = user.player().getEntityId();
-    if (reader.entityId() != entityId) {
+    if (packet.entityId() != entityId) {
       return;
     }
     for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
@@ -151,9 +144,6 @@ public final class CombatMitigator extends Module {
         continue;
       }
 
-      double motionX = reader.motionX();
-      double motionZ = reader.motionZ();
-
       double ratio = 1;
       int reduceTicks = ThreadLocalRandom.current().nextInt(0, 3);
       if (reduceTicks == 0) {
@@ -162,8 +152,7 @@ public final class CombatMitigator extends Module {
       for (int i = 0; i < reduceTicks; i++) {
         ratio *= 0.6;
       }
-      reader.setMotionX(motionX * ratio);
-      reader.setMotionZ(motionZ * ratio);
+      packet.motion().multiplyXZByFactor(ratio);
       return;
     }
 
@@ -172,18 +161,14 @@ public final class CombatMitigator extends Module {
       punishment.nerferOfType(RECEIVE_MORE_KNOCKBACK).active() &&
       punishment.velocityIncreaseTokens > 0
     ) {
-      double motionX = reader.motionX();
-      double motionZ = reader.motionZ();
-
-      double horizontal = Math.sqrt(motionX * motionX + motionZ * motionZ);
-      double velocityAdd = polyEval(MathHelper.minmax(0, horizontal, 1));
+      Motion motion = packet.motion();
+      double velocityAdd = polyEval(MathHelper.minmax(0, motion.horizontalLength(), 1));
 
       // randomize a bit
       velocityAdd += ThreadLocalRandom.current().nextGaussian() * 0.333;
 
-      double factor = (MathHelper.minmax(0, velocityAdd,0.6) + 1);
-      reader.setMotionX(motionX * factor);
-      reader.setMotionZ(motionZ * factor);
+      double factor = 1 + MathHelper.minmax(0, velocityAdd, 0.6);
+      motion.multiplyXZByFactor(factor);
       punishment.velocityIncreaseTokens--;
     }
 

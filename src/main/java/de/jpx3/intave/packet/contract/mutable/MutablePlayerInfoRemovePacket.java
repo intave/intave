@@ -13,5 +13,12 @@ package de.jpx3.intave.packet.contract.mutable;
 
 import de.jpx3.intave.packet.contract.immutable.PlayerInfoRemovePacket;
 
-public interface MutablePlayerInfoRemovePacket extends PlayerInfoRemovePacket, MutablePlayerAddressed, Mutable {
+import java.util.List;
+import java.util.UUID;
+
+public interface MutablePlayerInfoRemovePacket extends PlayerInfoRemovePacket, MutablePlayerAddressed, MutablePlayerListRemoval {
+	@Override
+	default void setRemovedPlayerIds(List<UUID> ids) {
+		setPlayerIds(ids);
+	}
 }

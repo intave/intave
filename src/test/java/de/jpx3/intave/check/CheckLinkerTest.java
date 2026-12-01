@@ -15,7 +15,6 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ProtocolLibSubscriptionLinker;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -62,7 +61,6 @@ public final class CheckLinkerTest {
     modulesField.setAccessible(true);
     modules = (Map<Class<? extends Module>, Module>) modulesField.get(pool);
     savedModules = new HashMap<>(modules);
-    modules.put(ProtocolLibSubscriptionLinker.class, new ProtocolLibSubscriptionLinker(null));
     modules.put(PacketPerfectSubscriptionLinker.class, packetLinker);
 
     receives = subscriptions("CLIENT_SUBSCRIPTIONS");

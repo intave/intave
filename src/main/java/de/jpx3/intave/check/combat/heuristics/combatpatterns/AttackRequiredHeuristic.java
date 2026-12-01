@@ -11,26 +11,29 @@
 
 package de.jpx3.intave.check.combat.heuristics.combatpatterns;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.check.combat.heuristics.ClassicHeuristic;
 import de.jpx3.intave.check.combat.heuristics.HeuristicsClassicType;
 import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.plib.reader.EntityUseReader;
-import de.jpx3.intave.packet.plib.reader.HeldItemSlotReader;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.HeldItemSlotPacket;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
 
 public final class AttackRequiredHeuristic extends ClassicHeuristic<AttackRequiredHeuristic.AttackRequiredMeta> {
@@ -38,58 +41,30 @@ public final class AttackRequiredHeuristic extends ClassicHeuristic<AttackRequir
     super(parentCheck, HeuristicsClassicType.ATTACK_REQUIRED, AttackRequiredMeta.class);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      ARM_ANIMATION
-    }
-  )
-  public void receiveSwing(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public void receiveSwing(User user, ArmAnimationPacket packet) {
     metaOf(user).didSwing = true;
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      ATTACK_ENTITY, USE_ENTITY
-    }
-  )
-  public void receiveAttack(
-    Player player, EntityUseReader reader
-  ) {
-    if (reader.isAttackPacket()) {
-      metaOf(player).didAttack = true;
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public void receiveAttack(User user, EntityUsePacket packet) {
+    if (packet.action() == ATTACK) {
+      metaOf(user).didAttack = true;
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      HELD_ITEM_SLOT_IN
+  @OnReceive(priority = LATER)
+  public void receiveSlotSwitch(User user, HeldItemSlotPacket packet) {
+    int slot = packet.slot();
+    if (slot >= 0 && slot < 9 && user.player().getInventory().getItem(slot) != null) {
+      metaOf(user).ticksSinceFishingRodItemSwitch = 0;
     }
-  )
-  public void receiveSlotSwitch(User user, HeldItemSlotReader reader) {
-    AttackRequiredMeta meta = metaOf(user);
-    int slot = reader.slot();
-
-    ItemStack item = user.player().getInventory().getItem(slot);
-    if (item == null) {
-      return;
-    }
-    meta.ticksSinceFishingRodItemSwitch = 0;
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.NORMAL,
-    packetsIn = {
-      FLYING, LOOK, POSITION, POSITION_LOOK, VEHICLE_MOVE
-    }
-  )
-  public void receiveMovement(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+  @OnReceive(stage = AFTER, priority = EARLY)
+  public void receiveMovement(User user, OncePerTick packet) {
+    if (!user.meta().movement().countsAsClientTick(packet)) return;
+    Player player = user.player();
     ProtocolMetadata clientData = user.meta().protocol();
     AttackMetadata attackData = user.meta().attack();
     SimulationEnvironment movementData = user.meta().movement();

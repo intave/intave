@@ -11,14 +11,17 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.contract.PacketContract;
-
 import java.util.List;
 
-public interface ChatOutPacket extends PacketContract {
+public interface ChatOutPacket extends ActionBarPacket {
 	List<String> linesJson();
 
 	Channel channel();
+
+	@Override
+	default boolean isActionBar() {
+		return channel() == Channel.ACTION_BAR;
+	}
 
 	default String lineJson(int index) {
 		return linesJson().get(index);

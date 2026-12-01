@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.nayoro;
 
 import ac.intave.samples.event.Event;
@@ -19,9 +30,9 @@ final class PlaybackPropertiesTest {
     try (JsonWriter writer = new JsonWriter(output)) {
       writer.visitAny(new HeaderEvent());
       writer.visitAny(new PropertiesEvent(Map.of(
-        "combatVersion", "MODERN", "reducingDisabled", "true", "threshold", "0.75"
+        "combatVersion", "MODERN", "enabled", "true", "threshold", "0.75"
       )));
-      writer.visitAny(new PropertiesEvent(Map.of("reducingDisabled", "false")));
+      writer.visitAny(new PropertiesEvent(Map.of("enabled", "false")));
     }
 
     Playback playback = new Playback(new ByteArrayInputStream(output.toByteArray())) {
@@ -48,12 +59,12 @@ final class PlaybackPropertiesTest {
       playback.nextEvent().accept(playback);
       assertEquals("MODERN", playback.properties().get("combatVersion"));
       assertEquals("0.75", playback.properties().get("threshold"));
-      assertTrue(playback.property("reducingDisabled"));
+      assertTrue(playback.property("enabled"));
       assertFalse(playback.property("combatVersion"));
       assertFalse(playback.property("missing"));
 
       playback.nextEvent().accept(playback);
-      assertFalse(playback.property("reducingDisabled"));
+      assertFalse(playback.property("enabled"));
       assertEquals("MODERN", playback.properties().get("combatVersion"));
       assertNull(playback.nextEvent());
     } finally {

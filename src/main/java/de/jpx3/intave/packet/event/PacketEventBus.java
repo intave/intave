@@ -16,6 +16,7 @@ import de.jpx3.intave.packet.contract.TypedPacketContract;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 public final class PacketEventBus {
 	private static final int MAX_SEND_DEPTH = 64;
@@ -24,6 +25,12 @@ public final class PacketEventBus {
 	// cow
 	private static final AtomicReference<Map<PacketType.Client, PacketSubscription[]>> CLIENT_SUBSCRIPTIONS = new AtomicReference<>(new EnumMap<>(PacketType.Client.class));
 	private static final AtomicReference<Map<PacketType.Server, PacketSubscription[]>> SERVER_SUBSCRIPTIONS = new AtomicReference<>(new EnumMap<>(PacketType.Server.class));
+
+	public static PacketSubscription addListener(Consumer<PacketEvent> listener, PacketType.Client... packetId) {
+		PacketSubscription subscription = PacketSubscription.of(listener);
+		addListener(subscription, packetId);
+		return subscription;
+	}
 
 	public static void addListener(PacketSubscription subscription, PacketType.Client... packetId) {
 		Set<PacketType.Client> uniqueIds = new HashSet<>(Arrays.asList(packetId));
@@ -45,6 +52,12 @@ public final class PacketEventBus {
 			newMap.put(packetId, newSubscriptions);
 			return newMap;
 		});
+	}
+
+	public static PacketSubscription addListener(Consumer<PacketEvent> listener, PacketType.Server... packetId) {
+		PacketSubscription subscription = PacketSubscription.of(listener);
+		addListener(subscription, packetId);
+		return subscription;
 	}
 
 	public static void addListener(PacketSubscription subscription, PacketType.Server... packetId) {
@@ -101,7 +114,7 @@ public final class PacketEventBus {
 		PacketSubscription[] packetSubscriptions = CLIENT_SUBSCRIPTIONS.get().get(event.packetId());
 		if (packetSubscriptions != null) {
 			for (PacketSubscription subscription : packetSubscriptions) {
-				subscription.onPacket(event);
+				subscription.dispatch(event);
 			}
 		}
 	}
@@ -131,7 +144,7 @@ public final class PacketEventBus {
 			if (subscriptions == null || subscriptionIndex == subscriptions.length) {
 				break;
 			}
-			subscriptions[subscriptionIndex++].onPacket(event);
+			subscriptions[subscriptionIndex++].dispatch(event);
 		}
 		if (!event.isCancelled()) {
 			plan.packets().add(event.typedPacket());

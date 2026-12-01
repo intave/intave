@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.entity;
 
 import com.google.common.cache.Cache;
@@ -35,14 +46,14 @@ public final class EntityLookup {
     if (entity != null) {
       return entity;
     }
-    entity = entityById(world, identifier);
+    entity = findEntityUncached(world, identifier);
     if (entity != null) {
       entityAccessCache.put(identifier, entity);
     }
     return entity;
   }
 
-  private static @Nullable Entity entityById(World world, int identifier) {
+  public static @Nullable Entity findEntityUncached(World world, int identifier) {
     try {
       Object serverEntity = entityByIdAccessor.invoke(handleOf(world), identifier);
       if (serverEntity == null) {

@@ -1,20 +1,43 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.check.world.interaction;
 
-import de.jpx3.intave.share.PlayerHand;
-
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.wrappers.BlockPosition;
-import de.jpx3.intave.share.Direction;
-import de.jpx3.intave.share.MovingObjectPosition;
-import de.jpx3.intave.share.PlayerDigAction;
+import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockAddressed;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.injection.Binding;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.*;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.function.BiConsumer;
+
+import static de.jpx3.intave.packet.ConnectionState.PLAY;
+import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_DIG;
+import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ITEM_ON;
+
 public final class Interaction {
   private final long interactionId;
-  private final PacketContainer thePacket;
+  private BiConsumer<BlockPosition, Direction> replay;
   private final World world;
   private final Player player;
   private final BlockPosition targetBlock;
@@ -37,7 +60,7 @@ public final class Interaction {
   private MovingObjectPosition raytraceResult;
 
   public Interaction(
-    long interactionId, PacketContainer thePacket,
+    long interactionId, BiConsumer<BlockPosition, Direction> replay,
     World world, Player player,
     BlockPosition targetBlock, int targetDirection,
     InteractionType type,
@@ -47,7 +70,7 @@ public final class Interaction {
     int sequenceNumber
   ) {
     this.interactionId = interactionId;
-    this.thePacket = thePacket;
+    this.replay = replay;
     this.world = world;
     this.player = player;
     this.targetBlock = targetBlock;
@@ -67,8 +90,47 @@ public final class Interaction {
     return interactionId;
   }
 
-  public PacketContainer thePacket() {
-    return thePacket;
+  public void holdPlacement(Binding binding, BlockInteractionPacket packet) {
+    hold(binding, USE_ITEM_ON, packet, MutableBlockInteractionPacket::setDirection);
+  }
+
+  public void holdBreak(Binding binding, BlockDigPacket packet) {
+    hold(binding, BLOCK_DIG, packet, MutableBlockDigPacket::setDirection);
+  }
+
+  private <T extends PacketContract & MutableBlockAddressed> void hold(
+    Binding binding, PacketType.Client type, PacketContract packet, BiConsumer<T, Direction> setDirection
+  ) {
+    // Capture every field for the negotiated protocol before later subscribers can change the packet.
+    ByteBuf buffer = Unpooled.buffer();
+    T held;
+    try {
+      WirePackets.encodePacket(PLAY, type, binding.protocolVersion(), packet, buffer);
+      held = WirePackets.decodeServerboundPacket(PLAY, binding.protocolVersion(), buffer);
+    } finally {
+      buffer.release();
+    }
+    replay = (position, direction) -> {
+      if (!binding.isActivePlayConnection()) return;
+      if (position != null) {
+        held.setBlockPosition(position);
+        setDirection.accept(held, direction);
+      }
+      if (IntaveControl.DEBUG_INTERACTION_PACKET_ROUTING) {
+        System.out.println("[Intave/DIPR] ROUTED PACKET " + type + " " + held.getClass().getSimpleName());
+      }
+      binding.prepareReplay(type, held).run();
+    };
+  }
+
+  public void replay() {
+    replay(null, null);
+  }
+
+  public void replay(BlockPosition position, Direction direction) {
+    BiConsumer<BlockPosition, Direction> held = replay;
+    replay = null;
+    if (held != null) held.accept(position, direction);
   }
 
   public InteractionType type() {
@@ -101,10 +163,6 @@ public final class Interaction {
 
   public BlockPosition targetBlock() {
     return targetBlock;
-  }
-
-  public de.jpx3.intave.share.BlockPosition targetBlockAsPosition() {
-    return new de.jpx3.intave.share.BlockPosition(targetBlock);
   }
 
   public boolean hasTargetBlock() {

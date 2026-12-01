@@ -1,8 +1,18 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.share.Relative;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
@@ -25,7 +35,7 @@ class RotationSnapTeleportTest {
   private static final int ROTATION_PACKET_COUNTER = 20;
   private static final Position TARGET = new Position(0, 70, 0);
 
-  private final TeleportController controller = new TeleportController((u, task) -> task.run(), (u, tp) -> tp.allow());
+  private final TeleportController controller = new TestTeleportController(Runnable::run, Teleport::allow);
   private final double[] yawMotions = new double[2];
   private User user;
   private MovementMetadata movement;
@@ -53,7 +63,7 @@ class RotationSnapTeleportTest {
   void doesNotFlagTurnCausedByAbsoluteTeleport() {
     boolean flagged = look(0, 0, 0);
     controller.teleport(user, PositionMoveRotation.withoutMotion(TARGET, new Rotation(270, 0)), EnumSet.noneOf(Relative.class));
-    flagged |= confirmationMove(270);
+    confirmationMove(270);
     flagged |= look(270, 270, 270, 270, 270, 270, 270, 270, 270, 270);
     assertFalse(flagged);
   }
@@ -64,7 +74,7 @@ class RotationSnapTeleportTest {
     controller.movementCorrection(user, PositionMoveRotation.withoutRotation(TARGET, Motion.newEmpty()));
     // Movement is dropped while the setback is pending, but the client keeps turning
     flagged |= droppedMove(3);
-    flagged |= confirmationMove(60);
+    confirmationMove(60);
     flagged |= look(62, 64, 66, 68, 70, 72, 74, 76, 78, 80);
     assertFalse(flagged);
   }
@@ -80,12 +90,10 @@ class RotationSnapTeleportTest {
     return flagged;
   }
 
-  private boolean confirmationMove(float yaw) {
+  private void confirmationMove(float yaw) {
     movement.sentTeleportIdBefore = true;
     movement.lastTeleportAcceptId = movement.pendingTeleports.get().peekFirst().id().orElse(0);
     assertTrue(controller.confirmTeleport(user, TARGET, new Rotation(yaw, 0)));
-    movement.isTeleportConfirmationPacket = true;
-    return completeMovement();
   }
 
   private boolean droppedMove(int packets) {

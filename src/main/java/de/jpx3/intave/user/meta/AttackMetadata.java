@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.user.meta;
 
 import de.jpx3.intave.annotate.Nullable;
@@ -5,7 +16,6 @@ import de.jpx3.intave.check.movement.physics.environment.AttackCooldown;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.Entity.EntityPositionContext;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
-import de.jpx3.intave.player.fake.FakePlayer;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.user.User;
@@ -29,12 +39,6 @@ public final class AttackMetadata {
   private float perfectClosestYaw;
   private float previousPerfectYaw, previousPerfectPitch;
   private float previousPerfectClosestYaw;
-
-  @Nullable
-  private FakePlayer fakePlayer;
-  public double fakePlayerLastReportedX;
-  public double fakePlayerLastReportedY;
-  public double fakePlayerLastReportedZ;
 
   public boolean inBreakProcess;
   public long lastBreak;
@@ -99,10 +103,6 @@ public final class AttackMetadata {
     return (float) Math.toDegrees(Math.atan2(diffZ, diffX)) - 90.0f;
   }
 
-  public FakePlayer fakePlayer() {
-    return fakePlayer;
-  }
-
   public AttackCooldown attackCooldown() {
     return attackCooldown;
   }
@@ -115,6 +115,12 @@ public final class AttackMetadata {
     return System.currentTimeMillis() - lastEntitySwitch <= time;
   }
 
+  /** A known incoming attack refreshes the attack time. Pass null to use the last recorded attack. */
+  public boolean recentlyAttackedSameTarget(@Nullable Entity incomingTarget, long attackWindowMillis, long switchWindowMillis) {
+    if (recentlySwitchedEntity(switchWindowMillis)) return false;
+    return incomingTarget == null ? recentlyAttacked(attackWindowMillis) : incomingTarget == lastAttackedEntity;
+  }
+
   public double lastReach() {
     return lastReach;
   }
@@ -125,6 +131,11 @@ public final class AttackMetadata {
 
   public float perfectYaw() {
     return perfectYaw;
+  }
+
+  public float perfectYawFrom(double x, double z) {
+    Entity target = lastAttackedEntity;
+    return target == null ? perfectYaw : resolveYawRotation(target.position, x, z);
   }
 
   public float perfectPitch() {
@@ -180,10 +191,6 @@ public final class AttackMetadata {
   public void nullifyLastAttackedEntity() {
     this.lastAttackedEntityID = 0;
     this.lastAttackedEntity = null;
-  }
-
-  public void setFakePlayer(FakePlayer fakePlayer) {
-    this.fakePlayer = fakePlayer;
   }
 
   public void tickComplete() {

@@ -99,11 +99,13 @@ final class BlockCacheEntryRegistryTest {
 
 	@Test
 	void sharedRegistriesKeepTheTwoStoneSlabsDistinct() {
-		// 1.13 and 1.13.1 share one registry. The 1.14 releases share another.
-		for (int oldProtocol : new int[]{393, 401}) {
+		// The dry bottom slab moved by one state ID between 1.13 and 1.13.1.
+		for (int oldProtocol : new int[]{393, 401, 404}) {
+			int drySlab = oldProtocol == 393 ? 7296 : 7297;
 			for (int newProtocol : new int[]{477, 498}) {
-				assertEquals(7809, BlockStates.translate(oldProtocol, 7296, newProtocol).id());
-				assertEquals(7296, BlockStates.translate(newProtocol, 7809, oldProtocol).id());
+				assertEquals(7809, BlockStates.translate(oldProtocol, drySlab, newProtocol).id());
+				assertEquals(drySlab, BlockStates.translate(newProtocol, 7809, oldProtocol).id());
+				assertEquals(7808, BlockStates.translate(oldProtocol, drySlab - 1, newProtocol).id());
 				assertThrows(UnsupportedOperationException.class,
 					() -> BlockStates.translate(newProtocol, 7803, oldProtocol));
 			}

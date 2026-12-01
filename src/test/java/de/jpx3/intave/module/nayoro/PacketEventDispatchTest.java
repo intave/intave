@@ -11,32 +11,327 @@
 
 package de.jpx3.intave.module.nayoro;
 
-import ac.intave.samples.event.Event;
+import ac.intave.samples.event.*;
+import ac.intave.samples.share.Hand;
+import ac.intave.samples.share.ItemCategory;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.item.HashedItemStack;
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.mutable.*;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.ClientCommand;
+import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.PlayerDigAction;
+import de.jpx3.intave.share.PlayerHand;
+import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
+import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
+import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PacketEventDispatchTest {
+  private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
+  private final List<Event> received = new ArrayList<>();
+  private final PacketEventDispatch recorder = new PacketEventDispatch((user, event) -> received.add(event));
+
+  @AfterEach
+  void unlink() {
+    linker.disable();
+  }
+
+  private User recordingUser(int protocol) {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+    linker.linkSubscriptionsIn(recorder);
+    var world = FakeWorldFactory.createWorld((name, args) -> null);
+    Player player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+      case "getWorld" -> world;
+      case "getLocation" -> new Location(world, 0, 64, 0);
+      default -> null;
+    });
+    return UserFactory.createTestUserFor(player, protocol);
+  }
+
+  @Test
+  void recordsTheLegacyImplicitHandAndTheModernSwingHand() {
+    User legacy = recordingUser(47);
+    receive(legacy, ARM_ANIMATION, WirePackets.createPlayPacket(ARM_ANIMATION, 47), false);
+    assertEquals(Hand.MAIN_HAND, assertInstanceOf(ClickEvent.class, received.get(0)).hand());
+    User modern = recordingUser(776);
+    MutableArmAnimationPacket swing = WirePackets.createPlayPacket(ARM_ANIMATION, 776);
+    swing.setHand(PlayerHand.OFF_HAND);
+    receive(modern, ARM_ANIMATION, swing, true);
+    receive(modern, ARM_ANIMATION, swing, false);
+    assertEquals(2, received.size());
+    assertEquals(Hand.OFF_HAND, assertInstanceOf(ClickEvent.class, received.get(1)).hand());
+  }
+
+  @Test
+  void recordsClientInventoryEventsOnceAndInPacketOrder() {
+    User user = recordingUser(47);
+    MutableClientCommandPacket open = WirePackets.createPlayPacket(CLIENT_COMMAND, 47);
+    open.setCommand(ClientCommand.OPEN_INVENTORY);
+    receive(user, CLIENT_COMMAND, open, false);
+    receive(user, CLIENT_COMMAND, open, false);
+    MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, 47);
+    slot.setSlot(4);
+    receive(user, HELD_ITEM_SLOT_IN, slot, false);
+    MutableBlockDigPacket drop = WirePackets.createPlayPacket(BLOCK_DIG, 47);
+    drop.setAction(PlayerDigAction.DROP_ITEM);
+    receive(user, BLOCK_DIG, drop, false);
+    receive(user, CLOSE_WINDOW, WirePackets.createPlayPacket(CLOSE_WINDOW, 47), false);
+    assertEquals(5, received.size());
+    assertInstanceOf(InventoryOpenEvent.class, received.get(0));
+    assertEquals(4, assertInstanceOf(SlotSwitchEvent.class, received.get(1)).slot());
+    assertEquals(InventoryActionEvent.Action.SELECT_HOTBAR, assertInstanceOf(InventoryActionEvent.class, received.get(2)).action());
+    assertEquals(InventoryActionEvent.Action.DROP_HELD_ONE, assertInstanceOf(InventoryActionEvent.class, received.get(3)).action());
+    assertEquals(InventoryCloseEvent.Source.CLIENT, assertInstanceOf(InventoryCloseEvent.class, received.get(4)).source());
+    assertFalse(user.meta().connection().assumeWindowOpen);
+  }
+
+  private static void receive(User user, Client type, PacketContract packet, boolean cancelled) {
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, type, packet, cancelled));
+  }
+
   @Test
   void tickOffsetsBelongToEachEmission() {
-    List<Event> events = new ArrayList<>();
-    PacketEventDispatch dispatch = new PacketEventDispatch((user, event) -> events.add(event));
-    dispatch.receiveClientTickEnd(null);
-    events.get(0).withOffset(12);
-    dispatch.receiveClientTickEnd(null);
-    events.get(1).withOffset(37);
+    User user = recordingUser(776);
+    PacketContract tick = WirePackets.createPlayPacket(CLIENT_TICK_END, 776);
+    receive(user, CLIENT_TICK_END, tick, true);
+    receive(user, CLIENT_TICK_END, tick, false);
+    received.get(0).withOffset(12);
+    receive(user, CLIENT_TICK_END, tick, false);
+    received.get(1).withOffset(37);
 
-    assertNotSame(events.get(0), events.get(1));
-    assertEquals(12, events.get(0).offset());
-    assertEquals(37, events.get(1).offset());
+    assertEquals(2, received.size());
+    assertNotSame(received.get(0), received.get(1));
+    assertEquals(12, received.get(0).offset());
+    assertEquals(37, received.get(1).offset());
+  }
+
+  @Test
+  void recordsTargetAndHitPositionFromAnUnmodifiedInteraction() {
+    User legacy = recordingUser(47);
+    PacketContract use = roundTrip(SERVERBOUND, USE_ENTITY, 47,
+      out -> out.writeByte(19).writeByte(2).writeFloat(.5F).writeFloat(1).writeFloat(-.25F));
+    receive(legacy, USE_ENTITY, use, true);
+    receive(legacy, USE_ENTITY, use, false);
+    var interaction = assertInstanceOf(EntityInteractEvent.class, received.getFirst());
+    assertEquals(19, interaction.target());
+    assertEquals(Hand.MAIN_HAND, interaction.hand());
+    assertEquals(EntityInteractEvent.Action.INTERACT_AT, interaction.action());
+    assertEquals(-.25, interaction.hitPosition().z());
+
+    User modern = recordingUser(777);
+    receive(modern, USE_ENTITY, WirePackets.createPlayPacket(USE_ENTITY, 777), false);
+    receive(modern, ATTACK_ENTITY, WirePackets.createPlayPacket(ATTACK_ENTITY, 777), false);
+    assertEquals(3, received.size());
+    assertInstanceOf(EntityInteractEvent.class, received.get(1));
+    assertInstanceOf(AttackEvent.class, received.get(2));
+  }
+
+  @Test
+  void recordsTotemPopOnlyWhenTheDeliveredStatusIsAcknowledged() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      for (int protocol : new int[]{340, 777}) {
+        User user = recordingUser(protocol);
+        MutableEntityStatusPacket status = WirePackets.createPlayPacket(Server.ENTITY_STATUS, protocol);
+        status.setEntityId(17);
+        status.setStatus((byte) 9);
+        assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(user, Server.ENTITY_STATUS, status)).size());
+        status.setStatus((byte) 35);
+        assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, Server.ENTITY_STATUS, status, true)).isEmpty());
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, Server.ENTITY_STATUS, status));
+        assertEquals(2, sent.size());
+        assertTrue(received.isEmpty());
+        PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, sent.get(1)));
+        assertEquals(17, assertInstanceOf(TotemPopEvent.class, received.removeFirst()).entityId());
+      }
+    }
+  }
+
+  @Test
+  void recordsPredictionsForEachClickFormatAndInfersTheOpenOnce() {
+    var stone = MinecraftKey.withDefaultNamespace("stone");
+    for (int protocol : new int[]{47, 755, 769, 770, 777}) {
+      User user = recordingUser(protocol);
+      PacketContract click = roundTrip(SERVERBOUND, WINDOW_CLICK, protocol, out -> {
+        out.writeByte(3);
+        if (protocol >= 756) out.writeByte(11);
+        out.writeShort(12).writeByte(protocol == 47 ? 2 : 40);
+        if (protocol < 755) out.writeShort(11);
+        out.writeByte(2); // swap
+        if (protocol < 755) {
+          out.writeShort(-1);
+        } else {
+          out.writeByte(2).writeShort(19);
+          if (protocol >= 770) {
+            HashedItemStack.codecFor(protocol).encode(out, new HashedItemStack(stone, 5, Map.of(), Set.of()));
+          } else {
+            ItemStack.codecFor(protocol).encode(out, new ItemStack(stone, 5, protocol));
+          }
+          out.writeShort(4).writeByte(0);
+          if (protocol >= 770) {
+            HashedItemStack.codecFor(protocol).encode(out, new HashedItemStack(stone, 2, Map.of(), Set.of()));
+          } else {
+            out.writeByte(0);
+          }
+        }
+      });
+      receive(user, WINDOW_CLICK, click, true);
+      receive(user, WINDOW_CLICK, click, false);
+      receive(user, WINDOW_CLICK, click, false);
+      assertEquals(3, received.size());
+      assertTrue(assertInstanceOf(InventoryOpenEvent.class, received.get(0)).inferred());
+      var action = assertInstanceOf(InventoryActionEvent.class, received.get(1));
+      assertEquals(protocol == 47 ? InventoryActionEvent.Action.SWAP_HOTBAR : InventoryActionEvent.Action.SWAP_OFFHAND,
+        action.action());
+      assertEquals(3, action.containerId());
+      assertEquals(protocol == 755 ? null : Integer.valueOf(11), action.revision());
+      assertEquals(protocol >= 755, action.carriedKnown());
+      if (protocol >= 770) {
+        assertEquals("STONE", action.carriedItem().type());
+        assertEquals(2, action.carriedItem().amount());
+      } else {
+        assertNull(action.carriedItem());
+      }
+      if (protocol >= 755) {
+        assertEquals(4, action.predictedSlots().get(0).slot());
+        assertNull(action.predictedSlots().get(0).item());
+        assertEquals("STONE", action.predictedSlots().get(1).item().type());
+        assertEquals(5, action.predictedSlots().get(1).item().amount());
+      } else {
+        assertTrue(action.predictedSlots().isEmpty());
+      }
+      received.clear();
+    }
+  }
+
+  @Test
+  void recordsScreenChangesAndRoutesSlotAndCursorUpdates() {
+    User user = recordingUser(768);
+    PacketContract screen = WirePackets.createPlayPacket(Server.OPEN_WINDOW, 768);
+    PacketEventBus.dispatch(new PacketSendEvent(user, Server.OPEN_WINDOW, screen));
+    PacketContract horse = roundTrip(CLIENTBOUND, Server.OPEN_WINDOW_HORSE, 768,
+      out -> out.writeByte(3).writeByte(5).writeInt(42));
+    PacketEventBus.dispatch(new PacketSendEvent(user, Server.OPEN_WINDOW_HORSE, horse));
+    assertEquals("minecraft:generic_9x1", assertInstanceOf(InventoryOpenEvent.class, received.get(0)).menuType());
+    assertEquals(InventoryCloseEvent.Source.INFERRED, assertInstanceOf(InventoryCloseEvent.class, received.get(1)).source());
+    assertEquals("minecraft:horse", assertInstanceOf(InventoryOpenEvent.class, received.get(2)).menuType());
+    for (Server type : List.of(Server.SET_SLOT, Server.SET_CURSOR_ITEM, Server.SET_PLAYER_INVENTORY, Server.WINDOW_ITEMS)) {
+      PacketContract packet = roundTrip(CLIENTBOUND, type, 768, out -> {
+        if (type == Server.SET_SLOT) {
+          VARINT.encode(out, -1);
+          out.writeByte(6).writeShort(-1);
+        } else if (type == Server.SET_PLAYER_INVENTORY) {
+          out.writeByte(7);
+        } else if (type == Server.WINDOW_ITEMS) {
+          out.writeByte(3).writeByte(6).writeByte(1).writeByte(0);
+        }
+        out.writeByte(0);
+      });
+      PacketEventBus.dispatch(new PacketSendEvent(user, type, packet));
+      var update = assertInstanceOf(InventoryUpdateEvent.class, received.getLast());
+      assertEquals(type == Server.SET_PLAYER_INVENTORY ? 0 : 3, update.containerId());
+      assertEquals(type != Server.SET_PLAYER_INVENTORY, update.carriedKnown());
+      assertNull(update.carriedItem());
+      assertEquals(type == Server.WINDOW_ITEMS, update.full());
+      if (type == Server.SET_PLAYER_INVENTORY || type == Server.WINDOW_ITEMS) {
+        assertEquals(type == Server.WINDOW_ITEMS ? 0 : 7, update.slots().getFirst().slot());
+      } else {
+        assertTrue(update.slots().isEmpty());
+      }
+    }
+  }
+
+  @Test
+  void creativeSlotDistinguishesSetClearAndDrop() {
+    User user = recordingUser(770);
+    MutableCreativeSlotPacket packet = WirePackets.createPlayPacket(SET_CREATIVE_SLOT, 770);
+    packet.setSlot(8);
+    packet.setItem(new ItemStack(MinecraftKey.withDefaultNamespace("stone"), 3, 770));
+    receive(user, SET_CREATIVE_SLOT, packet, false);
+    packet.clearItem();
+    receive(user, SET_CREATIVE_SLOT, packet, false);
+    packet.setSlot(-1);
+    receive(user, SET_CREATIVE_SLOT, packet, false);
+    var set = assertInstanceOf(InventoryActionEvent.class, received.get(0));
+    assertEquals(InventoryActionEvent.Action.CREATIVE_SET_SLOT, set.action());
+    assertEquals(3, set.predictedSlots().getFirst().item().amount());
+    assertEquals(ItemCategory.BLOCK, set.predictedSlots().getFirst().item().category());
+    var clear = assertInstanceOf(InventoryActionEvent.class, received.get(1)).predictedSlots().getFirst();
+    assertEquals(8, clear.slot());
+    assertNull(clear.item());
+    assertEquals(InventoryActionEvent.Action.CREATIVE_DROP,
+      assertInstanceOf(InventoryActionEvent.class, received.get(2)).action());
+  }
+
+  @Test
+  void recordsMenuActionsAndClearsTheWindowOnDeliveredServerClose() {
+    User user = recordingUser(768);
+    MutableMenuButtonPacket menu = WirePackets.createPlayPacket(ENCHANT_ITEM, 768);
+    menu.setContainerId(7);
+    menu.setButton(2);
+    receive(user, ENCHANT_ITEM, menu, false);
+    MutablePlaceRecipePacket recipe = WirePackets.createPlayPacket(AUTO_RECIPE, 768);
+    recipe.setContainerId(7);
+    recipe.setPlaceAll(true);
+    receive(user, AUTO_RECIPE, recipe, false);
+    MutablePickItemPacket pick = WirePackets.createPlayPacket(PICK_ITEM, 768);
+    pick.setSlot(12);
+    receive(user, PICK_ITEM, pick, false);
+    var button = assertInstanceOf(InventoryActionEvent.class, received.get(0));
+    assertEquals(InventoryActionEvent.Action.MENU_BUTTON, button.action());
+    assertEquals(7, button.containerId());
+    assertEquals(2, button.button());
+    var place = assertInstanceOf(InventoryActionEvent.class, received.get(1));
+    assertEquals(InventoryActionEvent.Action.PLACE_RECIPE, place.action());
+    assertEquals(7, place.containerId());
+    assertEquals(1, place.button());
+    var slot = assertInstanceOf(InventoryActionEvent.class, received.get(2));
+    assertEquals(InventoryActionEvent.Action.PICK_ITEM, slot.action());
+    assertEquals(12, slot.slot());
+
+    var connection = user.meta().connection();
+    connection.assumeWindowOpen = true;
+    connection.assumedWindowId = 7;
+    MutableWindowClosePacket close = WirePackets.createPlayPacket(Server.CLOSE_WINDOW, 768);
+    close.setContainerId(7);
+    PacketEventBus.dispatch(new PacketSendEvent(user, Server.CLOSE_WINDOW, close, true));
+    assertEquals(3, received.size());
+    assertEquals(7, connection.assumedWindowId);
+    assertTrue(connection.assumeWindowOpen);
+    PacketEventBus.dispatch(new PacketSendEvent(user, Server.CLOSE_WINDOW, close));
+    var closed = assertInstanceOf(InventoryCloseEvent.class, received.get(3));
+    assertEquals(InventoryCloseEvent.Source.SERVER, closed.source());
+    assertEquals(7, closed.containerId());
+    assertFalse(connection.assumeWindowOpen);
+    assertEquals(0, connection.assumedWindowId);
   }
 
   @Test

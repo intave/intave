@@ -60,8 +60,35 @@ final class OpenScreenWirePacketCodecsTest {
 				});
 				assertEquals(containerId, packet.containerId());
 				assertEquals(beacon, packet.isBeaconMenu(), "protocol " + protocol);
+				assertEquals(beacon ? "minecraft:beacon" : protocol < 477 ? "minecraft:chest"
+					: protocol < 765 ? "minecraft:blast_furnace" : "minecraft:anvil", packet.menuType());
 			}
 		}
+	}
+
+	@Test
+	void usesTheMenuRegistryOfTheReceivingClient() {
+		assertEquals("minecraft:cartography", menuType(498, 21));
+		assertEquals("minecraft:cartography_table", menuType(573, 21));
+		assertEquals("minecraft:smoker", menuType(578, 20));
+		assertEquals("minecraft:smithing", menuType(735, 20));
+		assertEquals("minecraft:anvil", menuType(764, 7));
+		assertEquals("minecraft:crafter_3x3", menuType(765, 7));
+		assertEquals("unknown", menuType(777, 100));
+	}
+
+	private static String menuType(int protocol, int id) {
+		OpenScreenPacket packet = roundTrip(CLIENTBOUND, OPEN_WINDOW, protocol, buf -> {
+			buf.writeByte(1);
+			ByteBufStreamCodecs.VARINT.encode(buf, id);
+			if (protocol < 765) {
+				ByteBufStreamCodecs.VARINT_STRING.encode(buf, "\"\"");
+			} else {
+				buf.writeByte(8);
+				writeNbtString(buf, "");
+			}
+		});
+		return packet.menuType();
 	}
 
 	@Test

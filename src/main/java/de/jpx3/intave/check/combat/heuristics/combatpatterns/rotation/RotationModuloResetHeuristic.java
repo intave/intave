@@ -11,21 +11,20 @@
 
 package de.jpx3.intave.check.combat.heuristics.combatpatterns.rotation;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.check.combat.heuristics.ClassicHeuristic;
 import de.jpx3.intave.check.combat.heuristics.HeuristicsClassicType;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.immutable.PlayerRotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
-import static de.jpx3.intave.packet.contract.PacketType.Client.LOOK;
-import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class RotationModuloResetHeuristic extends ClassicHeuristic<RotationModuloResetHeuristic.RotationModuloResetHeuristicMeta> {
 
@@ -33,14 +32,9 @@ public final class RotationModuloResetHeuristic extends ClassicHeuristic<Rotatio
     super(parentCheck, HeuristicsClassicType.ROTATION_MODULO_RESET, RotationModuloResetHeuristicMeta.class);
 	}
 
-  @PacketSubscription(
-    packetsIn = {
-      LOOK, POSITION_LOOK
-    }
-  )
-  public void receiveMovementPacket(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+  @OnReceive(stage = AFTER, priority = EARLY)
+  public void receiveMovementPacket(User user, PlayerRotation packet) {
+    if (user.meta().movement().ignoresMovement(packet) || user.meta().movement().isRiderLook(packet)) return;
     MovementMetadata movementData = user.meta().movement();
     AttackMetadata attackData = user.meta().attack();
     RotationModuloResetHeuristicMeta heuristicMeta = metaOf(user);

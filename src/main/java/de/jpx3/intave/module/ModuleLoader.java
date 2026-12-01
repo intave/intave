@@ -27,17 +27,15 @@ final class ModuleLoader {
   public void setup() {
     ModuleSettings eventBoot = ModuleSettings.builder().doNotLinkSubscriptions().bootBeforeIntave().build();
     ModuleSettings packetBoot = ModuleSettings.builder()
-      .doNotLinkSubscriptions().requireProtocolLib()
-      .andRequire(Requirements.intaveEnabled())
+      .doNotLinkSubscriptions()
+      .withRequirement(Requirements.intaveEnabled())
       .bootAt(BootSegment.STAGE_6)
       .build();
-    ModuleSettings defaultBoot = ModuleSettings.builder().requireProtocolLib().bootUsually().build();
-//    ModuleSettings defaultBootRequireProto4 = ModuleSettings.builder().requireProtocolLib4().bootUsually().build();
-    ModuleSettings lateBoot = ModuleSettings.builder().requireProtocolLib().bootAfterIntave().build();
+    ModuleSettings defaultBoot = ModuleSettings.builder().bootUsually().build();
+    ModuleSettings lateBoot = ModuleSettings.builder().bootAfterIntave().build();
 
     // linker
     prepareModule("de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker", eventBoot);
-    prepareModule("de.jpx3.intave.module.linker.packet.ProtocolLibSubscriptionLinker", packetBoot);
     prepareModule("de.jpx3.intave.module.linker.nayoro.NayoroEventSubscriptionLinker", packetBoot);
     prepareModule("de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker", packetBoot);
 
@@ -63,7 +61,6 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.tracker.player.PlayerVitalsTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.entity.EntityTracker", lateBoot);
     prepareModule("de.jpx3.intave.module.tracker.entity.LazyEntityCollisionService", defaultBoot);
-    prepareModule("de.jpx3.intave.module.tracker.entity.EntityCollisionDisabler", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.block.BlockUpdateTracker", defaultBoot);
 //    prepareModule("de.jpx3.intave.module.tracker.block.BlockTagTracker", defaultBoot);
 
@@ -82,7 +79,6 @@ final class ModuleLoader {
     // misc
     prepareModule("de.jpx3.intave.module.nayoro.Nayoro", defaultBoot);
     prepareModule("de.jpx3.intave.module.event.CustomEvents", defaultBoot);
-//    prepareModule("de.jpx3.intave.module.patcher.PacketResynchronizer", defaultBoot);
     prepareModule("de.jpx3.intave.module.patcher.ChunkAccessPatcher", defaultBoot);
     prepareModule("de.jpx3.intave.module.violation.ViolationProcessor", lateBoot);
     prepareModule("de.jpx3.intave.module.violation.ShortTermViolationRecovery", lateBoot);

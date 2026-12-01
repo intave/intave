@@ -12,26 +12,27 @@
 package de.jpx3.intave.check.other.inventoryclickanalysis;
 
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.adapter.ProtocolLibraryAdapter;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.other.InventoryClickAnalysis;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.WindowClickReader;
+import de.jpx3.intave.packet.contract.immutable.WindowClickPacket;
+import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.WindowClickType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.GameMode;
-import org.bukkit.Material;
-import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.WINDOW_CLICK;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class DelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, DelayAnalyzer.ClickDelayMeta> {
   private final boolean highToleranceMode;
@@ -41,38 +42,31 @@ public final class DelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, D
     this.highToleranceMode = highToleranceMode;
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      WINDOW_CLICK
-    }
-  )
-  public void windowClickPacket(User user, WindowClickReader reader) {
-    if (user.player().getGameMode().equals(GameMode.CREATIVE)) {
+  @OnReceive(stage = BEFORE, priority = LATER)
+  public void windowClickPacket(User user, WindowClickPacket packet) {
+    if (user.player().getGameMode() == GameMode.CREATIVE
+      || MinecraftVersions.VER1_13_0.atOrAbove()) {
       return;
     }
-    if (ProtocolLibraryAdapter.serverVersion().isAtLeast(MinecraftVersions.VER1_13_0)) {
-      return;
-    }
-    ClickDelayMeta meta = metaOf(user);
 
     if (user.protocolVersion() >= ProtocolMetadata.VER_1_12) {
       // TODO: when a player shifts an item in 1.12+ he sends a "null" as itemStack which makes the check imcompatible
       return;
     }
 
-    int slot = reader.slot();
-    ItemStack itemStack = reader.itemStack();
-    Material clickedItemID = itemStack == null ? Material.AIR : itemStack.getType();
-    boolean droppedAnItem = reader.isDrop();
+    ClickDelayMeta meta = metaOf(user);
+    int slot = packet.slot();
+    ItemStack item = packet.clickedItem();
+    MinecraftKey itemType = item == null ? null : item.type();
 
-    if (slot != -999 && meta.lastClickedSlot != -999) {
-      if ((clickedItemID != meta.lastClickedMaterial || droppedAnItem) && meta.lastClickedTimeStamp != 0) {
-        checkWindowClick(user, meta, slot);
-      }
+    if (slot != -999 && meta.lastClickedSlot != -999 && meta.lastClickedTimeStamp != 0
+      && (!Objects.equals(itemType, meta.lastClickedItemType) || packet.clickType() == WindowClickType.THROW)) {
+      checkWindowClick(user, meta, slot);
     }
 
-    prepareNextTick(user, slot, clickedItemID);
+    meta.lastClickedSlot = slot;
+    meta.lastClickedTimeStamp = System.nanoTime();
+    meta.lastClickedItemType = itemType;
   }
 
   private void checkWindowClick(User user, ClickDelayMeta meta, int slot) {
@@ -140,13 +134,6 @@ public final class DelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, D
     return Math.sqrt(newSum / sd.size());
   }
 
-  private void prepareNextTick(User user, int slot, Material itemID) {
-    ClickDelayMeta meta = metaOf(user);
-    meta.lastClickedSlot = slot;
-    meta.lastClickedTimeStamp = System.nanoTime();
-    meta.lastClickedMaterial = itemID;
-  }
-
   private double distanceBetween(int slot1, int slot2) {
     int[] slot1XZ = translatePosition(slot1);
     int[] slot2XZ = translatePosition(slot2);
@@ -163,7 +150,7 @@ public final class DelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, D
     List<Double> clickDelayList = new ArrayList<>();
     private int lastClickedSlot;
     private long lastClickedTimeStamp;
-    private Material lastClickedMaterial;
+    private MinecraftKey lastClickedItemType;
     private long lastFlagTimeStamp;
   }
 }

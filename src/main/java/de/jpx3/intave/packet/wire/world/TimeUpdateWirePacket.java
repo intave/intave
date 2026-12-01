@@ -13,13 +13,12 @@ package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.packet.contract.immutable.ClockUpdatePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableTimeUpdatePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
 
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
+import java.util.*;
 
 public final class TimeUpdateWirePacket {
 	private TimeUpdateWirePacket() {
@@ -28,7 +27,8 @@ public final class TimeUpdateWirePacket {
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
 			Protocol47.class,
-			Protocol768.class
+			Protocol768.class,
+			Protocol775.class
 		));
 	}
 
@@ -146,6 +146,58 @@ public final class TimeUpdateWirePacket {
 		public void setDayTime(long value) {
 			markMutated();
 			dayTime = value;
+		}
+	}
+
+	static final class Protocol775 extends AbstractMutable implements ClockUpdatePacket {
+		private static final StreamCodec<ByteBuf, ByteBuf, Clock> CLOCK_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.VARLONG, Clock::totalTicks,
+			ByteBufStreamCodecs.FLOAT, Clock::partialTick,
+			ByteBufStreamCodecs.FLOAT, Clock::rate,
+			Clock::new
+		);
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol775> STREAM_CODEC = StreamCodec.of((output, packet) -> {
+			output.writeLong(packet.gameTime);
+			ByteBufStreamCodecs.VARINT.encode(output, packet.clocks.size());
+			packet.clocks.forEach((id, clock) -> {
+				ByteBufStreamCodecs.VARINT.encode(output, id);
+				CLOCK_CODEC.encode(output, clock);
+			});
+		}, input -> {
+			long gameTime = input.readLong();
+			int count = ByteBufStreamCodecs.count(input, input.readableBytes() / 10);
+			Map<Integer, Clock> clocks = new LinkedHashMap<>();
+			for (int i = 0; i < count; i++) {
+				clocks.put(ByteBufStreamCodecs.VARINT.decode(input), CLOCK_CODEC.decode(input));
+			}
+			return new Protocol775(gameTime, clocks);
+		});
+
+		private final long gameTime;
+		private final Map<Integer, Clock> clocks;
+
+		public Protocol775() {
+			this(0, Collections.emptyMap());
+		}
+
+		private Protocol775(long gameTime, Map<Integer, Clock> clocks) {
+			this.gameTime = gameTime;
+			this.clocks = Collections.unmodifiableMap(clocks);
+		}
+
+		@Override
+		public long gameTime() {
+			return gameTime;
+		}
+
+		@Override
+		public Map<Integer, Clock> clocks() {
+			return clocks;
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 775;
 		}
 	}
 }

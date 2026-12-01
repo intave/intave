@@ -1,27 +1,35 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.share.Relative;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.physics.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.physics.simulator.Simulation;
+import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
-import de.jpx3.intave.user.UserRepository;
-import org.bukkit.World;
-import org.bukkit.entity.Player;
-import java.util.UUID;
-import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Queue;
+
+import java.util.*;
+
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -256,7 +264,7 @@ class CorrectionOrderingTest {
     final MovementMetadata movement;
     final Queue<Runnable> scheduled = new ArrayDeque<>();
     final List<Teleport> sent = new ArrayList<>();
-    final TeleportController controller = new TeleportController((u, task) -> scheduled.add(task), (u, packet) -> sent.add(packet));
+    final TeleportController controller = new TestTeleportController(scheduled::add, sent::add);
     Position serverPosition = START;
     Harness() { this(UserFactory.createFallback()); }
     Harness(User user) {

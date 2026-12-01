@@ -20,7 +20,6 @@ import de.jpx3.intave.packet.contract.immutable.KeepAlivePacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 
 import java.util.List;
 
@@ -31,10 +30,7 @@ public final class ConnectionTracker extends Module {
   private static final long MAX_PENDING_AGE = 1000 * 30;
 
   @OnSend(priority = LAST, stage = AFTER)
-  public void processOutgoingPingPackets(User user, Cancellable cancellable, KeepAlivePacket packet) {
-    if (cancellable.isCancelled()) {
-      return;
-    }
+  public void processOutgoingPingPackets(User user, KeepAlivePacket packet) {
     long id = packet.id();
     long now = System.currentTimeMillis();
     ConnectionMetadata connection = user.meta().connection();
@@ -43,10 +39,7 @@ public final class ConnectionTracker extends Module {
   }
 
   @OnReceive(priority = LAST, stage = AFTER)
-  public void processIncomingPingPackets(User user, Cancellable cancellable, KeepAlivePacket packet) {
-    if (cancellable.isCancelled()) {
-      return;
-    }
+  public void processIncomingPingPackets(User user, KeepAlivePacket packet) {
     Player player = user.player();
     ConnectionMetadata synchronizeData = user.meta().connection();
     long id = packet.id();

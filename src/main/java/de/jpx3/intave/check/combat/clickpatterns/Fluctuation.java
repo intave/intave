@@ -11,15 +11,14 @@
 
 package de.jpx3.intave.check.combat.clickpatterns;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.ClickPatterns;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import org.bukkit.Material;
-import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayDeque;
@@ -27,7 +26,7 @@ import java.util.Collection;
 import java.util.Queue;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
-import static de.jpx3.intave.packet.contract.PacketType.Client.ARM_ANIMATION;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class Fluctuation extends MetaCheckPart<ClickPatterns, Fluctuation.FluctuationMeta> {
 
@@ -44,12 +43,8 @@ public final class Fluctuation extends MetaCheckPart<ClickPatterns, Fluctuation.
         super(parentCheck, FluctuationMeta.class);
     }
 
-    @PacketSubscription(
-            packetsIn = ARM_ANIMATION
-    )
-    public void receiveSwing(PacketEvent event) {
-        Player player = event.getPlayer();
-        User user = userOf(player);
+    @OnReceive(stage = BEFORE)
+    public void receiveSwing(User user, ArmAnimationPacket packet) {
         FluctuationMeta meta = metaOf(user);
 
         // Calculating when the last swing was
@@ -108,7 +103,7 @@ public final class Fluctuation extends MetaCheckPart<ClickPatterns, Fluctuation.
             if (std < 1200) {
                 if (++meta.vl > 3) {
                     parentCheck().makeDetection(
-                            player,
+                            user.player(),
                             "balanced randomization",
                             "std:" + formatDouble(std / 1000, 3),
                             meta.vl > 0 ? 5 : 0
@@ -127,7 +122,7 @@ public final class Fluctuation extends MetaCheckPart<ClickPatterns, Fluctuation.
             if (std < 1200) {
                 if (++meta.vl > 3) {
                     parentCheck().makeDetection(
-                            player,
+                            user.player(),
                             "balanced randomization",
                             "std:" + formatDouble(std / 1000, 3),
                             meta.vl > 0 ? 5 : 0

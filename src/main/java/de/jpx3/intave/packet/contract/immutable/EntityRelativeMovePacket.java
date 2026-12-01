@@ -15,23 +15,31 @@ import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.EntityRelativeMoveStep;
+import de.jpx3.intave.share.RawVector3d;
 
 import java.util.List;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
-import static de.jpx3.intave.packet.contract.PacketType.Server.REL_ENTITY_MOVE;
-import static de.jpx3.intave.packet.contract.PacketType.Server.REL_ENTITY_MOVE_LOOK;
+import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 
 public interface EntityRelativeMovePacket extends PacketContract, SingleEntityAddressed {
 	List<EntityRelativeMoveStep> steps();
 
+	default int stepCount() {
+		return steps().size();
+	}
+
+	default RawVector3d delta(int index) {
+		return steps().get(index).delta();
+	}
+
 	default boolean hasSteps() {
-		return !steps().isEmpty();
+		return stepCount() != 0;
 	}
 
 	@Override
 	default boolean appliesTo(ConnectionState state, PacketType packetType) {
 		return state == PLAY
-			&& (packetType == REL_ENTITY_MOVE || packetType == REL_ENTITY_MOVE_LOOK);
+			&& (packetType == REL_ENTITY_MOVE || packetType == REL_ENTITY_MOVE_LOOK || packetType == ENTITY_LOOK);
 	}
 }

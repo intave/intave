@@ -26,10 +26,7 @@ import org.bukkit.event.Cancellable;
 
 public final class ItemCrashTracker extends Module {
   @OnSend
-  public void checkOutgoingItems(User user, Cancellable cancellable, WindowBulkItemsPacket packet) {
-    if (cancellable.isCancelled()) {
-      return;
-    }
+  public void checkOutgoingItems(User user, WindowBulkItemsPacket packet) {
     for (ItemStack stack : packet.items()) {
       putOnWhitelist(user, stack);
     }
@@ -37,10 +34,8 @@ public final class ItemCrashTracker extends Module {
   }
 
   @OnSend
-  public void checkOutgoingItem(User user, Cancellable cancellable, WindowSetSlotPacket packet) {
-    if (!cancellable.isCancelled()) {
-      putOnWhitelist(user, packet.item());
-    }
+  public void checkOutgoingItem(User user, WindowSetSlotPacket packet) {
+    putOnWhitelist(user, packet.item());
   }
 
   private void putOnWhitelist(User user, ItemStack stack) {

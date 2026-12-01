@@ -25,22 +25,28 @@ public final class ChunkPacketFixtures {
 		output.writeLong(0xfedcba9876543210L).writeLong(1234).writeByte(0);
 	}
 
-	public static void light(ByteBuf output, boolean legacy) {
-		if (legacy) {
+	public static void light(ByteBuf output, int protocol) {
+		if (protocol < 755) {
 			varInt(output, 0x20001);
 			varInt(output, 2);
 			varInt(output, 4);
 			varInt(output, 8);
+		} else if (protocol >= 777) {
+			// Bits 0 and 65 occupy nine little-endian bytes.
+			output.writeByte(9).writeByte(1).writeZero(7).writeByte(2);
+			output.writeByte(1).writeByte(2);
+			output.writeByte(1).writeByte(4);
+			output.writeByte(1).writeByte(8);
 		} else {
 			output.writeByte(2).writeLong(1).writeLong(2);
 			output.writeByte(1).writeLong(2);
 			output.writeByte(1).writeLong(4);
 			output.writeByte(1).writeLong(8);
-			output.writeByte(2);
 		}
+		if (protocol >= 755) output.writeByte(2);
 		lightArray(output, 0x12);
 		lightArray(output, 0x34);
-		if (!legacy) output.writeByte(1);
+		if (protocol >= 755) output.writeByte(1);
 		lightArray(output, 0x56);
 	}
 
@@ -91,7 +97,7 @@ public final class ChunkPacketFixtures {
 			output.writeByte(0);
 		}
 		if (protocol >= 757 && protocol < 763) output.writeBoolean(true);
-		if (protocol >= 757) light(output, false);
+		if (protocol >= 757) light(output, protocol);
 	}
 
 	public static void sectionData(ByteBuf output, int protocol, boolean full, boolean sky) {

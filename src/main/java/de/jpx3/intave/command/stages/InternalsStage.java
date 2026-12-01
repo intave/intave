@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.command.stages;
 
 import de.jpx3.intave.IntavePlugin;
@@ -35,59 +46,6 @@ public final class InternalsStage extends CommandStage {
     String fullMessage = Arrays.stream(message).map(s -> s + " ").collect(Collectors.joining()).trim();
     Modules.violationProcessor().broadcastNotify(fullMessage);
   }
-
-//  @SubCommand(
-//    selectors = "entitylag",
-//    usage = "<player>",
-//    permission = "intave.command.internals.entitylag",
-//    description = "Causes severe lag to a user"
-//  )
-//  public void lagPlayer(CommandSender commandSender, Player target) {
-//    commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Command no longer available.");
-//    int[] task = new int[]{0};
-//    task[0] = Bukkit.getScheduler().scheduleAsyncRepeatingTask(plugin, () -> {
-//      if (!target.isOnline()) {
-//        Bukkit.getScheduler().cancelTask(task[0]);
-//        TaskTracker.stopped(task[0]);
-//        return;
-//      }
-//      Synchronizer.synchronize(() -> {
-//        for (int i = 0; i < 1000; i++) {
-//          sendPacket(target);
-//        }
-//        target.closeInventory();
-//      });
-//    }, 20 * 2, 20);
-//    TaskTracker.begun(task[0]);
-//
-//    commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + target.getName() + " " + IntavePlugin.defaultColor() + "will now slowly begin to lag");
-//  }
-
-//  private void sendPacket(Player player) {
-//    PacketContainer newPacket = new PacketContainer(PacketType.Play.Server.SPAWN_ENTITY_LIVING);
-//
-//    newPacket.getIntegers().
-//      write(0, ThreadLocalRandom.current().nextInt(100000000, 200000000)).
-//      write(1, (int) EntityType.ARMOR_STAND.getTypeId()).
-//      write(2, (int) (player.getLocation().getX() * 32)).
-//      write(3, -2 * 32).
-//      write(4, (int) (player.getLocation().getZ() * 32));
-//
-//    newPacket.getDataWatcherModifier().
-//      write(0, fallbackDatawatcher);
-//
-//    User user = UserRepository.userOf(player);
-//    user.ignoreNextOutboundPacket();
-//    PacketSender.sendServerPacket(player, newPacket);
-//    user.receiveNextOutboundPacketAgain();
-//  }
-
-//  private WrappedDataWatcher defaultWatcherOf(World world, EntityType type) {
-//    Entity entity = world.spawnEntity(new Location(world, 0, WorldHeight.UPPER_WORLD_LIMIT, 0), type);
-//    WrappedDataWatcher watcher = WrappedDataWatcher.getEntityWatcher(entity).deepClone();
-//    entity.remove();
-//    return watcher;
-//  }
 
   @SubCommand(
     selectors = "storelog",

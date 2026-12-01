@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.tracker.entity;
 
 import de.jpx3.intave.user.User;
@@ -7,25 +18,17 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/** Applies complete passenger updates in client acknowledgement order. */
 final class EntityMountTracker {
-  void passengers(User observer, int vehicleId, int[] passengers) {
-    int[] snapshot = passengers.clone();
-    observer.tickFeedback(() -> applyPassengers(observer, vehicleId, snapshot));
+  void applyAttachment(User observer, int passengerId, int vehicleId) {
+    if (vehicleId == -1) {
+      detach(observer, passengerId);
+    } else {
+      Entity vehicle = observer.meta().connection().entityBy(vehicleId);
+      if (present(vehicle)) attach(observer, vehicle, passengerId);
+    }
   }
 
-  void attachment(User observer, int passengerId, int vehicleId) {
-    observer.tickFeedback(() -> {
-      if (vehicleId == -1) {
-        detach(observer, passengerId);
-      } else {
-        Entity vehicle = observer.meta().connection().entityBy(vehicleId);
-        if (present(vehicle)) attach(observer, vehicle, passengerId);
-      }
-    });
-  }
-
-  private void applyPassengers(User observer, int vehicleId, int[] passengers) {
+  void applyPassengers(User observer, int vehicleId, int[] passengers) {
     ConnectionMetadata connection = observer.meta().connection();
     Entity vehicle = connection.entityBy(vehicleId);
     // ClientPacketListener also ignores passenger updates for unknown vehicles.
@@ -82,6 +85,6 @@ final class EntityMountTracker {
   }
 
   private boolean present(Entity entity) {
-    return entity != null && entity != Entity.destroyedEntity();
+    return entity != null && !(entity instanceof Entity.Destroyed);
   }
 }

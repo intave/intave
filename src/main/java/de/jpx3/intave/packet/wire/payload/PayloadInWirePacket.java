@@ -14,48 +14,25 @@ package de.jpx3.intave.packet.wire.payload;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutablePayloadInPacket;
-import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
 import java.util.Optional;
 
-import static de.jpx3.intave.codec.ByteBufStreamCodecs.bytes;
-
-public class PayloadInWirePacket extends AbstractMutable implements MutablePayloadInPacket {
+public class PayloadInWirePacket extends AbstractPayloadWirePacket implements MutablePayloadInPacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, PayloadInWirePacket> STREAM_CODEC =
-		StreamCodec.of(
-			(output, packet) -> {
-				ByteBufStreamCodecs.VARINT_STRING.encode(output, packet.tag);
-				output.writeBytes(packet.payload);
-			},
-			input -> {
-				String tag = ByteBufStreamCodecs.VARINT_STRING.decode(input);
-				byte[] payload = bytes(input, input.readableBytes());
-				return new PayloadInWirePacket(tag, payload);
-			});
-
-	protected String tag;
-	protected byte[] payload;
+		StreamCodec.ofMember(PayloadInWirePacket::encode, PayloadInWirePacket::new);
 
 	public PayloadInWirePacket() {
 		this("", new byte[0]);
 	}
 
 	public PayloadInWirePacket(String tag, byte[] payload) {
-		this.tag = tag;
-		this.payload = payload;
+		super(tag, payload);
 	}
 
-	@Override
-	public String tag() {
-		return this.tag;
-	}
-
-	@Override
-	public void setTag(String value) {
-		markMutated();
-		this.tag = value;
+	private PayloadInWirePacket(ByteBuf input) {
+		super(input);
 	}
 
 	@Override
@@ -77,12 +54,6 @@ public class PayloadInWirePacket extends AbstractMutable implements MutablePaylo
 		} finally {
 			input.release();
 		}
-	}
-
-	@Override
-	public void setPayload(byte[] value) {
-		markMutated();
-		this.payload = value;
 	}
 
 	@Override

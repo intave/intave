@@ -16,6 +16,7 @@ import com.viaversion.nbt.tag.Tag;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.codec.transform.PentaFunction;
+import de.jpx3.intave.codec.transform.TriFunction;
 import de.jpx3.intave.packet.contract.immutable.OpenScreenPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableWindowAddressed;
 import de.jpx3.intave.packet.wire.AbstractMutable;
@@ -32,12 +33,34 @@ public final class OpenScreenWirePacket {
 			Protocol47.class,
 			Protocol393.class,
 			Protocol477.class,
+			Protocol573.class,
+			Protocol735.class,
 			Protocol765.class
 		));
 	}
 
 	static abstract class Base extends AbstractMutable implements OpenScreenPacket, MutableWindowAddressed {
 		static final StreamCodec<ByteBuf, ByteBuf, String> JSON_TITLE = ByteBufStreamCodecs.stringCodec(262144);
+		static final List<String> MENUS_477 = Arrays.asList(
+			"generic_9x1", "generic_9x2", "generic_9x3", "generic_9x4", "generic_9x5", "generic_9x6",
+			"generic_3x3", "anvil", "beacon", "blast_furnace", "brewing_stand", "crafting", "enchantment",
+			"furnace", "grindstone", "hopper", "lectern", "loom", "merchant", "shulker_box", "smoker",
+			"cartography", "stonecutter"
+		);
+		static final List<String> MENUS_573 = new ArrayList<>(MENUS_477);
+		static final List<String> MENUS_735;
+		static final List<String> MENUS_765;
+		static {
+			MENUS_573.set(MENUS_573.indexOf("cartography"), "cartography_table");
+			MENUS_735 = new ArrayList<>(MENUS_573);
+			MENUS_735.add(MENUS_735.indexOf("smoker"), "smithing");
+			MENUS_765 = new ArrayList<>(MENUS_735);
+			MENUS_765.add(MENUS_765.indexOf("anvil"), "crafter_3x3");
+		}
+
+		static String menuName(List<String> registry, int id) {
+			return id >= 0 && id < registry.size() ? "minecraft:" + registry.get(id) : "unknown";
+		}
 
 		protected int containerId;
 
@@ -150,14 +173,18 @@ public final class OpenScreenWirePacket {
 		}
 	}
 
-	static final class Protocol477 extends Base {
+	static class Protocol477 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol477> STREAM_CODEC =
-			StreamCodec.compound(
+			codec(Protocol477::new);
+
+		static <T extends Protocol477> StreamCodec<ByteBuf, ByteBuf, T> codec(TriFunction<Integer, Integer, String, T> factory) {
+			return StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol477::containerId,
 				ByteBufStreamCodecs.VARINT, Protocol477::menuId,
 				JSON_TITLE, Protocol477::titleJson,
-				Protocol477::new
+				factory
 			);
+		}
 
 		private static final int BEACON_MENU_ID = 8;
 		private final int menuId;
@@ -182,13 +209,58 @@ public final class OpenScreenWirePacket {
 		}
 
 		@Override
+		public String menuType() {
+			return menuName(MENUS_477, menuId);
+		}
+
+		@Override
 		public boolean isBeaconMenu() {
 			return menuId == BEACON_MENU_ID;
 		}
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 477 && protocolVersion < 765;
+			return protocolVersion >= 477 && protocolVersion < 573;
+		}
+	}
+
+	static final class Protocol573 extends Protocol477 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol573> STREAM_CODEC = codec(Protocol573::new);
+
+		Protocol573() {}
+
+		Protocol573(int containerId, int menuId, String title) {
+			super(containerId, menuId, title);
+		}
+
+		@Override
+		public String menuType() {
+			return menuName(MENUS_573, menuId());
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol >= 573 && protocol < 735;
+		}
+	}
+
+	static final class Protocol735 extends Protocol477 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol735> STREAM_CODEC = codec(Protocol735::new);
+
+		Protocol735() {}
+
+		Protocol735(int containerId, int menuId, String title) {
+			super(containerId, menuId, title);
+		}
+
+		@Override
+		public String menuType() {
+			return menuName(MENUS_735, menuId());
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol >= 735 && protocol < 765;
 		}
 	}
 
@@ -222,6 +294,11 @@ public final class OpenScreenWirePacket {
 
 		public Tag title() {
 			return title.copy();
+		}
+
+		@Override
+		public String menuType() {
+			return menuName(MENUS_765, menuId);
 		}
 
 		@Override

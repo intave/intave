@@ -19,6 +19,7 @@ import de.jpx3.intave.module.linker.OneForOne;
 import de.jpx3.intave.module.linker.SubscriptionInstanceProvider;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packet.PlayerPacketEventSubscriber;
+import de.jpx3.intave.packet.CancellationPolicy;
 import de.jpx3.intave.packet.ListenerPriority;
 import de.jpx3.intave.packet.ListenerStage;
 import de.jpx3.intave.packet.contract.PacketType;
@@ -26,9 +27,11 @@ import de.jpx3.intave.packet.contract.mutable.Mutable;
 import de.jpx3.intave.packet.event.*;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.user.User;
+import org.bukkit.event.Cancellable;
 
 import java.lang.reflect.Method;
 import java.util.*;
+import java.util.function.BiConsumer;
 
 public final class PacketPerfectSubscriptionLinker extends Module {
 	private final Map<PacketEventSubscriber, List<PacketSubscription>> subscriptions = new IdentityHashMap<>();
@@ -73,8 +76,14 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 	}
 
 	public synchronized void linkSubscription(SubscriptionInstanceProvider<User, ?, PacketEventSubscriber> provider, Method method) {
-		List<PacketSubscription> registered = subscriptions.computeIfAbsent(provider.fallback(), ignored -> new ArrayList<>());
-		linkSubscription(provider, method, registered);
+		List<PacketSubscription> added = new ArrayList<>();
+		try {
+			linkSubscription(provider, method, added);
+			subscriptions.computeIfAbsent(provider.fallback(), ignored -> new ArrayList<>()).addAll(added);
+		} catch (RuntimeException | Error failure) {
+			added.forEach(PacketEventBus::removeListener);
+			throw failure;
+		}
 	}
 
 	private void linkSubscription(
@@ -83,17 +92,17 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 	) {
 		if (method.isAnnotationPresent(OnReceive.class)) {
 			OnReceive annotation = method.getAnnotation(OnReceive.class);
-			registered.add(linkReceiveSubscription(provider, method, annotation.priority(), annotation.stage()));
+			registered.add(linkReceiveSubscription(provider, method, annotation.priority(), annotation.stage(), annotation.cancellationPolicy()));
 		}
 		if (method.isAnnotationPresent(OnSend.class)) {
 			OnSend annotation = method.getAnnotation(OnSend.class);
-			registered.add(linkSendSubscription(provider, method, annotation.priority(), annotation.stage()));
+			registered.add(linkSendSubscription(provider, method, annotation.priority(), annotation.stage(), annotation.cancellationPolicy()));
 		}
 	}
 
 	private PacketSubscription linkReceiveSubscription(
 		SubscriptionInstanceProvider<User, ?, PacketEventSubscriber> provider,
-		Method method, ListenerPriority priority, ListenerStage stage
+		Method method, ListenerPriority priority, ListenerStage stage, CancellationPolicy cancellationPolicy
 	) {
 		MethodHandleSubscriptionExecutor executor = new MethodHandleSubscriptionExecutor(method);
 		for (Class<?> parameterType : method.getParameterTypes()) {
@@ -101,7 +110,7 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 				throw new IllegalStateException("Subscription method " + method + " has a parameter of type PacketSendEvent, but it is annotated with @OnReceive");
 			}
 		}
-		PacketSubscription subscription = createSubscription(provider, executor, priority, stage);
+		PacketSubscription subscription = createSubscription(provider, executor, priority, stage, cancellationPolicy);
 		Set<PacketType.Client> applicableTypes = matchingTypes(executor.nativeTargetType(), WirePackets.registeredClientPackets());
 		if (applicableTypes.isEmpty()) {
 			IntaveLogger.logger().warning("No registered client packets match @OnReceive subscription method " + method
@@ -113,7 +122,7 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 
 	private PacketSubscription linkSendSubscription(
 		SubscriptionInstanceProvider<User, ?, PacketEventSubscriber> provider,
-		Method method, ListenerPriority priority, ListenerStage stage
+		Method method, ListenerPriority priority, ListenerStage stage, CancellationPolicy cancellationPolicy
 	) {
 		MethodHandleSubscriptionExecutor executor = new MethodHandleSubscriptionExecutor(method);
 		for (Class<?> parameterType : method.getParameterTypes()) {
@@ -121,7 +130,7 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 				throw new IllegalStateException("Subscription method " + method + " has a parameter of type PacketReceiveEvent, but it is annotated with @OnSend");
 			}
 		}
-		PacketSubscription subscription = createSubscription(provider, executor, priority, stage);
+		PacketSubscription subscription = createSubscription(provider, executor, priority, stage, cancellationPolicy);
 		Set<PacketType.Server> applicableTypes = matchingTypes(executor.nativeTargetType(), WirePackets.registeredServerPackets());
 		if (applicableTypes.isEmpty()) {
 			IntaveLogger.logger().warning("No registered server packets match @OnSend subscription method " + method
@@ -133,7 +142,7 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 
 	private PacketSubscription createSubscription(
 		SubscriptionInstanceProvider<User, ?, PacketEventSubscriber> provider,
-		MethodHandleSubscriptionExecutor executor, ListenerPriority priority, ListenerStage stage
+		MethodHandleSubscriptionExecutor executor, ListenerPriority priority, ListenerStage stage, CancellationPolicy cancellationPolicy
 	) {
 		Method method = executor.calledMethod();
 		Class<?> nativeTargetType = executor.nativeTargetType();
@@ -141,50 +150,35 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 			throw new IllegalStateException("Subscription method " + method + " must declare a packet contract parameter");
 		}
 		boolean mutableType = Mutable.class.isAssignableFrom(nativeTargetType);
-
-		if (mutableType) {
-			if (stage == ListenerStage.AUTOMATIC) {
-				stage = ListenerStage.MUTABLE;
-			}
-			if (!stage.allowMutations()) {
-				throw new IllegalStateException("Subscription method " + method + " is for a mutable packet type, but the stage " + stage + " does not allow mutations");
-			}
-		} else {
-			if (stage == ListenerStage.MUTABLE) {
-				throw new IllegalStateException("Subscription method " + method + " is for a non-mutable packet type, but the stage " + stage + " is for mutable packets");
-			} else if (stage == ListenerStage.AUTOMATIC) {
-				stage = ListenerStage.AFTER;
-			}
+		boolean requiresMutable = mutableType || executor.requestsCancellation();
+		if (stage == ListenerStage.AUTOMATIC) {
+			stage = requiresMutable ? ListenerStage.MUTABLE : ListenerStage.AFTER;
+		} else if (requiresMutable && stage != ListenerStage.MUTABLE) {
+			throw new IllegalStateException("Subscription method " + method + " requires MUTABLE but declares " + stage);
+		} else if (!requiresMutable && stage == ListenerStage.MUTABLE) {
+			throw new IllegalStateException("Subscription method " + method + " must declare a mutable packet or Cancellable parameter for MUTABLE");
 		}
 
-		ListenerStage finalStage = stage;
-		return new PacketSubscription() {
-			@Override
-			public void onPacket(PacketEvent event) {
-				// A packet type can implement different contracts in different protocols.
-				if (!nativeTargetType.isInstance(event.packet())) return;
-				boolean dirtyBefore = event.dirty();
-				provider.apply(event.user(), subscriber -> {
-					if (subscriber instanceof EventProcessor && !((EventProcessor) subscriber).shouldProcessEvents()) {
-						return;
-					}
-					executor.invoke(subscriber, event);
-				});
-				if (!allowForPacketMutations() && !dirtyBefore && event.dirty()) {
-					throw new UnsupportedOperationException("Packet mutation is not allowed for this subscription: " + method);
+		boolean perPlayerSubscriber = provider instanceof OneForOne;
+		BiConsumer<PacketEvent, Cancellable> listener = (event, cancellation) -> {
+			// A packet type can implement different contracts in different protocols.
+			if (!nativeTargetType.isInstance(event.packet())) return;
+			if (perPlayerSubscriber && (event.user() == null || !event.user().hasPlayer())) return;
+			boolean dirtyBefore = event.dirty();
+			provider.apply(event.user(), subscriber -> {
+				if (subscriber instanceof EventProcessor && !((EventProcessor) subscriber).shouldProcessEvents()) {
+					return;
 				}
-			}
-
-			@Override
-			public ListenerPriority priority() {
-				return priority;
-			}
-
-			@Override
-			public ListenerStage stage() {
-				return finalStage;
+				executor.invoke(subscriber, event, cancellation);
+			});
+			if (!mutableType && !dirtyBefore && event.dirty()) {
+				throw new UnsupportedOperationException("Packet mutation is not allowed for this subscription: " + method);
 			}
 		};
+		if (executor.requestsCancellation()) {
+			return PacketSubscription.mutable(priority, cancellationPolicy, listener);
+		}
+		return PacketSubscription.of(stage, priority, cancellationPolicy, event -> listener.accept(event, null));
 	}
 
 	private <T extends PacketType> Set<T> matchingTypes(Class<?> target, Map<T, List<Class<?>>> registeredPackets) {

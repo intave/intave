@@ -32,12 +32,14 @@ final class LightUpdateWirePacketCodecsTest {
 				varInt(output, -12);
 				varInt(output, 27);
 				if (protocol >= 735 && protocol < 763) output.writeBoolean(true);
-				light(output, protocol < 755);
+				light(output, protocol);
 			});
 			assertEquals(-12, packet.chunkX(0));
 			assertEquals(27, packet.chunkZ(0));
 			assertArrayEquals(protocol < 755 ? new long[] {0x20001} : new long[] {1, 2}, packet.lightData().skyMask());
 			assertArrayEquals(new long[] {2}, packet.lightData().blockMask());
+			assertArrayEquals(new long[] {4}, packet.lightData().emptySkyMask());
+			assertArrayEquals(new long[] {8}, packet.lightData().emptyBlockMask());
 			assertEquals(2, packet.lightData().skyUpdates().size());
 			assertEquals(2048, packet.lightData().blockUpdates().get(0).length);
 			assertEquals(0x56, packet.lightData().blockUpdates().get(0)[2047]);

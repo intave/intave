@@ -24,7 +24,10 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.CUSTOM_PAYLOAD_IN
 public interface PayloadInPacket extends PacketContract {
 	String tag();
 
+	/** Exposes the live bytes for mutation. Observers should use {@link #copyPayload()}. */
 	byte[] payload();
+
+	byte[] copyPayload();
 
 	Optional<String> clientBrand();
 

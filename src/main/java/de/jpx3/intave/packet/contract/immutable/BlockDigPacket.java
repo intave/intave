@@ -19,15 +19,22 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerDigAction;
 
+import java.util.OptionalInt;
+
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_DIG;
 
-public interface BlockDigPacket extends PacketContract, BlockAddressed {
+public interface BlockDigPacket extends PacketContract, BlockAddressed, Sequenced {
 	@Nullable
 	PlayerDigAction action();
 
 	@Nullable
 	Direction direction();
+
+	@Override
+	default OptionalInt sequenceNumber() {
+		return OptionalInt.empty();
+	}
 
 	default boolean hasAction() {
 		return action() != null;

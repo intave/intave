@@ -11,25 +11,24 @@
 
 package de.jpx3.intave.check.movement.timer;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.Timer;
-import de.jpx3.intave.cleanup.GarbageCollector;
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.feedback.FeedbackOptions;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.player.AbilityTracker;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.plib.PacketSender;
+import de.jpx3.intave.packet.contract.immutable.JoinGamePacket;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
@@ -42,92 +41,83 @@ import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
 
-import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
-import static de.jpx3.intave.packet.contract.PacketType.Server.LOGIN;
+import static de.jpx3.intave.packet.ListenerPriority.LAST;
 
 public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> {
   private static final long DEFAULT_DELAY = 500;
   private static final long DEFAULT_THRESHOLD = 10;
-  private final Map<UUID, Long> playerJoinTimeCache = GarbageCollector.watch(new HashMap<>());
   private final CheckViolationLevelDecrementer decrementer;
 
   public PlayerTime(Timer parentCheck) {
     super(parentCheck, PlayerTimeMeta.class);
     decrementer = parentCheck.decrementer();
 
-    Tasks.periodicNamed("PlayerTime.transactionQueue", () -> {
-      UserRepository.applyOnOnlineUsers(user -> Synchronizer.synchronize(user, () -> {
-        ConnectionMetadata connectionData = user.meta().connection();
-        PlayerTimeMeta checkMeta = metaOf(user);
-        //noinspection deprecation
-        Modules.feedback().synchronize(user.player(), System.nanoTime(), (unused, time) -> {
-          connectionData.queueToNextTransaction(() -> {
-            checkMeta.time = Math.max(checkMeta.time, checkMeta.limitToBeApplied);
-            checkMeta.queuedLimit = time;
-          });
-        });
-      }));
-    }, 0, 1).startAsync();
+    Tasks.periodicNamed("PlayerTime.transactionQueue", () ->
+      UserRepository.applyOnOnlineUsers(user ->
+        sendHeartbeat(user, metaOf(user), System.nanoTime()
+      )
+    ), 0, 1).startAsync();
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGHEST,
-    packetsOut = {
-      LOGIN
+  static void sendHeartbeat(User user, PlayerTimeMeta timer, long tickTime) {
+    Binding binding = user.binding();
+    binding.eventLoop().execute(() -> {
+      // Bukkit can report a join while ViaVersion is still configuring the client.
+      if (!binding.isActivePlayConnection()) {
+        return;
+      }
+      ConnectionMetadata connection = user.meta().connection();
+      Modules.feedback().synchronize(user, () -> connection.queueToNextTransaction(() -> {
+        timer.time = Math.max(timer.time, timer.limitToBeApplied);
+        timer.queuedLimit = tickTime;
+      }));
+    });
+  }
+
+  @OnSend(priority = LAST)
+  public void receiveLogin(User user, JoinGamePacket packet, PacketSendEvent event) {
+    PlayerTimeMeta timer = metaOf(user);
+    if (timer.time == -1) {
+      timer.time = System.nanoTime();
     }
-  )
-  public void receiveLogin(PacketEvent event) {
-    Player player = event.getPlayer();
-    if (player == null) {
-      return;
-    }
-    User user = userOf(player);
-    PlayerTimeMeta checkMeta = metaOf(user);
-    playerJoinTimeCache.put(player.getUniqueId(), System.nanoTime());
-    PacketSender.sendServerPacketWithoutEvent(player, event.getPacket());
-    user.tickFeedback(() -> checkMeta.gameJoinReceived = true);
-    event.setCancelled(true);
+    Modules.feedback().synchronize(user, event, awaitJoinAcknowledgement(timer));
+  }
+
+  private EmptyFeedbackCallback awaitJoinAcknowledgement(PlayerTimeMeta timer) {
+    int sequence = ++timer.joinSequence;
+    timer.gameJoinReceived = false;
+    return () -> {
+      if (sequence == timer.joinSequence) {
+        timer.gameJoinReceived = true;
+      }
+    };
   }
 
   @BukkitEventSubscription
   public void on(PlayerJoinEvent join) {
-    Player player = join.getPlayer();
-    if (!playerJoinTimeCache.containsKey(player.getUniqueId())) {
-      User user = userOf(player);
-      PlayerTimeMeta checkMeta = metaOf(user);
-      playerJoinTimeCache.put(player.getUniqueId(), System.nanoTime());
-      user.tickFeedback(() -> checkMeta.gameJoinReceived = true);
-    }
-  }
-
-  @BukkitEventSubscription
-  public void on(PlayerQuitEvent quit) {
-    playerJoinTimeCache.remove(quit.getPlayer().getUniqueId());
+    metaOf(join.getPlayer()).bukkitJoinTime = System.nanoTime();
   }
 
   @DispatchTarget
-  public void receiveMovement(PacketEvent event) {
-    Player player = event.getPlayer();
-    if (player == null) {
-      return;
-    }
-    User user = userOf(player);
+  public void receiveMovement(User user) {
+    Player player = user.player();
     PlayerTimeMeta checkMeta = metaOf(user);
     MetadataBundle bundle = user.meta();
     MovementMetadata movementData = bundle.movement();
     AbilityMetadata abilityData = user.meta().abilities();
 
-    // Time was not loaded yet
     if (checkMeta.time == -1) {
-      // The default fallback time should never be used but let's provide it if something goes horribly wrong
-      checkMeta.time = playerJoinTimeCache.getOrDefault(player.getUniqueId(), System.nanoTime());
+      long joined = checkMeta.bukkitJoinTime;
+      checkMeta.time = joined == -1 ? System.nanoTime() : joined;
+    }
+    if (checkMeta.joinSequence == 0 && checkMeta.bukkitJoinTime != -1) {
+      // If the wire login was missed, inbound movement confirms the client has entered PLAY.
+      Modules.feedback().synchronize(user, awaitJoinAcknowledgement(checkMeta));
     }
     // Exclude players in certain states such as creative, spectator or teleport
     // We also have to check if the player received the initial join packet due to proxies doing weird things
@@ -174,9 +164,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     int blinkLimit = parentCheck().blinkLimit();
     if (!checkMeta.inTeleport && !user.justJoined() && !user.meta().abilities().probablyFlying() && blinkLimit > 0 && diff < -Math.abs(blinkLimit * 50_000_000L)/*-2_500_000_000L*/) {
       checkMeta.inTeleport = true;
-      user.tickFeedback(() -> {
-        checkMeta.inTeleport = false;
-      }, FeedbackOptions.SELF_SYNCHRONIZATION);
+      Modules.feedback().synchronize(user, () -> checkMeta.inTeleport = false, FeedbackOptions.SELF_SYNCHRONIZATION);
       double displayValue = -diff / (50 * 1_000_000f);
       String balanceAsString = formatDouble(displayValue, 2);
       Violation violation = Violation.builderFor(Timer.class).forPlayer(player)
@@ -254,6 +242,8 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
   }
 
   public static class PlayerTimeMeta extends CheckCustomMetadata {
+    private volatile long bukkitJoinTime = -1;
+    private int joinSequence;
     public long time = -1;
     public long queuedLimit = System.nanoTime();
     public long limitToBeApplied = System.nanoTime();

@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
@@ -44,7 +55,7 @@ class HazardRecoveryTest {
     assertTrue(movement.dropPostTickMotionProcessing);
     assertFalse(controller.setbackTeleportsAllowed(user));
     assertEquals(-1, movement.beginRecovery());
-    assertTrue(movement.isRecovering(recovery));
+    assertTrue(movement.isCorrectionQueued(recovery));
   }
 
   @Test
@@ -54,18 +65,17 @@ class HazardRecoveryTest {
     intermediate.accept();
     assertFalse(movement.completeRecovery(intermediate));
 
-    movement.teleportSequence = 1;
-    movement.finishRecoveryOnNextTeleport(recovery);
-    assertFalse(movement.isRecovering(recovery));
+    Teleport last = teleport(1);
+    movement.trackTeleport(last);
+    movement.finishScheduledCorrection(recovery);
+    assertFalse(movement.isCorrectionQueued(recovery));
     assertFalse(movement.completeRecovery(intermediate));
 
-    Teleport last = teleport(1);
-    assertFalse(movement.completeRecovery(last));
     last.accept();
-    movement.pendingTeleports.get().add(last);
     assertFalse(movement.completeRecovery(last));
     assertFalse(controller.processMovementPackets(user));
-    movement.pendingTeleports.get().removeFirst();
+    assertSame(last, movement.pendingTeleports.get().removeFirst());
+    assertFalse(movement.completeRecovery(teleport(1)), "An unaccepted teleport cannot release recovery");
     assertTrue(movement.completeRecovery(last));
     assertTrue(controller.processMovementPackets(user));
     assertTrue(controller.forwardMovementPackets(user));
@@ -75,15 +85,17 @@ class HazardRecoveryTest {
   @Test
   void retryCanCompleteRecoveryButAnEarlierAcknowledgementCannot() {
     long recovery = movement.beginRecovery();
-    movement.teleportSequence = 5;
-    movement.finishRecoveryOnNextTeleport(recovery);
+    movement.trackTeleport(teleport(5));
+    movement.finishScheduledCorrection(recovery);
+    Teleport retry = teleport(5);
+    movement.replacePendingTeleports(retry);
+    assertSame(retry, movement.pendingTeleports.get().removeFirst());
     Teleport old = teleport(4);
     old.accept();
     assertFalse(movement.completeRecovery(old));
     Teleport unrelated = teleport(6);
     unrelated.accept();
     assertFalse(movement.completeRecovery(unrelated));
-    Teleport retry = teleport(5);
     retry.accept();
     assertTrue(movement.completeRecovery(retry));
   }
@@ -92,14 +104,14 @@ class HazardRecoveryTest {
   void staleScheduledWorkCannotFinishANewerRecovery() {
     long oldRecovery = movement.beginRecovery();
     movement.replaceRecoveryWithExternalTeleport();
-    assertFalse(movement.isRecovering(oldRecovery));
+    assertFalse(movement.isCorrectionQueued(oldRecovery));
     Teleport external = teleport(0);
     external.accept();
     assertTrue(movement.completeRecovery(external));
     long newRecovery = movement.beginRecovery();
-    movement.finishRecoveryOnNextTeleport(oldRecovery);
-    assertFalse(movement.isRecovering(oldRecovery));
-    assertTrue(movement.isRecovering(newRecovery));
+    movement.finishScheduledCorrection(oldRecovery);
+    assertFalse(movement.isCorrectionQueued(oldRecovery));
+    assertTrue(movement.isCorrectionQueued(newRecovery));
     assertFalse(movement.completeRecovery(external));
   }
 

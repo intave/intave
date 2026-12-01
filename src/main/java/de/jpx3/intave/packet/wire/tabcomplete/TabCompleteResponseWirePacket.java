@@ -11,150 +11,115 @@
 
 package de.jpx3.intave.packet.wire.tabcomplete;
 
-import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableTabCompleteResponsePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
+import de.jpx3.intave.share.ChatComponent;
 import io.netty.buffer.ByteBuf;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
-import static de.jpx3.intave.codec.ByteBufStreamCodecs.count;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.*;
 
 public final class TabCompleteResponseWirePacket {
-	private TabCompleteResponseWirePacket() {
-	}
+	private TabCompleteResponseWirePacket() {}
 
 	public static List<Class<?>> registeredClasses() {
-		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
-			Protocol393.class
-		));
+		return Arrays.asList(Protocol47.class, Protocol393.class, Protocol765.class);
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableTabCompleteResponsePacket {
-		protected int id, start, length;
-		protected List<String> suggestions;
-		protected List<String> tooltips;
+	private static final class Suggestion {
+		final String text;
+		final ChatComponent tooltip;
 
-		protected Base() {
-			this(0, 0, 0, new ArrayList<>(), new ArrayList<>());
+		Suggestion(String text, ChatComponent tooltip) {
+			this.text = text;
+			this.tooltip = tooltip;
+		}
+	}
+
+	abstract static class Base extends AbstractMutable implements MutableTabCompleteResponsePacket {
+		private final List<Suggestion> suggestions = new ArrayList<>();
+		private final StreamCodec<ByteBuf, ByteBuf, ChatComponent> tooltipCodec;
+		private int id, start, length;
+
+		Base(StreamCodec<ByteBuf, ByteBuf, ChatComponent> componentCodec) {
+			tooltipCodec = componentCodec == null ? null : optionalCodecOf(componentCodec);
 		}
 
-		protected Base(
-			int id, int start, int length, List<String> suggestions, List<String> tooltips) {
-			this.id = id;
-			this.start = start;
-			this.length = length;
-			this.suggestions = suggestions;
-			this.tooltips = tooltips;
+		@Override public int replacementStart() { return tooltipCodec == null ? -1 : start; }
+
+		@Override public List<String> suggestions() {
+			List<String> result = new ArrayList<>(suggestions.size());
+			for (Suggestion suggestion : suggestions) result.add(suggestion.text);
+			return Collections.unmodifiableList(result);
 		}
 
-		@Override
-		public List<String> suggestions() {
+		@Override public void setSuggestions(List<String> value) {
+			suggestions.clear();
+			for (String text : value) suggestions.add(new Suggestion(text, null));
 			markMutated();
-			return Collections.unmodifiableList(suggestions);
 		}
 
-		@Override
-		public void setSuggestions(List<String> value) {
-			markMutated();
-			suggestions = new ArrayList<>(value);
-			tooltips.clear();
+		@Override public void removeSuggestionsIf(Predicate<String> hidden) {
+			if (suggestions.removeIf(s -> hidden.test(s.text))) markMutated();
+		}
+
+		final void read(ByteBuf in) {
+			if (tooltipCodec != null) {
+				id = VARINT.decode(in);
+				start = VARINT.decode(in);
+				length = VARINT.decode(in);
+			}
+			int count = count(in, in.readableBytes());
+			for (int i = 0; i < count; i++) {
+				String text = VARINT_STRING.decode(in);
+				suggestions.add(new Suggestion(text, tooltipCodec == null ? null : tooltipCodec.decode(in)));
+			}
+		}
+
+		final void write(ByteBuf out) {
+			if (tooltipCodec != null) {
+				VARINT.encode(out, id);
+				VARINT.encode(out, start);
+				VARINT.encode(out, length);
+			}
+			VARINT.encode(out, suggestions.size());
+			for (Suggestion suggestion : suggestions) {
+				VARINT_STRING.encode(out, suggestion.text);
+				if (tooltipCodec != null) tooltipCodec.encode(out, suggestion.tooltip);
+			}
+		}
+
+		static <P extends Base> StreamCodec<ByteBuf, ByteBuf, P> codec(Supplier<P> factory) {
+			return StreamCodec.of((out, packet) -> packet.write(out), in -> {
+				P packet = factory.get();
+				packet.read(in);
+				return packet;
+			});
 		}
 	}
 
 	static final class Protocol47 extends Base {
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
-			StreamCodec.of(
-				(output, packet) -> {
-					ByteBufStreamCodecs.VARINT.encode(output, packet.suggestions.size());
-					for (int i = 0; i < packet.suggestions.size(); i++) {
-						ByteBufStreamCodecs.VARINT_STRING.encode(output, packet.suggestions.get(i));
-					}
-				},
-				input -> {
-					int count = count(input, input.readableBytes());
-					List<String> suggestions = new ArrayList<>(count);
-					List<String> tooltips = new ArrayList<>(count);
-					for (int i = 0; i < count; i++) {
-						suggestions.add(ByteBufStreamCodecs.VARINT_STRING.decode(input));
-						String tooltip = null;
-
-						tooltips.add(tooltip);
-					}
-					return new Protocol47(
-						suggestions, tooltips);
-				});
-
-		public Protocol47() {
-			super();
-		}
-
-		public Protocol47(
-			List<String> suggestions, List<String> tooltips) {
-			super(0, 0, 0, suggestions, tooltips);
-		}
-
-		@Override
-		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 47 && protocolVersion < 393;
-		}
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC = codec(Protocol47::new);
+		Protocol47() { super(null); }
+		@Override public boolean appliesTo(int protocol) { return protocol >= 47 && protocol < 393; }
 	}
 
 	static final class Protocol393 extends Base {
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol393> STREAM_CODEC =
-			StreamCodec.of(
-				(output, packet) -> {
-					ByteBufStreamCodecs.VARINT.encode(output, packet.id);
-					ByteBufStreamCodecs.VARINT.encode(output, packet.start);
-					ByteBufStreamCodecs.VARINT.encode(output, packet.length);
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol393> STREAM_CODEC = codec(Protocol393::new);
+		Protocol393() { super(ChatComponent.JSON_CODEC); }
+		@Override public boolean appliesTo(int protocol) { return protocol >= 393 && protocol < 765; }
+	}
 
-					ByteBufStreamCodecs.VARINT.encode(output, packet.suggestions.size());
-					for (int i = 0; i < packet.suggestions.size(); i++) {
-						ByteBufStreamCodecs.VARINT_STRING.encode(output, packet.suggestions.get(i));
-
-						String tooltip =
-							i < packet.tooltips.size() ? packet.tooltips.get(i) : null;
-						output.writeBoolean(tooltip != null);
-						if (tooltip != null) ByteBufStreamCodecs.stringCodec(262144).encode(output, tooltip);
-					}
-				},
-				input -> {
-					int id = ByteBufStreamCodecs.VARINT.decode(input);
-					int start = ByteBufStreamCodecs.VARINT.decode(input);
-					int length = ByteBufStreamCodecs.VARINT.decode(input);
-
-					int count = count(input, input.readableBytes());
-					List<String> suggestions = new ArrayList<>(count);
-					List<String> tooltips = new ArrayList<>(count);
-					for (int i = 0; i < count; i++) {
-						suggestions.add(ByteBufStreamCodecs.VARINT_STRING.decode(input));
-						String tooltip = null;
-						if ((input.readBoolean())) {
-							tooltip = ByteBufStreamCodecs.stringCodec(262144).decode(input);
-						}
-						tooltips.add(tooltip);
-					}
-					return new Protocol393(
-						id, start, length, suggestions, tooltips);
-				});
-
-		public Protocol393() {
-			super();
-		}
-
-		public Protocol393(
-			int id, int start, int length, List<String> suggestions, List<String> tooltips) {
-			super(id, start, length, suggestions, tooltips);
-		}
-
-		@Override
-		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 393 && protocolVersion < 765;
-		}
+	static final class Protocol765 extends Base {
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol765> STREAM_CODEC = codec(Protocol765::new);
+		Protocol765() { super(ChatComponent.NBT_CODEC); }
+		@Override public boolean appliesTo(int protocol) { return protocol >= 765; }
 	}
 }

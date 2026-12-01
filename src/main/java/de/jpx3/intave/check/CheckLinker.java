@@ -14,7 +14,6 @@ package de.jpx3.intave.check;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
 import de.jpx3.intave.module.linker.nayoro.NayoroEventSubscriptionLinker;
-import de.jpx3.intave.module.linker.packet.ProtocolLibSubscriptionLinker;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 
 import java.util.Collection;
@@ -39,14 +38,12 @@ import java.util.function.Consumer;
  * @see MetaCheck
  * @see MetaCheckPart
  * @see CheckService
- * @see ProtocolLibSubscriptionLinker
  * @see PacketPerfectSubscriptionLinker
  * @see BukkitEventSubscriptionLinker
  */
 final class CheckLinker {
   private final Set<EventProcessor> linkedNayoroProcessors = identitySet();
   private final Set<EventProcessor> linkedPacketProcessors = identitySet();
-  private final Set<EventProcessor> linkedPacketPerfectProcessors = identitySet();
   private final Set<EventProcessor> linkedBukkitProcessors = identitySet();
 
   public void linkNayoroEventSubscriptions(Collection<? extends Check> checks) {
@@ -67,10 +64,8 @@ final class CheckLinker {
    * @param checks the collection of checks to perform linkage on
    */
   public void linkPacketEventSubscriptions(Collection<? extends Check> checks) {
-    ProtocolLibSubscriptionLinker protocolLibSubscriptionLinker = Modules.linker().protocolLib();
-    iterativeLink(checks, linkedPacketProcessors, protocolLibSubscriptionLinker::linkSubscriptionsIn);
     PacketPerfectSubscriptionLinker packetPerfectSubscriptionLinker = Modules.linker().packetPerfect();
-    iterativeLink(checks, linkedPacketPerfectProcessors, packetPerfectSubscriptionLinker::linkSubscriptionsIn);
+    iterativeLink(checks, linkedPacketProcessors, packetPerfectSubscriptionLinker::linkSubscriptionsIn);
   }
 
   /**
@@ -81,10 +76,8 @@ final class CheckLinker {
    * @param checks the collection of checks to remove linkage
    */
   public void removePacketEventSubscriptions(Collection<? extends Check> checks) {
-    ProtocolLibSubscriptionLinker protocolLibSubscriptionLinker = Modules.linker().protocolLib();
-    iterativeRemove(checks, linkedPacketProcessors, protocolLibSubscriptionLinker::removeSubscriptionsOf);
     PacketPerfectSubscriptionLinker packetPerfectSubscriptionLinker = Modules.linker().packetPerfect();
-    iterativeRemove(checks, linkedPacketPerfectProcessors, packetPerfectSubscriptionLinker::removeSubscriptionsOf);
+    iterativeRemove(checks, linkedPacketProcessors, packetPerfectSubscriptionLinker::removeSubscriptionsOf);
   }
 
   /**

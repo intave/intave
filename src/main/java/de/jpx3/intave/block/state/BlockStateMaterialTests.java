@@ -11,21 +11,16 @@
 
 package de.jpx3.intave.block.state;
 
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.wrappers.BlockPosition;
-import com.comphenix.protocol.wrappers.WrappedBlockData;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.adapter.ProtocolLibraryAdapter;
 import de.jpx3.intave.block.type.MaterialSearch;
-import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.klass.Lookup;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.share.MaterialAndVariant;
 import de.jpx3.intave.test.IntegrationTests;
 import de.jpx3.intave.test.Severity;
 import de.jpx3.intave.test.Test;
-import io.netty.buffer.ByteBuf;
 import org.bukkit.Material;
 
 public final class BlockStateMaterialTests extends IntegrationTests {
@@ -38,40 +33,57 @@ public final class BlockStateMaterialTests extends IntegrationTests {
   }
 
   @Test(testCode = "default", severity = Severity.ERROR, parameters = "blockMaterials")
-  public void resolvesDefaultState(Material material) {
-    assertResolves(material, WrappedBlockData.createData(material));
+  public void resolvesDefaultState(Material material) throws ReflectiveOperationException {
+    Object block = nativeBlock(material);
+    if (MinecraftVersions.VER1_13_0.below()) {
+      assertLegacyState(material, block, 0);
+    } else {
+      Object state = Lookup.serverMethod("Block", "getBlockData", Lookup.serverClass("IBlockData")).invoke(block);
+      assertNativeState(material, state);
+    }
   }
 
   @Test(testCode = "stairs", severity = Severity.ERROR)
-  public void resolvesStairVariants() {
+  public void resolvesStairVariants() throws ReflectiveOperationException {
     if (MinecraftVersions.VER1_13_0.atOrAbove()) {
       Material stairs = Material.valueOf("OAK_STAIRS");
       for (int id : BlockVariantRegister.variantIdsOf(stairs)) {
-        assertResolves(stairs, WrappedBlockData.fromHandle(BlockVariantRegister.rawVariantOf(stairs, id)));
+        assertNativeState(stairs, BlockVariantRegister.rawVariantOf(stairs, id));
       }
     } else {
       Material stairs = Material.valueOf("WOOD_STAIRS");
+      Object block = nativeBlock(stairs);
       for (int metadata = 0; metadata < 8; metadata++) {
-        assertResolves(stairs, WrappedBlockData.createData(stairs, metadata));
+        assertLegacyState(stairs, block, metadata);
       }
     }
   }
 
-  private void assertResolves(Material material, WrappedBlockData state) {
-    PacketContainer packet = new PacketContainer(PacketType.Play.Server.BLOCK_CHANGE);
-    packet.getBlockPositionModifier().write(0, new BlockPosition(0, 0, 0));
-    packet.getBlockData().write(0, state);
-    ByteBuf payload = ProtocolLibraryAdapter.serializePacket(packet);
-    try {
-      BlockUpdate update = (MinecraftVersions.VER1_14_0.atOrAbove()
-        ? BlockUpdate.STREAM_CODEC : BlockUpdate.LEGACY_STREAM_CODEC).decode(payload);
-      assertFalse(payload.isReadable());
-      MaterialAndVariant expected = new MaterialAndVariant(material, BlockVariantNativeAccess.variantAccess(state));
-      MaterialAndVariant resolved = update.resolve().orElseThrow(() ->
-        new AssertionError("No material for " + material + " at wire state " + update.stateId()));
-      assertEquals(expected, resolved);
-    } finally {
-      payload.release();
-    }
+  private Object nativeBlock(Material material) throws ReflectiveOperationException {
+    return Lookup.craftBukkitClass("util.CraftMagicNumbers").getMethod("getBlock", Material.class).invoke(null, material);
+  }
+
+  private void assertLegacyState(Material material, Object block, int metadata) throws ReflectiveOperationException {
+    Class<?> blockType = Lookup.serverClass("Block");
+    Object state = blockType.getMethod("fromLegacyData", int.class).invoke(block, metadata);
+    int variant = (int) blockType.getMethod("toLegacyData", Lookup.serverClass("IBlockData")).invoke(block, state);
+    // Single-block updates use the state registry. Some blocks normalize the requested metadata.
+    boolean v8 = MinecraftVersions.VER1_9_0.below();
+    Object registry = blockType.getField(v8 ? "d" : "REGISTRY_ID").get(null);
+    int wireId = (int) registry.getClass().getMethod(v8 ? "b" : "getId", Object.class).invoke(registry, state);
+    assertResolves(material, variant, wireId);
+  }
+
+  private void assertNativeState(Material material, Object state) throws ReflectiveOperationException {
+    int wireId = (int) Lookup.serverMethod("Block", "getCombinedId", new Class<?>[]{Lookup.serverClass("IBlockData")}, int.class)
+      .invoke(null, state);
+    assertResolves(material, BlockVariantRegister.variantIndexOf(material, state), wireId);
+  }
+
+  private void assertResolves(Material material, int variant, int wireId) {
+    BlockUpdate update = new BlockUpdate(new BlockPosition(0, 0, 0), wireId);
+    MaterialAndVariant resolved = update.resolve().orElseThrow(() ->
+      new AssertionError("No material for " + material + " at wire state " + wireId));
+    assertEquals(new MaterialAndVariant(material, variant), resolved);
   }
 }

@@ -39,8 +39,25 @@ public final class UserRepository {
   }
 
   public static void registerUser(Player player) {
-    repository.put(player.getUniqueId(), UserFactory.createUserFor(player));
-    User user = repository.get(player.getUniqueId());
+    registerUser(player, false);
+  }
+
+  public static User registerJoiningUser(Player player) {
+    return registerUser(player, true);
+  }
+
+  private static synchronized User registerUser(Player player, boolean scheduleDelayedSetup) {
+    UUID id = player.getUniqueId();
+    User existing = repository.get(id);
+    if (existing != null) {
+      if (existing.player() == player) {
+        return existing;
+      }
+      existing.unregister();
+      repository.remove(id);
+    }
+    User user = UserFactory.createUserFor(player);
+    repository.put(id, user);
     if (IntaveControl.RESET_HURT_TIME_ON_JOIN) {
       Synchronizer.synchronizeDelayed(user, () -> {
         HurttimeModifier.setNoDamageTicksOf(player, 20);
@@ -55,6 +72,14 @@ public final class UserRepository {
         }
       }, 20);
     }
+    if (scheduleDelayedSetup) {
+      Synchronizer.synchronizeDelayed(user, () -> {
+        if (repository.get(id) == user) {
+          user.delayedSetup();
+        }
+      }, 20);
+    }
+    return user;
   }
 
   public static void manuallyRegisterUser(Player player, User user) {
@@ -65,11 +90,13 @@ public final class UserRepository {
     return repository.containsKey(player.getUniqueId());
   }
 
-  public static void unregisterUser(Player player) {
-    if (hasUser(player)) {
-      userOf(player).unregister();
+  public static synchronized void unregisterUser(Player player) {
+    UUID id = player.getUniqueId();
+    User user = repository.get(id);
+    if (user != null && user.player() == player) {
+      user.unregister();
+      repository.remove(id);
     }
-    repository.remove(player.getUniqueId());
   }
 
   public static @NotNull User userOf(@Nullable Player player) {

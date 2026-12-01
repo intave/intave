@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.share;
 
-import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import io.netty.buffer.ByteBuf;
@@ -62,19 +61,6 @@ public final class MinecraftKey {
   @Override
   public int hashCode() {
     return 31 * namespace.hashCode() + path.hashCode();
-  }
-
-  @Deprecated
-  public static @Nullable MinecraftKey fromProtocolLib(
-    @Nullable com.comphenix.protocol.wrappers.MinecraftKey protocolLibKey
-  ) {
-    if (protocolLibKey == null) {
-      return null;
-    }
-    return new MinecraftKey(
-      protocolLibKey.getPrefix(),
-      protocolLibKey.getKey()
-    );
   }
 
   public static MinecraftKey withDefaultNamespace(String path) {

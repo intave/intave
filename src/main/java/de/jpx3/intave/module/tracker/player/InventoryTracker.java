@@ -35,8 +35,9 @@ import java.util.Locale;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.ListenerPriority.*;
-import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class InventoryTracker extends Module {
 
@@ -69,7 +70,7 @@ public final class InventoryTracker extends Module {
   }
 
   /** Clients through 1.11.2 report opening their own inventory with this command. */
-  @OnReceive(priority = EARLY)
+  @OnReceive(priority = EARLY, stage = BEFORE)
   public void receiveClientCommand(User user, ClientCommandPacket packet) {
     if (packet.command() == ClientCommand.OPEN_INVENTORY) {
       openInventory(user, "Client open command", 0);
@@ -124,13 +125,13 @@ public final class InventoryTracker extends Module {
    * {@link PacketType.Client#CLOSE_WINDOW}
    * packet.
    */
-  @OnReceive(priority = EARLY)
+  @OnReceive(priority = EARLY, stage = BEFORE)
   public void receiveCloseWindow(User user, WindowClosePacket packet) {
     user.meta().inventory().updateInventoryOpenState(false);
     debug(user, () -> "Client closed window " + packet.containerId());
   }
 
-  @OnReceive(priority = LAST, stage = AFTER)
+  @OnReceive(priority = LAST, cancellationPolicy = RECEIVE_CANCELLED)
   public void receiveWindowClick(User user, Cancellable cancellable, WindowClickHeaderPacket packet) {
     debug(user, () -> "Client click in window " + packet.containerId() + ", slot=" + packet.slot()
       + ", button=" + packet.button() + ", type=" + packet.clickType() + ", cancelled=" + cancellable.isCancelled());
@@ -148,12 +149,12 @@ public final class InventoryTracker extends Module {
   }
 
   @OnSend
-  public void sentWindowItems(User user, Cancellable cancellable, WindowBulkItemsPacket packet) {
-    if (packet.containerId() != 0 || cancellable.isCancelled()) {
+  public void sentWindowItems(User user, WindowBulkItemsPacket packet, PacketSendEvent event) {
+    if (packet.containerId() != 0 || event.isCancelled()) {
       return;
     }
     List<String> items = packet.items().stream().map(InventoryTracker::materialName).collect(Collectors.toList());
-    user.tickFeedback(() -> user.meta().inventory().setItems(items));
+    Modules.feedback().synchronize(user, event, () -> user.meta().inventory().setItems(items));
   }
 
   private static String materialName(ItemStack stack) {

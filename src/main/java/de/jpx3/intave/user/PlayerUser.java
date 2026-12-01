@@ -13,10 +13,6 @@ package de.jpx3.intave.user;
 
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.ProtocolLibrary;
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
 import com.google.common.collect.Maps;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
@@ -40,20 +36,21 @@ import de.jpx3.intave.module.actionbar.DisplayType;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.feedback.FeedbackObserver;
-import de.jpx3.intave.module.feedback.FeedbackSender;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.mitigate.HurttimeModifier;
 import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
+import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
-import de.jpx3.intave.packet.plib.PacketSender;
-import de.jpx3.intave.packet.plib.reader.EntityVelocityReader;
-import de.jpx3.intave.packet.plib.reader.PacketReaders;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.player.UpdateHealthWirePacket;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
-import de.jpx3.intave.player.fake.FakePlayer;
 import de.jpx3.intave.reflect.PlayerChannel;
 import de.jpx3.intave.reflect.access.ReflectiveHandleAccess;
 import de.jpx3.intave.share.Motion;
@@ -115,11 +112,9 @@ final class PlayerUser implements User {
   private SimpleCollider simpleCollider;
   private List<BlockInsideCheck> blockInsideChecks;
   private Map<Pose, HitboxSize> poseSizes;
-  private boolean ignoreNextInboundPacket;
-  private boolean ignoreNextOutboundPacket;
   private CustomClientSupportConfig customClientConfig = CustomClientSupportConfig.createDefault();
   private String currentActionDisplay = "", overrideActionDisplay = "";
-  private UUID actionTarget = null;
+  private volatile UUID actionTarget = null;
   private TrustFactor trustFactor = TrustFactor.DARK_RED;
   private boolean storageLoaded;
   private boolean disconnectQueued = false;
@@ -269,36 +264,6 @@ final class PlayerUser implements User {
   @Override
   public void setCustomClientSupport(CustomClientSupportConfig config) {
     this.customClientConfig = config;
-  }
-
-  @Override
-  public boolean shouldIgnoreNextInboundPacket() {
-    return ignoreNextInboundPacket;
-  }
-
-  @Override
-  public boolean shouldIgnoreNextOutboundPacket() {
-    return ignoreNextOutboundPacket;
-  }
-
-  @Override
-  public void ignoreNextInboundPacket() {
-    this.ignoreNextInboundPacket = true;
-  }
-
-  @Override
-  public void ignoreNextOutboundPacket() {
-    this.ignoreNextOutboundPacket = true;
-  }
-
-  @Override
-  public void receiveNextInboundPacketAgain() {
-    this.ignoreNextInboundPacket = false;
-  }
-
-  @Override
-  public void receiveNextOutboundPacketAgain() {
-    this.ignoreNextOutboundPacket = false;
   }
 
   @Override
@@ -616,22 +581,14 @@ final class PlayerUser implements User {
 
   @Override
   public void sendVelocity(Motion motion) {
-    PacketContainer packet = ProtocolLibrary.getProtocolManager().createPacket(
-      PacketType.Play.Server.ENTITY_VELOCITY
-    );
-    try(EntityVelocityReader reader = PacketReaders.readerOf(packet)) {
-      reader.setEntityId(player().getEntityId());
-      reader.setMotion(motion);
-    }
-    PacketSender.sendServerPacket(player(), packet);
+    MutableEntityVelocityPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_VELOCITY, binding().protocolVersion());
+    packet.setEntityId(player().getEntityId());
+    packet.setMotion(motion.copy());
+    PacketSender.send(this, packet.typedTo(PacketType.Server.ENTITY_VELOCITY));
   }
 
   @Override
   public void unregister() {
-    FakePlayer fakePlayer = meta().attack().fakePlayer();
-    if (fakePlayer != null) {
-      fakePlayer.remove();
-    }
     HurttimeModifier.removeNoDamageTickChangeOf(this);
     for (MessageChannel value : MessageChannel.values()) {
       MessageChannelSubscriptions.setChannelActivation(player(), value, false);
@@ -641,13 +598,12 @@ final class PlayerUser implements User {
   @Override
   public void refreshSprintState(Consumer<Void> callback) {
     Player player = player();
-    FeedbackSender feedbackSender = Modules.feedback();
-    feedbackSender.synchronize(player, this, (player1, user) -> {
+    tickFeedback(() -> {
       sendStatsUpdate(player, 0, 0);
-      feedbackSender.synchronize(player, null, (player2, target1) -> {
-        feedbackSender.synchronize(player, null, (player3, target2) -> {
+      tickFeedback(() -> {
+        tickFeedback(() -> {
           sendStatsUpdate(player, player.getFoodLevel(), player.getSaturation());
-          feedbackSender.synchronize(player, null, (player4, target3) -> {
+          tickFeedback(() -> {
             if (callback != null) {
               callback.accept(null);
             }
@@ -664,71 +620,47 @@ final class PlayerUser implements User {
 
   @Override
   public void tickFeedback(EmptyFeedbackCallback callback) {
-    Modules.feedback().synchronize(player(), (player1, target) -> callback.success(player1, null));
+    Modules.feedback().synchronize(this, callback);
   }
 
   @Override
   public void tickFeedback(EmptyFeedbackCallback callback, int options) {
-    Modules.feedback().synchronize(player(), (player1, target) -> callback.success(player1, null), options);
+    Modules.feedback().synchronize(this, callback, options);
   }
 
   @Override
-  public void packetTickFeedback(PacketEvent event, EmptyFeedbackCallback callback) {
-    Modules.feedback().synchronize(player(), (player1, target) -> callback.success(player1, null), event);
+  public void packetTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback) {
+    Modules.feedback().synchronize(this, event, callback);
   }
 
   @Override
-  public void packetTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, int options) {
-    Modules.feedback().synchronize(player(), (player1, target) -> callback.success(player1, null), options, event);
+  public void packetTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, int options) {
+    Modules.feedback().synchronize(this, event, callback, null, options);
   }
 
   @Override
-  public void tracedTickFeedback(EmptyFeedbackCallback callback, FeedbackObserver tracker) {
-    Modules.feedback().tracedSingleSynchronize(player(), null, callback, tracker);
+  public void doubleTickFeedback(PacketSendEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after) {
+    Modules.feedback().doubleSynchronize(this, event, before, after);
   }
 
   @Override
-  public void tracedTickFeedback(EmptyFeedbackCallback callback, FeedbackObserver tracker, int options) {
-    Modules.feedback().tracedSingleSynchronize(player(), null, callback, tracker, options);
+  public void doubleTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, int options) {
+    Modules.feedback().doubleSynchronize(this, event, callback, callback2, options);
   }
 
   @Override
-  public void tracedPacketTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, FeedbackObserver tracker) {
-    Modules.feedback().tracedSingleSynchronize(player(), null, callback, tracker, 0, event);
+  public void doubleTracedTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker) {
+    Modules.feedback().doubleSynchronize(this, event, callback, callback2, tracker, 0);
   }
 
   @Override
-  public void tracedPacketTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, FeedbackObserver tracker, int options) {
-    Modules.feedback().tracedSingleSynchronize(player(), null, callback, tracker, options, event);
-  }
-
-  @Override
-  public void doubleTickFeedback(PacketEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after) {
-    Modules.feedback().doubleSynchronize(player(), event, null, before, after);
-  }
-
-  @Override
-  public void doubleTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, int options) {
-    Modules.feedback().doubleSynchronize(player(), event, null, callback, callback2, options);
-  }
-
-  @Override
-  public void doubleTracedTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker) {
-    Modules.feedback().tracedDoubleSynchronize(player(), event, null, callback, callback2, tracker, tracker);
-  }
-
-  @Override
-  public void doubleTracedTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker, int options) {
-    Modules.feedback().tracedDoubleSynchronize(player(), event, null, callback, callback2, tracker, tracker, options);
+  public void doubleTracedTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker, int options) {
+    Modules.feedback().doubleSynchronize(this, event, callback, callback2, tracker, options);
   }
 
   private void sendStatsUpdate(Player player, int foodLevel, float saturationLevel) {
     float healthScale = (float) (player.isHealthScaled() ? player.getHealth() * player.getHealthScale() / player.getMaxHealth() : player.getHealth());
-    PacketContainer packet = ProtocolLibrary.getProtocolManager().createPacket(PacketType.Play.Server.UPDATE_HEALTH);
-    packet.getFloat().write(0, healthScale);
-    packet.getFloat().write(1, saturationLevel);
-    packet.getIntegers().write(0, foodLevel);
-    PacketSender.sendServerPacket(player, packet);
+    PacketSender.send(this, new UpdateHealthWirePacket(healthScale, foodLevel, saturationLevel).typedTo(PacketType.Server.UPDATE_HEALTH));
   }
 
   @Override

@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.module.patcher;
 
-import com.comphenix.protocol.events.PacketEvent;
 import com.google.common.collect.Sets;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
@@ -20,13 +19,10 @@ import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
-import org.bukkit.WorldType;
 import org.bukkit.event.world.WorldInitEvent;
 
 import java.lang.reflect.Field;
@@ -58,21 +54,6 @@ public final class ChunkAccessPatcher extends Module {
   @BukkitEventSubscription
   public void worldInit(WorldInitEvent event) {
     patchWorld(event.getWorld());
-  }
-
-  @PacketSubscription(
-    packetsOut = PacketType.Server.RESPAWN
-  )
-  public void patchRespawnWorldType(PacketEvent event) {
-    if (!MinecraftVersions.VER1_16_0.atOrAbove()) {
-      WorldType worldType = event.getPacket().getWorldTypeModifier().readSafely(0);
-      if (worldType == null) {
-        event.getPacket().getWorldTypeModifier().writeSafely(0, WorldType.NORMAL);
-        IntaveLogger.logger().severe("Intave: Sent world type was null!");
-        Thread.dumpStack();
-        return;
-      }
-    }
   }
 
   private static boolean failedDSIFirstPatch = false;

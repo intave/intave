@@ -11,66 +11,44 @@
 
 package de.jpx3.intave.check.other.inventoryclickanalysis;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.other.InventoryClickAnalysis;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.WindowClickReader;
-import de.jpx3.intave.share.WindowClickType;
+import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
-import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.WINDOW_CLICK;
+import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 
 public final class NotOpenCheck extends CheckPart<InventoryClickAnalysis> {
-  private final IntavePlugin plugin;
-
   public NotOpenCheck(InventoryClickAnalysis parentCheck) {
     super(parentCheck);
-    plugin = IntavePlugin.singletonInstance();
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      WINDOW_CLICK
-    }
-  )
-  public void receiveWindowClick(
-    User user, WindowClickReader reader,
-    Cancellable cancellable
-  ) {
-    Player player = user.player();
+  @OnReceive(cancellationPolicy = RECEIVE_CANCELLED)
+  public void receiveWindowClick(User user, Cancellable cancellable, WindowClickHeaderPacket packet) {
     InventoryMetadata inventory = user.meta().inventory();
-    WindowClickType clickType = reader.clickType();
-
-//    player.sendMessage(clickType.name() + "/"+reader.clickedItemTypeIfPossible(player)+" " + inventory.inventoryOpen() + " " + reader.containerId() + " " + reader.slot() + " " + reader.button());
-
-    boolean isNativeInventoryClick = reader.containerId() == 0;
-    boolean forceInventoryOnClickOpen = user.meta().inventory().forceInventoryOnClickOpen;
 
     // Do not remove! @Richy
-    if (!forceInventoryOnClickOpen) {
+    if (!inventory.forceInventoryOnClickOpen || inventory.inventoryOpen()) {
       return;
     }
 
-    if (!inventory.inventoryOpen()) {
-      if (user.meta().protocol().supportsInventoryAchievementPacket()) {
-        Violation violation = Violation.builderFor(InventoryClickAnalysis.class)
-          .forPlayer(player)
-          .withMessage("clicked in closed inventory")
-          .withDetails("slot " + reader.slot() + " in inventory " + reader.containerId())
-          .withVL(5).build();
-        Modules.violationProcessor().processViolation(violation);
-        Synchronizer.synchronize(user, player::closeInventory);
-        cancellable.setCancelled(true);
-      } else if (isNativeInventoryClick) {
-        user.meta().inventory().updateInventoryOpenState(true);
-      }
+    if (user.meta().protocol().supportsInventoryAchievementPacket()) {
+      Violation violation = Violation.builderFor(InventoryClickAnalysis.class)
+        .forUser(user)
+        .withMessage("clicked in closed inventory")
+        .withDetails("slot " + packet.slot() + " in inventory " + packet.containerId())
+        .withVL(5).build();
+      Modules.violationProcessor().processViolation(violation);
+      Synchronizer.synchronize(user, user.player()::closeInventory);
+      cancellable.setCancelled(true);
+    } else if (packet.containerId() == 0) {
+      inventory.updateInventoryOpenState(true);
     }
   }
 }

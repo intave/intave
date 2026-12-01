@@ -15,17 +15,24 @@ package de.jpx3.intave.check.combat.clickpatterns;
 import de.jpx3.intave.check.Blueprint;
 import de.jpx3.intave.check.combat.ClickPatterns;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.plib.reader.BlockDigReader;
-import de.jpx3.intave.packet.plib.reader.EntityUseReader;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import org.bukkit.Material;
 
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ENTITY;
 import static de.jpx3.intave.share.PlayerDigAction.DROP_ITEM;
 
 public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> extends Blueprint<ClickPatterns, TickAlignedMeta, E> {
@@ -35,38 +42,45 @@ public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> ext
     super(parentCheck, metaClass);
   }
 
-  @PacketSubscription(priority = ListenerPriority.HIGH, packetsIn = USE_ENTITY)
-  public final void clientAttackUpdate(User user, EntityUseReader reader) {
-    TickAlignedMeta meta = metaOf(user);
-    if (reader.isAttackPacket()) {
-      meta.attacks++;
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public final void clientAttackUpdate(User user, EntityUsePacket packet, PacketReceiveEvent event) {
+    if (event.packetId() == USE_ENTITY && packet.action() == EntityUseAction.ATTACK) {
+      metaOf(user).attacks++;
     }
   }
 
-  @PacketSubscription(priority = ListenerPriority.HIGH, packetsIn = ARM_ANIMATION)
-  public final void clientSwingUpdate(User user) {
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public final void clientSwingUpdate(User user, ArmAnimationPacket packet) {
     metaOf(user).clicks++;
   }
 
-  @PacketSubscription(priority = ListenerPriority.HIGH, packetsIn = BLOCK_DIG)
-  public final void clientDigUpdate(User user, BlockDigReader reader) {
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public final void clientDigUpdate(User user, BlockDigPacket packet) {
     TickAlignedMeta meta = metaOf(user);
-    PlayerDigAction digType = reader.action();
+    capturePendingBreakState(user, meta);
+    PlayerDigAction digType = packet.action();
     if (digType == null || (digType == DROP_ITEM && user.meta().inventory().heldItemType() == Material.AIR)) {
       return;
     }
-    meta.breakingBlock = user.meta().attack().inBreakProcess;
     meta.places++;
+    meta.pendingBreakState = true;
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      FLYING, LOOK, POSITION, POSITION_LOOK
+  private void capturePendingBreakState(User user, TickAlignedMeta meta) {
+    // InteractionRaytrace processes the dig downstream. Sample its result on the next dig or client tick.
+    if (meta.pendingBreakState) {
+      meta.breakingBlock = user.meta().attack().inBreakProcess;
+      meta.pendingBreakState = false;
     }
-  )
-  public final void clientTickUpdate(User user) {
+  }
+
+  @OnReceive(stage = AFTER, priority = NORMAL)
+  public final void clientTickUpdate(User user, OncePerTick packet) {
+    if (!user.meta().movement().countsAsClientTick(packet)) {
+      return;
+    }
     TickAlignedMeta meta = metaOf(user);
+    capturePendingBreakState(user, meta);
     TickAction action = TickAction.NOTHING;
     int intensity = 0;
 

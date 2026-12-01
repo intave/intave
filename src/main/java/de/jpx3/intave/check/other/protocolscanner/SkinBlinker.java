@@ -11,51 +11,31 @@
 
 package de.jpx3.intave.check.other.protocolscanner;
 
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.other.ProtocolScanner;
-import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.math.Hypot;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
-import org.bukkit.entity.Player;
-import org.bukkit.inventory.MainHand;
+import org.bukkit.event.Cancellable;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.SETTINGS;
+import static de.jpx3.intave.packet.ConnectionState.PLAY;
 
 public final class SkinBlinker extends CheckPart<ProtocolScanner> {
-  private static final boolean HAS_OFF_HAND = MinecraftVersions.VER1_9_0.atOrAbove();
-  private static Class<?> enumMainHandClass;
-
   public SkinBlinker(ProtocolScanner parentCheck) {
     super(parentCheck);
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      SETTINGS
-    }
-  )
-  public void receiveClientOptions(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
-
-    if (MinecraftVersions.VER1_20_2.atOrAbove()) {
+  @OnReceive
+  public void receiveClientOptions(User user, Cancellable cancellable, MutableClientSettingsPacket packet) {
+    if (MinecraftVersions.VER1_20_2.atOrAbove()
+      || user.binding().connectionState() != PLAY) {
       return;
     }
-
-    PacketContainer packet = event.getPacket();
-    ProtocolMetadata clientData = user.meta().protocol();
-    if (HAS_OFF_HAND && clientData.combatUpdate()) {
-      if (enumMainHandClass == null) {
-        enumMainHandClass = Lookup.serverClass("EnumMainHand");
-      }
-      HandSlot sentHand = packet.getEnumModifier(HandSlot.class, enumMainHandClass).read(0);
-      if (!equalHand(player.getMainHand(), sentHand)) {
+    if (MinecraftVersions.VER1_9_0.atOrAbove() && user.meta().protocol().combatUpdate()) {
+      if (!packet.hasMainHand() || !packet.mainHand().name().equals(user.player().getMainHand().name())) {
         return;
       }
     }
@@ -67,17 +47,7 @@ public final class SkinBlinker extends CheckPart<ProtocolScanner> {
       return;
     }
     if ((keyForward != 0 || keyStrafe != 0) && distanceMoved > 0.1) {
-      event.setCancelled(true);
+      cancellable.setCancelled(true);
     }
-  }
-
-  private boolean equalHand(Object bukkitHand, HandSlot hand) {
-    return bukkitHand == MainHand.LEFT && hand == HandSlot.LEFT
-      || bukkitHand == MainHand.RIGHT && hand == HandSlot.RIGHT;
-  }
-
-  public enum HandSlot {
-    LEFT,
-    RIGHT
   }
 }

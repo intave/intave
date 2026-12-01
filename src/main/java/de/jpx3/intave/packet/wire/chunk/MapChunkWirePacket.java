@@ -43,7 +43,8 @@ public final class MapChunkWirePacket {
 			Protocol763.class,
 			Protocol764.class,
 			Protocol770.class,
-			Protocol775.class
+			Protocol775.class,
+			Protocol777.class
 		));
 	}
 
@@ -284,7 +285,7 @@ public final class MapChunkWirePacket {
 				trustEdges = input.readBoolean();
 			}
 			if (format.light) {
-				lightData = ChunkLightData.STREAM_CODEC.decode(input);
+				lightData = lightCodec().decode(input);
 			}
 		}
 
@@ -341,12 +342,16 @@ public final class MapChunkWirePacket {
 				output.writeBoolean(trustEdges);
 			}
 			if (format.light) {
-				ChunkLightData.STREAM_CODEC.encode(output, lightData);
+				lightCodec().encode(output, lightData);
 			}
 		}
 
 		protected boolean hasBiomeArray() {
 			return format.biomeFormat != 0 && (!format.fullChunk || fullChunk);
+		}
+
+		protected StreamCodec<ByteBuf, ByteBuf, ChunkLightData> lightCodec() {
+			return ChunkLightData.STREAM_CODEC;
 		}
 
 		protected StreamCodec<ByteBuf, ByteBuf, CompoundTag> tagCodec() {
@@ -535,6 +540,19 @@ public final class MapChunkWirePacket {
 
 		public Protocol775() {
 			super(MapChunkFormat.FLUID_COUNTS);
+		}
+	}
+
+	static final class Protocol777 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC = streamCodec(Protocol777::new);
+
+		Protocol777() {
+			super(MapChunkFormat.BYTE_LIGHT_MASKS);
+		}
+
+		@Override
+		protected StreamCodec<ByteBuf, ByteBuf, ChunkLightData> lightCodec() {
+			return ChunkLightData.BYTE_MASK_STREAM_CODEC;
 		}
 	}
 }

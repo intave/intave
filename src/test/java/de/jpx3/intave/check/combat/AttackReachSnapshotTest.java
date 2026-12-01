@@ -15,7 +15,6 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.physics.environment.Pose;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
-import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.client.ClientTickEndWirePacket;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
@@ -27,7 +26,6 @@ import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.CLIENT_TICK_END;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AttackReachSnapshotTest {
@@ -41,9 +39,9 @@ class AttackReachSnapshotTest {
     );
     user.meta().abilities().modifyBaseValue("player.entity_interaction_range", 6.0D);
 
-    AttackRaytrace.Attack pending = new AttackRaytrace.Attack(null, 1, 0, Pose.STANDING, user);
+    AttackRaytrace.Attack pending = new AttackRaytrace.Attack(1, 0, Pose.STANDING, user);
     user.meta().abilities().modifyBaseValue("player.entity_interaction_range", 3.0D);
-    AttackRaytrace.Attack next = new AttackRaytrace.Attack(null, 1, 0, Pose.STANDING, user);
+    AttackRaytrace.Attack next = new AttackRaytrace.Attack(1, 0, Pose.STANDING, user);
 
     assertEquals(6.0D, pending.maximumReach());
     assertEquals(3.0D, next.maximumReach());
@@ -67,8 +65,7 @@ class AttackReachSnapshotTest {
 
     inventory.recordPreviousHeldItemForReach(spear);
     var packet = new ClientTickEndWirePacket();
-    var event = new PacketReceiveEvent(user, CLIENT_TICK_END, packet);
-    new PlayerHandTracker().receiveClientTickEnd(user, event, packet);
+    new PlayerHandTracker().receiveClientTickEnd(user, packet);
     assertNull(inventory.previousSpearThisTick());
   }
 

@@ -11,9 +11,6 @@
 
 package de.jpx3.intave.check.combat;
 
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
-import com.comphenix.protocol.utility.MinecraftReflection;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
@@ -27,22 +24,24 @@ import de.jpx3.intave.diagnostic.LatencyStudy;
 import de.jpx3.intave.diagnostic.message.DebugBroadcast;
 import de.jpx3.intave.diagnostic.message.MessageCategory;
 import de.jpx3.intave.diagnostic.message.MessageSeverity;
+import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.FeedbackAnalysis;
 import de.jpx3.intave.module.feedback.FeedbackAnalysis.FeedbackAnalysisMeta.LatencyInfo;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.module.tracker.player.AbilityTracker;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.plib.PacketSender;
-import de.jpx3.intave.packet.plib.reader.BlockDigReader;
-import de.jpx3.intave.packet.plib.reader.EntityUseReader;
-import de.jpx3.intave.packet.plib.reader.PlayerMoveReader;
-import de.jpx3.intave.share.EntityUseAction;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.share.HistoryWindow;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.MessageChannel;
@@ -54,6 +53,7 @@ import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
 import org.bukkit.inventory.ItemStack;
 
 import java.lang.reflect.Method;
@@ -62,12 +62,13 @@ import java.util.function.Function;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
-import static de.jpx3.intave.module.linker.packet.ListenerPriority.LOW;
-import static de.jpx3.intave.module.linker.packet.ListenerPriority.NORMAL;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DONT_PROCESS_VIOSTAT;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.*;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.MUTABLE;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
+import static de.jpx3.intave.share.PlayerDigAction.STAB;
 
 public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytraceMeta> {
   private static final char[] VOCALS = "aeiou".toCharArray();
@@ -88,27 +89,18 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
     }
   }
 
-  @PacketSubscription(
-    priority = LOW,
-    packetsIn = {ATTACK_ENTITY, USE_ENTITY}
-  )
-  public void receiveUseEntityPacket(User user, PacketEvent event, EntityUseReader reader) {
-    AttackRaytraceMeta meta = metaOf(user);
-    AbilityMetadata abilities = user.meta().abilities();
-    MovementMetadata movement = user.meta().movement();
-
-    PacketContainer packet = event.getPacket();
-    EntityUseAction action = reader.useAction();
-
-    // Only process attacks, interactions should not be checked
-    if (action == ATTACK) {
-      List<Action> pendingActions = meta.queuedActions;
-      int entityId = reader.entityId();
+  @OnReceive(priority = LAST)
+  public void receiveUseEntityPacket(User user, Cancellable cancellable, EntityUsePacket packet, PacketReceiveEvent event) {
+    if (packet.action() == ATTACK) {
+      AbilityMetadata abilities = user.meta().abilities();
+      MovementMetadata movement = user.meta().movement();
+      List<Action> pendingActions = metaOf(user).queuedActions;
+      int entityId = packet.entityId();
       Entity entity = EntityTracker.entityByIdentifier(user, entityId);
       Attack attack = null;
       if (user.receives(MessageChannel.DEBUG_REACH)) {
         attack = new Attack(
-          packet.shallowClone(), entityId, entity == null ? 0 : entity.pendingFeedbackPackets(),
+          entityId, entity == null ? 0 : entity.pendingFeedbackPackets(),
           movement.pose(), user
         );
         debugReachCaptured(user, attack);
@@ -133,7 +125,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       // Keep the packet-time item range even if the hotbar changes before queued processing.
       if (attack == null) {
         attack = new Attack(
-          packet.shallowClone(), entityId, entity.pendingFeedbackPackets(),
+          entityId, entity.pendingFeedbackPackets(),
           movement.pose(), user
         );
       }
@@ -158,11 +150,10 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       boolean pendingPushable = pendingActions.size() < MAX_ALLOWED_PENDING_ATTACKS;
       boolean resendLater = !firstRaytraceSuccessful || !pendingPushable;
       if (resendLater) {
-        // Cancel attack and redirect it
-        if (event.isReadOnly()) {
-          event.setReadOnly(false);
+        if (pendingPushable) {
+          attack.replay = user.binding().prepareReplay(event.packetId(), packet);
         }
-        event.setCancelled(true);
+        cancellable.setCancelled(true);
       }
       if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
         if (resendLater) {
@@ -173,7 +164,6 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       }
       // Only add attack to queue if queue size is small enough
       if (pendingPushable) {
-        attack.setShouldResend(resendLater);
         pendingActions.add(attack);
       } else {
         debugReachSkipped(user, entityId, "attack queue full");
@@ -188,13 +178,13 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
     }
   }
 
-  @PacketSubscription(packetsIn = BLOCK_DIG)
-  public void receiveStab(User user, BlockDigReader reader) {
-    if (!user.receives(MessageChannel.DEBUG_REACH) || !reader.isStab()) {
+  @OnReceive
+  public void receiveStab(User user, BlockDigPacket packet) {
+    if (packet.action() != STAB || !user.receives(MessageChannel.DEBUG_REACH)) {
       return;
     }
 
-    Attack attack = new Attack(null, -1, 0, user.meta().movement().pose(), user);
+    Attack attack = new Attack(-1, 0, user.meta().movement().pose(), user);
     user.sendMessage(ChatColor.DARK_AQUA + "[Reach] " + ChatColor.GOLD + "STAB jab"
       + reachSnapshotDetails(user, attack));
     user.sendMessage(ChatColor.DARK_AQUA + "[Reach] " + ChatColor.GRAY
@@ -229,41 +219,31 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
     }
   }
 
-  @PacketSubscription(
-    priority = LOW,
-    packetsIn = ARM_ANIMATION
-  )
-  public void receiveArmAnimationPacket(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+  @OnReceive(priority = LAST)
+  public void receiveArmAnimationPacket(User user, Cancellable cancellable, ArmAnimationPacket packet, PacketReceiveEvent event) {
     AttackRaytraceMeta meta = metaOf(user);
-    PacketContainer packet = event.getPacket();
     List<Action> pendingActions = meta.queuedActions;
 
     Action lastAction = pendingActions.isEmpty() ? null : pendingActions.get(pendingActions.size() - 1);
-    if (!(lastAction instanceof Attack) || !((Attack) lastAction).shouldResend()) {
+    if (!(lastAction instanceof Attack) || !lastAction.shouldResend()) {
       return;
     }
 
     // Only add arm animations to queue if queue size is small enough
     if (pendingActions.size() < MAX_ALLOWED_PENDING_ATTACKS) {
-      pendingActions.add(new ArmAnimation(packet));
-      event.setCancelled(true);
+      pendingActions.add(new Action(user.binding().prepareReplay(event.packetId(), packet)));
+      cancellable.setCancelled(true);
     }
   }
 
-  @PacketSubscription(
-    priority = NORMAL,
-    packetsIn = {FLYING, LOOK, POSITION, POSITION_LOOK}
-  )
-  public void receiveMovementPacket(User user, PlayerMoveReader reader) {
-    if (!user.meta().protocol().sendsClientTickEnd()) {
-      processQueuedAttacks(user, !reader.hasMovement());
-    }
+  @OnReceive(stage = MUTABLE, priority = LATER)
+  public void receiveMovementPacket(User user, MutablePlayerMovePacket packet) {
+    if (!user.meta().movement().countsAsClientTick(packet)) return;
+    processQueuedAttacks(user, !packet.hasPosition());
   }
 
-  @PacketSubscription(priority = NORMAL, packetsIn = CLIENT_TICK_END)
-  public void receiveClientTickEnd(User user) {
+  @OnReceive(stage = AFTER, priority = FIRST)
+  public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
     processQueuedAttacks(user, false);
   }
 
@@ -296,7 +276,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
         Entity attackedEntity = EntityTracker.entityByIdentifier(user, pendingAttack.entityId);
 
         if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
-          if (pendingAttack.shouldResend) {
+          if (pendingAttack.shouldResend()) {
             user.sendMessage("%PH " + ChatColor.YELLOW + "Processing ATTACK at " + (System.currentTimeMillis() % 1000));
           }
         }
@@ -312,13 +292,13 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
             : attackedEntity instanceof Entity.Destroyed ? "target destroyed"
             : "fireball target";
           debugReachSkipped(user, pendingAttack.entityId(), reason);
-          redirectValidPacket(user, pendingAction.packet());
+          pendingAttack.replayIfHeld();
           continue;
         }
 
         boolean hasNotTimedOut = !entityInTimeout(user, attackedEntity, pendingAttack.pendingFeedbackPackets());
         boolean unsafeSynchronization = movement.dropPostTickMotionProcessing && protocol.protocolVersion() >= 755;
-        boolean entityOutOfSync = (!protocol.emptyFlyingPacketsAreExplicitlySent() && !protocol.sendsClientTickEnd() && movement.receivedFlyingPacketIn(2))
+        boolean entityOutOfSync = (!protocol.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() && !protocol.sendsClientTickEnd() && movement.receivedFlyingPacketIn(2))
           || !attackedEntity.clientSynchronized || unsafeSynchronization;
 
         // As entity attack redirections are processed inside this, we don't need to do anything extra to block hits besides
@@ -336,8 +316,8 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
             user.sendMessage("[AR] Attack timed out, ignoring attack");
           }
         }
-      } else if (pendingAction instanceof ArmAnimation) {
-        redirectValidPacket(user, pendingAction.packet());
+      } else {
+        pendingAction.replayIfHeld();
       }
     }
     pendingAttacks.clear();
@@ -731,7 +711,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
         }
         // Redirect if resend is allowed
         if (resendAllowed) {
-          redirectValidPacket(user, attack.packet());
+          attack.replayIfHeld();
         }
         return;
       }
@@ -761,23 +741,10 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
     // Only allow attack if player has bypass trust-factor
     if (user.trustFactor().atLeast(TrustFactor.BYPASS)) {
       if (resendAllowed) {
-        redirectValidPacket(user, attack.packet());
+        attack.replayIfHeld();
       }
       statisticApply(user, CheckStatistics::increasePasses);
     }
-  }
-
-  /**
-   * Redirects a validated attack to the server
-   *
-   * @param user The user to redirect the packet for
-   * @param packet The packet to redirect
-   * @since 14.6.0
-   */
-  private void redirectValidPacket(User user, PacketContainer packet) {
-    user.ignoreNextInboundPacket();
-    PacketSender.receiveClientPacketFrom(user.player(), packet);
-    user.receiveNextInboundPacketAgain();
   }
 
   /**
@@ -839,7 +806,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
     double x = currentPosition ? movementData.positionX : movementData.lastPositionX;
     double y = currentPosition ? movementData.positionY : movementData.lastPositionY;
     double z = currentPosition ? movementData.positionZ : movementData.lastPositionZ;
-    boolean requiresAlternativeY = clientData.emptyFlyingPacketsAreExplicitlySent();
+    boolean requiresAlternativeY = clientData.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE();
     boolean fixedMouseDelay = clientData.protocolVersion() >= 314;
     float yaw = movementData.rotationYaw % 360f;
     float lastYaw = movementData.lastRotationYaw % 360f;
@@ -870,7 +837,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
 
     float baseline;
     // Process 1.8 and lower
-    if (clientData.emptyFlyingPacketsAreExplicitlySent()) {
+    if (clientData.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE()) {
       baseline = attackRaytraceMeta.flyingPacketCounter > 0 ? 0.13f : 0.1f;
     } else {
       baseline = sendsClientTickEnd ? 0.04f : 0.13f;
@@ -917,12 +884,10 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
    *
    * @since 14.5.8
    */
-  public static class Attack implements Action {
+  public static class Attack extends Action {
     private static final MinecraftVersion COMPONENT_VERSION = new MinecraftVersion("1.21.11");
     private static boolean warned;
 
-    private boolean shouldResend;
-    private final PacketContainer packet;
     private final int entityId;
     private final long pendingFeedbackPackets;
     private final Pose playerPose;
@@ -933,10 +898,10 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
     private final long timestamp = System.currentTimeMillis();
 
     public Attack(
-      PacketContainer packet, int entityId, long pendingFeedbackPackets,
+      int entityId, long pendingFeedbackPackets,
       Pose playerPose, User user
     ) {
-      this.packet = packet;
+      super(null);
       this.entityId = entityId;
       this.pendingFeedbackPackets = pendingFeedbackPackets;
       this.playerPose = playerPose;
@@ -954,24 +919,12 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       this.hitboxMargin = reachKnown ? reach[1] : 0.0D;
     }
 
-    public PacketContainer packet() {
-      return packet;
-    }
-
     public int entityId() {
       return entityId;
     }
 
     public long pendingFeedbackPackets() {
       return pendingFeedbackPackets;
-    }
-
-    public boolean shouldResend() {
-      return shouldResend;
-    }
-
-    private void setShouldResend(boolean shouldResend) {
-      this.shouldResend = shouldResend;
     }
 
     private boolean reachKnown() {
@@ -998,7 +951,6 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       return System.currentTimeMillis() - timestamp;
     }
 
-    @Override
     public Pose pose() {
       return playerPose;
     }
@@ -1015,8 +967,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       }
 
       try {
-        Object nativeItem = MinecraftReflection.getMinecraftItemStack(heldItem);
-        Object component = ComponentAccess.GET.invoke(nativeItem, ComponentAccess.ATTACK_RANGE);
+        Object component = ComponentAccess.attackRangeOf(heldItem);
         if (component == null) {
           return new double[]{normalReach, 0.0D};
         }
@@ -1044,6 +995,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
     }
 
     private static final class ComponentAccess {
+      private static final Method NATIVE_STACK;
       private static final Object ATTACK_RANGE;
       private static final Method GET;
       private static final Method MAX_RANGE;
@@ -1052,12 +1004,15 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
 
       static {
         try {
-          ClassLoader loader = MinecraftReflection.getItemStackClass().getClassLoader();
+          Class<?> craftStack = Lookup.craftBukkitClass("inventory.CraftItemStack");
+          NATIVE_STACK = accessor(craftStack, "unwrap", "asNMSCopy", ItemStack.class);
+          Class<?> nativeStack = NATIVE_STACK.getReturnType();
+          ClassLoader loader = nativeStack.getClassLoader();
           Class<?> type = Class.forName("net.minecraft.core.component.DataComponentType", true, loader);
           Class<?> components = Class.forName("net.minecraft.core.component.DataComponents", true, loader);
           Class<?> range = Class.forName("net.minecraft.world.item.component.AttackRange", true, loader);
           ATTACK_RANGE = components.getField("ATTACK_RANGE").get(null);
-          GET = MinecraftReflection.getItemStackClass().getMethod("get", type);
+          GET = nativeStack.getMethod("get", type);
           MAX_RANGE = accessor(range, "maxReach", "maxRange");
           MAX_CREATIVE_RANGE = accessor(range, "maxCreativeReach", "maxCreativeRange");
           HITBOX_MARGIN = range.getMethod("hitboxMargin");
@@ -1066,37 +1021,35 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
         }
       }
 
-      private static Method accessor(Class<?> type, String currentName, String previousName)
+      private static Object attackRangeOf(ItemStack stack) throws ReflectiveOperationException {
+        return GET.invoke(NATIVE_STACK.invoke(null, stack), ATTACK_RANGE);
+      }
+
+      private static Method accessor(Class<?> type, String preferred, String fallback, Class<?>... parameters)
         throws NoSuchMethodException {
         try {
-          return type.getMethod(currentName);
+          return type.getMethod(preferred, parameters);
         } catch (NoSuchMethodException ignored) {
-          return type.getMethod(previousName);
+          return type.getMethod(fallback, parameters);
         }
       }
     }
   }
 
-  public static class ArmAnimation implements Action {
-    private final PacketContainer packet;
+  public static class Action {
+    @Nullable Runnable replay;
 
-    public ArmAnimation(PacketContainer packet) {
-      this.packet = packet;
+    Action(@Nullable Runnable replay) {
+      this.replay = replay;
     }
 
-    public PacketContainer packet() {
-      return packet;
+    public boolean shouldResend() {
+      return replay != null;
     }
 
-    @Override
-    public Pose pose() {
-      return null;
+    void replayIfHeld() {
+      if (replay != null) replay.run();
     }
-  }
-
-  public interface Action {
-    PacketContainer packet();
-    @Nullable Pose pose();
   }
 
   /**

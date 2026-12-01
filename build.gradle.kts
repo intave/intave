@@ -86,7 +86,11 @@ repositories {
   mavenCentral()
   exclusiveContent {
     forRepository { maven("https://repo.viaversion.com") }
-    filter { includeModule("com.viaversion", "nbt") }
+    filter {
+      includeModule("com.viaversion", "nbt")
+      includeModule("com.viaversion", "viaversion")
+      includeModule("com.viaversion", "viabackwards")
+    }
   }
   maven { url = uri("https://repo.papermc.io/repository/maven-public/") }
   maven { url = uri("https://hub.spigotmc.org/nexus/content/repositories/snapshots/") }
@@ -97,7 +101,16 @@ repositories {
   maven("https://repo.codemc.io/repository/maven-releases/")
 }
 
+val viaRunPlugins = configurations.create("viaRunPlugins") {
+  isCanBeConsumed = false
+  isTransitive = false
+  resolutionStrategy.cacheDynamicVersionsFor(0, "seconds")
+}
+
 dependencies {
+  viaRunPlugins("com.viaversion:viaversion:latest.release")
+  viaRunPlugins("com.viaversion:viabackwards:latest.release")
+
   // Spigot
   compileOnly("org.spigotmc:spigot-api:1.12.2-R0.1-SNAPSHOT")
   compileOnly("dev.folia:folia-api:1.20.1-R0.1-SNAPSHOT")
@@ -125,7 +138,6 @@ dependencies {
 
   // Test environment.
   testImplementation("org.spigotmc:spigot-api:26.3-R0.1-SNAPSHOT")
-  testImplementation("net.dmulloy2:ProtocolLib:5.4.0")
   testCompileOnly("org.jetbrains:annotations:23.1.0")
   testImplementation("io.netty:netty-all:4.2.15.Final")
   testImplementation("org.junit.jupiter:junit-jupiter-api:5.10.2")
@@ -219,7 +231,7 @@ bukkit {
 
   main = "de.jpx3.intave.IntavePlugin"
   apiVersion = "1.13"
-  softDepend = listOf("packetevents", "ProtocolLib", "ViaVersion")
+  softDepend = listOf("packetevents", "ViaVersion")
 
   commands { register("intave") { aliases = listOf("iac") } }
 
@@ -865,7 +877,7 @@ fun registerPaperRunTask(serverVersion: String, javaVersion: Int) {
     group = IntaveTaskGroups.SERVER_RUNS
     description = "Runs Intave on Paper $serverVersion"
     dependsOn("shadowJar")
-    pluginJars.from(tasks.named("shadowJar"))
+    pluginJars.from(tasks.named("shadowJar"), viaRunPlugins)
     minecraftVersion(serverVersion)
     // Minecraft 1.8.8 requires special patches to work with Java 17
     if (serverVersion == "1.8.8") {
@@ -876,10 +888,6 @@ fun registerPaperRunTask(serverVersion: String, javaVersion: Int) {
     }
     if (serverVersion == "1.21.7") {
       serverJar(File("libs/servers/paper-1.21.7-15.jar"))
-    }
-    downloadPlugins {
-      modrinth("viaversion", "5.12.0")
-      modrinth("viabackwards", "5.12.0")
     }
     runDirectory(File("runs/paper_${serverVersion}-j$javaVersion"))
     jvmArgs("-Dcom.mojang.eula.agree=true")
@@ -898,7 +906,7 @@ fun registerFoliaRunTask(serverVersion: String, javaVersion: Int) {
     group = IntaveTaskGroups.SERVER_RUNS
     description = "Runs Intave on Folia $serverVersion"
     dependsOn("shadowJar")
-    pluginJars.from(tasks.named("shadowJar"))
+    pluginJars.from(tasks.named("shadowJar"), viaRunPlugins)
     minecraftVersion(serverVersion)
     runDirectory(File("runs/folia_${serverVersion}-j$javaVersion"))
     jvmArgs("-Dcom.mojang.eula.agree=true")
@@ -970,13 +978,9 @@ fun registerLeafRunTask(
     group = IntaveTaskGroups.SERVER_RUNS
     description = "Runs Intave on Leaf $serverVersion build $build"
     dependsOn("shadowJar", downloadTask)
-    pluginJars.from(tasks.named("shadowJar"))
+    pluginJars.from(tasks.named("shadowJar"), viaRunPlugins)
     minecraftVersion(serverVersion)
     serverJar(leafServerJar.asFile)
-    downloadPlugins {
-      modrinth("viaversion", "5.12.0")
-      modrinth("viabackwards", "5.12.0")
-    }
     runDirectory(File("runs/leaf_${serverVersion}-j$javaVersion"))
     jvmArgs("-Dcom.mojang.eula.agree=true")
     args("-o", "false")

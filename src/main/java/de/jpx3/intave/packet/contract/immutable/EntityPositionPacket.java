@@ -14,12 +14,25 @@ package de.jpx3.intave.packet.contract.immutable;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.share.Position;
+
+import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_POSITION_SYNC;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_TELEPORT;
 
 public interface EntityPositionPacket extends PacketContract, SingleEntityAddressed, Positioned {
+	default Position absolutePosition(Position base) {
+		return position().immutable();
+	}
+
+	/** Captures this update so it can be applied once the starting position is known. */
+	default UnaryOperator<Position> snapshotPositionUpdate() {
+		Position target = absolutePosition(Position.immutableEmpty());
+		return base -> target;
+	}
+
 	@Override
 	default boolean hasPosition() {
 		return true;

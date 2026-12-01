@@ -11,14 +11,12 @@
 
 package de.jpx3.intave.packet.event;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.ListenerPriority;
-import de.jpx3.intave.packet.ListenerStage;
-import de.jpx3.intave.packet.PacketDirection;
+import de.jpx3.intave.packet.*;
 import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.immutable.BundleDelimiterPacket;
+import org.bukkit.event.Cancellable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -153,30 +151,74 @@ final class PacketEventBusTest {
 		PacketContract before = packet("before");
 		PacketContract cancelledChild = packet("cancelled child");
 		PacketContract after = packet("after");
-		on(ROOT, ListenerPriority.NORMAL, parent -> {
+		PacketEventBus.addListener(PacketSubscription.mutable((event, cancellation) -> {
+			PacketSendEvent parent = (PacketSendEvent) event;
 			parent.addSendBefore(before.typedTo(CHILD));
 			parent.addSendBefore(cancelledChild.typedTo(CHILD));
 			parent.addSendAfter(after.typedTo(CHILD));
-			parent.setCancelled(true);
-		});
-		on(CHILD, ListenerPriority.NORMAL, child -> child.setCancelled(child.packet() == cancelledChild));
+			cancellation.setCancelled(true);
+		}), ROOT);
+		PacketEventBus.addListener(PacketSubscription.mutable((child, cancellation) ->
+			cancellation.setCancelled(child.packet() == cancelledChild)), CHILD);
 
 		assertEquals(Arrays.asList(before.typedTo(CHILD), after.typedTo(CHILD)), PacketEventBus.dispatch(event(root)));
 	}
 
 	@Test
 	void cancellationWithNoInsertionsReturnsAnEmptyList() {
-		PacketSendEvent event = event(packet("root"));
-		event.setCancelled(true);
+		PacketSendEvent event = new PacketSendEvent(null, ROOT, packet("root"), true);
 
 		assertTrue(PacketEventBus.dispatch(event).isEmpty());
 	}
 
 	@Test
+	void directObserversSkipCancelledPacketsAndCanBeRemoved() {
+		List<PacketEvent> seen = new ArrayList<>();
+		PacketSubscription observer = PacketEventBus.addListener(seen::add, ROOT);
+		PacketSendEvent delivered = event(packet("delivered"));
+		PacketEventBus.dispatch(new PacketSendEvent(null, ROOT, packet("cancelled"), true));
+		PacketEventBus.dispatch(delivered);
+		PacketEventBus.removeListener(observer);
+		PacketEventBus.dispatch(event(packet("after removal")));
+		assertEquals(List.of(delivered), seen);
+	}
+
+	@Test
+	void automaticObserverRunsAfterMutableListeners() {
+		List<String> calls = new ArrayList<>();
+		PacketEventBus.addListener(PacketSubscription.of(ListenerStage.AUTOMATIC, ListenerPriority.FIRST,
+			CancellationPolicy.AUTOMATIC, event -> calls.add("observer")), ROOT);
+		PacketEventBus.addListener(PacketSubscription.mutable((event, cancellation) -> calls.add("mutable")), ROOT);
+		PacketEventBus.dispatch(event(packet("root")));
+		assertEquals(List.of("mutable", "observer"), calls);
+	}
+
+	@Test
+	void expiresTheCancellationHandleWhenTheListenerThrows() {
+		AtomicReference<Cancellable> saved = new AtomicReference<>();
+		RuntimeException failure = new RuntimeException("listener failed");
+		PacketEventBus.addListener(PacketSubscription.mutable((event, cancellation) -> {
+			saved.set(cancellation);
+			cancellation.setCancelled(true);
+			throw failure;
+		}), ROOT);
+
+		PacketSendEvent event = event(packet("root"));
+		assertSame(failure, assertThrows(RuntimeException.class, () -> PacketEventBus.dispatch(event)));
+		assertThrows(IllegalStateException.class, () -> saved.get().setCancelled(false));
+		assertTrue(event.isCancelled());
+	}
+
+	@Test
 	void laterListenersCanUndoCancellation() {
 		PacketContract root = packet("root");
-		on(ROOT, ListenerPriority.FIRST, parent -> parent.setCancelled(true));
-		on(ROOT, ListenerPriority.LAST, parent -> parent.setCancelled(false));
+		PacketEventBus.addListener(PacketSubscription.mutable((event, cancellation) -> cancellation.setCancelled(true)), ROOT);
+		PacketEventBus.addListener(PacketSubscription.mutable(ListenerPriority.LAST, CancellationPolicy.RECEIVE_CANCELLED,
+			(event, cancellation) -> {
+				assertTrue(event.isCancelled());
+				cancellation.setCancelled(false);
+				assertFalse(event.isCancelled());
+			}), ROOT);
 
 		assertEquals(Collections.singletonList(root.typedTo(ROOT)), PacketEventBus.dispatch(event(root)));
 	}
@@ -292,21 +334,7 @@ final class PacketEventBusTest {
 	private static void on(
 		PacketType.Server type, ListenerPriority priority, ListenerStage slot, Consumer<PacketSendEvent> handler
 	) {
-		PacketEventBus.addListener(new PacketSubscription() {
-			@Override
-			public void onPacket(PacketEvent event) {
-				handler.accept((PacketSendEvent) event);
-			}
-
-			@Override
-			public ListenerPriority priority() {
-				return priority;
-			}
-
-			@Override
-			public ListenerStage stage() {
-				return slot;
-			}
-		}, type);
+		PacketEventBus.addListener(PacketSubscription.of(slot, priority, CancellationPolicy.AUTOMATIC,
+			event -> handler.accept((PacketSendEvent) event)), type);
 	}
 }

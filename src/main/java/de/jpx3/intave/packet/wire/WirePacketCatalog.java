@@ -16,7 +16,7 @@ import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.wire.ability.AbilityInWirePacket;
 import de.jpx3.intave.packet.wire.ability.AbilityOutWirePacket;
 import de.jpx3.intave.packet.wire.block.*;
-import de.jpx3.intave.packet.wire.chat.ChatWirePacket;
+import de.jpx3.intave.packet.wire.chat.*;
 import de.jpx3.intave.packet.wire.chunk.*;
 import de.jpx3.intave.packet.wire.client.ClientCommandWirePacket;
 import de.jpx3.intave.packet.wire.client.ClientSettingsWirePacket;
@@ -30,7 +30,9 @@ import de.jpx3.intave.packet.wire.item.CarriedItemSlotWirePacket;
 import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.packet.wire.item.PickItemWirePacket;
 import de.jpx3.intave.packet.wire.item.UseItemWirePacket;
+import de.jpx3.intave.packet.wire.payload.PassthroughWirePacket;
 import de.jpx3.intave.packet.wire.payload.PayloadInWirePacket;
+import de.jpx3.intave.packet.wire.payload.PayloadOutWirePacket;
 import de.jpx3.intave.packet.wire.player.*;
 import de.jpx3.intave.packet.wire.recipe.PlaceRecipeWirePacket;
 import de.jpx3.intave.packet.wire.scoreboard.*;
@@ -53,6 +55,7 @@ final class WirePacketCatalog {
 		List<Class<?>> packets = new ArrayList<>(Arrays.<Class<?>>asList(
 			BundleDelimiterWirePacket.class,
 			ClientTickEndWirePacket.class,
+			ConfigurationAckWirePacket.class,
 			AbilityOutWirePacket.class,
 			BlockChangedAckWirePacket.class,
 			BlockBreakAckWirePacket.class,
@@ -61,12 +64,13 @@ final class WirePacketCatalog {
 			ChunkBatchFinishedWirePacket.class,
 			ChunkBatchReceivedWirePacket.class,
 			HandshakeWirePacket.class,
+			JoinGameWirePacket.class,
+			LoginDisconnectWirePacket.class,
 			PingWirePacket.class,
 			PongWirePacket.class,
 			CookieRequestWirePacket.class,
 			CookieResponseWirePacket.class,
 			StoreCookieWirePacket.class,
-			EntityAnimationWirePacket.class,
 			CameraWirePacket.class,
 			AttackEntityWirePacket.class,
 			MountEntityWirePacket.class,
@@ -76,10 +80,14 @@ final class WirePacketCatalog {
 			HeldItemSlotWirePacket.class,
 			PickItemWirePacket.class,
 			PayloadInWirePacket.class,
+			PayloadOutWirePacket.class,
+			PassthroughWirePacket.class,
 			BedUseWirePacket.class,
 			ExperienceWirePacket.class,
 			UpdateHealthWirePacket.class,
 			PlayerInfoRemoveWirePacket.class,
+			UnsignedChatCommandWirePacket.class,
+			LegacyTitleWirePacket.class,
 			TransactionWirePacket.class,
 			WorldBorderWirePacket.class,
 			WorldBorderInitializeWirePacket.class,
@@ -94,14 +102,25 @@ final class WirePacketCatalog {
 		packets.addAll(ArmAnimationWirePacket.registeredClasses());
 		packets.addAll(AttachEntityWirePacket.registeredClasses());
 		packets.addAll(EntityAttributesWirePacket.registeredClasses());
+		packets.addAll(BlockBreakAnimationWirePacket.registeredClasses());
 		packets.addAll(BlockDigWirePacket.registeredClasses());
 		packets.addAll(BlockInteractionWirePacket.registeredClasses());
 		packets.addAll(ChatWirePacket.registeredClasses());
+		packets.addAll(ChatOutWirePacket.registeredClasses());
+		packets.addAll(SystemChatWirePacket.registeredClasses());
+		packets.addAll(SignedChatCommandWirePacket.registeredClasses());
+		packets.addAll(PlayerInfoWirePacket.registeredClasses());
 		packets.addAll(ChunksBiomesWirePacket.registeredClasses());
 		packets.addAll(ClientCommandWirePacket.registeredClasses());
 		packets.addAll(ClientSettingsWirePacket.registeredClasses());
+		packets.addAll(DisconnectWirePacket.registeredClasses());
+		packets.addAll(EntityAnimationWirePacket.registeredClasses());
 		packets.addAll(EntityDestroyWirePacket.registeredClasses());
+		packets.addAll(EntitySpawnWirePacket.registeredClasses());
+		packets.addAll(LivingEntitySpawnWirePacket.registeredClasses());
+		packets.addAll(NamedEntitySpawnWirePacket.registeredClasses());
 		packets.addAll(EntityEffectWirePacket.registeredClasses());
+		packets.addAll(EntityLookWirePacket.registeredClasses());
 		packets.addAll(EntityMetadataWirePacket.registeredClasses());
 		packets.addAll(EntityPositionSyncWirePacket.registeredClasses());
 		packets.addAll(EntityPositionWirePacket.registeredClasses());
@@ -133,6 +152,7 @@ final class WirePacketCatalog {
 		packets.add(ResetScoreWirePacket.class);
 		packets.addAll(ScoreboardScoreWirePacket.registeredClasses());
 		packets.addAll(ScoreboardTeamWirePacket.registeredClasses());
+		packets.addAll(BlockActionWirePacket.registeredClasses());
 		packets.addAll(SingleBlockChangeWirePacket.registeredClasses());
 		packets.addAll(SignUpdateWirePacket.registeredClasses());
 		packets.addAll(TabCompleteRequestWirePacket.registeredClasses());
@@ -146,6 +166,9 @@ final class WirePacketCatalog {
 		packets.addAll(WindowCloseWirePacket.registeredClasses());
 		packets.addAll(WindowItemsWirePacket.registeredClasses());
 		packets.addAll(WindowSetSlotWirePacket.registeredClasses());
+		packets.addAll(CreativeSlotWirePacket.registeredClasses());
+		packets.addAll(SetCursorItemWirePacket.registeredClasses());
+		packets.addAll(SetPlayerInventoryWirePacket.registeredClasses());
 		IntaveLogger logger = IntaveLogger.logger();
 		if (logger != null) {
 			logger.info(packets.size() + " wire packet classes registered");

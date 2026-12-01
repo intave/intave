@@ -52,15 +52,6 @@ public final class Attribute {
 		this.defaultBaseValue = defaultBaseValue;
 	}
 
-	public static Attribute fromProtocolLib(
-		com.comphenix.protocol.wrappers.WrappedAttribute attribute
-	) {
-		Attribute wrappedAttribute = new Attribute(attribute.getAttributeKey(), attribute.getBaseValue());
-		wrappedAttribute.baseValue = attribute.getBaseValue();
-		wrappedAttribute.attributeModifiers.addAll(AttributeModifier.fromProtocolLib(attribute.getModifiers()));
-		return wrappedAttribute;
-	}
-
 	public String attributeKey() {
 		return attributeKey;
 	}

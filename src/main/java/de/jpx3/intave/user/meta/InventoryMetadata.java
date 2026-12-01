@@ -25,6 +25,8 @@ import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.FireworkMeta;
+import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -56,7 +58,6 @@ public final class InventoryMetadata {
   public Material releaseItemType = Material.AIR;
   private boolean deactivateHandAtTickEnd;
   private boolean itemUseSlotSwitchConfirmedThisTick;
-  private boolean viaVersionItemUseStateUncertain;
   private InterruptedItemUse slotSwitchInterruptedItemUse;
   private int heldItemSlotChangesThisTick;
   public volatile SlotSwitchData slotSwitchData;
@@ -89,20 +90,6 @@ public final class InventoryMetadata {
 
   public boolean handActive() {
     return handActive;
-  }
-
-  public void noteUseItemMovementSync() {
-    if (user.meta().protocol().viaVersionShieldBlockReplacement()) {
-      viaVersionItemUseStateUncertain = true;
-    }
-  }
-
-  public boolean viaVersionItemUseStateUncertain() {
-    return viaVersionItemUseStateUncertain;
-  }
-
-  public void clearViaVersionItemUseStateUncertainty() {
-    viaVersionItemUseStateUncertain = false;
   }
 
   public String itemUsePermissionDebug() {
@@ -271,6 +258,18 @@ public final class InventoryMetadata {
 
   public int handSlot() {
     return handSlot;
+  }
+
+  public int fireworkPower(int slot) {
+    ItemStack stack = player == null ? null : player.getInventory().getItem(slot);
+    if (!isFirework(stack)) stack = offhandItem();
+    if (!isFirework(stack)) return 1;
+    ItemMeta meta = stack.getItemMeta();
+    return meta instanceof FireworkMeta ? Math.max(((FireworkMeta) meta).getPower(), 1) : 1;
+  }
+
+  private boolean isFirework(@Nullable ItemStack stack) {
+    return stack != null && stack.getAmount() != 0 && stack.getType().name().contains("FIREWORK");
   }
 
   public void recordPreviousHeldItemForReach(ItemStack item) {
@@ -700,7 +699,6 @@ public final class InventoryMetadata {
     this.activeItemAllowsSprinting = activeItemAllowsSprinting;
     this.activeItemUseSpeedMultiplier = activeItemUseSpeedMultiplier;
     this.itemUseSlotSwitchConfirmedThisTick = false;
-    this.viaVersionItemUseStateUncertain = false;
     this.repeatedItemUseRequestThisTick = false;
     this.suspiciousNoSlowdownPacketPatternThisTick = false;
     this.slotSwitchInterruptedItemUse = null;

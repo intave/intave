@@ -16,6 +16,7 @@ import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.CarriedItem;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.BlockPosition;
@@ -94,7 +95,6 @@ public final class BlockInteractionWirePacket {
 
 		@Override
 		public RawVector3d hitPosition() {
-			markMutated();
 			return this.hitPosition;
 		}
 
@@ -131,16 +131,17 @@ public final class BlockInteractionWirePacket {
 			throw new IllegalStateException("No sequence before 1.19");
 		}
 
+		@Override
 		public int directionId() {
 			return directionId;
 		}
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol47 extends Base implements CarriedItem {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC = StreamCodec.compound(
 			BlockPosition.LEGACY_STREAM_CODEC, Base::blockPosition,
 			ByteBufStreamCodecs.UNSIGNED_BYTE, Base::directionId,
-			ItemStack.codecFor(47), Protocol47::item,
+			ItemStack.codecFor(47), Protocol47::carriedItem,
 			RawVector3d.BYTE_HIT_POSITION_STREAM_CODEC, Base::hitPosition,
 			Protocol47::new
 		);
@@ -156,7 +157,13 @@ public final class BlockInteractionWirePacket {
 			this.item = item == null ? null : item.copy();
 		}
 
-		ItemStack item() {
+		@Override
+		public boolean hasCarriedItem() {
+			return true;
+		}
+
+		@Override
+		public ItemStack carriedItem() {
 			return item == null ? null : item.copy();
 		}
 

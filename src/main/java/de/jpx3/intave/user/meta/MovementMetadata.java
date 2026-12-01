@@ -38,6 +38,9 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
 import de.jpx3.intave.player.Effects;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
@@ -93,6 +96,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   private volatile boolean legacyItemUseForcedReleaseApplied;
   public volatile @Nullable BlockPosition sleepingBedPosition;
   public int fireworkRocketsPower = 1;
+  private volatile long fireworkPowerRevision;
   public boolean onGround, lastOnGround, step, onGroundWithRiptide;
   public boolean collidedHorizontally, collidedVertically;
   public float artificialFallDistance;
@@ -114,7 +118,6 @@ public final class MovementMetadata implements SimulationEnvironment {
   public long lastTimeSneaking, lastTimeJumped, lastRotation;
   public Motion sneakPatchVelocity;
   public Motion lastVelocity = Motion.newEmpty();
-  public boolean canResetMotion;
   public float frictionMultiplier = 0.09998f;
   public int lastPositionUpdate;
   @Nullable
@@ -163,13 +166,21 @@ public final class MovementMetadata implements SimulationEnvironment {
   public double waterLevel;
   public BoatSimulator.Status boatStatus = BoatSimulator.Status.ON_LAND,
     previousBoatStatus = BoatSimulator.Status.ON_LAND;
-  public boolean isTeleportConfirmationPacket;
   public boolean dropPostTickMotionProcessing;
   public boolean movementWithheldForTeleport;
 
   public volatile boolean awaitTeleport = false, awaitOutgoingTeleport = false;
   public int outgoingTeleportCountdown = 5;
-  public boolean awaitClickMovementSkip;
+  public enum IgnoredMovement { FORWARD, CANCEL, RESET_POSITION }
+
+  // A forwarded teleport confirmation or item-use sync still has to be excluded by later observers.
+  private PlayerMovePacket ignoredMove;
+  private IgnoredMovement ignoredMovement;
+  private long movementReceivedAt;
+  private Rotation itemUseFacing;
+  private boolean tickHadPosition;
+  private boolean tickHadRotation;
+  private static final int TELEPORT_RESEND_TIMEOUT_TICKS = 40;
   public volatile int teleportResendCountdown = Integer.MAX_VALUE;
 
   public AtomicReference<Deque<Teleport>> pendingTeleports = new AtomicReference<>(new ElasticRingDeque<>(16));
@@ -393,6 +404,7 @@ public final class MovementMetadata implements SimulationEnvironment {
 
   @Override
   public void setRotation(float newRotationYaw, float newRotationPitch) {
+    itemUseFacing = null;
     rotationYaw = newRotationYaw;
     rotationPitch = newRotationPitch;
     lookVector = vectorForRotation(rotationYaw, rotationPitch);
@@ -692,7 +704,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     if (!protocol.flyingPacketsCausePositionUncertainty()) {
       return false;
     }
-    if (protocol.emptyFlyingPacketsAreExplicitlySent()) {
+    if (protocol.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE()) {
       return ticksPast(FLYING_PACKET_CLIENT) <= ticks && ticksPast(FLYING_PACKET_ACCURATE) <= ticks;
     } else {
       return ticksPast(FLYING_PACKET_ACCURATE) <= ticks;
@@ -947,9 +959,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     tick(IN_WATER, inWater());
     tick(SNEAKING, isSneaking());
     tick(SPRINTING, isSprinting());
-    // Cleared only after ticking, so a confirming movement packet does not age TELEPORT
-    tick(TELEPORT, isTeleportConfirmationPacket);
-    isTeleportConfirmationPacket = false;
+    inactiveTick(TELEPORT);
     tick(ELYTRA_FLYING, gliding);
     tick(INVENTORY_OPEN, user.meta().inventory().inventoryOpen());
 
@@ -1275,6 +1285,14 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public int activeFireworkRockets() {
     return clientAttachedFireworkRockets.size();
+  }
+
+  public long nextFireworkPowerRevision() {
+    return ++fireworkPowerRevision;
+  }
+
+  public boolean isCurrentFireworkPowerRevision(long revision) {
+    return fireworkPowerRevision == revision;
   }
 
   public boolean beginFireworkRocketAttachment(int entityId) {
@@ -1901,6 +1919,10 @@ public final class MovementMetadata implements SimulationEnvironment {
     return unmodifiableView;
   }
 
+  public void recordTeleportDuringFlightRevocation() {
+    criticalFlyingDisallowWasTeleported = criticalFlyingDisallowStacks == 1;
+  }
+
   /** Only native outgoing teleports reset the server's acknowledgement state; Intave retries do not. */
   public void expectServerTeleport(OptionalInt id) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
@@ -1911,6 +1933,70 @@ public final class MovementMetadata implements SimulationEnvironment {
     } finally {
       lock.unlock();
     }
+  }
+
+  public void beginMovementPacket() {
+    ignoredMove = null;
+    ignoredMovement = null;
+    movementReceivedAt = System.currentTimeMillis();
+    movementWithheldForTeleport = false;
+  }
+
+  @Nullable
+  public IgnoredMovement ignoredMovement(PlayerMovePacket packet) {
+    return ignoredMove == packet ? ignoredMovement : null;
+  }
+
+  public long movementReceivedAt() {
+    return movementReceivedAt;
+  }
+
+  public void ignoreMovement(PlayerMovePacket packet, IgnoredMovement reason) {
+    ignoredMove = packet;
+    ignoredMovement = reason;
+  }
+
+  public boolean ignoresMovement(PacketContract packet) {
+    return ignoredMove == packet;
+  }
+
+  public boolean countsAsClientTick(OncePerTick packet) {
+    return !ignoresMovement(packet) && packet.countsAsClientTick(user.protocolVersion());
+  }
+
+  public boolean isRiderLook(PacketContract packet) {
+    if (!(packet instanceof PlayerMovePacket) || !isInVehicle()) return false;
+    PlayerMovePacket move = (PlayerMovePacket) packet;
+    return !move.isVehicleMove() && move.hasRotation() && !move.hasPosition();
+  }
+
+  public void noteItemUseFacing(Rotation rotation) {
+    itemUseFacing = rotation;
+  }
+
+  public Rotation interactionFacing() {
+    return itemUseFacing == null ? rotation() : itemUseFacing;
+  }
+
+  public void recordTickMovement(boolean position, boolean rotation) {
+    tickHadPosition |= position;
+    tickHadRotation |= rotation;
+  }
+
+  public void completeClientTick() {
+    tickComplete(tickHadPosition, tickHadRotation, true);
+    tickHadPosition = false;
+    tickHadRotation = false;
+  }
+
+  public void finishMovementPacket() {
+    invalidMovement = false;
+    dropPostTickMotionProcessing = false;
+    movementWithheldForTeleport = false;
+  }
+
+  public boolean matchesItemUsePosition(Position position) {
+    return position.distance(verifiedLastPosition()) < 0.00001;
   }
 
   /** Returns whether this acknowledgement may still be forwarded to the native server. */
@@ -1957,7 +2043,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     }
   }
 
-  public boolean isRecovering(long generation) {
+  public boolean isCorrectionQueued(long generation) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
     lock.lock();
     try {
@@ -1968,12 +2054,13 @@ public final class MovementMetadata implements SimulationEnvironment {
     }
   }
 
-  public void finishRecoveryOnNextTeleport(long generation) {
+  public void finishScheduledCorrection(long generation) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
     lock.lock();
     try {
-      if (inRecovery && recoveryGeneration == generation) {
-        recoveryFinalTeleportSequence = teleportSequence;
+      // A dispatched teleport owns recovery until confirmation. Otherwise the queued work is finished.
+      if (isCorrectionQueued(generation)) {
+        inRecovery = false;
       }
     } finally {
       lock.unlock();
@@ -2007,5 +2094,20 @@ public final class MovementMetadata implements SimulationEnvironment {
     } finally {
       lock.unlock();
     }
+  }
+
+  /** Called under the feedback and teleport lock when the packet is dispatched. */
+  public void trackTeleport(Teleport teleport) {
+    pendingTeleports.get().add(teleport);
+    teleportResendCountdown = TELEPORT_RESEND_TIMEOUT_TICKS;
+    if (inRecovery) {
+      recoveryFinalTeleportSequence = teleport.uniqueId();
+    }
+  }
+
+  /** A dispatched retry replaces the outstanding chain. */
+  public void replacePendingTeleports(Teleport teleport) {
+    pendingTeleports.get().clear();
+    trackTeleport(teleport);
   }
 }

@@ -16,15 +16,21 @@ import ac.intave.samples.event.EventSink;
 import ac.intave.samples.event.FlyStateUpdateEvent;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.packet.plib.reader.AbilityInReader;
-import de.jpx3.intave.packet.plib.reader.AbilityOutReader;
+import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.packet.contract.mutable.MutableAbilityInPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableAbilityOutPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableGameStateChangePacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerToggleFlightEvent;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -33,9 +39,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static de.jpx3.intave.packet.contract.PacketType.Client.ABILITIES_IN;
+import static de.jpx3.intave.packet.contract.PacketType.Server.ABILITIES_OUT;
+import static de.jpx3.intave.packet.contract.PacketType.Server.GAME_STATE_CHANGE;
+import static de.jpx3.intave.share.GameStateChangeType.BEGIN_RAIN;
+import static de.jpx3.intave.share.GameStateChangeType.CHANGE_GAME_MODE;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerFlightRecorderTest {
+  private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
+
+  @AfterEach
+  void unlink() {
+    linker.disable();
+  }
+
   @BeforeAll
   static void configureServerVersion() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
@@ -61,7 +79,8 @@ final class PlayerFlightRecorderTest {
   void keepsDisallowedClientReportsAndServerCorrectionsIndependent() {
     Fixture fixture = new Fixture();
     fixture.server(false, 0.05F, false, false);
-    fixture.client(true);
+    client(fixture.user, true, true);
+    assertTrue(fixture.last().clientFlying());
     fixture.client(true);
     assertEquals(2, fixture.events.size());
     FlyStateUpdateEvent denied = fixture.last();
@@ -108,6 +127,20 @@ final class PlayerFlightRecorderTest {
   }
 
   @Test
+  void recordsOnlyDeliveredGameModeChanges() {
+    Fixture fixture = new Fixture();
+    MutableGameStateChangePacket mode = WirePackets.createPlayPacket(GAME_STATE_CHANGE, 769);
+    mode.setType(BEGIN_RAIN);
+    PacketEventBus.dispatch(new PacketSendEvent(fixture.user, GAME_STATE_CHANGE, mode));
+    mode.setType(CHANGE_GAME_MODE);
+    mode.setValue(1);
+    PacketEventBus.dispatch(new PacketSendEvent(fixture.user, GAME_STATE_CHANGE, mode, true));
+    assertTrue(fixture.events.isEmpty());
+    PacketEventBus.dispatch(new PacketSendEvent(fixture.user, GAME_STATE_CHANGE, mode));
+    assertEquals("CREATIVE", fixture.last().gameMode());
+  }
+
+  @Test
   void recordsAcceptedBukkitChangesWithoutWaitingForAnAbilitiesPacket() {
     Fixture fixture = new Fixture();
     UserRepository.manuallyRegisterUser(fixture.player, fixture.user);
@@ -141,7 +174,7 @@ final class PlayerFlightRecorderTest {
     Fixture first = new Fixture();
     Fixture second = new Fixture();
     first.client(true);
-    first.recorder.clientAbilities(second.user, clientReader(false));
+    client(second.user, false, false);
     FlyStateUpdateEvent other = first.last();
     assertFalse(other.clientFlying());
     assertNull(other.serverFlying());
@@ -156,13 +189,13 @@ final class PlayerFlightRecorderTest {
     };
   }
 
-  private static AbilityInReader clientReader(boolean flying) {
-    return new AbilityInReader() {
-      @Override public boolean requestedFlying() { return flying; }
-    };
+  private static void client(User user, boolean flying, boolean cancelled) {
+    MutableAbilityInPacket packet = WirePackets.createPlayPacket(ABILITIES_IN, 769);
+    packet.setRequestedFlying(flying);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, ABILITIES_IN, packet, cancelled));
   }
 
-  private static final class Fixture {
+  private final class Fixture {
     private final UUID id = UUID.randomUUID();
     private final Player player = (Player) Proxy.newProxyInstance(
       Player.class.getClassLoader(), new Class<?>[]{Player.class}, (proxy, method, args) -> {
@@ -188,23 +221,24 @@ final class PlayerFlightRecorderTest {
     private final List<FlyStateUpdateEvent> events = new ArrayList<>();
     private final PlayerFlightRecorder recorder = new PlayerFlightRecorder((user, event) -> events.add(event));
 
+    Fixture() {
+      linker.linkSubscriptionsIn(recorder);
+    }
+
     private FlyStateUpdateEvent last() {
       return events.get(events.size() - 1);
     }
 
     private void client(boolean flying) {
-      recorder.clientAbilities(user, clientReader(flying));
+      PlayerFlightRecorderTest.client(user, flying, false);
     }
 
     private void server(boolean allowed, float speed, boolean flying, boolean cancelled) {
-      recorder.serverAbilities(user, new Cancellable() {
-        @Override public boolean isCancelled() { return cancelled; }
-        @Override public void setCancelled(boolean cancel) { throw new AssertionError(); }
-      }, new AbilityOutReader() {
-        @Override public boolean flyingAllowed() { return allowed; }
-        @Override public float flyingSpeed() { return speed; }
-        @Override public boolean flying() { return flying; }
-      });
+      MutableAbilityOutPacket packet = WirePackets.createPlayPacket(ABILITIES_OUT, 769);
+      packet.setFlyingAllowed(allowed);
+      packet.setFlyingSpeed(speed);
+      packet.setFlying(flying);
+      PacketEventBus.dispatch(new PacketSendEvent(user, ABILITIES_OUT, packet, cancelled));
     }
   }
 }

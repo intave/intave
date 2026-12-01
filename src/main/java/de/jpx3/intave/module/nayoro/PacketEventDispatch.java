@@ -12,39 +12,41 @@
 package de.jpx3.intave.module.nayoro;
 
 import ac.intave.samples.event.*;
+import ac.intave.samples.share.Item;
 import ac.intave.samples.share.Position;
 import ac.intave.samples.share.Rotation;
 import ac.intave.samples.share.SlotUpdate;
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.plib.reader.*;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.share.ClientCommand;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 
 import java.lang.reflect.Method;
 import java.util.Collections;
+import java.util.List;
 import java.util.function.BiConsumer;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
-import static de.jpx3.intave.module.linker.packet.ListenerPriority.LOWEST;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
-import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION;
-import static de.jpx3.intave.packet.contract.PacketType.Client.VEHICLE_MOVE;
-import static de.jpx3.intave.packet.contract.PacketType.Server.*;
+import static de.jpx3.intave.packet.ListenerPriority.LAST;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.*;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_9;
 
 public final class PacketEventDispatch implements PacketEventSubscriber {
   private static volatile Method attackCooldownMethod;
@@ -56,61 +58,42 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     this.eventEmitter = eventEmitter;
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      ARM_ANIMATION
-    }
-  )
-  public void onClick(User user, ArmAnimationReader reader) {
-    eventEmitter.accept(user, ClickEvent.create(SampleTypes.hand(reader.hand())));
+  @OnReceive
+  public void onClick(User user, ArmAnimationPacket packet) {
+    PlayerHand hand = user.protocolVersion() < VER_1_9 ? PlayerHand.MAIN_HAND : packet.hand();
+    eventEmitter.accept(user, ClickEvent.create(SampleTypes.hand(hand)));
   }
 
-  @PacketSubscription(
-    priority = LOWEST,
-    packetsIn = {
-      ATTACK_ENTITY, USE_ENTITY
-    }
-  )
-  public void onUse(
-    Player player, User user, EntityUseReader reader
-  ) {
-    EntityUseAction useAction = reader.useAction();
+  @OnReceive(stage = BEFORE)
+  public void onEntityUse(User user, EntityUsePacket packet, PacketReceiveEvent event) {
+    if (event.isCancelled()) return;
+    Player player = user.player();
+    EntityUseAction useAction = packet.action();
     if (useAction == EntityUseAction.ATTACK) {
-      int attackerId = player.getEntityId();
-      int targetId = reader.entityId();
-      AttackEvent attackEvent = AttackEvent.create(
-        attackerId, targetId, attackStrength(player)
-      );
-      eventEmitter.accept(user, attackEvent);
-    } else {
-      EntityInteractEvent.Action action = useAction == EntityUseAction.INTERACT_AT
-        ? EntityInteractEvent.Action.INTERACT_AT
-        : useAction == EntityUseAction.INTERACT
-          ? EntityInteractEvent.Action.INTERACT
-          : EntityInteractEvent.Action.UNKNOWN;
-      eventEmitter.accept(user, new EntityInteractEvent(
-        player.getEntityId(), reader.entityId(), action,
-        SampleTypes.hand(reader.hand()),
-        action == EntityInteractEvent.Action.INTERACT_AT
-          ? SampleTypes.vector(reader.hitPosition())
-          : null
-      ));
+      eventEmitter.accept(user, AttackEvent.create(player.getEntityId(), packet.entityId(), attackStrength(player)));
+      return;
     }
+    EntityInteractEvent.Action action = useAction == EntityUseAction.INTERACT_AT
+      ? EntityInteractEvent.Action.INTERACT_AT
+      : useAction == EntityUseAction.INTERACT
+        ? EntityInteractEvent.Action.INTERACT
+        : EntityInteractEvent.Action.UNKNOWN;
+    eventEmitter.accept(user, new EntityInteractEvent(
+      player.getEntityId(), packet.entityId(), action,
+      SampleTypes.hand(user.protocolVersion() < VER_1_9 ? PlayerHand.MAIN_HAND : packet.hand()),
+      action == EntityInteractEvent.Action.INTERACT_AT
+        ? SampleTypes.vector(packet.hitPosition())
+        : null
+    ));
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      BLOCK_PLACE, USE_ITEM, USE_ITEM_ON
-    }
-  )
-  public void receiveItemUse(
-    User user, BlockInteractionReader reader
-  ) {
-    if (!reader.isItemUseRequest()) {
+  @OnReceive(priority = LAST)
+  public void receiveItemUse(User user, BlockInteractionPacket packet) {
+    if (!packet.isItemUseRequest()) {
       return;
     }
     InventoryMetadata inventory = user.meta().inventory();
-    PlayerHand hand = reader.hand();
+    PlayerHand hand = packet.hand();
     if (hand == null) {
       hand = inventory.activeHand();
     }
@@ -121,27 +104,20 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     ));
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOW,
-    packetsIn = {
-      BLOCK_DIG
-    }
-  )
-  public void receiveItemReleaseOrStab(
-    Player player, User user, BlockDigReader reader
-  ) {
+  @OnReceive(priority = LAST)
+  public void receiveItemReleaseOrStab(User user, BlockDigPacket packet) {
     InventoryMetadata inventory = user.meta().inventory();
-    if (reader.isStab()) {
+    if (packet.action() == PlayerDigAction.STAB) {
       PlayerHand hand = PlayerHand.MAIN_HAND;
       eventEmitter.accept(user, new ItemActionEvent(
         ItemActionEvent.Action.STAB,
         SampleTypes.hand(hand),
         SampleTypes.item(itemInHand(inventory, hand)),
-        attackStrength(player)
+        attackStrength(user.player())
       ));
       return;
     }
-    if (reader.action() != PlayerDigAction.RELEASE_USE_ITEM) {
+    if (packet.action() != PlayerDigAction.RELEASE_USE_ITEM) {
       return;
     }
     PlayerHand hand = inventory.activeHand();
@@ -196,31 +172,21 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     return attackCooldownMethod;
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = ENTITY_STATUS
-  )
-  public void sendEntityStatus(
-    User user, PacketEvent event, EntityStatusReader reader
-  ) {
-    if (!reader.indicatesTotemActivation()) {
+  @OnSend(priority = LATER)
+  public void sendEntityStatus(User user, EntityStatusPacket packet, PacketSendEvent event) {
+    Byte status = packet.status();
+    if (status == null || status != 35) {
       return;
     }
-    int entityId = reader.entityId();
-    user.packetTickFeedback(event, () ->
+    int entityId = packet.entityId();
+    Modules.feedback().synchronize(user, event, () ->
       eventEmitter.accept(user, new TotemPopEvent(entityId))
     );
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      FLYING, LOOK, POSITION, POSITION_LOOK, VEHICLE_MOVE
-    }
-  )
-  public void receiveMovement(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
+  @OnReceive(stage = MUTABLE, priority = LATER)
+  public void receiveMovement(User user, MutablePlayerMovePacket packet) {
+    if (user.meta().movement().ignoresMovement(packet) || user.meta().movement().isRiderLook(packet)) return;
     MovementMetadata movement = user.meta().movement();
     double x = movement.positionX;
     double y = movement.positionY;
@@ -252,25 +218,17 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     eventEmitter.accept(user, movementEvent);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.MONITOR,
-    packetsIn = {
-      CLIENT_TICK_END
-    }
-  )
-  public void receiveClientTickEnd(User user) {
+  @OnReceive(stage = AFTER, priority = LAST)
+  public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
     eventEmitter.accept(user, new ClientTickEndEvent());
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      HELD_ITEM_SLOT_IN
-    }
-  )
-  public void receiveHeldItemSlot(User user, HeldItemSlotReader reader) {
-    int slot = reader.slot();
-    ItemStack item = user.player().getInventory().getItem(slot);
+  @OnReceive
+  public void receiveHeldItemSlot(User user, HeldItemSlotPacket packet) {
+    int slot = packet.slot();
+    PlayerInventory inventory = user.player().getInventory();
+    if (slot < 0 || slot >= inventory.getSize()) return;
+    ItemStack item = inventory.getItem(slot);
     Material type;
     int amount;
     if (item != null) {
@@ -289,14 +247,9 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     ));
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      CLIENT_COMMAND
-    }
-  )
-  public void receiveClientInventoryOpen(User user, ClientCommandReader reader) {
-    if (reader.command() != ClientCommand.OPEN_INVENTORY
+  @OnReceive
+  public void receiveClientInventoryOpen(User user, ClientCommandPacket packet) {
+    if (packet.command() != ClientCommand.OPEN_INVENTORY
       || user.meta().connection().assumeWindowOpen) {
       return;
     }
@@ -305,40 +258,42 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     eventEmitter.accept(user, new InventoryOpenEvent(0, "minecraft:inventory", false));
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      WINDOW_CLICK
-    }
-  )
-  public void receiveWindowClick(
-    User user, WindowClickReader reader
+  @OnReceive(priority = LATER)
+  public void receiveWindowClick(User user, WindowClickPacket packet) {
+    recordWindowClick(user, packet, SampleTypes.slotUpdates(packet.itemMap(), SampleTypes::wireItem),
+      packet.hasCarriedItem(), SampleTypes.wireItem(packet.carriedItem()));
+  }
+
+  @OnReceive(priority = LATER)
+  public void receiveHashedWindowClick(User user, HashedWindowClickPacket packet) {
+    int protocol = user.protocolVersion();
+    recordWindowClick(user, packet, SampleTypes.slotUpdates(packet.hashedItemMap(), stack -> SampleTypes.hashedItem(stack, protocol)),
+      true, SampleTypes.hashedItem(packet.hashedCarriedItem(), protocol));
+  }
+
+  private void recordWindowClick(
+    User user, WindowClickHeaderPacket packet, List<SlotUpdate> predictedSlots, boolean carriedKnown, Item carriedItem
   ) {
-    boolean assumeWindowOpen = user.meta().connection().assumeWindowOpen;
-    if (!assumeWindowOpen) {
+    int containerId = packet.containerId();
+    if (!user.meta().connection().assumeWindowOpen) {
       user.meta().connection().assumeWindowOpen = true;
-      user.meta().connection().assumedWindowId = reader.containerId();
+      user.meta().connection().assumedWindowId = containerId;
       InventoryOpenEvent openEvent = new InventoryOpenEvent(
-        reader.containerId(), reader.containerId() == 0 ? "minecraft:inventory" : "unknown", true
+        containerId, containerId == 0 ? "minecraft:inventory" : "unknown", true
       );
       eventEmitter.accept(user, openEvent);
     }
     InventoryActionEvent clickEvent = new InventoryActionEvent(
-      reader.containerId(), reader.action(), reader.slot(), reader.button(), reader.revision(),
-      SampleTypes.slotUpdates(reader.predictedSlots()),
-      reader.carriedItemKnown(), SampleTypes.nullableItem(reader.carriedItem())
+      containerId, SampleTypes.clickAction(packet.clickType(), packet.slot(), packet.button()),
+      packet.slot(), packet.button(), packet.hasRevision() ? packet.revision().getAsInt() : null,
+      predictedSlots, carriedKnown, carriedItem
     );
     eventEmitter.accept(user, clickEvent);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOW,
-    packetsIn = {
-      PacketType.Client.CLOSE_WINDOW
-    }
-  )
-  public void receiveWindowClose(User user, WindowIdReader reader) {
-    int containerId = reader.containerId();
+  @OnReceive
+  public void receiveWindowClose(User user, WindowClosePacket packet) {
+    int containerId = packet.containerId();
     eventEmitter.accept(user, new InventoryCloseEvent(
       containerId, InventoryCloseEvent.Source.CLIENT
     ));
@@ -346,30 +301,27 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     user.meta().connection().assumedWindowId = 0;
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      PacketType.Server.CLOSE_WINDOW
-    }
-  )
-  public void sentWindowClose(User user, WindowIdReader reader) {
+  @OnSend
+  public void sentWindowClose(User user, WindowClosePacket packet) {
     eventEmitter.accept(user, new InventoryCloseEvent(
-      reader.containerId(), InventoryCloseEvent.Source.SERVER
+      packet.containerId(), InventoryCloseEvent.Source.SERVER
     ));
     user.meta().connection().assumeWindowOpen = false;
     user.meta().connection().assumedWindowId = 0;
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      OPEN_WINDOW, OPEN_WINDOW_HORSE
-    }
-  )
-  public void sentWindowOpen(
-    User user, WindowOpenReader reader
-  ) {
-    int containerId = reader.containerId();
+  @OnSend(priority = LATER)
+  public void sentWindowOpen(User user, OpenScreenPacket packet) {
+    String menuType = packet.menuType();
+    recordWindowOpen(user, packet.containerId(), menuType.isEmpty() ? "unknown" : menuType);
+  }
+
+  @OnSend(priority = LATER)
+  public void sentHorseWindowOpen(User user, WindowOpenPacket packet) {
+    recordWindowOpen(user, packet.containerId(), packet.menuType());
+  }
+
+  private void recordWindowOpen(User user, int containerId, String menuType) {
     if (user.meta().connection().assumeWindowOpen
       && user.meta().connection().assumedWindowId != containerId) {
       eventEmitter.accept(user, new InventoryCloseEvent(
@@ -379,40 +331,28 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     user.meta().connection().assumeWindowOpen = true;
     user.meta().connection().assumedWindowId = containerId;
     eventEmitter.accept(user, new InventoryOpenEvent(
-      containerId, reader.menuType(), false
+      containerId, menuType, false
     ));
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      WINDOW_ITEMS, SET_SLOT
-    }
-  )
-  public void sendWindowItems(
-    User user, WindowItemReader reader
-  ) {
-    int packetContainer = reader.windowId();
+  @OnSend(priority = LATER)
+  public void sendWindowItems(User user, WindowItemsPacket packet) {
+    int packetContainer = packet.containerId();
     int container = packetContainer == -1 && user.meta().connection().assumeWindowOpen
       ? user.meta().connection().assumedWindowId
       : packetContainer < 0 ? 0 : packetContainer;
     InventoryUpdateEvent event = new InventoryUpdateEvent(
-      container, reader.full(), reader.revision(),
-      SampleTypes.slotUpdates(reader.itemMap()),
-      reader.carriedItemKnown(), SampleTypes.nullableItem(reader.carriedItem())
+      container, packet.full(), packet.hasRevision() ? packet.revision().getAsInt() : null,
+      packet.hasCarriedItem() && !packet.full() ? Collections.emptyList() : SampleTypes.slotUpdates(packet.itemMap(), SampleTypes::wireItem),
+      packet.hasCarriedItem(), SampleTypes.wireItem(packet.carriedItem())
     );
     eventEmitter.accept(user, event);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      BLOCK_DIG
-    }
-  )
-  public void receiveHeldItemAction(User user, BlockDigReader reader) {
+  @OnReceive
+  public void receiveHeldItemAction(User user, BlockDigPacket packet) {
     InventoryActionEvent.Action action;
-    PlayerDigAction digType = reader.action();
+    PlayerDigAction digType = packet.action();
     if (digType == PlayerDigAction.DROP_ITEM) {
       action = InventoryActionEvent.Action.DROP_HELD_ONE;
     } else if (digType == PlayerDigAction.DROP_ALL_ITEMS) {
@@ -425,68 +365,37 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     eventEmitter.accept(user, InventoryActionEvent.simple(0, action, -1, -1, null));
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      SET_CREATIVE_SLOT
-    }
-  )
-  public void receiveCreativeSlot(User user, PacketContainer packet) {
-    Integer slot = packet.getIntegers().readSafely(0);
-    if (slot == null) {
-      Short shortSlot = packet.getShorts().readSafely(0);
-      slot = shortSlot == null ? -1 : shortSlot.intValue();
-    }
-    ItemStack item = packet.getItemModifier().readSafely(0);
+  @OnReceive(priority = LATER)
+  public void receiveCreativeSlot(User user, CreativeSlotPacket packet) {
+    int slot = packet.slot();
     InventoryActionEvent.Action action = slot < 0
       ? InventoryActionEvent.Action.CREATIVE_DROP
       : InventoryActionEvent.Action.CREATIVE_SET_SLOT;
     eventEmitter.accept(user, new InventoryActionEvent(
       0, action, slot, -1, null,
-      Collections.singletonList(new SlotUpdate(slot, SampleTypes.nullableItem(item))),
+      Collections.singletonList(new SlotUpdate(slot, SampleTypes.wireItem(packet.item()))),
       false, null
     ));
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      ENCHANT_ITEM
-    }
-  )
-  public void receiveMenuButton(User user, PacketContainer packet) {
-    int containerId = packet.getIntegers().readSafely(0);
-    int button = packet.getIntegers().readSafely(1);
+  @OnReceive
+  public void receiveMenuButton(User user, MenuButtonPacket packet) {
     eventEmitter.accept(user, InventoryActionEvent.simple(
-      containerId, InventoryActionEvent.Action.MENU_BUTTON, -1, button, null
+      packet.containerId(), InventoryActionEvent.Action.MENU_BUTTON, -1, packet.button(), null
     ));
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      PacketType.Client.AUTO_RECIPE
-    }
-  )
-  public void receivePlaceRecipe(User user, PacketContainer packet) {
-    int containerId = packet.getIntegers().readSafely(0);
-    Boolean placeAll = packet.getBooleans().readSafely(0);
+  @OnReceive
+  public void receivePlaceRecipe(User user, PlaceRecipePacket packet) {
     eventEmitter.accept(user, InventoryActionEvent.simple(
-      containerId, InventoryActionEvent.Action.PLACE_RECIPE, -1,
-      Boolean.TRUE.equals(placeAll) ? 1 : 0, null
+      packet.containerId(), InventoryActionEvent.Action.PLACE_RECIPE, -1, packet.placeAll() ? 1 : 0, null
     ));
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      PICK_ITEM
-    }
-  )
-  public void receivePickItem(User user, PacketContainer packet) {
-    int slot = packet.getIntegers().readSafely(0);
+  @OnReceive
+  public void receivePickItem(User user, PickItemPacket packet) {
     eventEmitter.accept(user, InventoryActionEvent.simple(
-      0, InventoryActionEvent.Action.PICK_ITEM, slot, -1, null
+      0, InventoryActionEvent.Action.PICK_ITEM, packet.slot(), -1, null
     ));
   }
 }

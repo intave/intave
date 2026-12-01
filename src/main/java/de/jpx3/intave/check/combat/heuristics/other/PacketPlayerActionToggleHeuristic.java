@@ -15,37 +15,33 @@ import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.check.combat.heuristics.ClassicHeuristic;
 import de.jpx3.intave.check.combat.heuristics.HeuristicsClassicType;
 import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.plib.reader.PlayerActionReader;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.PlayerActionPacket;
 import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.FLYING_PACKET_ACCURATE;
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class PacketPlayerActionToggleHeuristic extends ClassicHeuristic<PacketPlayerActionToggleHeuristic.PacketSprintToggleHeuristicMeta> {
   public PacketPlayerActionToggleHeuristic(Heuristics parentCheck) {
     super(parentCheck, HeuristicsClassicType.SPRINT_TOGGLES, PacketSprintToggleHeuristicMeta.class);
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      FLYING, POSITION, POSITION_LOOK, LOOK
+  @OnReceive(stage = AFTER, priority = NORMAL)
+  public void clientTickUpdate(User user, OncePerTick packet) {
+    if (user.meta().movement().countsAsClientTick(packet)) {
+      metaOf(user).reset();
     }
-  )
-  public void receiveMovementPacket(User user) {
-    PacketSprintToggleHeuristicMeta heuristicMeta = metaOf(user);
-    heuristicMeta.reset();
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      ENTITY_ACTION_IN
-    }
-  )
-  public void receiveEntityAction(User user, PlayerActionReader reader) {
+  @OnReceive(stage = BEFORE)
+  public void receiveEntityAction(User user, PlayerActionPacket packet) {
     MetadataBundle meta = user.meta();
     SimulationEnvironment movementData = meta.movement();
     AbilityMetadata abilityData = meta.abilities();
@@ -53,7 +49,7 @@ public final class PacketPlayerActionToggleHeuristic extends ClassicHeuristic<Pa
     PunishmentMetadata punishmentData = user.meta().punishment();
     PacketSprintToggleHeuristicMeta heuristicMeta = metaOf(user);
 
-    PlayerAction action = reader.playerAction();
+    PlayerAction action = packet.playerAction();
 
     boolean sprint = action == PlayerAction.START_SPRINTING || action == PlayerAction.STOP_SPRINTING;
     boolean sneak = action.isSneakRelated();
@@ -75,7 +71,7 @@ public final class PacketPlayerActionToggleHeuristic extends ClassicHeuristic<Pa
       : heuristicMeta.sneakTogglesInTick++ >= 1;
 
     if (flag) {
-      boolean flyingPacketStream = clientData.emptyFlyingPacketsAreExplicitlySent();
+      boolean flyingPacketStream = clientData.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE();
       boolean checkable = flyingPacketStream || !movementData.receivedFlyingPacketIn(20);
       if (checkable) {
         String message = sprint

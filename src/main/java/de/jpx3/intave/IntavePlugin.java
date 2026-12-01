@@ -13,9 +13,8 @@ package de.jpx3.intave;
 
 import de.jpx3.intave.access.IntaveAccess;
 import de.jpx3.intave.access.IntaveInternalException;
+import de.jpx3.intave.access.InvalidDependencyException;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
-import de.jpx3.intave.adapter.ComponentLoader;
-import de.jpx3.intave.adapter.ProtocolLibraryAdapter;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
 import de.jpx3.intave.agent.AgentAccessor;
 import de.jpx3.intave.block.access.BlockAccess;
@@ -59,11 +58,8 @@ import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
 import de.jpx3.intave.module.nayoro.Inventory;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.injection.InjectionService;
-import de.jpx3.intave.packet.plib.reader.PacketReaders;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.player.ItemProperties;
-import de.jpx3.intave.player.fake.IdentifierReserve;
-import de.jpx3.intave.player.fake.event.FakePlayerEventService;
 import de.jpx3.intave.reflect.access.ReflectiveAccess;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.resource.Resources;
@@ -119,7 +115,6 @@ public final class IntavePlugin extends JavaPlugin {
   private IntaveLogger logger;
   private Cloud cloud;
 
-  private FakePlayerEventService fakePlayerEventService; // module candidate
   private ConfigurationService configService;
   private CheckService checkService;
   private TrustFactorService trustFactorService; // module candidate
@@ -149,13 +144,13 @@ public final class IntavePlugin extends JavaPlugin {
     createDataFolder();
 
     this.logger = new IntaveLogger(this);
-    this.logger.checkColorAvailability();
     Modules.prepareModules();
     Modules.proceedBoot(BootSegment.STAGE_2);
     redirectPluginLogger();
     checkClassLoaderAvailability();
 
     Libraries.setupLibraries(message -> logger.info(message));
+    logger.checkColorAvailability();
 
     TickEnd.start();
 
@@ -194,17 +189,6 @@ public final class IntavePlugin extends JavaPlugin {
     prefix = ChatColor.translateAlternateColorCodes('&', prefix);
 
     try {
-      // We need to put this here before setting up the Synchronizer
-      ComponentLoader componentLoader = new ComponentLoader(this);
-      componentLoader.prepareComponents();
-      componentLoader.loadComponents();
-
-      ProtocolLibraryAdapter.checkIfOutdated();
-      ProtocolLibraryAdapter.prepareItemStackConversion();
-
-      // check again, after ProtocolLibs availability is guaranteed
-      logger.checkColorAvailability();
-
       // version mambo jumbo
       // stage 5
       Modules.proceedBoot(BootSegment.STAGE_5);
@@ -218,9 +202,7 @@ public final class IntavePlugin extends JavaPlugin {
       ServerHealth.setup();
 
       Synchronizer.setup();
-      PacketReaders.setup();
 
-      IdentifierReserve.setup();
       Inventory.populateCache();
       EntityTypeDataAccessor.setup();
 
@@ -275,7 +257,6 @@ public final class IntavePlugin extends JavaPlugin {
 
       BlockVariantRegister.index();
 
-//      PacketReaders.setup();
       BlockWrapper.setup();
 //      ShapeResolver.setup();
 
@@ -335,7 +316,6 @@ public final class IntavePlugin extends JavaPlugin {
       customClientSupportService = new CustomClientSupportService(this);
       customClientSupportService.setup();
       checkService = new CheckService(this);
-      fakePlayerEventService = new FakePlayerEventService(this);
       integrationTestService = new IntegrationTestService();
       integrationTestService.setup();
 
@@ -355,7 +335,6 @@ public final class IntavePlugin extends JavaPlugin {
 
       trustFactorService.setup();
       checkService.setup();
-      fakePlayerEventService.setup();
       blackListService.setup();
 //      analytics.setup();
 
@@ -364,6 +343,10 @@ public final class IntavePlugin extends JavaPlugin {
       } catch (Exception exception) {
         logger.info("Unable to connect to cloud: " + exception.getMessage());
       }
+    } catch (InvalidDependencyException exception) {
+      logger.error(exception.getMessage());
+      getServer().getPluginManager().disablePlugin(this);
+      return;
     } catch (Exception exception) {
       logger.error("Unable to boot: " + exception.getMessage());
       exception.printStackTrace();
@@ -427,7 +410,6 @@ public final class IntavePlugin extends JavaPlugin {
       logger.warn("============================================================");
     }
 
-    Modules.linker().protocolLib().refreshLinkages();
     displayVersionInformation();
     successfullyBooted = true;
     randomExitMessages = Resources.localServiceCacheResource("exitmessages", "exitmessages", TimeUnit.DAYS.toMillis(7)).readLines();
@@ -718,10 +700,6 @@ public final class IntavePlugin extends JavaPlugin {
 
   public String invalidConfigurationFile() {
     return configService.invalidConfigurationFile();
-  }
-
-  public FakePlayerEventService fakePlayerEventService() {
-    return fakePlayerEventService;
   }
 
   @Deprecated

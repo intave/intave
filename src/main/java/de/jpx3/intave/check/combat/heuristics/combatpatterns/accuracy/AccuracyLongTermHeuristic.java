@@ -16,63 +16,52 @@ import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.check.combat.heuristics.ClassicHeuristic;
 import de.jpx3.intave.check.combat.heuristics.HeuristicsClassicType;
 import de.jpx3.intave.math.MathHelper;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.plib.reader.EntityUseReader;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 
 public final class AccuracyLongTermHeuristic extends ClassicHeuristic<AccuracyLongTermHeuristic.ClickAccuracyMeta> {
   public AccuracyLongTermHeuristic(Heuristics parentCheck) {
     super(parentCheck, HeuristicsClassicType.ATTACK_ACCURACY, ClickAccuracyMeta.class);
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      ATTACK_ENTITY, USE_ENTITY
-    }
-  )
-  public void evaluateFightAccuracy(User user, EntityUseReader reader) {
-    evaluateAccuracy(user, reader);
-  }
+  @OnReceive(stage = BEFORE)
+  public void evaluateFightAccuracy(User user, EntityUsePacket packet) {
+    if (packet.action() != ATTACK
+      || !user.meta().protocol().sendsAttackSwingPackets()) return;
+    Entity target = user.player().isDead() ? null : user.meta().connection().entityBy(packet.entityId());
+    if (!canSample(user.meta().attack(), target)) return;
 
-  @PacketSubscription(packetsIn = ARM_ANIMATION)
-  public void evaluateSwingAccuracy(User user) {
-    evaluateAccuracy(user, null);
-  }
-
-  private void evaluateAccuracy(User user, @Nullable EntityUseReader reader) {
-    if (!user.meta().protocol().sendsAttackSwingPackets()) return;
-    AttackMetadata attackData = user.meta().attack();
-    ClickAccuracyMeta heuristicMeta = metaOf(user);
-    Entity entity = attackData.lastAttackedEntity();
-    if (entity == null || !entity.moving(0.05) || entity.ticksAlive < 200) {
-      return;
-    }
-    if (!attackData.recentlyAttacked(500) || attackData.recentlySwitchedEntity(1000)) {
-      return;
-    }
-    if (reader == null) {
-      heuristicMeta.swings++;
-    } else if (reader.isAttackPacket()) {
-      heuristicMeta.attacks++;
-      heuristicMeta.swings--;
-      double failRate = (heuristicMeta.swings / heuristicMeta.attacks) * 100.0;
-      if (heuristicMeta.attacks > 80) {
-        if (failRate >= 0 && failRate < 3) {
-          flag(
-            user,
-            "maintains high attack accuracy",
-            "fail rate: " + MathHelper.formatDouble(failRate, 2) + "%"
-          );
-        }
-        heuristicMeta.attacks = 0;
-        heuristicMeta.swings = 0;
+    ClickAccuracyMeta meta = metaOf(user);
+    meta.attacks++;
+    meta.swings--;
+    if (meta.attacks > 80) {
+      double failRate = (meta.swings / meta.attacks) * 100.0;
+      if (failRate >= 0 && failRate < 3) {
+        flag(user, "maintains high attack accuracy", "fail rate: " + MathHelper.formatDouble(failRate, 2) + "%");
       }
+      meta.attacks = 0;
+      meta.swings = 0;
     }
+  }
+
+  @OnReceive(stage = BEFORE)
+  public void evaluateSwingAccuracy(User user, ArmAnimationPacket packet) {
+    if (!user.meta().protocol().sendsAttackSwingPackets()) return;
+    if (canSample(user.meta().attack(), null)) metaOf(user).swings++;
+  }
+
+  private boolean canSample(AttackMetadata attack, @Nullable Entity incomingTarget) {
+    Entity entity = attack.lastAttackedEntity();
+    return entity != null && entity.ticksAlive >= 200 && entity.moving(0.05)
+      && attack.recentlyAttackedSameTarget(incomingTarget, 500, 1000);
   }
 
   public static class ClickAccuracyMeta extends CheckCustomMetadata {

@@ -332,6 +332,55 @@ final class MovementRecordingPhysicsTests {
 	}
 
 	@Test
+	void recordedIdleClientTicksAdvanceAtTheirOwnBoundary() {
+		MovementRecording recording = MovementRecording.create(769, MinecraftVersions.VER1_21_4);
+		preparePhysicsTestRuntime(recording);
+		World world = createReplayWorld();
+		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+			new AtomicReference<>(new Location(world, 0, 64, 0)));
+		var movement = user.meta().movement();
+		long start = movement.currentTick();
+		movement.recordTickMovement(true, false);
+		List<Action> actions = List.of(new ClientTickEndAction(1), new ClientTickEndAction(1), new ClientTickEndAction(3));
+		applyActionsForTick(actions, user, 1);
+		assertEquals(start + 2, movement.currentTick());
+		applyActionsForTick(actions, user, 2);
+		assertEquals(start + 2, movement.currentTick());
+		applyActionsForTick(actions, user, 3);
+		assertEquals(start + 3, movement.currentTick());
+	}
+
+	@Test
+	void translatedUseSyncDefersToRecordedUseAndRelease() {
+		MovementRecording recording = MovementRecording.create(ProtocolMetadata.VER_1_20_5, MinecraftVersions.VER1_8_0);
+		preparePhysicsTestRuntime(recording);
+		World world = createReplayWorld();
+		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+			new AtomicReference<>(new Location(world, 0, 64, 0)));
+		user.player().getInventory().setItem(0, new ItemStack(Material.GOLDEN_APPLE));
+		InventoryMetadata inventory = user.meta().inventory();
+		inventory.setHeldItemSlot(0);
+
+		LegacyItemUseReplay legacyUse = new LegacyItemUseReplay();
+		ThreeTickSimulationSearch strict = new ThreeTickSimulationSearch(true);
+		ItemUsePacketAction sync = new ItemUsePacketAction(ItemUsePacketAction.Packet.MOVEMENT_SYNC, -1,
+			TickRange.betweenExclusive(0, 1));
+		applyActionsForTick(List.of(sync, ItemUsePacketAction.releaseUseItem(0)), user, 0, legacyUse);
+		assertSame(strict, legacyUse.searchForMove(inventory, strict));
+		assertFalse(inventory.handActive());
+
+		applyActionsForTick(List.of(sync), user, 0, legacyUse);
+		assertNotSame(strict, legacyUse.searchForMove(inventory, strict));
+		assertTrue(inventory.handActive());
+		applyActionsForTick(List.of(ItemUsePacketAction.useItem(PlayerHand.MAIN_HAND, 1)), user, 1, legacyUse);
+		assertSame(strict, legacyUse.searchForMove(inventory, strict));
+		assertTrue(inventory.handActive());
+		applyActionsForTick(List.of(ItemUsePacketAction.releaseUseItem(2)), user, 2, legacyUse);
+		assertSame(strict, legacyUse.searchForMove(inventory, strict));
+		assertFalse(inventory.handActive());
+	}
+
+	@Test
 	void recordedMinecraft18SlotPacketStopsUseWithoutSyntheticReset() {
 		MovementRecording recording = MovementRecording.create(
 			47,
@@ -580,7 +629,8 @@ final class MovementRecordingPhysicsTests {
 		ReplayPlayerState replayPlayerState = new ReplayPlayerState(
 			initialFrameState == null ? MovementFrameState.empty() : initialFrameState,
 			packetDrivenItemUse,
-			packetDrivenItemUse && !recordsActiveItemReplacements
+			packetDrivenItemUse && !recording.clientWireMovement() && !recordsActiveItemReplacements,
+			recording.clientWireMovement() && recording.clientProtocolVersion() >= VER_1_21_2
 		);
 		User user = createReplayUser(recording, blockCache, world, currentLocation, replayPlayerState);
 		MovementMetadata metadata = user.meta().movement();
@@ -590,17 +640,24 @@ final class MovementRecordingPhysicsTests {
 		applyAttributesForTick(recording, user, firstPositionFrame);
 		metadata.gliding = firstFrame.gliding();
 		seedInitialMovementState(user, metadata, initialPosition, initialRotation);
+		if (replayPlayerState.explicitTickEnds) {
+			metadata.recordTickMovement(true, firstFrame.rotateTo() != null);
+		}
 		applyRecordedGroundBeforeTick(metadata, firstFrame.clientOnGround());
 		if (firstFrame.physicalPose() != null) {
 			metadata.setPose(firstFrame.physicalPose());
 		}
 
-		// Replays validate item-use physics, including rejection of NoSlow recordings.
-		ThreeTickSimulationSearch processor = new ThreeTickSimulationSearch(true);
+		boolean translatedUseSyncs = packetDrivenItemUse && !recording.clientWireMovement()
+			&& user.protocolVersion() >= ProtocolMetadata.VER_1_17
+			&& user.meta().protocol().viaVersionShieldBlockReplacement();
+		LegacyItemUseReplay legacyUse = translatedUseSyncs ? new LegacyItemUseReplay() : null;
+		ThreeTickSimulationSearch strictSearch = new ThreeTickSimulationSearch(true);
 		List<String> lastMessages = new LinkedList<>();
 
 		for (int tick = firstPositionFrame + 1; tick < frames.size(); tick++) {
 			MoveFrame frame = frames.get(tick);
+			if (recording.clientWireMovement()) applyActionsForTick(recording.actions(), user, tick);
 			Input input = frame.input();
 
 			MovementFrameState frameState = frame.movementState();
@@ -609,15 +666,17 @@ final class MovementRecordingPhysicsTests {
 			}
 			applyAttributesForTick(recording, user, tick);
 			applyInputsForTick(user, input);
-			applyActionsForTick(recording.actions(), user, tick);
+			if (!recording.clientWireMovement()) applyActionsForTick(recording.actions(), user, tick, legacyUse);
 			blockCache.updateBlocks(frame.blocks());
-			if (isUseItemMovementSync(user, metadata, frame)) {
-				user.meta().inventory().noteUseItemMovementSync();
+			if (!recording.clientWireMovement() && isLegacyItemUseSync(user, metadata, frame)) {
+				if (legacyUse != null) legacyUse.pendingSync = true;
 				Rotation rotation = frame.rotateTo();
 				metadata.setRotation(rotation.yaw(), rotation.pitch());
 				continue;
 			}
 
+			ThreeTickSimulationSearch processor = legacyUse == null ? strictSearch
+				: legacyUse.searchForMove(user.meta().inventory(), strictSearch);
 			Position position = frame.moveTo();
 			Rotation rotation = frame.rotateTo();
 			Location location = locationOf(
@@ -650,7 +709,9 @@ final class MovementRecordingPhysicsTests {
 			metadata.treatThisFlyPacketAsMovePacket = false;
 			if (!hasMovement && (!hasPerFramePhysicalState
 				|| framesUntilNextPosition(frames, tick) <= 2)) {
-				if (packetDrivenItemUse) {
+				if (replayPlayerState.explicitTickEnds) {
+					metadata.recordTickMovement(hasMovement, hasRotation);
+				} else if (packetDrivenItemUse) {
 					replayPlayerState.applyInferredActiveItemReplacement(user);
 					user.meta().inventory().tickComplete();
 				}
@@ -750,6 +811,7 @@ final class MovementRecordingPhysicsTests {
 			System.out.print("\r" + output);
 			simulation.environment().commitTo(metadata);
 			metadata.assumeOccurred(simulation);
+			if (legacyUse != null) legacyUse.observeMovement(user.meta().inventory(), simulation);
 			// Apply this packet's post-move state before deriving after-tick motion.
 			applyRecordedGroundAfterMove(metadata, frame.clientOnGround());
 			finishTick(
@@ -1117,7 +1179,6 @@ final class MovementRecordingPhysicsTests {
 			case "justJoined" -> false;
 			case "joined" -> 0L;
 			case "latency", "latencyJitter" -> 0;
-			case "shouldIgnoreNextInboundPacket", "shouldIgnoreNextOutboundPacket" -> false;
 			case "protocolVersion" -> protocolVersion;
 			default -> null;
 		});
@@ -1135,27 +1196,30 @@ final class MovementRecordingPhysicsTests {
 		private final MockEmptyInventory inventory = new MockEmptyInventory();
 		private final boolean packetDrivenItemUse;
 		private final boolean inferActiveItemReplacements;
+		private final boolean explicitTickEnds;
 		private Material inferredActiveItemReplacement;
 		private boolean initialStateApplied;
 
 		private ReplayPlayerState(MovementFrameState initialState) {
-			this(initialState, false, false);
+			this(initialState, false, false, false);
 		}
 
 		private ReplayPlayerState(
 			MovementFrameState initialState, boolean packetDrivenItemUse
 		) {
-			this(initialState, packetDrivenItemUse, false);
+			this(initialState, packetDrivenItemUse, false, false);
 		}
 
 		private ReplayPlayerState(
 			MovementFrameState initialState,
 			boolean packetDrivenItemUse,
-			boolean inferActiveItemReplacements
+			boolean inferActiveItemReplacements,
+			boolean explicitTickEnds
 		) {
 			this.state = new AtomicReference<>(initialState);
 			this.packetDrivenItemUse = packetDrivenItemUse;
 			this.inferActiveItemReplacements = inferActiveItemReplacements;
+			this.explicitTickEnds = explicitTickEnds;
 		}
 
 		private MovementFrameState state() {
@@ -1273,10 +1337,14 @@ final class MovementRecordingPhysicsTests {
 			);
 		}
 
-		metadata.tickComplete(hasMovement, hasRotation, true);
-		if (packetDrivenItemUse) {
-			replayPlayerState.applyInferredActiveItemReplacement(user);
-			user.meta().inventory().tickComplete();
+		if (replayPlayerState.explicitTickEnds) {
+			metadata.recordTickMovement(hasMovement, hasRotation);
+		} else {
+			metadata.tickComplete(hasMovement, hasRotation, true);
+			if (packetDrivenItemUse) {
+				replayPlayerState.applyInferredActiveItemReplacement(user);
+				user.meta().inventory().tickComplete();
+			}
 		}
 
 		metadata.lastKeyStrafe = metadata.keyStrafe;
@@ -1492,6 +1560,12 @@ final class MovementRecordingPhysicsTests {
 		User user,
 		int tick
 	) {
+		applyActionsForTick(actions, user, tick, null);
+	}
+
+	private static void applyActionsForTick(
+		List<Action> actions, User user, int tick, LegacyItemUseReplay legacyUse
+	) {
 		MovementMetadata metadata = user.meta().movement();
 		int recordedAttackReductions = 0;
 		for (Action action : actions) {
@@ -1553,8 +1627,13 @@ final class MovementRecordingPhysicsTests {
 					metadata.activeTick(ATTACK_REDUCE);
 					recordedAttackReductions++;
 				}
+			} else if (action instanceof ClientTickEndAction end && end.frameIndex() == tick) {
+				metadata.inactiveTick(ATTACK_REDUCE);
+				user.meta().completeClientTick();
+				recordedAttackReductions = 0;
 			} else if (action instanceof ItemUsePacketAction itemUse
 				&& itemUse.tickRange().start() == tick) {
+				if (legacyUse != null) legacyUse.observePacket(user.meta().inventory(), itemUse);
 				applyItemUsePacket(user, itemUse);
 			} else if (action instanceof ActiveItemReplacementAction replacement
 				&& replacement.tickRange().start() == tick) {
@@ -1592,17 +1671,14 @@ final class MovementRecordingPhysicsTests {
 		movement.sprinting = sprinting;
 	}
 
-	private static boolean isUseItemMovementSync(
+	private static boolean isLegacyItemUseSync(
 		User user,
 		MovementMetadata metadata,
 		MoveFrame frame
 	) {
 		Position position = frame.moveTo();
-		// MultiPlayerGameMode#useItem sends the player's current position and rotation
-		// immediately before the use-item packet. ViaVersion can cancel the paired
-		// use packet while forwarding this synchronization packet. MovementDispatcher
-		// drops every such duplicate, so it must not advance replay physics either.
-		return user.meta().protocol().useItemMovementPacket()
+		// Server-side captures also include position/rotation syncs forwarded by ViaVersion.
+		return user.protocolVersion() >= ProtocolMetadata.VER_1_17 && user.protocolVersion() <= ProtocolMetadata.VER_1_21_5
 			&& position != null
 			&& frame.rotateTo() != null
 			&& position.distance(metadata.verifiedLastPosition()) < 0.00001D;
@@ -1613,6 +1689,9 @@ final class MovementRecordingPhysicsTests {
 	) {
 		InventoryMetadata inventory = user.meta().inventory();
 		switch (action.packet()) {
+			case MOVEMENT_SYNC:
+				// Older recordings stored the position/rotation sync preceding use-item.
+				break;
 			case USE_MAIN_HAND:
 				inventory.activateHandIfUsable(PlayerHand.MAIN_HAND);
 				break;
@@ -1620,7 +1699,6 @@ final class MovementRecordingPhysicsTests {
 				inventory.activateHandIfUsable(PlayerHand.OFF_HAND);
 				break;
 			case RELEASE_USE_ITEM:
-				inventory.clearViaVersionItemUseStateUncertainty();
 				inventory.deactivateHand();
 				break;
 			case HELD_ITEM_SLOT:
@@ -1629,6 +1707,45 @@ final class MovementRecordingPhysicsTests {
 					slot, user.player().getInventory().getItem(slot)
 				);
 				break;
+		}
+	}
+
+	// Older captures saw the 1.8 server side of ViaVersion. A pre-use position/rotation
+	// sync can survive translation even when the hand request and release are missing.
+	private static final class LegacyItemUseReplay {
+		// Both normal and slowed movement are possible until the recording establishes use or release.
+		private final ThreeTickSimulationSearch unconfirmedSearch = new ThreeTickSimulationSearch(false);
+		private boolean pendingSync;
+		private long inferredSequence = -1;
+
+		private void observePacket(InventoryMetadata inventory, ItemUsePacketAction action) {
+			pendingSync = action.packet() == ItemUsePacketAction.Packet.MOVEMENT_SYNC;
+			if ((action.packet() == ItemUsePacketAction.Packet.USE_MAIN_HAND
+				|| action.packet() == ItemUsePacketAction.Packet.USE_OFF_HAND) && isInferred(inventory)) {
+				// The captured packet supplies the actual hand and starts a confirmed use.
+				inventory.deactivateHand();
+			}
+		}
+
+		private ThreeTickSimulationSearch searchForMove(
+			InventoryMetadata inventory, ThreeTickSimulationSearch strictSearch
+		) {
+			if (pendingSync && !inventory.handActive() && inventory.activateHandIfUsable(PlayerHand.MAIN_HAND)) {
+				inferredSequence = inventory.activeItemUseSequence();
+			}
+			pendingSync = false;
+			return isInferred(inventory) ? unconfirmedSearch : strictSearch;
+		}
+
+		private void observeMovement(InventoryMetadata inventory, Simulation simulation) {
+			var input = simulation.configuration();
+			if (isInferred(inventory) && !input.isHandActive() && (input.forward() != 0 || input.strafe() != 0)) {
+				inventory.deactivateHand();
+			}
+		}
+
+		private boolean isInferred(InventoryMetadata inventory) {
+			return inventory.handActive() && inferredSequence == inventory.activeItemUseSequence();
 		}
 	}
 

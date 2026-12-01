@@ -11,9 +11,6 @@
 
 package de.jpx3.intave.user.meta;
 
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.ProtocolLibrary;
-import com.comphenix.protocol.events.PacketContainer;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import de.jpx3.intave.IntaveControl;
@@ -22,18 +19,22 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.math.Occurrences;
-import de.jpx3.intave.module.feedback.DelayedPacket;
 import de.jpx3.intave.module.feedback.FeedbackQueue;
 import de.jpx3.intave.module.feedback.FeedbackRequest;
+import de.jpx3.intave.module.feedback.OutboundPacketBuffer;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.plib.PacketSender;
+import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.Player;
 
 import java.util.*;
-import java.util.concurrent.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 
 public final class ConnectionMetadata {
   private final Player player;
@@ -42,6 +43,8 @@ public final class ConnectionMetadata {
   public final ReentrantLock feedbackAndTeleportLock = new ReentrantLock();
   private final Map<Long, Queue<FeedbackRequest<?>>> transactionOptionalAppendMap = Maps.newConcurrentMap();
   private final Map<Integer, Entity> entitiesById = Maps.newConcurrentMap();
+  // The connection's event loop queues movement here while Bukkit resolves a missed spawn.
+  private final Map<Integer, Queue<Consumer<Entity>>> pendingEntityMoves = new HashMap<>();
   private final Map<Integer, Integer> entityVehicles = Maps.newConcurrentMap();
   private final Map<Integer, Set<Integer>> entityMounts = Maps.newConcurrentMap();
   private static final long LOADED_CLIENT_CHUNK = 0L;
@@ -49,7 +52,7 @@ public final class ConnectionMetadata {
   private final AtomicLong clientChunkSequence = new AtomicLong();
   private final ClientScoreboard clientScoreboard = new ClientScoreboard();
 
-  private final Set<Integer> entityIds = new HashSet<>();
+  private final Set<Integer> entityIds = ConcurrentHashMap.newKeySet();
   private final List<Entity> synchronizedEntities = Lists.newCopyOnWriteArrayList();
   public PendingCountingFeedbackObserver pendingBlockUpdates;
   private List<Entity> tickedEntities = new CopyOnWriteArrayList<>();
@@ -63,13 +66,6 @@ public final class ConnectionMetadata {
 
   public final Queue<Runnable> nextFeedbackSubscribers = new LinkedList<>();
 
-  public final Map<Integer, Integer> duplicationOwners = new HashMap<>();
-  public final Map<Integer, DecoySide> decoySides = new HashMap<>();
-  public final Set<Integer> duplicatedEntityIds = new HashSet<>();
-  public final Set<Integer> shouldNotBeAttacked = new HashSet<>();
-  @Deprecated
-  public boolean markAttackInvalid;
-
   public boolean debugEntityTracing = false;
 
   public RateLimiter refreshBlockRatelimit = new RateLimiter(400, 2, TimeUnit.SECONDS);
@@ -82,11 +78,6 @@ public final class ConnectionMetadata {
 
   public int transactionKeepAliveInvalidOrderVL;
 
-  public enum DecoySide {
-    FIRST_IS_DECOY,
-    SECOND_IS_DECOY,
-  }
-
   public enum ClientChunkState {
     UNLOADED,
     PENDING,
@@ -98,14 +89,11 @@ public final class ConnectionMetadata {
   public boolean sendAsyncMessage = false;
   public boolean eligibleForTransactionTimeout = false;
 
-  private final Deque<Object> bufferEnqueue = new ArrayDeque<>(8500);
-  private final DelayQueue<DelayedPacket> delayQueue = new DelayQueue<>();
+  private final OutboundPacketBuffer outboundPacketBuffer = new OutboundPacketBuffer();
   public long lastBufferNotification = 0;
   public long lastDelayNotification = 0;
-  public long lastDelaySlot = 0;
   public long lastBufferEnqueue = 0;
   public long timestampRequiredForAttack = 0;
-  public boolean ignorePacketEnqueue;
   public long delayedPackets = 0;
   public long lastDelayRequest = 0;
   public long blinkDeactivated = 0;
@@ -122,6 +110,8 @@ public final class ConnectionMetadata {
   public long lastSynchronization = System.nanoTime();
   public long transactionPacketCounter;
   public long transactionPacketCounterReset;
+  // Accessed on this player's packet event loop.
+  public long simulatedFeedbackLossUntilNanos;
 
   public long feedbackFaults = 0;
 
@@ -200,16 +190,8 @@ public final class ConnectionMetadata {
     }
     feedbackDelays.occurred(Math.min(40, (int) milliseconds / 50));
     if (IntaveControl.LATENCY_PING_AS_XP_LEVEL && transactionNum % 10 == 0) {
-      sendPacketWithExperience(player, (int) ((int) transactionPingAverage() * 1000 + shortTransactionPingAverage()));
+      UserRepository.userOf(player).sendExperienceLevel((int) ((int) transactionPingAverage() * 1000 + shortTransactionPingAverage()));
     }
-  }
-
-  private void sendPacketWithExperience(Player player, int level) {
-    PacketContainer packet = ProtocolLibrary.getProtocolManager().createPacket(PacketType.Play.Server.EXPERIENCE);
-    packet.getFloat().write(0, 0f);
-    packet.getIntegers().write(0, 0);
-    packet.getIntegers().write(1, level);
-    PacketSender.sendServerPacket(player, packet);
   }
 
   public long transactionPingAverage() {
@@ -394,7 +376,12 @@ public final class ConnectionMetadata {
     return entitiesById.get(identifier);
   }
 
+  public Map<Integer, Queue<Consumer<Entity>>> pendingEntityMoves() {
+    return pendingEntityMoves;
+  }
+
   public void enterEntity(Entity entity) {
+    pendingEntityMoves.remove(entity.entityId());
     entitiesById.put(entity.entityId(), entity);
     entityIds.add(entity.entityId());
 //    entities.add(entity);
@@ -402,24 +389,18 @@ public final class ConnectionMetadata {
   }
 
   public Entity markForDeletion(int entityId) {
-    Entity old = entitiesById.put(entityId, Entity.destroyedEntity());
+    return markForDeletion(entityId, (Entity.Destroyed) Entity.destroyedEntity());
+  }
+
+  public Entity markForDeletion(int entityId, Entity.Destroyed marker) {
+    pendingEntityMoves.remove(entityId);
+    Entity old = entitiesById.put(entityId, marker);
     entityIds.remove(entityId);
-    // we will not override the entity collection, as it would require a lot of performance and seems quite redundant in the first place
-//    for (int i = 0, entitiesSize = entities.size(); i < entitiesSize; i++) {
-//      EntityShade entity = entities.get(i);
-//      if (entity.entityId() == entityId) {
-//        entities.set(i, EntityShade.destroyedEntity());
-//      }
-//    }
-    // using removeIf requires the least amount of locking and array modifications for CopyOnWriteArrayLists
-//    entities.removeIf(entity -> entity.entityId() == entityId);
     return old;
   }
 
   public void removeEntityIfMarked(int entityId) {
-    if (entitiesById.get(entityId) instanceof Entity.Destroyed) {
-      entitiesById.remove(entityId);
-    }
+    entitiesById.remove(entityId, Entity.destroyedEntity());
   }
 
   public void removeEntitiesIfMarked(int[] entityIds) {
@@ -428,12 +409,14 @@ public final class ConnectionMetadata {
     }
   }
 
-  public void queueToNextTransaction(Runnable runnable) {
-    nextFeedbackSubscribers.add(runnable);
+  public void removeEntitiesIfMarked(int[] entityIds, Entity.Destroyed marker) {
+    for (int entityId : entityIds) {
+      entitiesById.remove(entityId, marker);
+    }
   }
 
-  public DelayQueue<DelayedPacket> delayedPackets() {
-    return delayQueue;
+  public void queueToNextTransaction(Runnable runnable) {
+    nextFeedbackSubscribers.add(runnable);
   }
 
   public List<Entity> tracedEntities() {
@@ -488,8 +471,8 @@ public final class ConnectionMetadata {
     return latencyDifferenceBalance;
   }
 
-  public Deque<Object> enqueuedPackets() {
-    return bufferEnqueue;
+  public OutboundPacketBuffer outboundPacketBuffer() {
+    return outboundPacketBuffer;
   }
 
   public Set<Integer> entityIds() {

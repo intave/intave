@@ -1,0 +1,135 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.test;
+
+import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.cache.BlockCaches;
+import de.jpx3.intave.check.world.InteractionRaytrace;
+import de.jpx3.intave.check.world.interaction.Interaction;
+import de.jpx3.intave.check.world.interaction.InteractionType;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.PingPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockChangedAckPacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.connection.PongWirePacket;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.PlayerHand;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.ServerProtocolVersion;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static de.jpx3.intave.packet.contract.PacketType.Client.ARM_ANIMATION;
+import static de.jpx3.intave.packet.contract.PacketType.Client.PONG;
+import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_CHANGED_ACK;
+import static de.jpx3.intave.packet.contract.PacketType.Server.PING;
+
+public final class NativePacketTests extends IntegrationTests {
+  public NativePacketTests() {
+    super("PR");
+  }
+
+  @Test(testCode = "native-protocol", severity = Severity.ERROR)
+  public void testNativeProtocolMatchesSharedVersionResource() throws ReflectiveOperationException {
+    if (MinecraftVersions.VER26_2.below()) return;
+    Object version = Class.forName("net.minecraft.SharedConstants").getMethod("getCurrentVersion").invoke(null);
+    int nativeProtocol = (int) Class.forName("net.minecraft.WorldVersion").getMethod("protocolVersion").invoke(version);
+    assertEquals(nativeProtocol, ServerProtocolVersion.current());
+  }
+
+  @Test(testCode = "block-ack-routing", severity = Severity.ERROR)
+  public void testNativeBlockAcknowledgementRouting() {
+    if (MinecraftVersions.VER26_2.below()) return;
+    org.bukkit.World world = Bukkit.getWorlds().get(0);
+    org.bukkit.entity.Player player = FakePlayerFactory.createPlayer((name, args) ->
+      name.equals("getWorld") ? world : null);
+    BlockCache cache = BlockCaches.cacheForPlayerWithResolver(player, null);
+    List<String> messages = new ArrayList<>();
+    User delegate = UserFactory.createTestUserFor(player, (ignored, key) -> {
+      if (key.equals("protocolVersion")) return ServerProtocolVersion.current();
+      if (key.equals("blockCache")) return cache;
+      return null;
+    });
+    User user = (User) java.lang.reflect.Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+      (proxy, method, args) -> {
+        if (method.getName().equals("receives")) return true;
+        if (method.getName().equals("sendMessage")) {
+          messages.add((String)args[0]);
+          return null;
+        }
+        return method.invoke(delegate, args);
+      });
+    UserRepository.manuallyRegisterUser(player, user);
+    try {
+      cache.setClientSpeculationValue(world, 0, 64, 0, Material.AIR, 0, 37);
+      Interaction placement = new Interaction(0, null, world, player, null, 1,
+        InteractionType.PLACE, Material.STONE, new ItemStack(Material.STONE),
+        PlayerHand.MAIN_HAND, null, 0.5F, 1F, 0.5F, 37);
+      placement.setEmulated();
+      placement.markPlacementEmulated();
+      placement.setEmulationPosition(new BlockPosition(0, 64, 0));
+      InteractionRaytrace.InteractionMeta interactionMeta =
+        (InteractionRaytrace.InteractionMeta) user.checkMetadata(InteractionRaytrace.InteractionMeta.class);
+      interactionMeta.speculativeInteraction = placement;
+      InteractionRaytrace check = IntavePlugin.singletonInstance().checks().searchCheck(InteractionRaytrace.class);
+      // 26.2 sends a swing after successful placement. 26.3 proceeds without one.
+      if (MinecraftVersions.VER26_3.below()) {
+        ArmAnimationPacket swing = WirePackets.createPlayPacket(ARM_ANIMATION, user.protocolVersion());
+        check.receiveSwingContext(user, swing, new PacketReceiveEvent(user, ARM_ANIMATION, swing));
+      }
+      check.receivePong(user, new PongWirePacket(0));
+      assertTrue(cache.isClientSpeculatingAt(0, 64, 0));
+      assertFalse(messages.stream().anyMatch(message -> message.contains("UNDO_PLACE")));
+      MutableBlockChangedAckPacket ack = WirePackets.createPlayPacket(BLOCK_CHANGED_ACK, user.protocolVersion());
+      ack.setSequenceNumber(37);
+      PacketSendEvent event = new PacketSendEvent(user, BLOCK_CHANGED_ACK, ack);
+      PacketEventBus.dispatch(event);
+      assertEquals(1, event.sendAfter().size());
+      assertEquals(PING, event.sendAfter().get(0).type());
+      assertTrue(cache.isClientSpeculatingAt(0, 64, 0));
+      PingPacket ping = (PingPacket) event.sendAfter().get(0).contract();
+      PacketReceiveEvent pong = new PacketReceiveEvent(user, PONG, new PongWirePacket(ping.id()));
+      PacketEventBus.dispatch(pong);
+      assertTrue(pong.isCancelled());
+      assertFalse(cache.isClientSpeculatingAt(0, 64, 0));
+      assertTrue(messages.stream().anyMatch(message -> message.contains("CL_SPEC_FIN_37")));
+
+      // Missing swings still cancel legacy predictions, but cannot cancel 26.3 placements.
+      cache.setClientSpeculationValue(world, 0, 64, 0, Material.AIR, 0, 38);
+      interactionMeta.speculativeInteraction = placement;
+      check.receivePong(user, new PongWirePacket(0));
+      assertEquals(MinecraftVersions.VER26_3.atOrAbove(), cache.isClientSpeculatingAt(0, 64, 0));
+
+      Interaction deferredPlacement = new Interaction(1, null, world, player, null, 1,
+        InteractionType.PLACE, Material.STONE, new ItemStack(Material.STONE),
+        PlayerHand.MAIN_HAND, null, 0.5F, 1F, 0.5F, 39);
+      interactionMeta.speculativeInteraction = deferredPlacement;
+      check.receivePong(user, new PongWirePacket(0));
+      assertEquals(MinecraftVersions.VER26_3.atOrAbove() ? InteractionType.PLACE : InteractionType.INTERACT,
+        deferredPlacement.type());
+      assertTrue(interactionMeta.speculativeInteraction == null);
+    } finally {
+      UserRepository.unregisterUser(player);
+    }
+  }
+}

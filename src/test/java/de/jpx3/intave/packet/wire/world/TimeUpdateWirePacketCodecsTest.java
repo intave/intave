@@ -13,6 +13,7 @@ package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.ClockUpdatePacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -25,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class TimeUpdateWirePacketCodecsTest {
 	@Test
-	void timeUpdatesStopBeforeRegistryBackedClocks() {
+	void decodesSignedDayTimeAndExplicitTicking() {
 		TimeUpdateWirePacket.Base legacy =
 				roundTrip(CLIENTBOUND, PacketType.Server.UPDATE_TIME, 767, b -> b.writeLong(42).writeLong(-6000));
 		assertEquals(6000L, legacy.dayTime());
@@ -38,6 +39,31 @@ final class TimeUpdateWirePacketCodecsTest {
 						b -> b.writeLong(42).writeLong(6000).writeBoolean(false));
 		assertEquals(6000L, modern.dayTime());
 		assertFalse(modern.ticking());
+	}
+
+	@Test
+	void roundTripsRegistryClockDeltasOnEverySupported26xProtocol() {
+		for (int protocol : new int[]{775, 776, 777}) {
+			ClockUpdatePacket update = roundTrip(CLIENTBOUND, PacketType.Server.UPDATE_TIME, protocol, output -> {
+				output.writeLong(42).writeByte(2);
+				ByteBufStreamCodecs.VARINT.encode(output, 300);
+				ByteBufStreamCodecs.VARLONG.encode(output, -500L);
+				output.writeFloat(0.75F).writeFloat(-0.5F);
+				output.writeByte(0);
+				ByteBufStreamCodecs.VARLONG.encode(output, Long.MAX_VALUE);
+				output.writeFloat(0.25F).writeFloat(0);
+			});
+			assertEquals(42, update.gameTime());
+			assertEquals(2, update.clocks().size());
+			assertEquals(-500L, update.clocks().get(300).totalTicks());
+			assertEquals(0.75F, update.clocks().get(300).partialTick());
+			assertEquals(-0.5F, update.clocks().get(300).rate());
+			assertEquals(Long.MAX_VALUE, update.clocks().get(0).totalTicks());
+			assertThrows(UnsupportedOperationException.class, () -> update.clocks().clear());
+			ClockUpdatePacket empty = roundTrip(CLIENTBOUND, PacketType.Server.UPDATE_TIME, protocol,
+				output -> output.writeLong(100).writeByte(0));
+			assertTrue(empty.clocks().isEmpty());
+		}
 	}
 
 	@Test

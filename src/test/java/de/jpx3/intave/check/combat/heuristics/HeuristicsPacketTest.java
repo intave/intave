@@ -1,0 +1,601 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.check.combat.heuristics;
+
+import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.check.Check;
+import de.jpx3.intave.check.combat.Heuristics;
+import de.jpx3.intave.check.combat.heuristics.combatpatterns.AttackRequiredHeuristic;
+import de.jpx3.intave.check.combat.heuristics.combatpatterns.PreAttackHeuristic;
+import de.jpx3.intave.check.combat.heuristics.combatpatterns.accuracy.AccuracyHitboxCornerHeuristic;
+import de.jpx3.intave.check.combat.heuristics.combatpatterns.accuracy.AccuracyLongTermHeuristic;
+import de.jpx3.intave.check.combat.heuristics.combatpatterns.rotation.RotationSnapHeuristic;
+import de.jpx3.intave.check.combat.heuristics.other.*;
+import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
+import de.jpx3.intave.module.violation.ViolationProcessor;
+import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.mutable.*;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.*;
+import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
+import io.netty.buffer.Unpooled;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Server;
+import org.bukkit.inventory.ItemStack;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import sun.reflect.ReflectionFactory;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.packet.ConnectionState.PLAY;
+import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
+import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class HeuristicsPacketTest {
+  private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
+  private MinecraftVersion savedVersion;
+  private Heuristics check;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    savedVersion = (MinecraftVersion) field(MinecraftVersion.class, "currentVersion").get(null);
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+    // The constructor normally loads the classic check settings from the Bukkit plugin.
+    check = (Heuristics) ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(Heuristics.class, Object.class.getConstructor()).newInstance();
+    field(Heuristics.class, "classicViolationLevelMap").set(check, Map.of());
+  }
+
+  @AfterEach
+  void tearDown() throws Exception {
+    linker.disable();
+    field(MinecraftVersion.class, "currentVersion").set(null, savedVersion);
+  }
+
+  @Test
+  void separatesInteractionsFromAttacksAndSamplesPlayerLookPackets() throws Exception {
+    var noSwing = new NoSwingHeuristic(check);
+    var pre = new PreAttackHeuristic(check);
+    var required = new AttackRequiredHeuristic(check);
+    var snap = new RotationSnapHeuristic(check);
+    var order = new PacketOrderSwingHeuristic(check);
+    List.of(noSwing, pre, required, snap, order).forEach(linker::linkSubscriptionsIn);
+    for (int protocol : new int[]{47, 776}) {
+      User user = user(protocol);
+      var counts = noSwing.metaOf(user);
+      MutableEntityUsePacket use = WirePackets.createPlayPacket(USE_ENTITY, protocol);
+      if (protocol == 47) use.setAction(EntityUseAction.INTERACT);
+      receive(user, USE_ENTITY, use, false);
+      assertEquals(0, counts.attacksThisTick);
+      assertFalse(pre.metaOf(user).didAttack);
+      assertFalse(required.metaOf(user).didAttack);
+
+      Client attackType = protocol == 47 ? USE_ENTITY : ATTACK_ENTITY;
+      MutableEntityUsePacket attack = WirePackets.createPlayPacket(attackType, protocol);
+      attack.setAction(EntityUseAction.ATTACK);
+      assertEquals(0, counts.attacksThisTick);
+      assertEquals(0, counts.swingsThisTick);
+      receive(user, ARM_ANIMATION);
+      receive(user, attackType, attack, true);
+      assertEquals(1, counts.attacksThisTick);
+      assertEquals(1, counts.swingsThisTick);
+      var swingTick = field(order.metaOf(user).getClass(), "swingTick");
+      assertTrue(swingTick.getBoolean(order.metaOf(user)));
+      assertTrue(pre.metaOf(user).didAttack && pre.metaOf(user).didSwing);
+      assertTrue(required.metaOf(user).didAttack && required.metaOf(user).didSwing);
+      assertTrue(field(snap.metaOf(user).getClass(), "lastAttack").getLong(snap.metaOf(user)) > 0);
+
+      receive(user, POSITION);
+      receive(user, LOOK);
+      receive(user, POSITION_LOOK);
+      if (protocol == 776) {
+        receive(user, VEHICLE_MOVE);
+        assertEquals(1, counts.attacksThisTick);
+        assertTrue(swingTick.getBoolean(order.metaOf(user)));
+        receive(user, CLIENT_TICK_END);
+      }
+      assertFalse(swingTick.getBoolean(order.metaOf(user)));
+      assertEquals(0, counts.attacksThisTick);
+      assertEquals(0, counts.swingsThisTick);
+      assertEquals(2, field(snap.metaOf(user).getClass(), "rotationPacketCounter").getInt(snap.metaOf(user)));
+    }
+  }
+
+  @Test
+  void accuracyChecksCountSwingsAndAttacksOnAnEstablishedMovingTarget() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
+    var corner = new AccuracyHitboxCornerHeuristic(check);
+    var longTerm = new AccuracyLongTermHeuristic(check);
+    linker.linkSubscriptionsIn(corner);
+    linker.linkSubscriptionsIn(longTerm);
+    for (int protocol : new int[]{47, 776}) {
+      User user = user(protocol);
+      var attack = user.meta().attack();
+      var meta = corner.metaOf(user);
+      var longTermMeta = longTerm.metaOf(user);
+      var target = trackTarget(user, 3);
+      var nextTarget = trackTarget(user, 4);
+      target.ticksAlive = nextTarget.ticksAlive = 200;
+      field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+      Client type = protocol == 47 ? USE_ENTITY : ATTACK_ENTITY;
+      MutableEntityUsePacket hit = WirePackets.createPlayPacket(type, protocol);
+      hit.setAction(EntityUseAction.ATTACK);
+      hit.setEntityId(target.entityId());
+      receive(user, ARM_ANIMATION);
+      assertEquals(0, meta.swings); // No recent attack.
+      assertEquals(0, longTermMeta.swings);
+      receive(user, type, hit, true);
+      assertEquals(1, meta.attacks); // First hit after a pause on the same target.
+      assertEquals(-1, meta.swings);
+      assertEquals(1, longTermMeta.attacks);
+      assertEquals(-1, longTermMeta.swings);
+
+      field(attack.getClass(), "lastAttack").setLong(attack, System.currentTimeMillis());
+      receive(user, ARM_ANIMATION);
+      assertEquals(0, meta.swings);
+      assertEquals(0, longTermMeta.swings);
+      MutableEntityUsePacket interact = WirePackets.createPlayPacket(USE_ENTITY, protocol);
+      if (protocol == 47) interact.setAction(EntityUseAction.INTERACT);
+      interact.setEntityId(target.entityId());
+      receive(user, USE_ENTITY, interact, false);
+      hit.setEntityId(nextTarget.entityId());
+      receive(user, type, hit, false);
+      hit.setEntityId(target.entityId());
+      target.position.newPosX = target.position.posX;
+      receive(user, type, hit, false);
+      receive(user, ARM_ANIMATION);
+      assertEquals(1, meta.attacks);
+      assertEquals(0, meta.swings);
+      assertEquals(1, longTermMeta.attacks);
+      assertEquals(0, longTermMeta.swings);
+    }
+  }
+
+  @Test
+  void longTermStartsSamplingAtTwoHundredTargetTicks() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
+    var longTerm = new AccuracyLongTermHeuristic(check);
+    linker.linkSubscriptionsIn(longTerm);
+    User user = user(776);
+    var meta = longTerm.metaOf(user);
+    var attack = user.meta().attack();
+    var target = trackTarget(user, 3);
+    MutableEntityUsePacket hit = WirePackets.createPlayPacket(ATTACK_ENTITY, 776);
+    hit.setEntityId(target.entityId());
+    target.ticksAlive = 199;
+    field(attack.getClass(), "lastAttack").setLong(attack, System.currentTimeMillis());
+    receive(user, ARM_ANIMATION);
+    assertEquals(0, meta.swings);
+    field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+    receive(user, ARM_ANIMATION);
+    receive(user, ATTACK_ENTITY, hit, false);
+    assertEquals(0, meta.attacks);
+    assertEquals(0, meta.swings);
+    target.ticksAlive++;
+    var lastSwitch = field(attack.getClass(), "lastEntitySwitch");
+    lastSwitch.setLong(attack, System.currentTimeMillis());
+    receive(user, ATTACK_ENTITY, hit, false);
+    assertEquals(0, meta.attacks);
+    lastSwitch.setLong(attack, 0);
+    receive(user, ATTACK_ENTITY, hit, false);
+    assertEquals(1, meta.attacks);
+    receive(user, ARM_ANIMATION);
+    assertEquals(0, meta.swings);
+  }
+
+  @Test
+  void longTermPairsTheAttackWithItsFollowingPunchOn263() throws Exception {
+    var longTerm = new AccuracyLongTermHeuristic(check);
+    linker.linkSubscriptionsIn(longTerm);
+    User user = user(777);
+    var target = trackTarget(user, 3);
+    target.ticksAlive = 200;
+    var attack = user.meta().attack();
+    field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+    MutableEntityUsePacket hit = WirePackets.createPlayPacket(ATTACK_ENTITY, 777);
+    hit.setEntityId(target.entityId());
+    receive(user, ATTACK_ENTITY, hit, false);
+    assertEquals(1, longTerm.metaOf(user).attacks);
+    assertEquals(-1, longTerm.metaOf(user).swings);
+    field(attack.getClass(), "lastAttack").setLong(attack, System.currentTimeMillis());
+    receive(user, PUNCH);
+    assertEquals(0, longTerm.metaOf(user).swings);
+  }
+
+  @Test
+  void longTermScoresAndResetsOnTheEightyFirstAttack() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
+    var longTerm = new AccuracyLongTermHeuristic(check);
+    linker.linkSubscriptionsIn(longTerm);
+    User user = user(47);
+    var meta = longTerm.metaOf(user);
+    var target = trackTarget(user, 3);
+    target.ticksAlive = 200;
+    field(user.meta().attack().getClass(), "lastAttackedEntity").set(user.meta().attack(), target);
+    MutableEntityUsePacket hit = WirePackets.createPlayPacket(USE_ENTITY, 47);
+    hit.setAction(EntityUseAction.ATTACK);
+    hit.setEntityId(target.entityId());
+
+    withReportCounter(reports -> {
+      for (int misses : new int[]{-1, 0, 2, 3}) {
+        int before = reports.get();
+        meta.attacks = 79;
+        meta.swings = misses + 2;
+        receive(user, USE_ENTITY, hit, false);
+        assertEquals(80, meta.attacks);
+        assertEquals(before, reports.get());
+        receive(user, USE_ENTITY, hit, false);
+        assertEquals(before + (misses == 0 || misses == 2 ? 1 : 0), reports.get());
+        assertEquals(0, meta.attacks);
+        assertEquals(0, meta.swings);
+      }
+    });
+  }
+
+  @SuppressWarnings("unchecked")
+  private static void withReportCounter(Consumer<AtomicInteger> assertions) throws ReflectiveOperationException {
+    // The real violation processor looks up the player once per report and exits when the player is offline.
+    var reports = new AtomicInteger();
+    var offlineServer = Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class}, (proxy, method, args) -> {
+      if (method.getName().equals("getPlayer")) reports.incrementAndGet();
+      return null;
+    });
+    var server = field(Bukkit.class, "server");
+    var savedServer = server.get(null);
+    var pool = field(Modules.class, "pool").get(null);
+    var modules = (Map<Class<?>, Object>) field(pool.getClass(), "moduleClassMappings").get(pool);
+    var savedProcessor = modules.put(ViolationProcessor.class, new ViolationProcessor());
+    try {
+      server.set(null, offlineServer);
+      assertions.accept(reports);
+    } finally {
+      server.set(null, savedServer);
+      if (savedProcessor == null) modules.remove(ViolationProcessor.class);
+      else modules.put(ViolationProcessor.class, savedProcessor);
+    }
+  }
+
+  @Test
+  void hitboxCornerSamplesTheIncomingLookAndPositionOnce() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_2);
+    var corner = new AccuracyHitboxCornerHeuristic(check);
+    linker.linkSubscriptionsIn(corner);
+    User user = user(768);
+    var attack = user.meta().attack();
+    var movement = user.meta().movement();
+    var meta = corner.metaOf(user);
+    var target = trackTarget(user, 3);
+    target.position.posZ = 10;
+    field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+    attack.setLastReach(2);
+    movement.positionX = movement.positionZ = 0;
+    movement.setRotation(10, 5);
+
+    MutablePlayerMovePacket look = WirePackets.createPlayPacket(LOOK, 768);
+    look.setRotation(new Rotation(40, 15));
+    MutablePlayerMovePacket moveLook = WirePackets.createPlayPacket(POSITION_LOOK, 768);
+    moveLook.setPosition(new Position(10, 0, 10));
+    moveLook.setRotation(new Rotation(65, 15));
+    var lookEvent = decodedEvent(user, LOOK, look, true);
+    var moveLookEvent = decodedEvent(user, POSITION_LOOK, moveLook, false);
+    var lastAttack = field(attack.getClass(), "lastAttack");
+    lastAttack.setLong(attack, System.currentTimeMillis());
+    PacketEventBus.dispatch(lookEvent);
+    assertFalse(lookEvent.dirty());
+    assertTrue(meta.yawSpeedList.isEmpty());
+    movement.setLastRotation(movement.rotation());
+    movement.setRotation(40, 15);
+    receive(user, LOOK, look, false);
+    movement.setLastRotation(movement.rotation());
+    movement.setRotation(65, 15);
+    lastAttack.setLong(attack, System.currentTimeMillis());
+    PacketEventBus.dispatch(moveLookEvent);
+    assertFalse(moveLookEvent.dirty());
+    assertEquals(List.of(40f, 25f), meta.yawSpeedList);
+    assertEquals(List.of(40f, 25f), meta.distanceToPerfectYawList);
+
+    receive(user, VEHICLE_MOVE);
+    receive(user, FLYING);
+    receive(user, POSITION);
+    receive(user, CLIENT_TICK_END);
+    lastAttack.setLong(attack, 0);
+    receive(user, POSITION_LOOK, moveLook, false);
+    assertEquals(2, meta.distanceToPerfectYawList.size());
+  }
+
+  private static Entity trackTarget(User user, int id) {
+    var type = new EntityTypeData("player", HitboxSize.of(0.6f, 1.8f), 0, true, 0);
+    var entity = new Entity(id, type, true);
+    entity.position.newPosX = 1;
+    user.meta().connection().enterEntity(entity);
+    return entity;
+  }
+
+  @Test
+  void attackHeuristicsResetTheirSwitchTimersOnlyForAnAcceptedOccupiedHotbarSlot() {
+    var pre = new PreAttackHeuristic(check);
+    var required = new AttackRequiredHeuristic(check);
+    linker.linkSubscriptionsIn(pre);
+    linker.linkSubscriptionsIn(required);
+    for (int protocol : new int[]{47, 776}) {
+      User user = user(protocol);
+      var inventory = user.player().getInventory();
+      inventory.setItem(8, new ItemStack(Material.STONE));
+      inventory.setItem(9, new ItemStack(Material.STONE));
+      var preMeta = pre.metaOf(user);
+      var requiredMeta = required.metaOf(user);
+      preMeta.ticksSinceFishingRodItemSwitch = requiredMeta.ticksSinceFishingRodItemSwitch = 7;
+      MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, protocol);
+      for (int index : new int[]{0, 9, -1}) {
+        slot.setSlot(index);
+        PacketEventBus.dispatch(decodedEvent(user, HELD_ITEM_SLOT_IN, slot, false));
+      }
+      slot.setSlot(8);
+      PacketEventBus.dispatch(decodedEvent(user, HELD_ITEM_SLOT_IN, slot, true));
+      assertEquals(7, preMeta.ticksSinceFishingRodItemSwitch);
+      assertEquals(7, requiredMeta.ticksSinceFishingRodItemSwitch);
+      PacketEventBus.dispatch(decodedEvent(user, HELD_ITEM_SLOT_IN, slot, false));
+      assertEquals(0, preMeta.ticksSinceFishingRodItemSwitch);
+      assertEquals(0, requiredMeta.ticksSinceFishingRodItemSwitch);
+    }
+  }
+
+  @Test
+  void civbreakConsumesOneAcceptedStartPerStopOnClientsBefore114() throws Exception {
+    field(Check.class, "enabled").setBoolean(check, true);
+    linker.linkSubscriptionsIn(new CivbreakHeuristic(check));
+    User legacy = user(404);
+    dig(legacy, PlayerDigAction.START_DESTROY_BLOCK, true);
+    assertTrue(dig(legacy, PlayerDigAction.STOP_DESTROY_BLOCK, false).isCancelled());
+    assertTrue(dig(legacy, PlayerDigAction.STOP_DESTROY_BLOCK, false).isCancelled());
+
+    dig(legacy, PlayerDigAction.START_DESTROY_BLOCK, false);
+    dig(legacy, PlayerDigAction.DROP_ITEM, false);
+    assertFalse(dig(legacy, PlayerDigAction.STOP_DESTROY_BLOCK, false).isCancelled());
+    assertTrue(dig(legacy, PlayerDigAction.STOP_DESTROY_BLOCK, false).isCancelled());
+
+    dig(legacy, PlayerDigAction.START_DESTROY_BLOCK, false);
+    assertTrue(dig(legacy, PlayerDigAction.STOP_DESTROY_BLOCK, true).isCancelled());
+    assertTrue(dig(legacy, PlayerDigAction.STOP_DESTROY_BLOCK, false).isCancelled());
+    User modern = user(477);
+    assertFalse(dig(modern, PlayerDigAction.STOP_DESTROY_BLOCK, false).isCancelled());
+  }
+
+  private static PacketReceiveEvent dig(User user, PlayerDigAction action, boolean cancelled) {
+    MutableBlockDigPacket packet = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
+    packet.setAction(action);
+    var event = decodedEvent(user, BLOCK_DIG, packet, cancelled);
+    PacketEventBus.dispatch(event);
+    return event;
+  }
+
+  @Test
+  void legacyBlockingUsesTheItemAndFaceFromThePlacementPacket() {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+    var blocking = new BlockingHeuristic(check);
+    linker.linkSubscriptionsIn(blocking);
+    User user = user(47);
+    var meta = blocking.metaOf(user);
+    receive(user, FLYING);
+    user.meta().movement().setPast(TELEPORT, 9);
+    dig(user, PlayerDigAction.RELEASE_USE_ITEM, false);
+    receive(user, USE_ITEM_ON, legacyPlacement(255, -1), false);
+    assertFalse(meta.releasedItemAfterClientTick);
+    assertEquals(1, meta.ticksBetweenBlockAndUnblock);
+    user.meta().movement().setPast(TELEPORT, 10);
+    user.meta().abilities().hasViewEntity = true;
+    dig(user, PlayerDigAction.RELEASE_USE_ITEM, false);
+    receive(user, USE_ITEM_ON, legacyPlacement(255, -1), false);
+    assertFalse(meta.releasedItemAfterClientTick);
+    assertEquals(1, meta.ticksBetweenBlockAndUnblock);
+    user.meta().abilities().hasViewEntity = false;
+    dig(user, PlayerDigAction.DROP_ITEM, false);
+    dig(user, PlayerDigAction.RELEASE_USE_ITEM, true);
+    assertFalse(meta.releasedItemAfterClientTick);
+
+    dig(user, PlayerDigAction.RELEASE_USE_ITEM, false);
+    assertTrue(meta.releasedItemAfterClientTick);
+    receive(user, FLYING);
+    assertFalse(meta.releasedItemAfterClientTick);
+    assertEquals(1, meta.clientTicksBetweenBlockingToggle);
+    meta.acaBlockingVL = 3;
+    user.player().getInventory().setItem(0, new ItemStack(Material.DIAMOND_SWORD));
+    receive(user, USE_ITEM_ON, legacyPlacement(255, -1), false);
+    receive(user, USE_ITEM_ON, legacyPlacement(255, 1), false);
+    var sword = legacyPlacement(255, 276);
+    receive(user, USE_ITEM_ON, legacyPlacement(1, 276), false);
+    receive(user, USE_ITEM_ON, legacyPlacement(254, 276), false);
+    receive(user, USE_ITEM_ON, sword, true);
+    assertEquals(0, meta.ticksBetweenBlockAndUnblock);
+    assertEquals(3, meta.acaBlockingVL);
+    assertTrue(meta.ventosFreundlicherBoolean);
+
+    user.player().getInventory().setItem(0, new ItemStack(Material.STONE));
+    receive(user, USE_ITEM_ON, sword, false);
+    assertEquals(1, meta.acaBlockingVL);
+    assertFalse(meta.ventosFreundlicherBoolean);
+    assertEquals(0, meta.clientTicksBetweenBlockingToggle);
+  }
+
+  @Test
+  void standaloneHotbarChangesDoNotTriggerBlockingViolations() throws Exception {
+    var blocking = new BlockingHeuristic(check);
+    linker.linkSubscriptionsIn(blocking);
+    linker.linkSubscriptionsIn(new PlayerHandTracker());
+    for (int protocol : new int[]{47, 107, 767, 768, 777}) {
+      User user = user(protocol);
+      user.player().getInventory().setItem(1, new ItemStack(Material.STONE) {
+        @Override
+        public short getDurability() {
+          return 0;
+        }
+      });
+      Client tick = protocol < 768 ? FLYING : CLIENT_TICK_END;
+      withReportCounter(reports -> {
+        receive(user, tick);
+        selectSlot(user, 1);
+        assertEquals(Material.STONE, user.meta().inventory().heldItem().getType());
+        receive(user, tick);
+        assertEquals(0, reports.get(), "Selecting stone on protocol " + protocol);
+        selectSlot(user, 2);
+        selectSlot(user, 3);
+        receive(user, tick);
+        assertEquals(0, reports.get(), "Two slot syncs on protocol " + protocol);
+        selectSlot(user, 4);
+        selectSlot(user, 5);
+        if (protocol >= 768) receive(user, POSITION);
+        selectSlot(user, 6);
+        receive(user, tick);
+        int expected = protocol == 47 || protocol >= 768 ? 1 : 0;
+        assertEquals(expected, reports.get(), "Slot syncs between observable ticks on protocol " + protocol);
+        receive(user, tick);
+        assertEquals(expected, reports.get());
+      });
+    }
+  }
+
+  private static void selectSlot(User user, int index) {
+    MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, user.protocolVersion());
+    slot.setSlot(index);
+    receive(user, HELD_ITEM_SLOT_IN, slot, false);
+  }
+
+  private static PacketContract legacyPlacement(int face, int itemId) {
+    return roundTrip(SERVERBOUND, USE_ITEM_ON, 47, out -> {
+      out.writeLong(-1L).writeByte(face).writeShort(itemId);
+      if (itemId >= 0) out.writeByte(1).writeShort(0).writeByte(0);
+      out.writeZero(3);
+    });
+  }
+
+  @Test
+  void toolSwitchObservesTheSlotUpdatedByTheHandTracker() {
+    var tool = new ToolSwitchHeuristic(check);
+    var blocking = new BlockingHeuristic(check);
+    linker.linkSubscriptionsIn(tool);
+    linker.linkSubscriptionsIn(blocking);
+    linker.linkSubscriptionsIn(new PlayerHandTracker());
+    User user = user(47);
+    var meta = tool.metaOf(user);
+    meta.ticksSinceLastStop = 5;
+    MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, 47);
+    slot.setSlot(3);
+    receive(user, HELD_ITEM_SLOT_IN, slot, false);
+    assertEquals(3, user.meta().inventory().handSlot());
+    assertEquals(3, meta.lastSlot);
+    assertTrue(meta.suspiciousBreakStart);
+    assertEquals(1, blocking.metaOf(user).heldItemOperations);
+    slot.setSlot(4);
+    receive(user, HELD_ITEM_SLOT_IN, slot, false);
+    assertEquals(4, meta.lastSlot);
+    assertEquals(2, blocking.metaOf(user).heldItemOperations);
+  }
+
+  @Test
+  void digTimersAndActionCountersUseTheClientTickBoundary() {
+    var tool = new ToolSwitchHeuristic(check);
+    var toggle = new PacketPlayerActionToggleHeuristic(check);
+    List.of(tool, toggle).forEach(linker::linkSubscriptionsIn);
+    for (int protocol : new int[]{47, 768}) {
+      User user = user(protocol);
+      var timers = tool.metaOf(user);
+      var toggles = toggle.metaOf(user);
+      MutableBlockDigPacket dig = WirePackets.createPlayPacket(BLOCK_DIG, protocol);
+      dig.setAction(PlayerDigAction.START_DESTROY_BLOCK);
+      timers.ticksSinceLastBreak = timers.ticksSinceLastStop = 5;
+      receive(user, BLOCK_DIG, dig, false);
+      assertEquals(0, timers.ticksSinceLastBreak);
+      assertEquals(5, timers.ticksSinceLastStop);
+      dig.setAction(PlayerDigAction.STOP_DESTROY_BLOCK);
+      receive(user, BLOCK_DIG, dig, false);
+      MutablePlayerActionPacket action = WirePackets.createPlayPacket(ENTITY_ACTION_IN, protocol);
+      action.setPlayerAction(PlayerAction.START_SPRINTING);
+      receive(user, ENTITY_ACTION_IN, action, false);
+      assertEquals(1, toggles.sprintTogglesInTick);
+      receive(user, POSITION);
+      if (protocol == 768) {
+        receive(user, LOOK);
+        receive(user, VEHICLE_MOVE);
+        assertEquals(0, timers.ticksSinceLastBreak);
+        assertEquals(1, toggles.sprintTogglesInTick);
+        receive(user, CLIENT_TICK_END);
+      }
+      assertEquals(1, timers.ticksSinceLastBreak);
+      assertEquals(1, timers.ticksSinceLastStop);
+      assertEquals(0, toggles.sprintTogglesInTick);
+    }
+  }
+
+  private User user(int protocol) {
+    var world = FakeWorldFactory.createWorld((name, args) -> null);
+    var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+      case "isDead" -> false;
+      case "getWorld" -> world;
+      case "getLocation" -> new Location(world, 0, 64, 0);
+      default -> null;
+    });
+    User user = UserFactory.createTestUserFor(player, protocol);
+    user.meta().movement().setPast(TELEPORT, 100);
+    return user;
+  }
+
+  private static void receive(User user, Client type) {
+    receive(user, type, WirePackets.createPlayPacket(type, user.protocolVersion()), false);
+  }
+
+  private static PacketReceiveEvent decodedEvent(User user, Client type, PacketContract packet, boolean cancelled) {
+    var bytes = Unpooled.buffer();
+    try {
+      WirePackets.encodePacket(PLAY, type, user.protocolVersion(), packet, bytes);
+      var event = new PacketReceiveEvent(user, type, WirePackets.decodeServerboundPacket(PLAY, user.protocolVersion(), bytes), cancelled);
+      assertFalse(event.dirty());
+      return event;
+    } finally {
+      bytes.release();
+    }
+  }
+
+  private static void receive(User user, Client type, PacketContract packet, boolean cancelled) {
+    var event = new PacketReceiveEvent(user, type, packet, cancelled);
+    PacketEventBus.dispatch(event);
+  }
+
+  private static Field field(Class<?> type, String name) throws NoSuchFieldException {
+    var field = type.getDeclaredField(name);
+    field.setAccessible(true);
+    return field;
+  }
+}

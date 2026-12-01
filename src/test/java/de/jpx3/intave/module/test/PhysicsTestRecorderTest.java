@@ -14,17 +14,22 @@ package de.jpx3.intave.module.test;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.test.record.MovementFrameState;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.TickRange;
-import de.jpx3.intave.module.test.record.action.AttackReduction;
-import de.jpx3.intave.module.test.record.action.ActiveItemReplacementAction;
-import de.jpx3.intave.module.test.record.action.ReceiveVelocity;
+import de.jpx3.intave.module.test.record.action.*;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
-import org.bukkit.entity.Player;
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,8 +38,10 @@ import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
+import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PhysicsTestRecorderTest {
@@ -150,6 +157,43 @@ final class PhysicsTestRecorderTest {
 		assertTrue(restarted.actions().isEmpty());
 	}
 
+	@Test
+	void savesClientItemActionsAndTickEndsBetweenMovementFrames() throws IOException {
+		MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+		var recorder = new PhysicsTestRecorder();
+		User user = user(769);
+		recorder.setRecordingStatus(user, true);
+		var recording = recorder.recordingSessionOf(user);
+		insert(recording, 0);
+		var linker = new PacketPerfectSubscriptionLinker();
+		linker.linkSubscriptionsIn(recorder);
+		try {
+			MutableBlockInteractionPacket use = WirePackets.createPlayPacket(USE_ITEM, user.protocolVersion());
+			use.setHand(PlayerHand.OFF_HAND);
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ITEM, use, true));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ITEM, use));
+			MutableBlockDigPacket release = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
+			release.setAction(PlayerDigAction.RELEASE_USE_ITEM);
+			release.setBlockPosition(BlockPosition.ORIGIN);
+			release.setDirection(Direction.DOWN);
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, BLOCK_DIG, release));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, HELD_ITEM_SLOT_IN, new HeldItemSlotWirePacket(2)));
+		} finally {
+			linker.disable();
+		}
+		recorder.recordClientTickEnd(user, null);
+		recorder.recordClientTickEnd(user, null);
+		insert(recording, 1);
+		recorder.setRecordingStatus(user, false);
+		var file = directory.resolve("idle-ticks.ptr").toFile();
+		recorder.saveRecordingDataTo(user, file);
+		var saved = MovementRecording.loadFrom(Resources.resourceFromFile(file));
+		assertTrue(saved.clientWireMovement());
+		assertEquals(List.of(ItemUsePacketAction.useItem(PlayerHand.OFF_HAND, 1),
+			ItemUsePacketAction.releaseUseItem(1), ItemUsePacketAction.heldItemSlot(2, 1),
+			new ClientTickEndAction(1), new ClientTickEndAction(1)), saved.actions());
+	}
+
 	private static void insert(MovementRecording recording, double x) {
 		recording.insertFrame(
 			BoundingBox.empty(), Input.none(), new Position(x, 64, 0), Rotation.zero(),
@@ -159,11 +203,16 @@ final class PhysicsTestRecorderTest {
 	}
 
 	private static User user() {
+		return user(47);
+	}
+
+	private static User user(int protocol) {
 		UUID id = UUID.randomUUID();
 		Player player = (Player) Proxy.newProxyInstance(
 			Player.class.getClassLoader(), new Class<?>[]{Player.class},
 			(proxy, method, args) -> switch (method.getName()) {
 				case "getUniqueId" -> id;
+				case "isDead" -> false;
 				default -> throw new AssertionError("Unexpected player access: " + method.getName());
 			}
 		);
@@ -172,7 +221,7 @@ final class PhysicsTestRecorderTest {
 			(proxy, method, args) -> switch (method.getName()) {
 				case "hasPlayer" -> true;
 				case "player" -> player;
-				case "protocolVersion" -> 47;
+				case "protocolVersion" -> protocol;
 				default -> throw new AssertionError("Unexpected user access: " + method.getName());
 			}
 		);

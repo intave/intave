@@ -11,79 +11,32 @@
 
 package de.jpx3.intave.module.filter;
 
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
-import com.comphenix.protocol.wrappers.WrappedWatchableObject;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.plib.reader.EntityMetadataReader;
-import de.jpx3.intave.packet.plib.reader.PacketReaders;
-import org.bukkit.entity.EnderDragon;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Wither;
+import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
+import de.jpx3.intave.user.User;
 
-import java.util.List;
+import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 
-import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_METADATA;
-
-//@Deprecated
 public final class HealthFilter extends Filter {
-  private final IntavePlugin plugin;
-
   public HealthFilter(IntavePlugin plugin) {
-    super("health");
-    this.plugin = plugin;
+    super("health", plugin.settings());
   }
 
-  @PacketSubscription(
-    packetsOut = {
-      ENTITY_METADATA
-    },
-    priority = ListenerPriority.NORMAL
-  )
-  public void depriveHealth(PacketEvent event) {
-    // Rule #3151235: When editing metadata, do a deepClone().
-    // Why? I still don't know after 5 hours of debugging.
-    event.setPacket(event.getPacket().deepClone());
-    PacketContainer packet = event.getPacket();
-    EntityMetadataReader reader = PacketReaders.readerOf(packet);
-    Entity entity = reader.entityBy(event);
-    if (entity == null || entity instanceof EnderDragon || entity instanceof Wither) {
-      reader.release();
+  @OnSend(cancellationPolicy = RECEIVE_CANCELLED)
+  public void depriveHealth(User user, MutableEntityMetadataPacket packet) {
+    if (user.player().getEntityId() == packet.entityId()) {
       return;
     }
-    List<WrappedWatchableObject> watchables = reader.legacyMetadataObjects();
-    if (entity instanceof LivingEntity && entity.getEntityId() != event.getPlayer().getEntityId()) {
-      if (watchables != null) {
-        for (int i = 0; i < watchables.size(); i++) {
-          WrappedWatchableObject watchable = watchables.get(i);
-          if (watchable.getIndex() == 6 && watchable.getValue() instanceof Float) {
-            watchable = new WrappedWatchableObject(watchable.getIndex(), watchable.getRawValue());
-            stripHealthFrom(watchable);
-            watchables.set(i, watchable);
-          }
-        }
-      }
+    Entity entity = user.meta().connection().entityBy(packet.entityId());
+    if (entity == null || !entity.hasTypeData()) {
+      return;
     }
-    reader.setLegacyMetadataObjects(watchables);
-    reader.release();
-  }
-
-  private void stripHealthFrom(WrappedWatchableObject watchable) {
-    if (watchable != null && watchable.getIndex() == 6 && watchable.getRawValue() instanceof Float && (float) watchable.getRawValue() != 0.0F) {
-      watchable.setValue(createFakeHealth());
+    EntityTypeData type = entity.typeData();
+    if (type.isLivingEntity() && !type.isBoss()) {
+      packet.maskNonZeroHealth(Math.max(1, (float) (Math.random() * 20.0)));
     }
-  }
-
-  private float createFakeHealth() {
-    return Math.max(1, (float) (Math.random() * 20.0F));
-  }
-
-  @Override
-  protected boolean enabled() {
-    return !MinecraftVersions.VER1_19.atOrAbove() && super.enabled();
   }
 }

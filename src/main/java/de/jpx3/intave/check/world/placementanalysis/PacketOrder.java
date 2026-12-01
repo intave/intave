@@ -11,14 +11,14 @@
 
 package de.jpx3.intave.check.world.placementanalysis;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.plib.reader.BlockInteractionReader;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
 import de.jpx3.intave.user.User;
 
 import java.util.ArrayList;
@@ -26,7 +26,9 @@ import java.util.List;
 
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.math.MathHelper.averageOf;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class PacketOrder extends PlayerCheckPart<PlacementAnalysis> {
 	private double packetOrderBalance;
@@ -38,24 +40,18 @@ public final class PacketOrder extends PlayerCheckPart<PlacementAnalysis> {
 		super(user, parentCheck);
 	}
 
-	@PacketSubscription(
-		packetsIn = {
-			FLYING, LOOK, POSITION, POSITION_LOOK
+	@OnReceive(stage = AFTER, priority = EARLY)
+	public void receiveMovement(User user, PlayerMovePacket packet) {
+		if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) {
+			return;
 		}
-	)
-	public void receiveMovement(PacketEvent event) {
 		lastMovePacket = System.currentTimeMillis();
 	}
 
-	@PacketSubscription(
-		packetsIn = {
-			BLOCK_PLACE
-		}
-	)
-	public void checkPlacementPacketOrder(User user, BlockInteractionReader reader) {
-
+	@OnReceive(stage = BEFORE)
+	public void checkPlacementPacketOrder(User user, BlockInteractionPacket packet) {
 		long now = System.currentTimeMillis();
-		if (reader.enumDirection() == 255 || user.meta().protocol().combatUpdate()) {
+		if (!packet.hasDirection() || user.meta().protocol().combatUpdate()) {
 			return;
 		}
 

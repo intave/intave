@@ -16,6 +16,8 @@ import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.contract.PacketType;
 
 public interface OpenScreenPacket extends PacketContract, WindowAddressed {
+	String menuType();
+
 	boolean isBeaconMenu();
 
 	@Override

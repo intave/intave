@@ -15,7 +15,7 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
@@ -36,7 +36,7 @@ public final class PlayerRotationWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutablePlayerMovePacket {
+	static abstract class Base extends AbstractMutable implements MutablePlayerLookPacket {
 		protected Rotation rotation = new Rotation(0, 0);
 		protected int flags;
 
@@ -61,9 +61,19 @@ public final class PlayerRotationWirePacket {
 		}
 
 		@Override
+		public boolean hasRotation() {
+			return rotation != null;
+		}
+
+		@Override
 		public Rotation rotation() {
+			return new Rotation(rotation.yaw(), rotation.pitch());
+		}
+
+		@Override
+		public Rotation mutableRotation() {
 			markMutated();
-			return this.rotation;
+			return rotation;
 		}
 
 		@Override

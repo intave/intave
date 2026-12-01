@@ -1,42 +1,71 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.tracker.entity;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
-import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.TypedPacketContract;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.user.UserRepository;
 import org.bukkit.Location;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Queue;
 import java.util.UUID;
 
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EntityMountTrackerTest {
   private static final int PLAYER = 7;
-  private final Queue<EmptyFeedbackCallback> feedback = new ArrayDeque<>();
-  private final EntityMountTracker tracker = new EntityMountTracker();
+  private final Queue<TypedPacketContract> requests = new ArrayDeque<>();
+  private NativeFeedbackTestSupport feedback;
   private User user;
   private Entity vehicle;
 
   @BeforeEach
-  void setup() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+  void setup() throws Exception {
+    feedback = new NativeFeedbackTestSupport();
+    feedback.linker.linkSubscriptionsIn(new EntityTracker());
     BlockPhysics.setup(MinecraftVersions.VER26_3);
     Entity.setup();
+  }
+
+  @AfterEach
+  void tearDown() throws Exception {
+    if (user != null) UserRepository.unregisterUser(user.player());
+    feedback.close();
+  }
+
+  private void connect(int protocol) {
     var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
       case "isChunkLoaded", "isChunkInUse" -> true;
       case "isThundering", "hasStorm" -> false;
@@ -51,26 +80,21 @@ class EntityMountTrackerTest {
       case "teleport" -> throw new AssertionError("Mount acknowledgement must not teleport the player");
       default -> null;
     });
-    User delegate = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "protocolVersion" -> ProtocolMetadata.VER_26_3;
+    user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
+      case "protocolVersion" -> protocol;
       case "blockCache" -> MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63);
       default -> null;
     });
-    user = (User) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{User.class}, (proxy, method, args) -> {
-      if (method.getName().equals("tickFeedback")) {
-        feedback.add((EmptyFeedbackCallback)args[0]);
-        return null;
-      }
-      return method.invoke(delegate, args);
-    });
+    UserRepository.manuallyRegisterUser(player, user);
     user.meta().movement().setLastPosition(new Position(0, 64, 0));
     vehicle = entity(10);
   }
 
   @Test
   void mountingWaitsForAcknowledgementAndIncludesTheUntrackedLocalPlayer() {
+    connect(VER_26_3);
     assertNull(user.meta().connection().entityBy(PLAYER));
-    tracker.passengers(user, vehicle.entityId(), new int[]{PLAYER});
+    passengers(vehicle.entityId(), PLAYER);
     assertFalse(user.meta().movement().isInVehicle());
     acknowledge();
     assertSame(vehicle, user.meta().movement().vehicle());
@@ -79,11 +103,12 @@ class EntityMountTrackerTest {
 
   @Test
   void repeatedUpdatesAndAnotherPassengerDoNotResetTheRider() {
+    connect(VER_26_3);
     mountLocalPlayer();
     user.meta().movement().invalidVehiclePositionTicks = 17;
     Entity passenger = entity(11);
-    tracker.passengers(user, vehicle.entityId(), new int[]{PLAYER});
-    tracker.passengers(user, vehicle.entityId(), new int[]{PLAYER, passenger.entityId()});
+    passengers(vehicle.entityId(), PLAYER);
+    passengers(vehicle.entityId(), PLAYER, passenger.entityId());
     acknowledge();
     assertEquals(17, user.meta().movement().invalidVehiclePositionTicks);
     acknowledge();
@@ -94,8 +119,9 @@ class EntityMountTrackerTest {
 
   @Test
   void emptyUpdateClearsLocalVehicleAndBothMountIndexes() {
+    connect(VER_26_3);
     mountLocalPlayer();
-    tracker.passengers(user, vehicle.entityId(), new int[0]);
+    passengers(vehicle.entityId());
     acknowledge();
     assertFalse(user.meta().movement().isInVehicle());
     assertNull(user.meta().connection().vehicleOf(PLAYER));
@@ -104,8 +130,9 @@ class EntityMountTrackerTest {
 
   @Test
   void queuedMountThenDismountUsesAcknowledgedState() {
-    tracker.passengers(user, vehicle.entityId(), new int[]{PLAYER});
-    tracker.passengers(user, vehicle.entityId(), new int[0]);
+    connect(VER_26_3);
+    passengers(vehicle.entityId(), PLAYER);
+    passengers(vehicle.entityId());
     acknowledge();
     assertTrue(user.meta().movement().isInVehicle());
     acknowledge();
@@ -115,10 +142,11 @@ class EntityMountTrackerTest {
 
   @Test
   void switchingVehiclesRemovesOldMembershipAndIgnoresOldVehicleRemoval() {
+    connect(VER_26_3);
     mountLocalPlayer();
     Entity next = entity(12);
-    tracker.passengers(user, next.entityId(), new int[]{PLAYER});
-    tracker.passengers(user, vehicle.entityId(), new int[0]);
+    passengers(next.entityId(), PLAYER);
+    passengers(vehicle.entityId());
     acknowledge();
     assertSame(next, user.meta().movement().vehicle());
     assertTrue(user.meta().connection().sittingOn(vehicle.entityId()).isEmpty());
@@ -129,8 +157,9 @@ class EntityMountTrackerTest {
 
   @Test
   void packetSnapshotCannotChangeWhileWaitingForFeedback() {
+    connect(VER_26_3);
     int[] ids = {PLAYER};
-    tracker.passengers(user, vehicle.entityId(), ids);
+    passengers(vehicle.entityId(), ids);
     ids[0] = 9999;
     acknowledge();
     assertSame(vehicle, user.meta().movement().vehicle());
@@ -138,20 +167,21 @@ class EntityMountTrackerTest {
 
   @Test
   void trackedPassengersFollowOrderRemovalAndVehicleSwitches() {
+    connect(VER_26_3);
     Entity first = entity(11);
     Entity second = entity(12);
     Entity otherVehicle = entity(13);
-    tracker.passengers(user, vehicle.entityId(), new int[]{11, 12});
-    tracker.passengers(user, vehicle.entityId(), new int[]{12, 11});
+    passengers(vehicle.entityId(), 11, 12);
+    passengers(vehicle.entityId(), 12, 11);
     acknowledge();
     acknowledge();
     assertEquals(List.of(second, first), vehicle.passengers());
-    tracker.passengers(user, otherVehicle.entityId(), new int[]{11});
+    passengers(otherVehicle.entityId(), 11);
     acknowledge();
     assertEquals(List.of(second), vehicle.passengers());
     assertSame(otherVehicle, first.vehicle());
     assertEquals(List.of(12), user.meta().connection().sittingOn(vehicle.entityId()));
-    tracker.passengers(user, otherVehicle.entityId(), new int[0]);
+    passengers(otherVehicle.entityId());
     acknowledge();
     assertNull(first.vehicle());
     assertNull(user.meta().connection().vehicleOf(11));
@@ -159,15 +189,16 @@ class EntityMountTrackerTest {
 
   @Test
   void unknownAndDestroyedVehiclesAndPassengersAreIgnored() {
-    tracker.passengers(user, 9999, new int[]{PLAYER});
+    connect(VER_26_3);
+    passengers(9999, PLAYER);
     acknowledge();
     assertFalse(user.meta().movement().isInVehicle());
     user.meta().connection().markForDeletion(vehicle.entityId());
-    tracker.passengers(user, vehicle.entityId(), new int[]{PLAYER});
+    passengers(vehicle.entityId(), PLAYER);
     acknowledge();
     assertFalse(user.meta().movement().isInVehicle());
     Entity present = entity(12);
-    tracker.passengers(user, present.entityId(), new int[]{9999});
+    passengers(present.entityId(), 9999);
     acknowledge();
     assertTrue(present.passengers().isEmpty());
     assertNull(user.meta().connection().vehicleOf(9999));
@@ -175,6 +206,7 @@ class EntityMountTrackerTest {
 
   @Test
   void batchedRemovalOnlyDropsEntitiesThatAreStillMarked() {
+    connect(VER_26_3);
     Entity destroyed = entity(11);
     entity(12);
     var connection = user.meta().connection();
@@ -188,8 +220,10 @@ class EntityMountTrackerTest {
 
   @Test
   void legacyAttachmentAlsoClearsTheLocalPlayerWithoutATrackedEntity() {
-    tracker.attachment(user, PLAYER, vehicle.entityId());
-    tracker.attachment(user, PLAYER, -1);
+    connect(VER_1_8);
+    sendWithFeedback(Server.ATTACH_ENTITY, attachment(vehicle.entityId(), true));
+    sendWithFeedback(Server.ATTACH_ENTITY, attachment(-1, true));
+    assertFalse(user.meta().movement().isInVehicle());
     acknowledge();
     assertSame(vehicle, user.meta().movement().vehicle());
     acknowledge();
@@ -197,14 +231,60 @@ class EntityMountTrackerTest {
     assertNull(user.meta().connection().vehicleOf(PLAYER));
   }
 
+  @Test
+  void legacyLeashAndCancelledAttachmentsRequestNoFeedback() {
+    connect(VER_1_8);
+    assertEquals(1, send(Server.ATTACH_ENTITY, attachment(vehicle.entityId(), false), false).size());
+    assertTrue(send(Server.ATTACH_ENTITY, attachment(vehicle.entityId(), true), true).isEmpty());
+    assertEquals(0, user.meta().connection().feedbackQueue().size());
+    assertFalse(user.meta().movement().isInVehicle());
+  }
+
+  @Test
+  void modernLeashAndCancelledPassengerListsRequestNoFeedback() {
+    connect(VER_1_9);
+    assertEquals(1, send(Server.ATTACH_ENTITY, attachment(vehicle.entityId(), false), false).size());
+    var mount = new MountEntityWirePacket(vehicle.entityId(), new int[]{PLAYER});
+    assertTrue(send(Server.MOUNT, mount, true).isEmpty());
+    assertEquals(0, user.meta().connection().feedbackQueue().size());
+    assertFalse(user.meta().movement().isInVehicle());
+  }
+
+  private PacketContract attachment(int vehicleId, boolean mount) {
+    return roundTrip(CLIENTBOUND, Server.ATTACH_ENTITY, user.protocolVersion(), out -> {
+      out.writeInt(PLAYER).writeInt(vehicleId);
+      if (user.protocolVersion() < VER_1_9) out.writeByte(mount ? 0 : 1);
+    });
+  }
+
+  private void passengers(int vehicleId, int... ids) {
+    sendWithFeedback(Server.MOUNT, new MountEntityWirePacket(vehicleId, ids));
+  }
+
+  private List<TypedPacketContract> send(Server type, PacketContract packet, boolean cancelled) {
+    var event = new PacketSendEvent(user, type, packet, cancelled);
+    var sent = PacketEventBus.dispatch(event);
+    assertFalse(event.dirty());
+    return sent;
+  }
+
+  private void sendWithFeedback(Server type, PacketContract packet) {
+    var sent = send(type, packet, false);
+    assertEquals(2, sent.size());
+    assertSame(packet, sent.get(0).contract());
+    assertEquals(user.protocolVersion() < VER_1_17 ? Server.TRANSACTION_OUT : Server.PING, sent.get(1).type());
+    requests.add(sent.get(1));
+  }
+
   private void mountLocalPlayer() {
-    tracker.passengers(user, vehicle.entityId(), new int[]{PLAYER});
+    passengers(vehicle.entityId(), PLAYER);
     acknowledge();
   }
 
   private void acknowledge() {
-    assertNotNull(feedback.peek());
-    feedback.remove().success();
+    var reply = NativeFeedbackTestSupport.acknowledgement(user, requests.remove());
+    PacketEventBus.dispatch(reply);
+    assertTrue(reply.isCancelled());
   }
 
   private Entity entity(int id) {

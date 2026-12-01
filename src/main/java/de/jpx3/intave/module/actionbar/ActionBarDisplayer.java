@@ -11,25 +11,23 @@
 
 package de.jpx3.intave.module.actionbar;
 
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
-import com.comphenix.protocol.wrappers.EnumWrappers;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.ActionBarPacket;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
-import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
 
 import java.util.UUID;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
-import static de.jpx3.intave.packet.contract.PacketType.Server.CHAT_OUT;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
 
 public final class ActionBarDisplayer extends Module {
   private final ClickFeeder clickFeeder = new ClickFeeder();
@@ -37,26 +35,13 @@ public final class ActionBarDisplayer extends Module {
 
   @Override
   public void enable() {
-    Modules.linker().bukkitEvents().registerEventsIn(clickFeeder);
-    Modules.linker().protocolLib().linkSubscriptionsIn(clickFeeder);
+    Modules.linker().packetPerfect().linkSubscriptionsIn(clickFeeder);
   }
 
-
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      CHAT_OUT
-    }
-//    engine = Engine.ASYNC_INTERNAL
-  )
-  public void clientClickUpdate(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
-    PacketContainer packet = event.getPacket();
-    Byte read = packet.getBytes().readSafely(0);
-    EnumWrappers.ChatType type = packet.getChatTypes().read(0);
-    if (((read != null && read.intValue() == 2) || (type == EnumWrappers.ChatType.GAME_INFO)) && inSubscription(user)) {
-      event.setCancelled(true);
+  @OnSend(priority = LATER)
+  public void suppressActionBar(User receiver, Cancellable cancellation, ActionBarPacket packet) {
+    if (packet.isActionBar() && inSubscription(receiver)) {
+      cancellation.setCancelled(true);
     }
   }
 
@@ -109,13 +94,22 @@ public final class ActionBarDisplayer extends Module {
       }
       String text = targetUser.actionDisplayOf(DisplayType.CLICKS);
       if (text != null) {
-        ActionBar.sendActionBar(receiver.player(), text);
+        sendDisplay(receiver, target, text);
       }
     }, 1, 1).startUserSync(receiver);
   }
 
+  void sendDisplay(User receiver, UUID target, String text) {
+    Binding binding = receiver.binding();
+    binding.executeOnEventLoop(() -> {
+      if (target.equals(receiver.actionTarget())) {
+        ActionBar.sendActionBar(receiver, text);
+      }
+    });
+  }
+
   @Override
   public void disable() {
-
+    Modules.linker().packetPerfect().removeSubscriptionsOf(clickFeeder);
   }
 }

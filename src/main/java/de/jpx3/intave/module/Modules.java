@@ -19,7 +19,6 @@ import de.jpx3.intave.module.feedback.FeedbackReceiver;
 import de.jpx3.intave.module.feedback.FeedbackSender;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
 import de.jpx3.intave.module.linker.nayoro.NayoroEventSubscriptionLinker;
-import de.jpx3.intave.module.linker.packet.ProtocolLibSubscriptionLinker;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.mitigate.CombatMitigator;
 import de.jpx3.intave.module.mitigate.ReconDelayLimiter;
@@ -135,10 +134,6 @@ public final class Modules {
   public static class LinkerCategory {
     public BukkitEventSubscriptionLinker bukkitEvents() {
       return find(BukkitEventSubscriptionLinker.class);
-    }
-
-    public ProtocolLibSubscriptionLinker protocolLib() {
-      return find(ProtocolLibSubscriptionLinker.class);
     }
 
     public PacketPerfectSubscriptionLinker packetPerfect() {

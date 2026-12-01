@@ -82,6 +82,16 @@ public final class EntityRelativeMoveWirePacket {
 		}
 
 		@Override
+		public int stepCount() {
+			return steps.size();
+		}
+
+		@Override
+		public RawVector3d delta(int index) {
+			return steps.get(index).delta();
+		}
+
+		@Override
 		public abstract void setSteps(List<? extends EntityRelativeMoveStep> value);
 	}
 

@@ -13,46 +13,44 @@ package de.jpx3.intave.check.other.inventoryclickanalysis;
 
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.other.InventoryClickAnalysis;
+import de.jpx3.intave.item.HashedItemStack;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.math.Matrix;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.module.violation.ViolationProcessor;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.plib.reader.WindowClickReader;
+import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.WindowClickType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import org.bukkit.GameMode;
-import org.bukkit.Material;
-import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
-import static de.jpx3.intave.packet.contract.PacketType.Client.CLOSE_WINDOW;
-import static de.jpx3.intave.packet.contract.PacketType.Client.WINDOW_CLICK;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public class RegrDelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, RegrDelayAnalyzer.ClickDelayMeta> {
+  private static final MinecraftKey AIR = MinecraftKey.withDefaultNamespace("air");
+
   public RegrDelayAnalyzer(InventoryClickAnalysis parentCheck) {
     super(parentCheck, ClickDelayMeta.class);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      PacketType.Server.OPEN_WINDOW
-    }
-  )
-  public void openWindowPacket(User user) {
+  @OnSend
+  public void openWindowPacket(User user, OpenScreenPacket packet, PacketSendEvent event) {
     ClickDelayMeta meta = metaOf(user);
-    user.tickFeedback(() -> {
+    Modules.feedback().synchronize(user, event, () -> {
       meta.lastWindowOpenTimestamp = System.currentTimeMillis();
       meta.lastClickedTimestamp = System.currentTimeMillis();
       meta.firstClickTimestamp = 0;
@@ -63,44 +61,40 @@ public class RegrDelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, Reg
     });
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      WINDOW_CLICK
-    }
-  )
-  public void windowClickPacket(User user, WindowClickReader windowClick) {
-    if (user.player().getGameMode().equals(GameMode.CREATIVE)) {
+  @OnReceive(stage = BEFORE, priority = LATER)
+  public void windowClickPacket(User user, WindowClickPacket packet) {
+    ItemStack item = packet.hasClickedItem() ? packet.clickedItem() : packet.carriedItem();
+    recordClick(user, packet, item == null ? AIR : item.type());
+  }
+
+  @OnReceive(stage = BEFORE, priority = LATER)
+  public void hashedWindowClickPacket(User user, HashedWindowClickPacket packet) {
+    HashedItemStack item = packet.hashedCarriedItem();
+    recordClick(user, packet, item == null ? AIR : item.type());
+  }
+
+  private void recordClick(User user, WindowClickHeaderPacket packet, MinecraftKey itemType) {
+    if (user.player().getGameMode() == GameMode.CREATIVE) {
       return;
     }
     ClickDelayMeta meta = metaOf(user);
-    int slot = windowClick.slot();
-    ItemStack itemStack = windowClick.itemStack();
-    Material clickedItemType = itemStack == null ? Material.AIR : itemStack.getType();
-    boolean isDrop = windowClick.isDrop();
-    if (slot != -999 && meta.lastSlot != -999) {
-      if ((clickedItemType != meta.lastClickedItemType || isDrop || windowClick.missingItemStack()) && clickedItemType != Material.AIR && meta.lastClickedTimestamp != 0) {
-        if (windowClick.clickType() != WindowClickType.SWAP &&
-          windowClick.clickType() != WindowClickType.QUICK_CRAFT) {
-          checkWindowClick(meta, slot);
-        }
-      }
+    int slot = packet.slot();
+    WindowClickType click = packet.clickType();
+    if (slot != -999 && meta.lastSlot != -999 && meta.lastClickedTimestamp != 0
+      && !AIR.equals(itemType) && click != WindowClickType.SWAP && click != WindowClickType.QUICK_CRAFT
+      && (!itemType.equals(meta.lastClickedItemType) || click == WindowClickType.THROW || click == WindowClickType.QUICK_MOVE)) {
+      checkWindowClick(meta, slot);
     }
     meta.lastSlot = slot;
-    meta.lastClickedItemType = clickedItemType;
+    meta.lastClickedItemType = itemType;
     meta.lastClickedTimestamp = System.currentTimeMillis();
     if (meta.firstClickTimestamp == 0) {
       meta.firstClickTimestamp = System.currentTimeMillis();
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      CLOSE_WINDOW
-    }
-  )
-  public void closeWindowPacket(User user) {
+  @OnReceive
+  public void closeWindowPacket(User user, WindowClosePacket packet) {
     ClickDelayMeta meta = metaOf(user);
 
     meta.windowOpen = false;
@@ -445,7 +439,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, Reg
 
   public static final class ClickDelayMeta extends CheckCustomMetadata {
     private int lastSlot = -1;
-    private Material lastClickedItemType = Material.AIR;
+    private MinecraftKey lastClickedItemType = AIR;
     private int lastContainerId = -1;
     private long lastClickedTimestamp = 0;
     private long firstClickTimestamp = 0;

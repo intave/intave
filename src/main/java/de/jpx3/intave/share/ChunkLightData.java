@@ -16,14 +16,18 @@ import de.jpx3.intave.codec.StreamCodec;
 import io.netty.buffer.ByteBuf;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 
 /** Light masks and their section arrays, in ascending mask-bit order. */
 public final class ChunkLightData {
 	private static final StreamCodec<ByteBuf, ByteBuf, byte[]> LIGHT_ARRAY = ByteBufStreamCodecs.varIntByteArray(2048);
-	public static final StreamCodec<ByteBuf, ByteBuf, ChunkLightData> STREAM_CODEC = codec(false);
-	public static final StreamCodec<ByteBuf, ByteBuf, ChunkLightData> LEGACY_STREAM_CODEC = codec(true);
+	public static final StreamCodec<ByteBuf, ByteBuf, ChunkLightData> STREAM_CODEC = codec(ByteBufStreamCodecs.VARINT_LONG_ARRAY, true);
+	public static final StreamCodec<ByteBuf, ByteBuf, ChunkLightData> BYTE_MASK_STREAM_CODEC = codec(
+		ByteBufStreamCodecs.VARINT_BYTES.beforeAndAfter(bytes -> BitSet.valueOf(bytes).toLongArray(), words -> BitSet.valueOf(words).toByteArray()), true);
+	public static final StreamCodec<ByteBuf, ByteBuf, ChunkLightData> LEGACY_STREAM_CODEC = codec(
+		StreamCodec.of(ChunkLightData::writeLegacyMask, ChunkLightData::readLegacyMask), false);
 
 	private final long[] skyMask, blockMask, emptySkyMask, emptyBlockMask;
 	private final List<byte[]> skyUpdates, blockUpdates;
@@ -52,35 +56,30 @@ public final class ChunkLightData {
 	public List<byte[]> skyUpdates() { return copy(skyUpdates); }
 	public List<byte[]> blockUpdates() { return copy(blockUpdates); }
 
-	private static StreamCodec<ByteBuf, ByteBuf, ChunkLightData> codec(boolean legacy) {
+	private static StreamCodec<ByteBuf, ByteBuf, ChunkLightData> codec(StreamCodec<ByteBuf, ByteBuf, long[]> maskCodec, boolean explicitCounts) {
 		return StreamCodec.of((output, data) -> {
-			writeMask(output, data.skyMask, legacy);
-			writeMask(output, data.blockMask, legacy);
-			writeMask(output, data.emptySkyMask, legacy);
-			writeMask(output, data.emptyBlockMask, legacy);
-			writeUpdates(output, data.skyUpdates, legacy);
-			writeUpdates(output, data.blockUpdates, legacy);
+			maskCodec.encode(output, data.skyMask);
+			maskCodec.encode(output, data.blockMask);
+			maskCodec.encode(output, data.emptySkyMask);
+			maskCodec.encode(output, data.emptyBlockMask);
+			writeUpdates(output, data.skyUpdates, explicitCounts);
+			writeUpdates(output, data.blockUpdates, explicitCounts);
 		}, input -> {
-			long[] sky = readMask(input, legacy), block = readMask(input, legacy);
-			long[] emptySky = readMask(input, legacy), emptyBlock = readMask(input, legacy);
-			List<byte[]> skyUpdates = readUpdates(input, legacy ? cardinality(sky) : -1);
-			List<byte[]> blockUpdates = readUpdates(input, legacy ? cardinality(block) : -1);
+			long[] sky = maskCodec.decode(input), block = maskCodec.decode(input);
+			long[] emptySky = maskCodec.decode(input), emptyBlock = maskCodec.decode(input);
+			List<byte[]> skyUpdates = readUpdates(input, explicitCounts ? -1 : cardinality(sky));
+			List<byte[]> blockUpdates = readUpdates(input, explicitCounts ? -1 : cardinality(block));
 			return new ChunkLightData(sky, block, emptySky, emptyBlock, skyUpdates, blockUpdates);
 		});
 	}
 
-	private static long[] readMask(ByteBuf input, boolean legacy) {
-		if (!legacy) return ByteBufStreamCodecs.VARINT_LONG_ARRAY.decode(input);
+	private static long[] readLegacyMask(ByteBuf input) {
 		int mask = ByteBufStreamCodecs.VARINT.decode(input);
 		if ((mask & ~0x3ffff) != 0) throw new IllegalArgumentException("Legacy light masks have 18 bits");
 		return mask == 0 ? new long[0] : new long[] {mask};
 	}
 
-	private static void writeMask(ByteBuf output, long[] mask, boolean legacy) {
-		if (!legacy) {
-			ByteBufStreamCodecs.VARINT_LONG_ARRAY.encode(output, mask);
-			return;
-		}
+	private static void writeLegacyMask(ByteBuf output, long[] mask) {
 		if (mask.length > 1 || mask.length == 1 && (mask[0] & ~0x3ffffL) != 0) {
 			throw new IllegalArgumentException("Legacy light masks have 18 bits");
 		}
@@ -95,8 +94,8 @@ public final class ChunkLightData {
 		return result;
 	}
 
-	private static void writeUpdates(ByteBuf output, List<byte[]> updates, boolean legacy) {
-		if (!legacy) ByteBufStreamCodecs.VARINT.encode(output, updates.size());
+	private static void writeUpdates(ByteBuf output, List<byte[]> updates, boolean explicitCounts) {
+		if (explicitCounts) ByteBufStreamCodecs.VARINT.encode(output, updates.size());
 		for (byte[] update : updates) LIGHT_ARRAY.encode(output, update);
 	}
 

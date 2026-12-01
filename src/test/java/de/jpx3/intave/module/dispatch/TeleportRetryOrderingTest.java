@@ -1,9 +1,19 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.dispatch;
 
 import ac.intave.samples.event.TeleportEvent;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.share.Relative;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
@@ -11,14 +21,16 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
 import java.util.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class TeleportRetryOrderingTest {
   private User user;
   private MovementMetadata movement;
   private final List<Teleport> sent = new ArrayList<>();
-  private final TeleportController controller = new TeleportController((u, task) -> task.run(), (u, tp) -> sent.add(tp));
+  private final TeleportController controller = new TestTeleportController(Runnable::run, sent::add);
 
   @BeforeEach void setup() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
@@ -110,7 +122,7 @@ class TeleportRetryOrderingTest {
     controller.teleport(user, change(10, 0.5), EnumSet.of(Relative.Y, Relative.DELTA_Y));
     controller.onResendTimeout(user);
     Teleport previous = sent.get(1);
-    assertFalse(previous.additiveMotionPacket());
+    assertEquals(Teleport.LegacyMotionPacket.ENTITY_VELOCITY, previous.legacyMotionPacket());
     assertFalse(previous.id().isPresent());
     controller.onResendTimeout(user);
     Teleport retry = sent.get(2);
@@ -129,11 +141,7 @@ class TeleportRetryOrderingTest {
   @Test void emitsAbsoluteTeleportOnlyAfterFeedbackAcceptAndMatchingMovement() {
     List<Teleport> transmitted = new ArrayList<>();
     List<TeleportEvent> emitted = new ArrayList<>();
-    TeleportController emittingController = new TeleportController(
-      (u, task) -> task.run(),
-      (u, teleport) -> transmitted.add(teleport),
-      (u, event) -> emitted.add(event)
-    );
+    TeleportController emittingController = new TestTeleportController(Runnable::run, transmitted::add, emitted::add);
 
     emittingController.teleport(user, change(10, 0), EnumSet.of(Relative.Y));
     Teleport teleport = transmitted.get(0);

@@ -11,22 +11,21 @@
 
 package de.jpx3.intave.check.combat.clickpatterns;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.ClickPatterns;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import org.bukkit.Material;
-import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.ARM_ANIMATION;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static java.lang.Math.pow;
 
 public final class Kurtosis extends MetaCheckPart<ClickPatterns, Kurtosis.KurtosisMeta> {
@@ -37,12 +36,8 @@ public final class Kurtosis extends MetaCheckPart<ClickPatterns, Kurtosis.Kurtos
     super(parentCheck, KurtosisMeta.class);
   }
 
-  @PacketSubscription(
-    packetsIn = ARM_ANIMATION
-  )
-  public void receiveSwing(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = userOf(player);
+  @OnReceive(stage = BEFORE)
+  public void receiveSwing(User user, ArmAnimationPacket packet) {
     KurtosisMeta meta = metaOf(user);
 
     // Calculating when the last swing was
@@ -64,7 +59,7 @@ public final class Kurtosis extends MetaCheckPart<ClickPatterns, Kurtosis.Kurtos
       double kurtosis = kurtosisOf(attacks) / 1000d;
       if (kurtosis < 6) {
         if (++meta.vl > 15) {
-          parentCheck().makeDetection(player, "kurtosis", "h:" + ((int) kurtosis), meta.vl > 24 ? 5 : 2.5);
+          parentCheck().makeDetection(user.player(), "kurtosis", "h:" + ((int) kurtosis), meta.vl > 24 ? 5 : 2.5);
           attacks.clear();
         }
       } else if (meta.vl > 0) {

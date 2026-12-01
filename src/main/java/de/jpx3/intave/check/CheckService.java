@@ -29,7 +29,6 @@ import de.jpx3.intave.check.world.BreakSpeedLimiter;
 import de.jpx3.intave.check.world.InteractionRaytrace;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.cleanup.ShutdownTasks;
-import de.jpx3.intave.module.Modules;
 
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -222,7 +221,6 @@ public final class CheckService {
       checkLinker.linkBukkitEventSubscriptions(selectedCheck);
       checkLinker.linkPacketEventSubscriptions(selectedCheck);
       checkLinker.linkNayoroEventSubscriptions(selectedCheck);
-      Modules.linker().protocolLib().refreshLinkages();
     }
     return true;
   }

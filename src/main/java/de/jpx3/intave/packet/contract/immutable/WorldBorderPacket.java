@@ -16,11 +16,18 @@ import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketContract;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.world.border.WorldBorder;
+
+import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 
 public interface WorldBorderPacket extends PacketContract {
+	/** Captures a change to apply to the acknowledged border. Warning packets have no geometry update. */
+	@Nullable
+	UnaryOperator<WorldBorder> snapshotBorderUpdate();
+
 	@Nullable
 	Position center();
 

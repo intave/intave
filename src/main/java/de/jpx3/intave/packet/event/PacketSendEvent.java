@@ -40,7 +40,11 @@ public final class PacketSendEvent extends PacketEvent {
 	public PacketSendEvent(
 		User user, PacketType.Server type, PacketContract contract
 	) {
-		super(user, contract);
+		this(user, type, contract, false);
+	}
+
+	public PacketSendEvent(User user, PacketType.Server type, PacketContract contract, boolean cancelled) {
+		super(user, contract, cancelled);
 		this.type = type;
 	}
 

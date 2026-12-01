@@ -242,6 +242,15 @@ public final class VolatileBlockAccess {
     return BlockVariantRegister.variantOf(type, variantIndex);
   }
 
+  static Object rawVariantAccess(User user, World world, BlockPosition position) {
+    int x = position.getX();
+    int y = position.getY();
+    int z = position.getZ();
+    Material type = typeAccess(user, world, x, y, z);
+    int variant = variantIndexAccess(user, world, x, y, z);
+    return BlockVariantRegister.rawVariantOf(type, variant);
+  }
+
   public static int variantIndexAccess(User user, Position position) {
     return variantIndexAccess(user, user.player().getWorld(), position.getBlockX(), position.getBlockY(), position.getBlockZ());
   }

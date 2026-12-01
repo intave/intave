@@ -11,19 +11,19 @@
 
 package de.jpx3.intave.module.test;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.module.Module;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.test.record.MovementFrameState;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.action.ActiveItemReplacementAction;
+import de.jpx3.intave.module.test.record.action.ClientTickEndAction;
 import de.jpx3.intave.module.test.record.action.ItemUsePacketAction;
-import de.jpx3.intave.packet.plib.reader.BlockDigReader;
-import de.jpx3.intave.packet.plib.reader.BlockInteractionReader;
-import de.jpx3.intave.packet.plib.reader.HeldItemSlotReader;
-import de.jpx3.intave.packet.plib.reader.PlayerMoveReader;
+import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
+import de.jpx3.intave.packet.contract.immutable.HeldItemSlotPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.*;
@@ -33,7 +33,6 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.bukkit.Material;
-import org.bukkit.event.Cancellable;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -42,7 +41,10 @@ import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.DeflaterOutputStream;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.MUTABLE;
 import static java.nio.file.StandardOpenOption.CREATE;
 import static java.nio.file.StandardOpenOption.TRUNCATE_EXISTING;
 
@@ -50,19 +52,18 @@ public final class PhysicsTestRecorder extends Module {
 	private final UserLocal<AtomicBoolean> recording = UserLocal.withInitial(() -> new AtomicBoolean(false));
 	private final UserLocal<MovementRecording> recordingData = UserLocal.withInitial(MovementRecording::createFor);
 
-	@PacketSubscription(packetsIn = {FLYING, LOOK, POSITION, POSITION_LOOK})
-	public void on(User user, PlayerMoveReader reader) {
+	@OnReceive(stage = MUTABLE, priority = LATER)
+	public void on(User user, MutablePlayerMovePacket packet) {
 		MovementRecording movementRecording = recordingSessionOf(user);
-		if (movementRecording == null) {
-			return;
-		}
-
-		Position position = reader.position();
-		Rotation rotation = reader.rotation();
+		if (movementRecording == null) return;
 		MovementMetadata movement = user.meta().movement();
+		if (packet.isVehicleMove() || movement.ignoresMovement(packet) || movement.isRiderLook(packet)) return;
+
+		Position position = packet.position();
+		Rotation rotation = packet.rotation();
 		BoundingBox boundingBox = movement.boundingBox();
 		Input input = Input.none();
-		if (MinecraftVersions.VER1_21_3.atOrAbove() && user.meta().protocol().sendsInputs()) {
+		if (user.meta().protocol().sendsInputs()) {
 			input = movement.input;
 		}
 		input = input.overrideFromPartial(Input.partialFrom(movement));
@@ -82,54 +83,51 @@ public final class PhysicsTestRecorder extends Module {
 			movement.gliding,
 			movement.pose(),
 			frameState,
-			reader.onGround()
+			packet.onGround()
 		);
 		ActionBar.sendActionBar(user.player(), movementRecording.frameCount() + " frames, " + movementRecording.actions().size() + " actions, " + movementRecording.collisionShapes().size() + " block-types");
 	}
 
-	@PacketSubscription(
-		priority = ListenerPriority.MONITOR,
-		packetsIn = {BLOCK_PLACE, USE_ITEM, USE_ITEM_ON}
-	)
-	public void recordItemUse(
-		User user, Cancellable cancellable, BlockInteractionReader reader
-	) {
+	@OnReceive(stage = AFTER, priority = NORMAL)
+	public void recordClientTickEnd(User user, ClientTickEndPacket packet) {
 		MovementRecording recording = recordingSessionOf(user);
-		if (recording == null || cancellable.isCancelled() || !reader.isItemUseRequest()) {
+		if (recording != null && !user.player().isDead()) {
+			recording.insertAction(new ClientTickEndAction(recording.ticks()));
+		}
+	}
+
+	@OnReceive(stage = AFTER)
+	public void recordItemUse(User user, BlockInteractionPacket packet) {
+		MovementRecording recording = recordingSessionOf(user);
+		if (recording == null || !packet.isItemUseRequest() || !packet.hasHand()) {
 			return;
 		}
-		PlayerHand hand = reader.hand();
-		if (reader.isItemUseOnBlockRequest()
+		PlayerHand hand = packet.hand();
+		if (!packet.isDirectItemUseRequest()
 			&& !ItemProperties.startsUsingOnBlock(
 				user, user.meta().inventory().itemInHand(hand)
 			)) {
 			return;
 		}
-		recording.insertAction(ItemUsePacketAction.useItem(
-			hand == null ? PlayerHand.MAIN_HAND : hand,
-			recording.ticks()
-		));
+		recording.insertAction(ItemUsePacketAction.useItem(hand, recording.ticks()));
 	}
 
-	@PacketSubscription(priority = ListenerPriority.MONITOR, packetsIn = BLOCK_DIG)
-	public void recordItemRelease(
-		User user, Cancellable cancellable, BlockDigReader reader
-	) {
+	@OnReceive(stage = AFTER)
+	public void recordItemRelease(User user, BlockDigPacket packet) {
 		MovementRecording recording = recordingSessionOf(user);
-		if (recording == null || cancellable.isCancelled()
-			|| reader.action() != PlayerDigAction.RELEASE_USE_ITEM) {
+		if (recording == null || packet.action() != PlayerDigAction.RELEASE_USE_ITEM
+			|| !packet.isCanonicalItemUseRelease()) {
 			return;
 		}
 		recording.insertAction(ItemUsePacketAction.releaseUseItem(recording.ticks()));
 	}
 
-	@PacketSubscription(priority = ListenerPriority.MONITOR, packetsIn = HELD_ITEM_SLOT_IN)
-	public void recordHeldItemSlot(
-		User user, Cancellable cancellable, HeldItemSlotReader reader
-	) {
+	@OnReceive(stage = AFTER)
+	public void recordHeldItemSlot(User user, HeldItemSlotPacket packet) {
 		MovementRecording recording = recordingSessionOf(user);
-		int slot = reader.slot();
-		if (recording == null || cancellable.isCancelled() || slot < 0 || slot > 8) {
+		if (recording == null) return;
+		int slot = packet.slot();
+		if (slot < 0 || slot > 8) {
 			return;
 		}
 		recording.insertAction(ItemUsePacketAction.heldItemSlot(slot, recording.ticks()));

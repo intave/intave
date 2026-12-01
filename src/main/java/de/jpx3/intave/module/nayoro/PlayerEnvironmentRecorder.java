@@ -16,23 +16,20 @@ import ac.intave.samples.event.EventSink;
 import ac.intave.samples.event.TimeEvent;
 import ac.intave.samples.event.WeatherEvent;
 import ac.intave.samples.share.ClockState;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.module.linker.packet.PrioritySlot;
-import de.jpx3.intave.packet.plib.reader.GameStateChangeReader;
-import de.jpx3.intave.packet.plib.reader.TimeUpdateReader;
-import de.jpx3.intave.packet.plib.reader.TimeUpdateReader.Update;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.packet.injection.Registries;
 import de.jpx3.intave.share.GameStateChangeType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
-import org.bukkit.event.Cancellable;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
-import static de.jpx3.intave.packet.contract.PacketType.Server.*;
+import static de.jpx3.intave.packet.ListenerPriority.LAST;
 
 /** Records the time and weather packets sent to each player. */
 public final class PlayerEnvironmentRecorder implements PacketEventSubscriber {
@@ -43,16 +40,13 @@ public final class PlayerEnvironmentRecorder implements PacketEventSubscriber {
     this.emitter = emitter;
   }
 
-  @PacketSubscription(priority = ListenerPriority.MONITOR, prioritySlot = PrioritySlot.EXTERNAL, packetsOut = GAME_STATE_CHANGE)
-  public void weather(User user, Cancellable packet, GameStateChangeReader reader) {
-    if (packet.isCancelled()) {
-      return;
-    }
-    GameStateChangeType type = reader.type();
+  @OnSend
+  public void weather(User user, GameStateChangePacket packet) {
+    GameStateChangeType type = packet.type();
     if (!State.isWeather(type)) {
       return;
     }
-    float value = reader.value();
+    float value = packet.value();
     State state = states.get(user);
     synchronized (state) {
       WeatherEvent weather = state.weather(type, value);
@@ -62,27 +56,48 @@ public final class PlayerEnvironmentRecorder implements PacketEventSubscriber {
     }
   }
 
-  @PacketSubscription(priority = ListenerPriority.MONITOR, prioritySlot = PrioritySlot.EXTERNAL, packetsOut = UPDATE_TIME)
-  public void time(User user, Cancellable packet, TimeUpdateReader reader) {
-    if (packet.isCancelled()) {
-      return;
-    }
-    Update update = reader.update();
-    State state = states.get(user);
-    synchronized (state) {
-      emitter.accept(user, state.time(update));
+  @OnSend(priority = LAST)
+  public void time(User user, TimeUpdatePacket packet) {
+    recordTime(user, packet.gameTime(), new TimeEvent(packet.dayTime(), packet.ticking()));
+  }
+
+  @OnSend(priority = LAST)
+  public void time(User user, ClockUpdatePacket packet) {
+    Registries registries = user.binding().registries();
+    Map<String, ClockState> clocks = new LinkedHashMap<>();
+    packet.clocks().forEach((id, clock) -> {
+      String name = registries.worldClockName(id);
+      if (name != null) {
+        clocks.put(name, new ClockState(clock.totalTicks(), clock.partialTick(), clock.rate()));
+      }
+    });
+    if (!clocks.isEmpty() || packet.clocks().isEmpty()) {
+      recordTime(user, packet.gameTime(), new TimeEvent(null, null, clocks));
     }
   }
 
-  @PacketSubscription(priority = ListenerPriority.MONITOR, prioritySlot = PrioritySlot.EXTERNAL, packetsOut = RESPAWN)
-  public void reset(User user, Cancellable packet) {
-    if (packet.isCancelled()) {
-      return;
+  private void recordTime(User user, long gameTime, TimeEvent event) {
+    State state = states.get(user);
+    synchronized (state) {
+      emitter.accept(user, state.time(gameTime, event));
     }
+  }
+
+  @OnSend
+  public void reset(User user, RespawnPacket packet) {
+    reset(user);
+  }
+
+  @OnReceive
+  public void leavePlay(User user, ConfigurationAckPacket packet) {
+    // The client has discarded its level and clock manager before acknowledging reconfiguration.
+    reset(user);
+  }
+
+  private void reset(User user) {
     State state = states.get(user);
     synchronized (state) {
       state.reset();
-      // Do not carry the previous packet state through a respawn/dimension change.
       emitter.accept(user, new WeatherEvent());
       emitter.accept(user, new TimeEvent());
     }
@@ -140,14 +155,13 @@ public final class PlayerEnvironmentRecorder implements PacketEventSubscriber {
       return weatherSnapshot();
     }
 
-    TimeEvent time(Update update) {
-      TimeEvent event = update.event();
+    TimeEvent time(long gameTime, TimeEvent event) {
       if (event.clocks() == null) {
         time = event;
       } else {
         Map<String, ClockState> clocks = new LinkedHashMap<>();
         if (time != null && time.clocks() != null) {
-          long elapsed = lastGameTime == null ? 0 : Math.max(0, update.gameTime() - lastGameTime);
+          long elapsed = lastGameTime == null ? 0 : Math.max(0, gameTime - lastGameTime);
           for (Map.Entry<String, ClockState> entry : time.clocks().entrySet()) {
             ClockState clock = entry.getValue();
             double advance = clock.partialTick() + elapsed * (double) clock.rate();
@@ -160,7 +174,7 @@ public final class PlayerEnvironmentRecorder implements PacketEventSubscriber {
         clocks.putAll(event.clocks());
         time = new TimeEvent(null, null, clocks);
       }
-      lastGameTime = update.gameTime();
+      lastGameTime = gameTime;
       return timeSnapshot();
     }
 

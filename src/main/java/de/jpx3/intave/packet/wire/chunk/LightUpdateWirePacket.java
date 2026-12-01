@@ -32,7 +32,8 @@ public final class LightUpdateWirePacket {
 			Protocol477.class,
 			Protocol735.class,
 			Protocol755.class,
-			Protocol763.class
+			Protocol763.class,
+			Protocol777.class
 		));
 	}
 
@@ -157,6 +158,24 @@ public final class LightUpdateWirePacket {
 		}
 
 		@Override
-		public boolean appliesTo(int protocolVersion) { return protocolVersion >= 763; }
+		public boolean appliesTo(int protocolVersion) { return protocolVersion >= 763 && protocolVersion < 777; }
+	}
+
+	static final class Protocol777 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.VARINT, Base::x,
+			ByteBufStreamCodecs.VARINT, Base::z,
+			ChunkLightData.BYTE_MASK_STREAM_CODEC, Base::lightData,
+			Protocol777::new
+		);
+
+		Protocol777() {}
+
+		private Protocol777(int x, int z, ChunkLightData lightData) {
+			super(x, z, lightData);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) { return protocolVersion >= 777; }
 	}
 }
