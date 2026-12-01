@@ -15,6 +15,7 @@ import com.google.common.base.Charsets;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.HighOrderService;
 import de.jpx3.intave.block.access.BlockAccessTests;
 import de.jpx3.intave.block.fluid.FluidTests;
@@ -34,11 +35,13 @@ import de.jpx3.intave.klass.locate.ReferenceExistenceTests;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
+import de.jpx3.intave.reflect.access.ReflectiveHandleAccess;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.security.HWIDVerification;
 import de.jpx3.intave.security.HashAccess;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.World;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.event.world.WorldLoadEvent;
@@ -61,6 +64,7 @@ import static de.jpx3.intave.IntaveControl.USE_DEBUG_LOCATE_RESOURCE;
 @HighOrderService
 public final class IntegrationTestService implements EventProcessor {
   private static final boolean IS_INTEGRATION_TEST_RUN = "shutdown".equalsIgnoreCase(System.getProperty("intave.test.success"));
+  private static final int TEST_CHUNK_TIMEOUT_TICKS = 200;
   private static final Resource environmentHashResource = Resources.fileCache("environmentHashes");
   private static final Map<String, Long> supportedEnvironments =
     environmentHashResource.collectLines(
@@ -76,6 +80,7 @@ public final class IntegrationTestService implements EventProcessor {
   private static final String environmentHash = environmentHash();
   private boolean testsStarted;
   private volatile boolean testsWereRun = false;
+  private Chunk testChunkTicket;
 
   private static String environmentHash() {
     StringBuilder bigString = new StringBuilder(Bukkit.getServer().getName());
@@ -188,11 +193,31 @@ public final class IntegrationTestService implements EventProcessor {
     }
 
     testsStarted = true;
-    if (IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
-      IntaveLogger.logger().info("Start integration testing..");
-    }
-    long start = System.currentTimeMillis();
+    runTestsWhenChunkReady(worlds.get(0), 0);
+  }
+
+  private void runTestsWhenChunkReady(World world, int ticksWaited) {
     try {
+      if (MinecraftVersions.VER1_17_0.atOrAbove()) {
+        Chunk chunk = world.getChunkAt(0, 0);
+        // Loading the terrain alone doesn't make a freshly spawned entity visible to ID lookups.
+        if (ticksWaited == 0 && (boolean) Chunk.class.getMethod("addPluginChunkTicket", Plugin.class)
+          .invoke(chunk, IntavePlugin.singletonInstance())) {
+          testChunkTicket = chunk;
+        }
+        if (!testChunkEntitiesLoaded(chunk)) {
+          if (ticksWaited >= TEST_CHUNK_TIMEOUT_TICKS) {
+            throw new IllegalStateException("Entities did not load in integration test chunk (0, 0)");
+          }
+          Synchronizer.synchronizeDelayed(world, 0, 0, () -> runTestsWhenChunkReady(world, ticksWaited + 1), 1);
+          return;
+        }
+      }
+
+      if (IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
+        IntaveLogger.logger().info("Start integration testing..");
+      }
+      long start = System.currentTimeMillis();
       List<Runnable> tests = new ArrayList<>();
       addTests(tests, BlockAccessTests.class);
       addTests(tests, BlockVariantTests.class);
@@ -207,7 +232,6 @@ public final class IntegrationTestService implements EventProcessor {
       addTests(tests, FluidTests.class);
       addTests(tests, ReferenceExistenceTests.class);
 
-      World world = worlds.get(0);
       new IntegrationTestRunner(tests,
         next -> Synchronizer.synchronizeDelayed(world, 0, 0, next, 1),
         () -> testsSucceeded(start), this::testsFailed).run();
@@ -216,10 +240,37 @@ public final class IntegrationTestService implements EventProcessor {
     }
   }
 
+  private boolean testChunkEntitiesLoaded(Chunk chunk) throws ReflectiveOperationException {
+    if (MinecraftVersions.VER1_18_0.atOrAbove()) {
+      return (boolean) Chunk.class.getMethod("isEntitiesLoaded").invoke(chunk);
+    }
+    // On Spigot 1.17 the same entity-load query is only available on WorldServer.
+    Object level = ReflectiveHandleAccess.handleOf(chunk.getWorld());
+    long chunkKey = (chunk.getX() & 0xffffffffL) | ((long) chunk.getZ() << 32);
+    return (boolean) level.getClass().getMethod("b", long.class).invoke(level, chunkKey);
+  }
+
+  private void releaseTestChunk() {
+    if (testChunkTicket != null) {
+      Chunk chunk = testChunkTicket;
+      testChunkTicket = null;
+      try {
+        Chunk.class.getMethod("removePluginChunkTicket", Plugin.class).invoke(chunk, IntavePlugin.singletonInstance());
+      } catch (ReflectiveOperationException exception) {
+        throw new IllegalStateException("Could not release the integration test chunk", exception);
+      }
+    }
+  }
+
   private void testsFailed(Throwable throwable) {
     testsWereRun = true;
     while (throwable.getCause() != null) {
       throwable = throwable.getCause();
+    }
+    try {
+      releaseTestChunk();
+    } catch (RuntimeException releaseFailure) {
+      throwable.addSuppressed(releaseFailure);
     }
     String exceptionName = throwable.getClass().getSimpleName();
     IntaveLogger.logger().error("Reported " + resolveArticleOf(exceptionName) + " " + exceptionName + ": " + throwable.getMessage());
@@ -233,6 +284,7 @@ public final class IntegrationTestService implements EventProcessor {
   }
 
   private void testsSucceeded(long start) {
+    releaseTestChunk();
     testsWereRun = true;
     dontCheckThisEnvironmentAgain();
     if (IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
