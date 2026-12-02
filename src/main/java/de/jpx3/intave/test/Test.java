@@ -15,8 +15,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
 /**
- * Class generated using IntelliJ IDEA
- * Created by Richard Strunk 2022
+ * A server integration test may return void or a CompletionStage.
+ * The runner waits for the stage to finish before teardown and the next test.
  */
 
 @Retention(RetentionPolicy.RUNTIME)

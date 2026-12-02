@@ -1,13 +1,20 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.test;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
-import java.util.Queue;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -105,7 +112,7 @@ final class IntegrationTestRunnerTest {
     ParameterFixture.clock = clock;
     ParameterFixture.instances.clear();
     ParameterFixture.events.clear();
-    List<Runnable> tests = new IntegrationTester(ParameterFixture.class).createTests();
+    List<IntegrationTestRunner.TestCase> tests = new IntegrationTester(ParameterFixture.class).createTests();
     assertEquals(2, tests.size());
     assertTrue(ParameterFixture.instances.isEmpty());
     new IntegrationTestRunner(tests, next -> {
@@ -136,14 +143,52 @@ final class IntegrationTestRunnerTest {
     assertTrue(failure.getMessage().contains("Empty parameter source"));
   }
 
-  private IntegrationTestRunner runner(List<Runnable> tests) {
+  @Test
+  void waitsForAnnotatedTestBeforeTeardownAndTheNextCase() {
+    AsyncFixture.reset();
+    List<IntegrationTestRunner.TestCase> tests = new IntegrationTester(AsyncFixture.class).createTests();
+    tests.add(test(2, 0));
+    runner(tests).run();
+    scheduled.remove().run();
+    assertEquals(Collections.singletonList("started"), AsyncFixture.events);
+    assertTrue(executed.isEmpty());
+    assertEquals(0, successes);
+
+    AsyncFixture.result.complete(null);
+    scheduled.remove().run();
+    assertEquals(Arrays.asList("started", "after"), AsyncFixture.events);
+    assertEquals(Collections.singletonList(2), executed);
+    assertEquals(1, successes);
+    assertTrue(failures.isEmpty());
+  }
+
+  @Test
+  void asyncTestFailureRunsTeardownAndAbortsTheSuite() {
+    AsyncFixture.reset();
+    List<IntegrationTestRunner.TestCase> tests = new IntegrationTester(AsyncFixture.class).createTests();
+    tests.add(test(2, 0));
+    runner(tests).run();
+    AssertionError error = new AssertionError("deferred test failed");
+    AsyncFixture.result.completeExceptionally(error);
+    scheduled.remove().run();
+    assertEquals(Arrays.asList("started", "after"), AsyncFixture.events);
+    assertEquals(1, failures.size());
+    Throwable cause = failures.get(0);
+    while (cause.getCause() != null) cause = cause.getCause();
+    assertSame(error, cause);
+    assertTrue(executed.isEmpty());
+    assertEquals(0, successes);
+  }
+
+  private IntegrationTestRunner runner(List<IntegrationTestRunner.TestCase> tests) {
     return new IntegrationTestRunner(tests, scheduled::add, () -> successes++, failures::add, clock::get);
   }
 
-  private Runnable test(int id, long duration) {
+  private IntegrationTestRunner.TestCase test(int id, long duration) {
     return () -> {
       executed.add(id);
       clock.addAndGet(duration);
+      return true;
     };
   }
 
@@ -188,6 +233,29 @@ final class IntegrationTestRunnerTest {
     public OrdinaryFixture() { super("ordinary-fixture"); }
     @de.jpx3.intave.test.Test public void first() { }
     @de.jpx3.intave.test.Test public void second() { }
+  }
+
+  public static final class AsyncFixture extends IntegrationTests {
+    private static final List<String> events = new ArrayList<>();
+    private static CompletableFuture<Void> result;
+
+    public AsyncFixture() { super("async-fixture"); }
+
+    static void reset() {
+      events.clear();
+      result = new CompletableFuture<>();
+    }
+
+    @de.jpx3.intave.test.Test(severity = Severity.ERROR)
+    public CompletableFuture<Void> test() {
+      events.add("started");
+      return result;
+    }
+
+    @After
+    public void after() {
+      events.add("after");
+    }
   }
 
   public static final class EmptyParameterFixture extends IntegrationTests {

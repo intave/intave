@@ -11,10 +11,12 @@
 
 package de.jpx3.intave.entity.size;
 
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.entity.EntityLookup;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.entity.type.EntityTypeDataAccessor;
+import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.module.tracker.entity.EntityTypeResolver;
 import de.jpx3.intave.reflect.access.ReflectiveHandleAccess;
@@ -22,11 +24,21 @@ import de.jpx3.intave.test.IntegrationTests;
 import de.jpx3.intave.test.Severity;
 import de.jpx3.intave.test.Test;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Sheep;
+import org.bukkit.plugin.Plugin;
+
+import java.util.concurrent.CompletableFuture;
 
 public final class EntitySizeTests extends IntegrationTests {
+  private static final int MAX_TRACKING_TICKS = 200;
+  private Chunk sheepChunk;
+  private boolean addedTicket;
+  private Sheep sheep;
+
   public EntitySizeTests() {
     super("ES");
   }
@@ -58,36 +70,84 @@ public final class EntitySizeTests extends IntegrationTests {
     if (EntityTypeDataAccessor.resolveFromId(count, false) != null) fail("Unexpected stored entity ID " + count);
   }
 
-  @Test(
-    severity = Severity.ERROR
-  )
-  public void testSheep() {
+  @Test(testCode = "tracked-sheep", severity = Severity.ERROR)
+  public CompletableFuture<Void> testTrackedSheep() {
     World world = Bukkit.getWorlds().get(0);
-    Location location = world.getChunkAt(0, 0).getBlock(0, 0, 0).getLocation();
-    Sheep sheep = world.spawn(location, Sheep.class);
-    try {
-      Class<?> entityClass = ReflectiveHandleAccess.handleOf(sheep).getClass();
-      HitboxSize size = HitboxSizeAccess.dimensionsOfNMSEntityClass(entityClass);
-      if (size == null || Math.abs(size.width() - 0.9) > 0.01 || Math.abs(size.height() - 1.3) > 0.01) {
-        fail("Failed to fetch sheep size, is " + size);
+    CompletableFuture<Void> checked = new CompletableFuture<>();
+    CompletableFuture<Void> finished = checked.whenComplete((ignored, failure) -> removeSheep());
+    Location spawn = world.getSpawnLocation();
+    int chunkX = spawn.getBlockX() >> 4;
+    int chunkZ = spawn.getBlockZ() >> 4;
+    Synchronizer.synchronize(world, chunkX, chunkZ, () -> {
+      try {
+        sheepChunk = world.getChunkAt(chunkX, chunkZ);
+        if (MinecraftVersions.VER1_17_0.atOrAbove()) {
+          addedTicket = (boolean) Chunk.class.getMethod("addPluginChunkTicket", Plugin.class)
+            .invoke(sheepChunk, IntavePlugin.singletonInstance());
+        }
+        int x = (chunkX << 4) + 8;
+        int z = (chunkZ << 4) + 8;
+        Location surface = new Location(world, x + 0.5, world.getHighestBlockYAt(x, z) + 1, z + 0.5);
+        sheep = world.spawn(surface, Sheep.class);
+        checkWhenTracked(checked, 0);
+      } catch (Throwable failure) {
+        checked.completeExceptionally(failure);
       }
+    });
+    return finished;
+  }
 
-      org.bukkit.entity.Entity target = EntityLookup.findEntityUncached(world, sheep.getEntityId());
-      if (!sheep.equals(target)) fail("Could not resolve the spawned sheep for its metadata refresh");
-      sheep.setAdult();
-      HitboxSize adult = HitboxSizeAccess.dimensionsOfBukkit(target);
-      EntityTypeData recovered = new EntityTypeResolver().entityTypeDataOfBukkitEntity(target);
-      if (!recovered.isLivingEntity() || recovered.size().height() != adult.height()
-        || recovered.size().width() != adult.width()) {
-        fail("Missed-spawn recovery did not preserve the live sheep's type and dimensions");
+  private void checkWhenTracked(CompletableFuture<Void> checked, int ticksWaited) {
+    try {
+      World world = sheepChunk.getWorld();
+      Entity target = EntityLookup.findEntityUncached(world, sheep.getEntityId());
+      if (target == null && !sheep.isDead() && ticksWaited < MAX_TRACKING_TICKS) {
+        Synchronizer.synchronizeDelayed(world, sheepChunk.getX(), sheepChunk.getZ(),
+          () -> checkWhenTracked(checked, ticksWaited + 1), 1);
+        return;
       }
-      sheep.setBaby();
-      HitboxSize baby = HitboxSizeAccess.dimensionsOfBukkit(target);
-      if (baby.width() >= adult.width() || baby.height() >= adult.height()) {
-        fail("Live sheep dimensions did not shrink after its age changed: " + adult + " to " + baby);
+      if (!sheep.equals(target)) {
+        fail("Could not resolve sheep " + sheep.getEntityId() + " in " + world.getName() + " chunk ("
+          + sheepChunk.getX() + ", " + sheepChunk.getZ() + ") after " + ticksWaited + " ticks");
       }
+      checkDimensions(target);
+      checked.complete(null);
+    } catch (Throwable failure) {
+      checked.completeExceptionally(failure);
+    }
+  }
+
+  private void checkDimensions(Entity target) {
+    Class<?> entityClass = ReflectiveHandleAccess.handleOf(sheep).getClass();
+    HitboxSize size = HitboxSizeAccess.dimensionsOfNMSEntityClass(entityClass);
+    if (size == null || Math.abs(size.width() - 0.9) > 0.01 || Math.abs(size.height() - 1.3) > 0.01) {
+      fail("Failed to fetch sheep size, is " + size);
+    }
+    sheep.setAdult();
+    HitboxSize adult = HitboxSizeAccess.dimensionsOfBukkit(target);
+    EntityTypeData recovered = new EntityTypeResolver().entityTypeDataOfBukkitEntity(target);
+    if (!recovered.isLivingEntity() || recovered.size().height() != adult.height()
+      || recovered.size().width() != adult.width()) {
+      fail("Missed-spawn recovery did not preserve the live sheep's type and dimensions");
+    }
+    sheep.setBaby();
+    HitboxSize baby = HitboxSizeAccess.dimensionsOfBukkit(target);
+    if (baby.width() >= adult.width() || baby.height() >= adult.height()) {
+      fail("Live sheep dimensions did not shrink after its age changed: " + adult + " to " + baby);
+    }
+  }
+
+  private void removeSheep() {
+    try {
+      if (sheep != null) sheep.remove();
     } finally {
-      sheep.remove();
+      if (addedTicket) {
+        try {
+          Chunk.class.getMethod("removePluginChunkTicket", Plugin.class).invoke(sheepChunk, IntavePlugin.singletonInstance());
+        } catch (ReflectiveOperationException exception) {
+          throw new IllegalStateException("Could not release the sheep's chunk ticket", exception);
+        }
+      }
     }
   }
 }
