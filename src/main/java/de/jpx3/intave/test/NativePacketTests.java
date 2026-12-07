@@ -12,6 +12,7 @@
 package de.jpx3.intave.test;
 
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
@@ -26,11 +27,13 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.connection.PongWirePacket;
+import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -46,6 +49,31 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.PING;
 public final class NativePacketTests extends IntegrationTests {
   public NativePacketTests() {
     super("PR");
+  }
+
+  @Test(testCode = "use-effects", severity = Severity.ERROR)
+  public void testEffectiveItemUseEffects() throws ReflectiveOperationException {
+    if (new MinecraftVersion("1.21.11").below()) return;
+    User user = UserFactory.createFallback();
+    user.meta().protocol().setProtocolVersion(ProtocolMetadata.VER_1_21_11);
+    ItemStack spear = new ItemStack(Material.valueOf("WOODEN_SPEAR"));
+    ItemProperties.ItemUseProfile profile = ItemProperties.itemUseProfile(user, spear);
+    assertNotNull(profile);
+    assertTrue(profile.canSprint());
+    assertEquals(1.0F, profile.speedMultiplier());
+    java.lang.reflect.Method createItem = org.bukkit.inventory.ItemFactory.class.getMethod("createItemStack", String.class);
+    ItemStack modified = (ItemStack) createItem.invoke(Bukkit.getItemFactory(),
+      "minecraft:wooden_spear[minecraft:use_effects={can_sprint:false,speed_multiplier:0.5}]");
+    profile = ItemProperties.itemUseProfile(user, modified);
+    assertFalse(profile.canSprint());
+    assertEquals(0.5F, profile.speedMultiplier());
+    ItemStack removed = (ItemStack) createItem.invoke(Bukkit.getItemFactory(), "minecraft:wooden_spear[!minecraft:use_effects]");
+    profile = ItemProperties.itemUseProfile(user, removed);
+    assertFalse(profile.canSprint());
+    assertEquals(0.2F, profile.speedMultiplier());
+    profile = ItemProperties.itemUseProfile(user, new ItemStack(Material.valueOf("SHIELD")));
+    assertFalse(profile.canSprint());
+    assertEquals(0.2F, profile.speedMultiplier());
   }
 
   @Test(testCode = "native-protocol", severity = Severity.ERROR)

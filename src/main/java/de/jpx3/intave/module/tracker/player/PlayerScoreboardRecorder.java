@@ -13,6 +13,7 @@ package de.jpx3.intave.module.tracker.player;
 
 import ac.intave.samples.event.EventSink;
 import ac.intave.samples.event.ScoreboardEvent;
+import com.google.common.base.Suppliers;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
@@ -23,6 +24,7 @@ import de.jpx3.intave.packet.contract.immutable.ScoreboardDisplayPacket;
 import de.jpx3.intave.packet.contract.immutable.ScoreboardObjectivePacket;
 import de.jpx3.intave.packet.contract.immutable.ScoreboardScorePacket;
 import de.jpx3.intave.packet.contract.immutable.ScoreboardTeamPacket;
+import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.share.ScoreboardObjectiveAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
@@ -33,8 +35,10 @@ import de.jpx3.intave.user.meta.ClientScoreboard.Snapshot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_13;
 
 /** Mirrors outgoing scoreboard packets and samples the visible sidebar. */
 public final class PlayerScoreboardRecorder extends Module {
@@ -114,13 +118,15 @@ public final class PlayerScoreboardRecorder extends Module {
     ClientScoreboard scoreboard = user.meta().connection().clientScoreboard();
     switch (packet.action()) {
       case CREATE:
-        scoreboard.createTeam(packet.name(), packet.prefixText(), packet.suffixText(), packet.color(), packet.collisionRule(), packet.entries());
+        scoreboard.createTeam(packet.name(), teamText(user, packet::prefixText, packet::prefixJson),
+          teamText(user, packet::suffixText, packet::suffixJson), packet.color(), packet.collisionRule(), packet.entries());
         break;
       case REMOVE:
         scoreboard.removeTeam(packet.name());
         break;
       case UPDATE:
-        scoreboard.updateTeam(packet.name(), packet.prefixText(), packet.suffixText(), packet.color(), packet.collisionRule());
+        scoreboard.updateTeam(packet.name(), teamText(user, packet::prefixText, packet::prefixJson),
+          teamText(user, packet::suffixText, packet::suffixJson), packet.color(), packet.collisionRule());
         break;
       case ADD_ENTRIES:
         scoreboard.addTeamEntries(packet.name(), packet.entries());
@@ -131,6 +137,22 @@ public final class PlayerScoreboardRecorder extends Module {
       default:
         break;
     }
+  }
+
+  private static Supplier<String> teamText(User user, Supplier<String> legacyText, Supplier<String> jsonText) {
+    // Capture the value while the packet is being sent. A team can outlive the packet.
+    if (user.protocolVersion() < VER_1_13) {
+      String text = legacyText.get();
+      return () -> text == null ? "" : text;
+    }
+    String json = jsonText.get();
+    return Suppliers.memoize(() -> {
+      try {
+        return json == null ? "" : ChatComponent.json(json).legacyText();
+      } catch (RuntimeException invalidComponent) {
+        return "";
+      }
+    })::get;
   }
 
   static List<ScoreboardEvent> eventsBetween(Snapshot previous, Snapshot current) {

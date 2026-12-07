@@ -94,6 +94,7 @@ import static de.jpx3.intave.user.MessageChannel.DEBUG_TELEPORT;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
 
 public final class MovementDispatcher extends Module {
+  private static final double PISTON_SLIME_SYNC_DISTANCE = 8;
   private final PistonSnapshotCache pistonSnapshots = new PistonSnapshotCache();
 
 	private Physics physicsCheck;
@@ -445,13 +446,13 @@ public final class MovementDispatcher extends Module {
     }
 
     boolean clientOnGround = vehicleMove ? player.isOnGround() : Boolean.TRUE.equals(packet.onGround());
-    boolean collidedWithBoat = movement.collidedWithBoat();
+    boolean collidedWithEntity = movement.collidedWithEntity();
 
     if (movement.onGround && !clientOnGround && movement.step) {
       movement.onGround = false;
     }
 
-    if (collidedWithBoat) {
+    if (collidedWithEntity) {
       movement.onGround = clientOnGround;
     }
 
@@ -801,6 +802,14 @@ public final class MovementDispatcher extends Module {
       }
 
       MovementMetadata movement = user.meta().movement();
+      // Skip piston collision sync for players outside the synchronization range
+      double dxToPiston = blockPosition.getX() + 0.5 - movement.positionX;
+      double dyToPiston = blockPosition.getY() + 0.5 - movement.positionY;
+      double dzToPiston = blockPosition.getZ() + 0.5 - movement.positionZ;
+      if (dxToPiston * dxToPiston + dyToPiston * dyToPiston + dzToPiston * dzToPiston > PISTON_SLIME_SYNC_DISTANCE * PISTON_SLIME_SYNC_DISTANCE) {
+        return;
+      }
+
       Modules.feedback().synchronize(user, event, () -> {
         // First off, check if the player is even affected by this
         RawVector3d directionVec = facing.directionVector();
@@ -924,6 +933,21 @@ public final class MovementDispatcher extends Module {
     }
   }
 
+  private static boolean withinDistanceOfAny(
+    MovementMetadata movement, List<BlockPosition> positions, double distance
+  ) {
+    double maxDistanceSquared = distance * distance;
+    for (BlockPosition position : positions) {
+      double dx = position.getX() + 0.5 - movement.positionX;
+      double dy = position.getY() + 0.5 - movement.positionY;
+      double dz = position.getZ() + 0.5 - movement.positionZ;
+      if (dx * dx + dy * dy + dz * dz <= maxDistanceSquared) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private void queuePistonAction(
     User user,
     PacketSendEvent event,
@@ -939,6 +963,10 @@ public final class MovementDispatcher extends Module {
     }
 
     MovementMetadata movement = user.meta().movement();
+    // Only players near the moved slime can be launched by it
+    if (!withinDistanceOfAny(movement, slimeSources, PISTON_SLIME_SYNC_DISTANCE)) {
+      return;
+    }
     Direction movementDirection = extending ? facing : facing.getOpposite();
     AtomicReference<PistonActionUpdate> update = new AtomicReference<>(null);
     AtomicLong recordingStart = new AtomicLong(-1);

@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.block.cache;
 
-import com.google.common.collect.Sets;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.Position;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceMap;
@@ -27,7 +26,6 @@ final class BlockStateReplacementCache {
   private final Map<Position, BlockCacheEntry> located = new ConcurrentHashMap<>(96);
   private final Map<Position, Long> locked = new ConcurrentHashMap<>(96);
   private final Long2ReferenceMap<BlockCacheEntry> indexed = Long2ReferenceMaps.synchronize(new Long2ReferenceOpenHashMap<>(96));
-  private final Set<Position> locations = Sets.newConcurrentHashSet();
 
 	private final Function<? super Position, ? extends Long> keyer;
 
@@ -41,7 +39,6 @@ final class BlockStateReplacementCache {
 
   public void insert(Position position, BlockCacheEntry blockCacheEntry) {
     located.put(position, blockCacheEntry);
-    locations.add(position);
     indexed.put(keyer.apply(position).longValue(), blockCacheEntry);
   }
 
@@ -66,13 +63,12 @@ final class BlockStateReplacementCache {
   }
 
   public void internalRefresh() {
-    for (Position location : locations) {
+    for (Position location : located.keySet()) {
       if (isLocked(location)) {
         continue;
       }
       BlockCacheEntry blockCacheEntry = located.get(location);
       if (blockCacheEntry == null || blockCacheEntry.expired()) {
-        locations.remove(location);
         located.remove(location);
         BlockCacheEntry old = indexed.remove(keyer.apply(location));
         if (old != null) {
@@ -93,7 +89,6 @@ final class BlockStateReplacementCache {
         location.getZ() >= chunkZMinPos && location.getZ() < chunkZMaxPos) {
         long key = keyer.apply(location);
         located.remove(location);
-        locations.remove(location);
         BlockCacheEntry old = indexed.remove(key);
         if (old != null) {
         }
@@ -116,7 +111,6 @@ final class BlockStateReplacementCache {
     locked.clear();
     located.clear();
     indexed.clear();
-    locations.clear();
   }
 
   public Map<Position, BlockCacheEntry> located() {
@@ -128,6 +122,6 @@ final class BlockStateReplacementCache {
   }
 
   public Set<Position> locations() {
-    return locations;
+    return located.keySet();
   }
 }

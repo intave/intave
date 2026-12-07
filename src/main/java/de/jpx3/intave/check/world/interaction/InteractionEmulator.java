@@ -126,11 +126,12 @@ public final class InteractionEmulator implements EventProcessor {
     switch (interactionType) {
       case PLACE:
         return emulatePlacement(player, interaction);
-      case START_BREAK:
       case INTERACT:
         return emulateInteraction(player, interaction);
+      case START_BREAK:
+        return EmulationResult.SUCCEEDED;
       case EMPTY_INTERACT:
-        return emulateEmptyInteraction(player, interaction);
+        return EmulationResult.SUCCEEDED;
       case BREAK:
         return emulateBreak(player, interaction);
       default:
@@ -506,11 +507,6 @@ public final class InteractionEmulator implements EventProcessor {
       emulateInteractWithHandItem(player, clickedBlock, interaction.type(), placementLocation, itemTypeInHand);
       emulatePhysicalInteract(player, clickedBlock);
     }
-    return EmulationResult.SUCCEEDED;
-  }
-
-  private EmulationResult emulateEmptyInteraction(Player player, Interaction interaction) {
-    emulatePhysicalInteract(player, VolatileBlockAccess.blockAccess(interaction.targetBlock().toLocation(interaction.world())));
     return EmulationResult.SUCCEEDED;
   }
 

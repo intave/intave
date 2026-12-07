@@ -36,7 +36,6 @@ public final class EntityTypeData {
     this.isLivingEntity = isLivingEntity;
     this.creationId = creationId;
 
-	  boolean boat = false;
     boolean shulker = false;
     boolean fireball = false;
     boolean armorstand = false;
@@ -44,10 +43,6 @@ public final class EntityTypeData {
     this.boss = lowercaseName.equals("enderdragon") || lowercaseName.equals("ender_dragon")
       || lowercaseName.equals("wither") || lowercaseName.equals("witherboss");
     switch (lowercaseName) {
-      case "boat":
-      case "chestboat":
-        boat = true;
-        break;
       case "shulker":
         shulker = true;
         break;
@@ -59,11 +54,11 @@ public final class EntityTypeData {
         armorstand = true;
         break;
     }
-	  this.boat = boat;
     this.shulker = shulker;
     this.fireball = fireball;
     this.armorstand = armorstand;
 	  rideableType = RideableEntityType.identifyFrom(entityName);
+    this.boat = rideableType == RideableEntityType.BOAT || rideableType == RideableEntityType.CHEST_BOAT;
   }
 
   public EntityTypeData withSize(HitboxSize size) {
@@ -103,6 +98,7 @@ public final class EntityTypeData {
     double def = height * 0.75;
     switch (rideableType) {
       case BOAT:
+      case CHEST_BOAT:
         return 0.1;
       case LLAMA:
         return height * 0.67;
