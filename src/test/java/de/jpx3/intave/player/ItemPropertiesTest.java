@@ -13,6 +13,7 @@ package de.jpx3.intave.player;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -127,9 +128,7 @@ class ItemPropertiesTest {
   @Test
   void activeUseCapturesTheExact12111UseEffectsProfile() {
     User user = userWithFoodLevel(10);
-    ItemStack item = componentItem(false, 1.6F, true, 0.5F);
-    user.player().getInventory().setItem(0, item);
-    user.meta().inventory().setHeldItemSlot(0);
+    equipSprintingConsumable(user, 0.5F);
 
     assertTrue(user.meta().inventory().activateHandIfUsable(null));
     assertTrue(user.meta().inventory().activeItemAllowsSprinting());
@@ -139,8 +138,7 @@ class ItemPropertiesTest {
   @Test
   void unrestrictedItemUseDoesNotCreateSlowdownSpamPatterns() {
     User user = userWithFoodLevel(10);
-    user.player().getInventory().setItem(0, componentItem(false, 1.6F, true, 1.0F));
-    user.meta().inventory().setHeldItemSlot(0);
+    equipSprintingConsumable(user, 1.0F);
     assertTrue(user.meta().inventory().activateHandIfUsable(null));
     user.meta().inventory().tickComplete();
     user.meta().inventory().activateHandIfUsable(null);
@@ -165,6 +163,16 @@ class ItemPropertiesTest {
     assertTrue(ItemProperties.drinkablePotion(Material.POTION, 0));
     assertFalse(ItemProperties.drinkablePotion(Material.POTION, 0x4000));
     assertFalse(ItemProperties.drinkablePotion(Material.SPLASH_POTION, 0));
+  }
+
+  private static void equipSprintingConsumable(User user, float speedMultiplier) {
+    var item = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("stick"), 1, user.protocolVersion());
+    item.setComponents(item.components()
+      .with(MinecraftKey.withDefaultNamespace("consumable"), ItemComponentValue.fields(Map.of("consume_seconds", ItemComponentValue.of(1.6F))))
+      .with(MinecraftKey.withDefaultNamespace("use_effects"), ItemComponentValue.fields(Map.of(
+        "can_sprint", ItemComponentValue.of(true), "speed_multiplier", ItemComponentValue.of(speedMultiplier)))));
+    user.meta().inventory().playerInventory().update(user.protocolVersion(), 0, false, Map.of(36, item), false, null).run();
+    user.meta().inventory().setHeldItemSlot(0);
   }
 
   private static void assertAvailableSince(String materialName, int minimumProtocol) {

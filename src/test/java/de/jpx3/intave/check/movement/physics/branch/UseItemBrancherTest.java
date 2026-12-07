@@ -28,7 +28,6 @@ import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setOffhandItem;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SuppressWarnings("deprecation")
@@ -85,10 +85,10 @@ final class UseItemBrancherTest {
   @Test
   void modernSameTypeSlotSwitchKeepsSlowedMovementBeyondTheFirstTick() {
     User user = modernUserWithBow(ProtocolMetadata.VER_1_20_5);
-    user.player().getInventory().setItem(2, new ItemStack(Material.BOW));
+    setHotbarItem(user, 2, "bow");
     InventoryMetadata inventory = user.meta().inventory();
     inventory.activateHand(PlayerHand.MAIN_HAND);
-    inventory.receiveHeldItemSlot(2, user.player().getInventory().getItem(2));
+    inventory.receiveHeldItemSlot(2);
     inventory.updateSlotSwitch();
 
     for (int tick = 0; tick < 4; tick++) {
@@ -223,7 +223,7 @@ final class UseItemBrancherTest {
     User user = minecraft18UserWithSwordInSlot(0);
     user.meta().movement().setLegacyItemUseSlotSwitchPending(true);
 
-    user.meta().inventory().receiveHeldItemSlot(1, null);
+    user.meta().inventory().receiveHeldItemSlot(1);
 
     assertFalse(user.meta().movement().legacyItemUseSlotSwitchPending());
   }
@@ -233,9 +233,7 @@ final class UseItemBrancherTest {
     User user = minecraft18UserWithSwordInSlot(0);
     user.meta().movement().setLegacyItemUseSlotSwitchPending(true);
 
-    user.meta().inventory().receiveHeldItemSlot(
-      0, user.player().getInventory().getItem(0)
-    );
+    user.meta().inventory().receiveHeldItemSlot(0);
 
     assertTrue(user.meta().movement().legacyItemUseSlotSwitchPending());
   }
@@ -282,12 +280,12 @@ final class UseItemBrancherTest {
   @Test
   void modernConfirmedSlotSwitchCanRestartUseBeforeItsPacketBoundary() {
     User user = user(ProtocolMetadata.VER_26_3);
-    user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(1, new ItemStack(Material.GOLDEN_APPLE));
+    setHotbarItem(user, 0, "bow");
+    setHotbarItem(user, 1, "golden_apple");
     InventoryMetadata inventory = user.meta().inventory();
     inventory.setHeldItemSlot(0);
     user.meta().movement().setLegacyItemUseSlotSwitchPending(true);
-    inventory.receiveHeldItemSlot(1, user.player().getInventory().getItem(1));
+    inventory.receiveHeldItemSlot(1);
     MockSimulationEnvironment environment = environment(user);
     environment.setSprinting(true);
 
@@ -316,11 +314,11 @@ final class UseItemBrancherTest {
   @Test
   void modernOrdinarySlotPacketDoesNotInferUnannouncedUse() {
     User user = user(ProtocolMetadata.VER_26_3);
-    user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(1, new ItemStack(Material.GOLDEN_APPLE));
+    setHotbarItem(user, 0, "bow");
+    setHotbarItem(user, 1, "golden_apple");
     InventoryMetadata inventory = user.meta().inventory();
     inventory.setHeldItemSlot(0);
-    inventory.receiveHeldItemSlot(1, user.player().getInventory().getItem(1));
+    inventory.receiveHeldItemSlot(1);
 
     List<MovementSearchBranch> branches = branches(
       user, true, environment(user), 1, 0
@@ -333,14 +331,12 @@ final class UseItemBrancherTest {
   @Test
   void modernHeldSlotPacketKeepsInterruptedUseForOneMovement() {
     User user = modernUserWithBow(ProtocolMetadata.VER_1_20_5);
-    user.player().getInventory().setItem(2, new ItemStack(Material.STONE));
+    setHotbarItem(user, 2, "stone");
     InventoryMetadata inventory = user.meta().inventory();
     inventory.activateHandIfUsable(PlayerHand.MAIN_HAND);
     inventory.tickComplete();
 
-    inventory.receiveHeldItemSlot(
-      2, user.player().getInventory().getItem(2)
-    );
+    inventory.receiveHeldItemSlot(2);
     MockSimulationEnvironment environment = environment(user);
     List<MovementSearchBranch> switchBranches = branches(
       user, true, environment, 1, 0
@@ -380,50 +376,12 @@ final class UseItemBrancherTest {
   }
 
   @Test
-  void viaVersionShieldReplacementAllowsUnslowedMovement() {
-    MinecraftVersion serverVersion = MinecraftVersion.current();
-    try {
-      MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
-      User user = user(ProtocolMetadata.VER_1_20_5);
-      user.player().getInventory().setItem(
-        0, new ItemStack(Material.DIAMOND_SWORD)
-      );
-      InventoryMetadata inventory = user.meta().inventory();
-      inventory.setHeldItemSlot(0);
-
-      List<MovementSearchBranch> inactiveBranches = branches(user, true);
-      assertEquals(1, inactiveBranches.size());
-      assertFalse(inactiveBranches.get(0).moveConfig().isHandActive());
-
-      inventory.activateHandIfUsable(PlayerHand.MAIN_HAND);
-
-      List<MovementSearchBranch> activationBranches = branches(
-        user, true, environment(user)
-      );
-
-      assertEquals(2, activationBranches.size());
-      assertTrue(activationBranches.get(0).moveConfig().isHandActive());
-      assertFalse(activationBranches.get(1).moveConfig().isHandActive());
-
-      inventory.tickComplete();
-      List<MovementSearchBranch> establishedBranches = branches(
-        user, true, environment(user)
-      );
-      assertEquals(2, establishedBranches.size());
-      assertTrue(establishedBranches.get(0).moveConfig().isHandActive());
-      assertFalse(establishedBranches.get(1).moveConfig().isHandActive());
-    } finally {
-      MinecraftVersion.setCurrent(serverVersion);
-    }
-  }
-
-  @Test
   void usingTranslatedOffhandShieldAppliesClientSprintAndSlowdownRules() {
     MinecraftVersion previous = MinecraftVersion.current();
     try {
       MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
       User user = user(ProtocolMetadata.VER_1_9);
-      user.player().getInventory().setItem(0, new ItemStack(Material.DIAMOND_SWORD));
+      setHotbarItem(user, 0, "diamond_sword");
       var inventory = user.meta().inventory();
       var shield = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("shield"), 1, user.protocolVersion());
       inventory.playerInventory().update(user.protocolVersion(), 0, false, java.util.Map.of(45, shield), false, null).run();
@@ -462,10 +420,10 @@ final class UseItemBrancherTest {
   void disabledShieldRetriesAndSlotConfirmationKeepNormalMovement() {
     User user = user(ProtocolMetadata.VER_1_21_4);
     InventoryMetadata inventory = user.meta().inventory();
-    user.player().getInventory().setItem(1, new ItemStack(Material.SHIELD));
+    setHotbarItem(user, 1, "shield");
     inventory.playerInventory().setCooldown(MinecraftKey.withDefaultNamespace("shield"), 2);
     user.meta().movement().setLegacyItemUseSlotSwitchPending(true);
-    inventory.receiveHeldItemSlot(1, user.player().getInventory().getItem(1));
+    inventory.receiveHeldItemSlot(1);
     assertFalse(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
     var candidates = branches(user, false, environment(user), 1, 0);
     assertEquals(1, candidates.size());
@@ -475,18 +433,18 @@ final class UseItemBrancherTest {
   @Test
   void modernHeldItemBurstCannotCreateANoSlowMovementBranch() {
     User user = user(ProtocolMetadata.VER_26_3);
-    user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(1, new ItemStack(Material.GOLDEN_APPLE));
-    user.player().getInventory().setItem(2, new ItemStack(Material.SHIELD));
+    setHotbarItem(user, 0, "bow");
+    setHotbarItem(user, 1, "golden_apple");
+    setHotbarItem(user, 2, "shield");
     setHotbarItem(user, 3, "arrow");
     InventoryMetadata inventory = user.meta().inventory();
     inventory.setHeldItemSlot(0);
     inventory.activateHandIfUsable(PlayerHand.MAIN_HAND);
     inventory.tickComplete();
 
-    inventory.receiveHeldItemSlot(1, user.player().getInventory().getItem(1));
-    inventory.receiveHeldItemSlot(2, user.player().getInventory().getItem(2));
-    inventory.receiveHeldItemSlot(0, user.player().getInventory().getItem(0));
+    inventory.receiveHeldItemSlot(1);
+    inventory.receiveHeldItemSlot(2);
+    inventory.receiveHeldItemSlot(0);
     inventory.clearItemUseTickTransitions();
 
     MockSimulationEnvironment environment = environment(user);
@@ -508,7 +466,7 @@ final class UseItemBrancherTest {
   @Test
   void modernOffhandUseDoesNotPermitMainHandSlotSwitchTransition() {
     User user = modernUserWithBow(ProtocolMetadata.VER_26_3);
-    user.player().getInventory().setItemInOffHand(new ItemStack(Material.BOW));
+    setOffhandItem(user, "bow");
     user.meta().inventory().activateHandIfUsable(PlayerHand.OFF_HAND);
     user.meta().inventory().tickComplete();
 
@@ -590,7 +548,7 @@ final class UseItemBrancherTest {
 
   private static User minecraft18UserWithSwordInSlot(int slot) {
     User user = user(ProtocolMetadata.VER_1_8);
-    user.player().getInventory().setItem(slot, new ItemStack(Material.DIAMOND_SWORD));
+    setHotbarItem(user, slot, "diamond_sword");
     user.meta().inventory().setHeldItemSlot(0);
     return user;
   }
@@ -601,7 +559,7 @@ final class UseItemBrancherTest {
 
   private static User modernUserWithBow(int protocolVersion) {
     User user = user(protocolVersion);
-    user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
+    setHotbarItem(user, 0, "bow");
     setHotbarItem(user, 1, "arrow");
     user.meta().inventory().setHeldItemSlot(0);
     return user;

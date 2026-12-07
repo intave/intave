@@ -156,7 +156,7 @@ final class WirePacketCodecsTest {
 	void opaqueClientboundPacketsRoundTripOnEveryProtocolThatCarriesThem() {
 		PacketType.Server[] types = {
 			PacketType.Server.SPAWN_ENTITY_EXPERIENCE_ORB, PacketType.Server.SPAWN_ENTITY_PAINTING,
-			PacketType.Server.SPAWN_ENTITY_WEATHER, PacketType.Server.ENTITY_EQUIPMENT,
+			PacketType.Server.SPAWN_ENTITY_WEATHER,
 			PacketType.Server.ENTITY_HEAD_ROTATION, PacketType.Server.ENTITY_SOUND, PacketType.Server.WORLD_PARTICLES,
 			PacketType.Server.CUSTOM_SOUND_EFFECT, PacketType.Server.NAMED_SOUND_EFFECT, PacketType.Server.CHAT_OUT
 		};
@@ -165,6 +165,32 @@ final class WirePacketCodecsTest {
 			for (PacketType.Server type : types) {
 				if (registry(CLIENTBOUND).idOf(PLAY, type, protocol) < 0 || (type == PacketType.Server.CHAT_OUT && protocol < 759)) continue;
 				roundTrip(CLIENTBOUND, type, protocol, output -> output.writeBytes(payload));
+			}
+		}
+	}
+
+	@Test
+	void entityEquipmentRoundTripsOnEverySupportedProtocol() {
+		for (int protocol : registry(CLIENTBOUND).supportedProtocolVersions()) {
+			EntityEquipmentPacket packet = roundTrip(CLIENTBOUND, PacketType.Server.ENTITY_EQUIPMENT, protocol, output -> {
+				ByteBufStreamCodecs.VARINT.encode(output, 300);
+				if (protocol < 107) output.writeShort(4);
+				else if (protocol < 735) ByteBufStreamCodecs.VARINT.encode(output, 5);
+				else output.writeByte(0x80 | 5);
+				if (protocol < 404) output.writeShort(-1);
+				else output.writeByte(0);
+				if (protocol >= 735) {
+					output.writeByte(0);
+					output.writeByte(0);
+				}
+			});
+			assertEquals(300, packet.entityId());
+			assertEquals(protocol >= 735 ? 2 : 1, packet.equipment().size());
+			assertEquals(EntityEquipmentPacket.Slot.HEAD, packet.equipment().get(0).slot());
+			assertTrue(packet.equipment().get(0).empty());
+			if (protocol >= 735) {
+				assertEquals(EntityEquipmentPacket.Slot.MAIN_HAND, packet.equipment().get(1).slot());
+				assertTrue(packet.equipment().get(1).empty());
 			}
 		}
 	}

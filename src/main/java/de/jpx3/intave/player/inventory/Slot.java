@@ -120,21 +120,22 @@ final class Slot {
 		return item == null ? "empty" : item.describeForInventoryDebug();
 	}
 
-	void setItem(long order, @Nullable ItemStack item) {
-		set(order, true, item);
+	boolean setItem(long order, @Nullable ItemStack item) {
+		return set(order, true, item);
 	}
 
 	void invalidate(long order) {
 		set(order, false, null);
 	}
 
-	private void set(long order, boolean known, @Nullable ItemStack item) {
+	private boolean set(long order, boolean known, @Nullable ItemStack item) {
 		if (order <= this.order) {
-			return;
+			return false;
 		}
 		this.order = order;
 		this.known = known;
 		this.item = item;
 		this.appliedEnchantments = null;
+		return true;
 	}
 }

@@ -330,7 +330,6 @@ public final class PhysicsReport implements Report {
     json.addProperty("roundEnvironmentNumbers", protocol.roundEnvironmentNumbers());
     json.addProperty("canSprintWhileSneaking", protocol.canSprintWhileSneaking());
     json.addProperty("sprintWhenHandActive", protocol.sprintWhenHandActive());
-    json.addProperty("viaVersionShieldBlockReplacement", protocol.viaVersionShieldBlockReplacement());
     json.addProperty("delayedSneak", protocol.delayedSneak());
     json.addProperty("alternativeSneak", protocol.alternativeSneak());
     json.addProperty("motionResetOnCollision", protocol.motionResetOnCollision());

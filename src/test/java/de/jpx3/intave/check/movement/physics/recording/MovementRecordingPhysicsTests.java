@@ -77,6 +77,7 @@ import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.*;
 import static de.jpx3.intave.check.movement.physics.search.PostTickMotionType.SENT_OFFSET_MOTION;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setOffhandItem;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
 import static org.junit.jupiter.api.Assertions.*;
@@ -379,7 +380,7 @@ final class MovementRecordingPhysicsTests {
 		World world = createReplayWorld();
 		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
 			new AtomicReference<>(new Location(world, 0, 64, 0)));
-		user.player().getInventory().setItem(0, new ItemStack(Material.GOLDEN_APPLE));
+		setHotbarItem(user, 0, "golden_apple");
 		InventoryMetadata inventory = user.meta().inventory();
 		inventory.setHeldItemSlot(0);
 
@@ -422,8 +423,8 @@ final class MovementRecordingPhysicsTests {
 			world,
 			currentLocation
 		);
-		user.player().getInventory().setItem(0, new ItemStack(Material.DIAMOND_SWORD));
-		user.player().getInventory().setItem(1, new ItemStack(Material.IRON_SWORD));
+		setHotbarItem(user, 0, "diamond_sword");
+		setHotbarItem(user, 1, "iron_sword");
 		user.meta().inventory().setHeldItemSlot(0);
 
 		List<Action> actions = List.of(
@@ -463,7 +464,7 @@ final class MovementRecordingPhysicsTests {
 			world,
 			new AtomicReference<>(new Location(world, 0.0D, 64.0D, 0.0D))
 		);
-		user.player().getInventory().setItem(0, new ItemStack(Material.DIAMOND_SWORD));
+		setHotbarItem(user, 0, "diamond_sword");
 		user.meta().inventory().setHeldItemSlot(0);
 		List<Action> actions = List.of(
 			ItemUsePacketAction.useItem(PlayerHand.MAIN_HAND, 0),
@@ -493,8 +494,8 @@ final class MovementRecordingPhysicsTests {
 			world,
 			new AtomicReference<>(new Location(world, 0.0D, 64.0D, 0.0D))
 		);
-		user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-		user.player().getInventory().setItem(1, new ItemStack(Material.SHIELD));
+		setHotbarItem(user, 0, "bow");
+		setHotbarItem(user, 1, "shield");
 		setHotbarItem(user, 2, "arrow");
 		user.meta().inventory().setHeldItemSlot(0);
 		List<Action> actions = List.of(
@@ -526,10 +527,10 @@ final class MovementRecordingPhysicsTests {
 			world,
 			new AtomicReference<>(new Location(world, 0.0D, 64.0D, 0.0D))
 		);
-		user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-		user.player().getInventory().setItem(1, new ItemStack(Material.BOW));
+		setHotbarItem(user, 0, "bow");
+		setHotbarItem(user, 1, "bow");
 		setHotbarItem(user, 2, "arrow");
-		user.player().getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+		setOffhandItem(user, "shield");
 		user.meta().inventory().setHeldItemSlot(0);
 		List<Action> actions = List.of(
 			ItemUsePacketAction.useItem(PlayerHand.OFF_HAND, 0),
@@ -553,7 +554,7 @@ final class MovementRecordingPhysicsTests {
 		World world = createReplayWorld();
 		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
 			new AtomicReference<>(new Location(world, 0, 64, 0)));
-		user.player().getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+		setOffhandItem(user, "shield");
 		MinecraftKey shield = MinecraftKey.withDefaultNamespace("shield");
 		List<Action> actions = List.of(
 			ItemUsePacketAction.useItem(PlayerHand.OFF_HAND, 0),
@@ -586,17 +587,18 @@ final class MovementRecordingPhysicsTests {
 			new AtomicReference<>(new Location(world, 0, 64, 0)));
 		var inventory = user.meta().inventory();
 		var shield = MinecraftKey.withDefaultNamespace("shield");
+		setOffhandItem(user, "shield");
 		inventory.playerInventory().setCooldown(shield, 2);
 		inventory.tickComplete();
 		var buffer = Unpooled.buffer();
 		try {
 			MovementFrameState.STREAM_CODEC.encode(buffer, MovementFrameState.capture(user));
 			inventory.playerInventory().setCooldown(shield, 0);
+			setOffhandItem(user, null);
 			MovementFrameState.STREAM_CODEC.decode(buffer).applyTo(user, user.player().getInventory());
 		} finally {
 			buffer.release();
 		}
-		user.player().getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
 		assertFalse(inventory.activateHandIfUsable(PlayerHand.OFF_HAND));
 		inventory.tickComplete();
 		assertTrue(inventory.activateHandIfUsable(PlayerHand.OFF_HAND));
@@ -729,7 +731,8 @@ final class MovementRecordingPhysicsTests {
 
 		boolean translatedUseSyncs = packetDrivenItemUse && !recording.clientWireMovement()
 			&& user.protocolVersion() >= ProtocolMetadata.VER_1_17
-			&& user.meta().protocol().viaVersionShieldBlockReplacement();
+			&& user.protocolVersion() < ProtocolMetadata.VER_1_21_5
+			&& !recording.serverVersion().isAtLeast(MinecraftVersions.VER1_9_0);
 		LegacyItemUseReplay legacyUse = translatedUseSyncs ? new LegacyItemUseReplay() : null;
 		ThreeTickSimulationSearch strictSearch = new ThreeTickSimulationSearch(true);
 		List<String> lastMessages = new LinkedList<>();
@@ -1319,7 +1322,13 @@ final class MovementRecordingPhysicsTests {
 					? Material.AIR : replacement.material();
 			}
 			state.set(nextState);
-			if (packetDrivenItemUse && initialStateApplied) {
+			// Old backend captures lost the client-side use hand and item components during translation.
+			// Restore its captured start profile. Release and hotbar packets still run in tick order.
+			boolean recordedSwordStart = user.protocolVersion() >= ProtocolMetadata.VER_1_9
+				&& MinecraftVersions.VER1_9_0.below()
+				&& !previousState.inventory().recordedSwordUseWithoutClientStack()
+				&& nextState.inventory().recordedSwordUseWithoutClientStack();
+			if (packetDrivenItemUse && initialStateApplied && !recordedSwordStart) {
 				nextState.applyToPreservingItemUsePackets(user, inventory);
 			} else {
 				nextState.applyTo(user, inventory);
@@ -1785,9 +1794,7 @@ final class MovementRecordingPhysicsTests {
 				break;
 			case HELD_ITEM_SLOT:
 				int slot = action.slot();
-				inventory.receiveHeldItemSlot(
-					slot, user.player().getInventory().getItem(slot)
-				);
+				inventory.receiveHeldItemSlot(slot);
 				break;
 		}
 	}
@@ -1816,7 +1823,9 @@ final class MovementRecordingPhysicsTests {
 				inferredSequence = inventory.activeItemUseSequence();
 			}
 			pendingSync = false;
-			return isInferred(inventory) ? unconfirmedSearch : strictSearch;
+			// This adapter only handles server-side captures with ambiguous translated hand packets.
+			boolean serverSwordUse = inventory.handActive() && inventory.activeItemType().name().endsWith("_SWORD");
+			return isInferred(inventory) || serverSwordUse ? unconfirmedSearch : strictSearch;
 		}
 
 		private void observeMovement(InventoryMetadata inventory, Simulation simulation) {

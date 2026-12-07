@@ -52,6 +52,7 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setOffhandItem;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerHandTrackerPacketPerfectTest {
@@ -91,7 +92,7 @@ final class PlayerHandTrackerPacketPerfectTest {
 			assertEquals(PlayerHand.MAIN_HAND, user.meta().inventory().activeHand());
 			if (protocol >= 107) {
 				user.meta().inventory().deactivateHand();
-				user.player().getInventory().setItemInOffHand(new org.bukkit.inventory.ItemStack(Material.SHIELD));
+				setOffhandItem(user, "shield");
 				receive(user, USE_ITEM, use(protocol, PlayerHand.OFF_HAND), false);
 				assertEquals(PlayerHand.OFF_HAND, user.meta().inventory().activeHand());
 			}
@@ -153,7 +154,7 @@ final class PlayerHandTrackerPacketPerfectTest {
 	void slotSwitchesAndTickEndKeepTheirStateBoundaries() {
 		User user = user(777);
 		held(user, Material.GOLDEN_APPLE);
-		user.player().getInventory().setItem(1, null);
+		setHotbarItem(user, 1, null);
 		user.meta().inventory().activateHand(PlayerHand.MAIN_HAND);
 		receive(user, HELD_ITEM_SLOT_IN, new HeldItemSlotWirePacket(1), true);
 		assertEquals(0, user.meta().inventory().handSlot());
@@ -241,7 +242,7 @@ final class PlayerHandTrackerPacketPerfectTest {
 	@Test
 	void unrelatedAndStaleInventoryUpdatesCannotStopANewerUse() {
 		User user = user(777);
-		user.player().getInventory().setItemInOffHand(new org.bukkit.inventory.ItemStack(Material.SHIELD));
+		setOffhandItem(user, "shield");
 		user.meta().inventory().activateHand(PlayerHand.OFF_HAND);
 		assertEquals(1, send(user, SET_SLOT, inventoryPacket(777, SET_SLOT, 1, 45, null), false).size());
 		assertEquals(1, send(user, SET_SLOT, inventoryPacket(777, SET_SLOT, 0, 36, null), false).size());
@@ -262,7 +263,7 @@ final class PlayerHandTrackerPacketPerfectTest {
 			for (PlayerHand hand : PlayerHand.values()) {
 				User user = user(protocol);
 				if (hand == PlayerHand.MAIN_HAND) held(user, Material.SHIELD);
-				else user.player().getInventory().setItemInOffHand(new org.bukkit.inventory.ItemStack(Material.SHIELD));
+				else setOffhandItem(user, "shield");
 				Packet use = use(protocol, hand);
 				receive(user, USE_ITEM, use, false);
 				Packet disable = cooldown(protocol, shield, 2);
@@ -304,13 +305,13 @@ final class PlayerHandTrackerPacketPerfectTest {
 		MinecraftKey shield = MinecraftKey.withDefaultNamespace("shield");
 		MinecraftKey group = MinecraftKey.from("test:guard");
 		held(user, Material.SHIELD);
-		user.player().getInventory().setItemInOffHand(new org.bukkit.inventory.ItemStack(Material.SHIELD));
+		setOffhandItem(user, "shield");
 		ItemStack offhand = new ItemStack(shield, 1, protocol);
 		offhand.setComponents(offhand.components().with(MinecraftKey.withDefaultNamespace("use_cooldown"),
 			ItemComponentValue.fields(Map.of("seconds", ItemComponentValue.of(1.0F),
 				"cooldown_group", ItemComponentValue.of(group.fullKey())))));
 		var inventory = user.meta().inventory();
-		inventory.playerInventory().restoreContents(Map.of(40, offhand));
+		inventory.playerInventory().update(protocol, 0, false, Map.of(45, offhand), false, null).run();
 		var packet = cooldown(protocol, group, 2);
 		assertTrue(send(user, SET_COOLDOWN, packet, true).isEmpty());
 		var delivery = send(user, SET_COOLDOWN, packet, false);
@@ -351,7 +352,7 @@ final class PlayerHandTrackerPacketPerfectTest {
 	}
 
 	private static void held(User user, Material type) {
-		user.player().getInventory().setItem(0, new org.bukkit.inventory.ItemStack(type));
+		setHotbarItem(user, 0, type.name().toLowerCase(java.util.Locale.ROOT));
 		user.meta().inventory().setHeldItemSlot(0);
 	}
 
@@ -384,6 +385,74 @@ final class PlayerHandTrackerPacketPerfectTest {
 				if (protocol >= 759) VARINT.encode(out, 12);
 				if (protocol >= 767) out.writeFloat(0).writeFloat(0);
 			}
+		});
+	}
+
+	@Test
+	void selfEquipmentUpdatesReachBothHandsAtAcknowledgement() {
+		for (int protocol : new int[]{47, 107, 578, 735, 766, 769, 777}) {
+			User user = user(protocol);
+			int self = user.player().getEntityId();
+			var inventory = user.meta().inventory();
+			var hand = protocol == 47 ? PlayerHand.MAIN_HAND : PlayerHand.OFF_HAND;
+			var item = new ItemStack(MinecraftKey.withDefaultNamespace(protocol == 47 ? "diamond_sword" : "shield"), 1, protocol);
+			Packet other = equipment(protocol, self + 1, hand, item);
+			assertEquals(1, send(user, ENTITY_EQUIPMENT, other, false).size());
+			Packet equip = equipment(protocol, self, hand, item);
+			assertTrue(send(user, ENTITY_EQUIPMENT, equip, true).isEmpty());
+			var delivery = send(user, ENTITY_EQUIPMENT, equip, false);
+			assertNull(inventory.handUseProfile(hand));
+			acknowledge(user, delivery);
+			assertTrue(inventory.activateHandIfUsable(hand));
+			assertEquals(hand, inventory.activeHand());
+			if (protocol >= 735) {
+				assertTrue(inventory.playerInventory().hasEquipped(PlayerHand.MAIN_HAND.equipmentSlot(), MinecraftKey.withDefaultNamespace("diamond_sword")));
+				assertNull(inventory.handUseProfile(PlayerHand.MAIN_HAND));
+			}
+			var clear = send(user, ENTITY_EQUIPMENT, equipment(protocol, self, hand, null), false);
+			assertTrue(inventory.handActive());
+			acknowledge(user, clear);
+			assertFalse(inventory.handActive());
+			assertTrue(inventory.playerInventory().isKnownEmpty(hand.equipmentSlot()));
+		}
+	}
+
+	@Test
+	void equipmentDeliveryReconcilesAUseStartedInFlight() {
+		int protocol = 107;
+		User user = user(protocol);
+		int self = user.player().getEntityId();
+		var inventory = user.meta().inventory();
+		var shield = new ItemStack(MinecraftKey.withDefaultNamespace("shield"), 1, protocol);
+		setOffhandItem(user, "shield");
+
+		var sameItem = send(user, ENTITY_EQUIPMENT, equipment(protocol, self, PlayerHand.OFF_HAND, shield), false);
+		receive(user, USE_ITEM, use(protocol, PlayerHand.OFF_HAND), false);
+		acknowledge(user, sameItem);
+		assertTrue(inventory.handActive());
+		inventory.deactivateHand();
+
+		var clear = send(user, ENTITY_EQUIPMENT, equipment(protocol, self, PlayerHand.OFF_HAND, null), false);
+		receive(user, USE_ITEM, use(protocol, PlayerHand.OFF_HAND), false);
+		assertTrue(inventory.handActive());
+		acknowledge(user, clear);
+		assertFalse(inventory.handActive());
+	}
+
+	private static Packet equipment(int protocol, int entity, PlayerHand hand, ItemStack item) {
+		return roundTrip(CLIENTBOUND, ENTITY_EQUIPMENT, protocol, out -> {
+			VARINT.encode(out, entity);
+			var items = ItemStack.codecFor(protocol);
+			if (protocol == 47) {
+				out.writeShort(0);
+			} else if (protocol < 735) {
+				VARINT.encode(out, hand.ordinal());
+			} else {
+				out.writeByte(0x80);
+				items.encode(out, new ItemStack(MinecraftKey.withDefaultNamespace("diamond_sword"), 1, protocol));
+				out.writeByte(hand.ordinal());
+			}
+			items.encode(out, item);
 		});
 	}
 

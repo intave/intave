@@ -81,7 +81,6 @@ final class WirePacketCatalog {
 			SpawnEntityExperienceOrbWirePacket.class,
 			SpawnEntityPaintingWirePacket.class,
 			SpawnEntityWeatherWirePacket.class,
-			EntityEquipmentWirePacket.class,
 			EntityHeadRotationWirePacket.class,
 			EntitySoundWirePacket.class,
 			WorldParticlesWirePacket.class,
@@ -129,6 +128,7 @@ final class WirePacketCatalog {
 		packets.addAll(EntitySpawnWirePacket.registeredClasses());
 		packets.addAll(LivingEntitySpawnWirePacket.registeredClasses());
 		packets.addAll(NamedEntitySpawnWirePacket.registeredClasses());
+		packets.addAll(EntityEquipmentWirePacket.registeredClasses());
 		packets.addAll(EntityEffectWirePacket.registeredClasses());
 		packets.addAll(EntityLookWirePacket.registeredClasses());
 		packets.addAll(EntityMetadataWirePacket.registeredClasses());

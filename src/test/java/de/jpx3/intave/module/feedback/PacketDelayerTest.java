@@ -121,10 +121,10 @@ final class PacketDelayerTest {
 
       connection.lastRespawn = System.currentTimeMillis();
       connection.lastDelayRequest = 0;
-      assertTrue(write(ENTITY_EQUIPMENT, 7, -128, 2));
+      assertTrue(write(ENTITY_EQUIPMENT, 7, -128, 0, 1, 0));
       assertForwarded(ENTITY_STATUS, otherStatus);
       assertForwarded(CHAT_OUT, 3, 0, -1, 4);
-      assertForwarded(ENTITY_EQUIPMENT, 7, -128, 2);
+      assertForwarded(ENTITY_EQUIPMENT, 7, -128, 0, 1, 0);
       assertNull(channel.readOutbound());
       assertFalse(connection.outboundPacketBuffer().isBlinking());
       assertTrue(connection.timestampRequiredForAttack > 0);
@@ -167,16 +167,16 @@ final class PacketDelayerTest {
 
     buffer.delayUntil(first, CLIENT, Long.MAX_VALUE);
     buffer.delayUntil(second, CLIENT, Long.MAX_VALUE);
-    assertFalse(write(ENTITY_EQUIPMENT, 3));
+    assertFalse(write(ENTITY_EQUIPMENT, emptyMainHand(3)));
     connection.lastRespawn = System.currentTimeMillis();
-    assertTrue(write(ENTITY_EQUIPMENT, 4));
-    for (int i = 1; i <= 4; i++) assertForwarded(ENTITY_EQUIPMENT, i);
+    assertTrue(write(ENTITY_EQUIPMENT, emptyMainHand(4)));
+    for (int i = 1; i <= 4; i++) assertForwarded(ENTITY_EQUIPMENT, emptyMainHand(i));
     assertNull(channel.readOutbound());
   }
 
   @Test
   void configurationDiscardsOldPlayPacketsAndLagAloneReplaysOnTheNextSend() {
-    assertFalse(write(ENTITY_EQUIPMENT, 1));
+    assertFalse(write(ENTITY_EQUIPMENT, emptyMainHand(1)));
     for (var type : new PacketType.Client[]{PacketType.Client.CONFIGURATION_ACK, PacketType.Client.FINISH_CONFIGURATION}) {
       ByteBuf ack = channel.alloc().buffer();
       VARINT.encode(ack, PacketTypeRegistries.serverbound().idOf(binding.connectionState(), type, CLIENT));
@@ -189,17 +189,22 @@ final class PacketDelayerTest {
     }
     delayer.enable(false, true, false);
     connection.lastDelayRequest = System.currentTimeMillis();
-    assertFalse(write(ENTITY_EQUIPMENT, 2));
+    assertFalse(write(ENTITY_EQUIPMENT, emptyMainHand(2)));
     assertFalse(connection.outboundPacketBuffer().isBlinking());
     connection.lastDelayRequest = 0;
-    assertTrue(write(ENTITY_EQUIPMENT, 3));
-    assertForwarded(ENTITY_EQUIPMENT, 2);
-    assertForwarded(ENTITY_EQUIPMENT, 3);
+    assertTrue(write(ENTITY_EQUIPMENT, emptyMainHand(3)));
+    assertForwarded(ENTITY_EQUIPMENT, emptyMainHand(2));
+    assertForwarded(ENTITY_EQUIPMENT, emptyMainHand(3));
     assertNull(channel.readOutbound());
   }
 
+  private static byte[] emptyMainHand(int entityId) {
+    // These fixtures use single-byte entity IDs, the main-hand slot, and a zero item count.
+    return new byte[]{(byte) entityId, 0, 0};
+  }
+
   private PacketSendEvent equipment(int value) {
-    ByteBuf input = frame(ENTITY_EQUIPMENT, new byte[]{(byte) value});
+    ByteBuf input = frame(ENTITY_EQUIPMENT, emptyMainHand(value));
     try {
       return new PacketSendEvent(user, WirePackets.decodePacket(CLIENTBOUND, PLAY, CLIENT, input));
     } finally {

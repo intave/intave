@@ -40,8 +40,6 @@ final class UseItemBrancher extends MovementSearchBrancher {
       return;
     }
 
-    boolean viaVersionShieldReplacement = protocol.viaVersionShieldBlockReplacement()
-      && ItemProperties.isSwordItem(inventory.heldItem());
     if (!inventory.handActive()) {
       outputBranches.add(inputBranch.withHandActive(false));
       if (inventory.itemUseInterruptedBySlotSwitchThisTick()
@@ -50,14 +48,12 @@ final class UseItemBrancher extends MovementSearchBrancher {
         // old stack. Preserve that final slowed movement for this packet only;
         // InventoryMetadata clears the interrupted snapshot at tick end.
         outputBranches.add(modernActiveBranch(
-          input, inputBranch, protocol.viaVersionShieldBlockReplacement(),
+          input, inputBranch,
           inventory.interruptedItemAllowsSprinting(),
           inventory.interruptedItemUseSpeedMultiplier()
         ));
       }
-      ItemProperties.ItemUseProfile selectedItemProfile = ItemProperties.itemUseProfile(
-        input.user(), inventory.heldItem(), inventory.handSlot()
-      );
+      ItemProperties.ItemUseProfile selectedItemProfile = inventory.handUseProfile(PlayerHand.MAIN_HAND);
       // A held-slot packet can confirm the local switch inferred on the
       // preceding move. If use remains held, handleKeybinds starts the newly
       // selected item before the next player tick; its use packet may be
@@ -66,7 +62,7 @@ final class UseItemBrancher extends MovementSearchBrancher {
         && selectedItemProfile != null
         && itemUseStateObservable(inputBranch)) {
         outputBranches.add(modernActiveBranch(
-          input, inputBranch, viaVersionShieldReplacement,
+          input, inputBranch,
           selectedItemProfile.canSprint(), selectedItemProfile.speedMultiplier()
         ));
       }
@@ -74,10 +70,8 @@ final class UseItemBrancher extends MovementSearchBrancher {
       return;
     }
 
-    boolean activeViaVersionShieldReplacement = viaVersionShieldReplacement
-      && inventory.activeHand() == PlayerHand.MAIN_HAND;
     MovementSearchBranch activeBranch = modernActiveBranch(
-      input, inputBranch, activeViaVersionShieldReplacement,
+      input, inputBranch,
       inventory.activeItemAllowsSprinting(), inventory.activeItemUseSpeedMultiplier()
     );
     if (input.environment().legacyItemUseSlotSwitchPending()) {
@@ -85,20 +79,12 @@ final class UseItemBrancher extends MovementSearchBrancher {
     }
     outputBranches.add(activeBranch);
 
-    if (activeViaVersionShieldReplacement) {
-      // ViaVersion implements 1.8 sword blocking by showing a fake shield to
-      // the modern client. That translated blocking state does not prove the
-      // client locally entered item use, so its movement can remain unslowed.
-      outputBranches.add(inputBranch.withHandActive(false));
-    }
-
     // Minecraft#tick handles hotbar keys after MultiPlayerGameMode#tick sends
     // the selected slot, but before the player tick validates the used stack
     // and applies movement input. The client can therefore stop main-hand use
     // for one move before its selected-slot packet reaches the server.
     if (inventory.activeHand() == PlayerHand.MAIN_HAND
       && inventory.handActiveTicks > 0
-      && !activeViaVersionShieldReplacement
       && itemUseStateObservable(inputBranch)
       && !input.environment().legacyItemUseSlotSwitchPending()) {
       outputBranches.add(inputBranch.withLegacyItemUseSlotSwitch());
@@ -109,13 +95,11 @@ final class UseItemBrancher extends MovementSearchBrancher {
   private MovementSearchBranch modernActiveBranch(
     MovementSearchInput input,
     MovementSearchBranch inputBranch,
-    boolean translatedSwordBlock,
     boolean itemAllowsSprinting,
     float speedMultiplier
   ) {
     MovementSearchBranch activeBranch = inputBranch.withHandActive(true, speedMultiplier);
     if (inputBranch.isSprinting()
-      && !translatedSwordBlock
       && !input.user().meta().protocol().sprintCompatibleWithHandActive(
         input.environment().isSprinting(),
         input.environment().areEyesInWater(),

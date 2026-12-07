@@ -19,6 +19,7 @@ import de.jpx3.intave.packet.contract.immutable.HashedWindowClickPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowClickPacket;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.WindowClickType;
 
 import java.util.*;
@@ -51,6 +52,18 @@ public final class PlayerInventory {
 
 	public synchronized @Nullable ItemStack item(int inventorySlot) {
 		return copyItem(Slot.at(player, inventorySlot));
+	}
+
+	public synchronized BooleanSupplier updateHandEquipment(PlayerHand hand, @Nullable ItemStack item) {
+		long order = ++sequence;
+		ItemStack replacement = copy(item);
+		// OFF_HAND has a fixed address. MAIN_HAND targets the selected slot when the client applies the packet.
+		if (hand == PlayerHand.OFF_HAND) equipmentSlot(EquipmentSlot.OFF_HAND).expectUpdate(order, replacement);
+		return () -> {
+			synchronized (this) {
+				return equipmentSlot(hand.equipmentSlot()).setItem(order, replacement);
+			}
+		};
 	}
 
 	public synchronized int selectedHotbarSlot() {

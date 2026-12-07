@@ -35,6 +35,7 @@ import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.EffectMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.ServerProtocolVersion;
 import io.netty.buffer.ByteBuf;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -729,6 +730,11 @@ public final class MovementFrameState {
 				&& !Objects.equals(heldItem(), previous.heldItem());
 		}
 
+		/** A server-material-only frame can identify sword use even when the translated stack was never captured. */
+		public boolean recordedSwordUseWithoutClientStack() {
+			return clientContents == null && handActive && activeItemType.name().endsWith("_SWORD");
+		}
+
 		public @Nullable ItemState heldItem() {
 			return heldSlot >= 0 && heldSlot < storage.size()
 				? storage.get(heldSlot) : null;
@@ -813,7 +819,14 @@ public final class MovementFrameState {
 		private static de.jpx3.intave.item.ItemStack clientItem(@Nullable ItemState state, int protocol) {
 			if (state == null || state.material == Material.AIR || state.amount <= 0) return null;
 			MinecraftKey key = MinecraftKey.withDefaultNamespace(state.material.name().toLowerCase(Locale.ROOT));
-			if (ItemRegistry.forProtocol(protocol).idOf(key) < 0) return null;
+			ItemRegistry clientItems = ItemRegistry.forProtocol(protocol);
+			if (clientItems.idOf(key) < 0) {
+				// Pre-flattening Bukkit names such as WOOD_SWORD can replay as LEGACY_WOOD_SWORD.
+				if (!MinecraftVersions.VER1_13_0.below() || !(state.material.name().startsWith("LEGACY_")
+					|| Material.getMaterial("LEGACY_AIR") == null)) return null;
+				key = ItemRegistry.forProtocol(ServerProtocolVersion.current()).keyById(state.material.getId());
+				if (key == null || clientItems.idOf(key) < 0) return null;
+			}
 			de.jpx3.intave.item.ItemStack item = new de.jpx3.intave.item.ItemStack(key, state.amount, protocol);
 			if (!state.enchantments.isEmpty()) {
 				Map<MinecraftKey, Integer> levels = new HashMap<>();

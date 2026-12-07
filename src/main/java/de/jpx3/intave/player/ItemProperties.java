@@ -19,7 +19,6 @@ import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Material;
@@ -134,7 +133,7 @@ public final class ItemProperties {
     }
     boolean useItem = isDefaultUseItem(type, protocolVersion);
     boolean potion = drinkablePotion(itemStack);
-    boolean sword = materialSwordItems.contains(type) && swordBlockable(user.player());
+    boolean sword = materialSwordItems.contains(type) && protocolVersion < ProtocolMetadata.VER_1_9;
     boolean kineticWeapon = itemStack != null
       && protocolVersion >= ProtocolMetadata.VER_1_21_11
       && itemMetaComponent(itemStack, "hasKineticWeapon", "getKineticWeapon") != null;
@@ -178,12 +177,6 @@ public final class ItemProperties {
 
   public static boolean isPotion(Material type) {
     return type == Material.POTION;
-  }
-
-  public static boolean swordBlockable(Player player) {
-    User user = UserRepository.userOf(player);
-    ProtocolMetadata protocol = user.meta().protocol();
-    return protocol.swordBlockingPossible() || protocol.viaVersionShieldBlockReplacement();
   }
 
   public static boolean foodConsumable(User user, Material type) {
@@ -303,8 +296,8 @@ public final class ItemProperties {
 
   /** Evaluates the stack present in the client's inventory, including items absent from Bukkit. */
   @Nullable
-  public static ItemUseProfile clientUseProfile(User user, de.jpx3.intave.item.ItemStack stack) {
-    if (user.meta().inventory().playerInventory().onCooldown(stack) || !clientItemUsable(user, stack)) {
+  public static ItemUseProfile clientUseProfile(User user, @Nullable de.jpx3.intave.item.ItemStack stack) {
+    if (stack == null || user.meta().inventory().playerInventory().onCooldown(stack) || !clientItemUsable(user, stack)) {
       return null;
     }
     ItemComponentValue effects = stack.useEffects();
@@ -339,13 +332,14 @@ public final class ItemProperties {
       case "potion": return stack.legacyData() == null || (stack.legacyData() & 0x4000) == 0;
       case "shield": return protocol >= ProtocolMetadata.VER_1_9 && protocol < ProtocolMetadata.VER_1_21_5;
       default:
+        if (name.endsWith("_sword")) return protocol < ProtocolMetadata.VER_1_9;
         if (name.endsWith("_spear")) return false; // Requires the kinetic weapon component.
         return isDefaultUseItem(name.toUpperCase(Locale.ROOT), protocol);
     }
   }
 
-  public static boolean clientCrossbowChargeable(User user, de.jpx3.intave.item.ItemStack stack) {
-    return user.protocolVersion() >= ProtocolMetadata.VER_1_14 && stack.type().fullKey().equals("minecraft:crossbow")
+  public static boolean clientCrossbowChargeable(User user, @Nullable de.jpx3.intave.item.ItemStack stack) {
+    return stack != null && user.protocolVersion() >= ProtocolMetadata.VER_1_14 && stack.type().fullKey().equals("minecraft:crossbow")
       && !stack.crossbowLoaded() && projectileAvailable(user, true);
   }
 

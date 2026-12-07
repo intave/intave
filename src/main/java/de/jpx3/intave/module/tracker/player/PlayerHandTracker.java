@@ -14,6 +14,7 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -21,7 +22,6 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketSendEvent;
-import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
@@ -37,9 +37,11 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
-import org.bukkit.inventory.ItemStack;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 import static de.jpx3.intave.packet.ListenerPriority.*;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
@@ -108,10 +110,9 @@ public class PlayerHandTracker extends Module {
       inventoryData.recordPreviousHeldItemForReach(inventoryData.heldItem());
     }
 
-    ItemStack item = user.player().getInventory().getItem(slot);
-    inventoryData.receiveHeldItemSlot(slot, item);
+    inventoryData.receiveHeldItemSlot(slot);
     if (inventoryData.handActive() && !inventoryData.offhandItemPrimary()) {
-      if (!ItemProperties.canItemBeUsed(user, inventoryData.heldItem())) {
+      if (inventoryData.handUseProfile(PlayerHand.MAIN_HAND) == null) {
         inventoryData.blockNextArrow = true;
         inventoryData.lastBlockArrowRequest = System.currentTimeMillis();
         if (user.receives(MessageChannel.DEBUG_ITEM_USE)) {
@@ -192,25 +193,48 @@ public class PlayerHandTracker extends Module {
       return;
     }
     int activeSlot = inventory.activeClientInventorySlot(packet.containerId());
-    Map<Integer, de.jpx3.intave.item.ItemStack> items = packet.itemMap();
+    Map<Integer, ItemStack> items = packet.itemMap();
     if (activeSlot < 0 || !items.containsKey(activeSlot)) {
       return;
     }
-    de.jpx3.intave.item.ItemStack replacement = items.get(activeSlot);
-    Material replacementType = replacement == null ? Material.AIR : replacement.bukkitMaterial().orElse(Material.AIR);
-    MinecraftKey replacementKey = replacement == null ? AIR : replacement.type();
-    boolean offhand = inventory.activeHand() == PlayerHand.OFF_HAND;
+    ItemStack replacement = items.get(activeSlot);
     long useSequence = inventory.activeItemUseSequence();
-    Modules.feedback().synchronize(
-      user, event,
-      () -> {
-        if (inventory.applyClientActiveItemReplacement(useSequence, replacementType, replacementKey)) {
-          Modules.physicsTestRecorder().recordActiveItemReplacement(
-            user, replacementType, offhand ? replacementKey : null
-          );
-        }
+    Modules.feedback().synchronize(user, event, () -> applyReplacement(user, useSequence, replacement));
+  }
+
+  @OnSend(priority = LAST)
+  public void sentHandEquipment(User user, EntityEquipmentPacket packet, PacketSendEvent event) {
+    if (event.isCancelled() || packet.entityId() != user.player().getEntityId()) return;
+    InventoryMetadata inventory = user.meta().inventory();
+    long useSequence = inventory.activeItemUseSequence();
+    List<Runnable> updates = new ArrayList<>();
+    for (EntityEquipmentPacket.Entry entry : packet.equipment()) {
+      PlayerHand hand;
+      switch (entry.slot()) {
+        case MAIN_HAND: hand = PlayerHand.MAIN_HAND; break;
+        case OFF_HAND: hand = PlayerHand.OFF_HAND; break;
+        default: continue;
       }
-    );
+      ItemStack replacement = entry.item();
+      BooleanSupplier update = inventory.playerInventory().updateHandEquipment(hand, replacement);
+      updates.add(() -> {
+        if (!update.getAsBoolean() || !inventory.handActive() || inventory.activeHand() != hand) return;
+        long currentUse = inventory.activeItemUseSequence();
+        // A use started in flight can continue only if this hand still holds its item.
+        if (currentUse == useSequence || !inventory.matchesActiveItem(replacement)) {
+          applyReplacement(user, currentUse, replacement);
+        }
+      });
+    }
+    if (!updates.isEmpty()) Modules.feedback().synchronize(user, event, () -> updates.forEach(Runnable::run));
+  }
+
+  private void applyReplacement(User user, long useSequence, ItemStack replacement) {
+    Material type = replacement == null ? Material.AIR : replacement.bukkitMaterial().orElse(Material.AIR);
+    MinecraftKey key = replacement == null ? AIR : replacement.type();
+    if (user.meta().inventory().applyClientActiveItemReplacement(useSequence, type, key)) {
+      Modules.physicsTestRecorder().recordActiveItemReplacement(user, type, key);
+    }
   }
 
   void receiveItemUseRequest(
@@ -234,12 +258,13 @@ public class PlayerHandTracker extends Module {
       return;
     }
 
-    ItemStack heldItem = inventoryData.heldItem();
-    boolean sword = heldItem != null && heldItem.getType().name().endsWith("_SWORD");
-
-    if (sword && System.currentTimeMillis() - punishmentData.timeLastBlockCancel < 5000) {
-      cancellable.setCancelled(true);
-      return;
+    if (System.currentTimeMillis() - punishmentData.timeLastBlockCancel < 5000) {
+      PlayerHand requestedHand = hand == null ? PlayerHand.MAIN_HAND : hand;
+      ItemStack item = inventoryData.playerInventory().equipped(requestedHand.equipmentSlot());
+      if (item != null && item.type().path().endsWith("_sword")) {
+        cancellable.setCancelled(true);
+        return;
+      }
     }
 
     inventoryData.activateHandIfUsable(hand, useOnBlock);

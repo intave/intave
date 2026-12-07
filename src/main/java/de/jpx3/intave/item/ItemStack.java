@@ -33,6 +33,7 @@ import java.util.*;
 import static de.jpx3.intave.codec.JsonStreamCodecs.*;
 
 public final class ItemStack implements Itemlike {
+	private static final boolean HAS_NUMERIC_BUKKIT_MATERIALS = hasNumericBukkitMaterials();
 	public static final int DURABILITY_BAR_PIXELS = 13;
 	private static final int FIRST_COMPONENT_PROTOCOL = 766;
 	private static final MinecraftKey AIR = MinecraftKey.withDefaultNamespace("air");
@@ -254,9 +255,19 @@ public final class ItemStack implements Itemlike {
 		if (MinecraftVersions.VER1_13_0.below()) {
 			int id = ItemRegistry.forProtocol(ServerProtocolVersion.current()).idOf(type);
 			if (id < 0) return Optional.empty();
-			return Optional.ofNullable(Material.getMaterial(id));
+			if (HAS_NUMERIC_BUKKIT_MATERIALS) return Optional.ofNullable(Material.getMaterial(id));
 		}
 		return Optional.ofNullable(Material.getMaterial(type.path().toUpperCase(Locale.ROOT)));
+	}
+
+	// Recordings can emulate a legacy server while running against a modern Bukkit API.
+	private static boolean hasNumericBukkitMaterials() {
+		try {
+			Material.class.getMethod("getMaterial", int.class);
+			return true;
+		} catch (NoSuchMethodException ignored) {
+			return false;
+		}
 	}
 
 	public void setType(MinecraftKey type) {
