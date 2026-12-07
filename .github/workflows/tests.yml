@@ -23,7 +23,11 @@ jobs:
       - name: Export configured Paper versions
         id: matrix
         run: |
-          ./gradlew exportPaperTestMatrix
+          if ! ./gradlew exportPaperTestMatrix; then
+            echo '::warning::Paper matrix export failed. Retrying in 10 seconds with Gradle dependency resolution logging.'
+            sleep 10
+            ./gradlew exportPaperTestMatrix --refresh-dependencies --info
+          fi
           echo "matrix=$(cat build/paper-test-matrix.json)" >> "$GITHUB_OUTPUT"
 
   test:
