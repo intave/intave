@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 
-public interface ChunkLoadPacket extends PacketContract, ChunkAddressed {
+public interface ChunkLoadPacket extends Packet, ChunkAddressed {
 }

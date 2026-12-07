@@ -31,6 +31,7 @@ public abstract class Action {
 		.subtype(ActionType.ATTACK_REDUCTION_V2, AttackReduction.class, () -> AttackReduction.STREAM_CODEC)
 		.subtype(ActionType.ITEM_USE_PACKET, ItemUsePacketAction.class, () -> ItemUsePacketAction.STREAM_CODEC)
 		.subtype(ActionType.CLIENT_TICK_END, ClientTickEndAction.class, () -> ClientTickEndAction.STREAM_CODEC)
+		.subtype(ActionType.ITEM_COOLDOWN, ItemCooldownAction.class, () -> ItemCooldownAction.STREAM_CODEC)
 		.subtype(ActionType.ACTIVE_ITEM_REPLACEMENT, ActiveItemReplacementAction.class, () -> ActiveItemReplacementAction.STREAM_CODEC)
 		.build();
 	private static final StreamCodec<ByteBuf, ByteBuf, Action> LEGACY_CODEC = StreamCodec.dispatchBuilder(Action.class, ActionType.STREAM_CODEC)

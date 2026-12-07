@@ -22,7 +22,9 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.TRUSTED_TAG;
@@ -125,6 +127,9 @@ final class PlayerInfoWirePacketTest {
 			assertEquals(protocol >= 768, packet.hasAction(UPDATE_LIST_ORDER));
 			assertEquals(protocol >= 769, packet.hasAction(UPDATE_HAT));
 			assertEquals(List.of(first, dropped, first, second), packet.playerIds());
+			Map<UUID, String> names = new HashMap<>();
+			packet.forEachAddedProfile(names::put);
+			assertEquals(Map.of(first, "name3", dropped, "name2", second, "name4"), names);
 			assertFalse(packet.couldHaveBeenMutated());
 			packet.setPlayerIds(List.of(second, first, first));
 			ByteBuf expected = Unpooled.buffer(), actual = Unpooled.buffer();

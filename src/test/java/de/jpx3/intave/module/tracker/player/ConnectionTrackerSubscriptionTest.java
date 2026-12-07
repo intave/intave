@@ -228,12 +228,12 @@ final class ConnectionTrackerSubscriptionTest {
   }
 
   private static void send(User user, long id, boolean cancelled) {
-    PacketSendEvent event = new PacketSendEvent(user, KEEP_ALIVE_OUT, packet(CLIENTBOUND, user.protocolVersion(), id), cancelled);
+    PacketSendEvent event = new PacketSendEvent(user, packet(CLIENTBOUND, user.protocolVersion(), id), cancelled);
     PacketEventBus.dispatch(event);
   }
 
   private static void receive(User user, long id, boolean cancelled) {
-    PacketReceiveEvent event = new PacketReceiveEvent(user, KEEP_ALIVE_IN, packet(SERVERBOUND, user.protocolVersion(), id), cancelled);
+    PacketReceiveEvent event = new PacketReceiveEvent(user, packet(SERVERBOUND, user.protocolVersion(), id), cancelled);
     PacketEventBus.dispatch(event);
   }
 

@@ -16,8 +16,10 @@ import de.jpx3.intave.check.movement.physics.environment.AttackCooldown;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.Entity.EntityPositionContext;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
+import de.jpx3.intave.player.CooldownSubtitle;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.ClientMath;
+import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.Player;
@@ -25,6 +27,7 @@ import org.bukkit.entity.Player;
 public final class AttackMetadata {
   private final Player player;
   private final AttackCooldown attackCooldown = new AttackCooldown();
+  private CooldownSubtitle cooldownSubtitle;
   private double lastReach;
   private int lastAttackedEntityID = -1;
 
@@ -41,6 +44,7 @@ public final class AttackMetadata {
   private float previousPerfectClosestYaw;
 
   public boolean inBreakProcess;
+  public long lastDigStartOrStopPacketNumber;
   public long lastBreak;
 
   public AttackMetadata(Player player) {
@@ -105,6 +109,20 @@ public final class AttackMetadata {
 
   public AttackCooldown attackCooldown() {
     return attackCooldown;
+  }
+
+  @Nullable
+  public CooldownSubtitle cooldownSubtitleForTick(User user) {
+    if (user.meta().protocol().hasAttackCooldown() && user.receives(MessageChannel.DEBUG_COOLDOWN)) {
+      if (cooldownSubtitle == null) {
+        cooldownSubtitle = new CooldownSubtitle(attackCooldown.debugSummary(
+          user.meta().abilities().attackSpeed(), user.meta().protocol().sendsClientTickEnd()));
+      }
+    } else if (cooldownSubtitle != null) {
+      cooldownSubtitle.hide(user);
+      cooldownSubtitle = null;
+    }
+    return cooldownSubtitle;
   }
 
   public boolean recentlyAttacked(long time) {

@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.packet.wire;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.wire.ability.AbilityInWirePacket;
 import de.jpx3.intave.packet.wire.ability.AbilityOutWirePacket;
 import de.jpx3.intave.packet.wire.block.*;
@@ -25,13 +25,8 @@ import de.jpx3.intave.packet.wire.cookie.CookieRequestWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.packet.wire.cookie.StoreCookieWirePacket;
 import de.jpx3.intave.packet.wire.entity.*;
-import de.jpx3.intave.packet.wire.item.CarriedItemSlotWirePacket;
-import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
-import de.jpx3.intave.packet.wire.item.PickItemWirePacket;
-import de.jpx3.intave.packet.wire.item.UseItemWirePacket;
-import de.jpx3.intave.packet.wire.payload.PassthroughWirePacket;
-import de.jpx3.intave.packet.wire.payload.PayloadInWirePacket;
-import de.jpx3.intave.packet.wire.payload.PayloadOutWirePacket;
+import de.jpx3.intave.packet.wire.item.*;
+import de.jpx3.intave.packet.wire.payload.*;
 import de.jpx3.intave.packet.wire.player.*;
 import de.jpx3.intave.packet.wire.recipe.PlaceRecipeWirePacket;
 import de.jpx3.intave.packet.wire.scoreboard.*;
@@ -50,10 +45,11 @@ final class WirePacketCatalog {
 	private WirePacketCatalog() {
 	}
 
-	static List<Class<? extends PacketContract>> packetClasses() {
+	static List<Class<? extends Packet>> packetClasses() {
 		List<Class<?>> packets = new ArrayList<>(Arrays.<Class<?>>asList(
 			BundleDelimiterWirePacket.class,
 			ClientTickEndWirePacket.class,
+			PlayerLoadedWirePacket.class,
 			TickingStateWirePacket.class,
 			TickingStepWirePacket.class,
 			ConfigurationAckWirePacket.class,
@@ -82,14 +78,24 @@ final class WirePacketCatalog {
 			PickItemWirePacket.class,
 			PayloadInWirePacket.class,
 			PayloadOutWirePacket.class,
-			PassthroughWirePacket.class,
+			SpawnEntityExperienceOrbWirePacket.class,
+			SpawnEntityPaintingWirePacket.class,
+			SpawnEntityWeatherWirePacket.class,
+			EntityEquipmentWirePacket.class,
+			EntityHeadRotationWirePacket.class,
+			EntitySoundWirePacket.class,
+			WorldParticlesWirePacket.class,
+			CustomSoundEffectWirePacket.class,
+			NamedSoundEffectWirePacket.class,
 			BedUseWirePacket.class,
 			ExperienceWirePacket.class,
 			UpdateHealthWirePacket.class,
 			PlayerInfoRemoveWirePacket.class,
 			UnsignedChatCommandWirePacket.class,
-			LegacyTitleWirePacket.class,
+			TitleAnimationWirePacket.class,
+			ClearTitlesWirePacket.class,
 			TransactionWirePacket.class,
+			TransactionAckWirePacket.class,
 			WorldBorderWirePacket.class,
 			WorldBorderInitializeWirePacket.class,
 			WorldBorderSetCenterWirePacket.class,
@@ -108,6 +114,9 @@ final class WirePacketCatalog {
 		packets.addAll(BlockInteractionWirePacket.registeredClasses());
 		packets.addAll(ChatWirePacket.registeredClasses());
 		packets.addAll(ChatOutWirePacket.registeredClasses());
+		packets.addAll(LegacyTitleWirePacket.registeredClasses());
+		packets.addAll(TitleWirePacket.registeredClasses());
+		packets.addAll(SubtitleWirePacket.registeredClasses());
 		packets.addAll(SystemChatWirePacket.registeredClasses());
 		packets.addAll(SignedChatCommandWirePacket.registeredClasses());
 		packets.addAll(PlayerInfoWirePacket.registeredClasses());
@@ -131,7 +140,9 @@ final class WirePacketCatalog {
 		packets.addAll(EntityVelocityWirePacket.registeredClasses());
 		packets.addAll(ExplosionWirePacket.registeredClasses());
 		packets.addAll(HorseWindowOpenWirePacket.registeredClasses());
+		packets.addAll(ItemCooldownWirePacket.registeredClasses());
 		packets.addAll(KeepAliveWirePacket.registeredClasses());
+		packets.addAll(KeepAliveResponseWirePacket.registeredClasses());
 		packets.addAll(LegacyWindowClickWirePacket.registeredClasses());
 		packets.addAll(LightUpdateWirePacket.registeredClasses());
 		packets.addAll(MapChunkWirePacket.registeredClasses());
@@ -165,6 +176,7 @@ final class WirePacketCatalog {
 		packets.addAll(VehicleMoveWirePacket.registeredClasses());
 		packets.addAll(WindowClickWirePacket.registeredClasses());
 		packets.addAll(WindowCloseWirePacket.registeredClasses());
+		packets.addAll(ClientboundWindowCloseWirePacket.registeredClasses());
 		packets.addAll(WindowItemsWirePacket.registeredClasses());
 		packets.addAll(WindowSetSlotWirePacket.registeredClasses());
 		packets.addAll(CreativeSlotWirePacket.registeredClasses());
@@ -175,7 +187,7 @@ final class WirePacketCatalog {
 //			logger.info(packets.size() + " wire packet classes registered");
 //		}
 		return packets.stream()
-			.<Class<? extends PacketContract>>map(type -> type.asSubclass(PacketContract.class))
+			.<Class<? extends Packet>>map(type -> type.asSubclass(Packet.class))
 			.collect(Collectors.toList());
 	}
 }

@@ -11,17 +11,16 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-public interface OpenScreenPacket extends PacketContract, WindowAddressed {
+public interface OpenScreenPacket extends Packet, WindowAddressed {
 	String menuType();
 
 	boolean isBeaconMenu();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.OPEN_WINDOW;
+	default PacketType type() {
+		return PacketType.Server.OPEN_WINDOW;
 	}
 }

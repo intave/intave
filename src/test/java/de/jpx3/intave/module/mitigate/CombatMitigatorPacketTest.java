@@ -93,8 +93,8 @@ final class CombatMitigatorPacketTest {
       attacker.meta().punishment().lastLowVelocityApplyId = SELF;
       var packet = velocity(SELF, protocol);
       Motion before = packet.motionSnapshot();
-      PacketEventBus.dispatch(new PacketReceiveEvent(target, ARM_ANIMATION, WirePackets.createPlayPacket(ARM_ANIMATION, protocol)));
-      PacketEventBus.dispatch(new PacketSendEvent(target, ENTITY_VELOCITY, packet));
+      PacketEventBus.dispatch(new PacketReceiveEvent(target, WirePackets.createPlayPacket(ARM_ANIMATION, protocol)));
+      PacketEventBus.dispatch(new PacketSendEvent(target, packet));
 
       Motion scaled = packet.motion();
       double factor = scaled.motionX() / before.motionX();
@@ -117,19 +117,19 @@ final class CombatMitigatorPacketTest {
       punishment.lastVelocityIncreaseReset = 0;
       var packet = velocity(SELF, protocol);
       var other = velocity(SELF + 1, protocol);
-      PacketEventBus.dispatch(new PacketSendEvent(target, ENTITY_VELOCITY, other));
-      PacketEventBus.dispatch(new PacketSendEvent(target, ENTITY_VELOCITY, packet, true));
+      PacketEventBus.dispatch(new PacketSendEvent(target, other));
+      PacketEventBus.dispatch(new PacketSendEvent(target, packet, true));
       assertFalse(other.couldHaveBeenMutated());
       assertFalse(packet.couldHaveBeenMutated());
       assertEquals(2, punishment.velocityIncreaseTokens);
       assertEquals(0, punishment.lastVelocityIncreaseReset);
 
       punishment.velocityIncreaseTokens = 0;
-      PacketEventBus.dispatch(new PacketSendEvent(target, ENTITY_VELOCITY, packet));
+      PacketEventBus.dispatch(new PacketSendEvent(target, packet));
       assertFalse(packet.couldHaveBeenMutated());
       assertEquals(6, punishment.velocityIncreaseTokens);
       Motion before = packet.motionSnapshot();
-      PacketEventBus.dispatch(new PacketSendEvent(target, ENTITY_VELOCITY, packet));
+      PacketEventBus.dispatch(new PacketSendEvent(target, packet));
       assertTrue(packet.couldHaveBeenMutated());
       assertTrue(punishment.velocityIncreaseTokens >= 5 && punishment.velocityIncreaseTokens < 6);
       double factor = packet.motion().motionX() / before.motionX();

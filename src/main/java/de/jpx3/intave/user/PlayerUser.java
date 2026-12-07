@@ -67,6 +67,7 @@ import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
+import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
@@ -157,6 +158,7 @@ final class PlayerUser implements User {
 
   @Override
   public void applyNewProtocolVersion() {
+    metadata.abilities().applyClientProtocol(metadata.protocol().protocolVersion());
     this.fluidFlow = Fluids.suitableFluidflowFor(this);
     this.collider = Colliders.suitableComplexColliderProcessorFor(this);
     this.simpleCollider = Colliders.suitableSimpleColliderProcessorFor(this);
@@ -549,17 +551,23 @@ final class PlayerUser implements User {
 
   @Override
   public void sendMessage(String message) {
-    if (message == null) {
-      return;
-    }
+    if (message != null) deliverChat(player -> player.sendMessage(message));
+  }
+
+  @Override
+  public void sendRichMessage(BaseComponent message) {
+    if (message != null) deliverChat(player -> player.spigot().sendMessage(message));
+  }
+
+  private void deliverChat(Consumer<Player> send) {
     if (Bukkit.isPrimaryThread()) {
-      player().sendMessage(message);
+      send.accept(player());
       return;
     }
     Synchronizer.synchronize(this, () -> {
       Player player = player();
       if (player.isOnline()) {
-        player.sendMessage(message);
+        send.accept(player);
       }
     });
   }
@@ -584,7 +592,7 @@ final class PlayerUser implements User {
     MutableEntityVelocityPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_VELOCITY, binding().protocolVersion());
     packet.setEntityId(player().getEntityId());
     packet.setMotion(motion.copy());
-    PacketSender.send(this, packet.typedTo(PacketType.Server.ENTITY_VELOCITY));
+    PacketSender.send(this, packet);
   }
 
   @Override
@@ -660,7 +668,7 @@ final class PlayerUser implements User {
 
   private void sendStatsUpdate(Player player, int foodLevel, float saturationLevel) {
     float healthScale = (float) (player.isHealthScaled() ? player.getHealth() * player.getHealthScale() / player.getMaxHealth() : player.getHealth());
-    PacketSender.send(this, new UpdateHealthWirePacket(healthScale, foodLevel, saturationLevel).typedTo(PacketType.Server.UPDATE_HEALTH));
+    PacketSender.send(this, new UpdateHealthWirePacket(healthScale, foodLevel, saturationLevel));
   }
 
   @Override

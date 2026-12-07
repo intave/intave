@@ -26,13 +26,13 @@ public final class MetadataBundle {
   private final ViolationMetadata violation;
 
   public MetadataBundle(Player player, User user) {
-    this.ability = new AbilityMetadata(player);
+    this.protocol = new ProtocolMetadata(player, user);
+    this.ability = new AbilityMetadata(player, protocol.protocolVersion());
     this.attack = new AttackMetadata(player);
     this.connection = new ConnectionMetadata(player);
     this.effect = new EffectMetadata(player);
     this.inventory = new InventoryMetadata(player, user);
     this.movement = new MovementMetadata(player, user);
-    this.protocol = new ProtocolMetadata(player, user);
     this.punishment = new PunishmentMetadata(player);
     this.violation = new ViolationMetadata();
   }

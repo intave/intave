@@ -13,7 +13,7 @@ package de.jpx3.intave.packet.wire;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableKeepAlivePacket;
@@ -35,6 +35,10 @@ public final class WirePacketTestSupport {
 
 	public static MutableKeepAlivePacket keepAlive(long id) {
 		return roundTrip(CLIENTBOUND, PacketType.Server.KEEP_ALIVE_OUT, 777, output -> output.writeLong(id));
+	}
+
+	public static MutableKeepAlivePacket keepAliveResponse(long id) {
+		return roundTrip(SERVERBOUND, PacketType.Client.KEEP_ALIVE_IN, 777, output -> output.writeLong(id));
 	}
 
 	public static MutableEntityVelocityPacket entityVelocity(int entityId, Motion motion) {
@@ -65,7 +69,7 @@ public final class WirePacketTestSupport {
 				: PacketTypeRegistries.clientbound();
 	}
 
-	public static <T extends PacketContract> T roundTrip(
+	public static <T extends Packet> T roundTrip(
 		PacketDirection direction, PacketType packetType, int protocol, Consumer<ByteBuf> payload) {
 		ByteBuf input = Unpooled.buffer(), output = Unpooled.buffer();
 		try {
@@ -76,11 +80,12 @@ public final class WirePacketTestSupport {
 			payload.accept(input);
 			T decoded = WirePackets.decodePacket(direction, PLAY, protocol, input);
 			assertNotNull(decoded);
+			assertSame(packetType, decoded.type());
 			assertEquals(0, input.readerIndex());
 			ByteBuf body = input.duplicate().readerIndex(payloadStart);
 			WirePacketDefinition.from(decoded.getClass()).decode(body);
 			assertFalse(body.isReadable(), packetType + " left unread bytes");
-			WirePackets.encodePacket(direction, PLAY, packetType, protocol, decoded, output);
+			WirePackets.encodePacket(PLAY, decoded, protocol, output);
 			assertEquals(input, output, packetType + " changed during round trip");
 			return decoded;
 		} finally {
@@ -89,11 +94,11 @@ public final class WirePacketTestSupport {
 		}
 	}
 
-	public static <T extends PacketContract> T decodePayload(Class<T> packetClass, ByteBuf input) {
+	public static <T extends Packet> T decodePayload(Class<T> packetClass, ByteBuf input) {
 		return WirePacketDefinition.from(packetClass).decode(input);
 	}
 
-	public static void encodePayload(PacketContract packet, ByteBuf output) {
+	public static void encodePayload(Packet packet, ByteBuf output) {
 		WirePacketDefinition.from(packet.getClass()).encode(output, packet);
 	}
 }

@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.other.inventoryclickanalysis;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.other.InventoryClickAnalysis;
 import de.jpx3.intave.item.ItemStack;
@@ -20,12 +19,12 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.WindowClickPacket;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.WindowClickType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import org.bukkit.GameMode;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,13 +43,8 @@ public final class DelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, D
 
   @OnReceive(stage = BEFORE, priority = LATER)
   public void windowClickPacket(User user, WindowClickPacket packet) {
-    if (user.player().getGameMode() == GameMode.CREATIVE
-      || MinecraftVersions.VER1_13_0.atOrAbove()) {
-      return;
-    }
-
-    if (user.protocolVersion() >= ProtocolMetadata.VER_1_12) {
-      // TODO: when a player shifts an item in 1.12+ he sends a "null" as itemStack which makes the check imcompatible
+    // From 1.12 onward, shift-clicks can omit the clicked stack this check samples.
+    if (user.protocolVersion() >= ProtocolMetadata.VER_1_12 || user.meta().abilities().inGameModeIncludePending(GameMode.CREATIVE)) {
       return;
     }
 

@@ -14,7 +14,7 @@ package de.jpx3.intave.check.combat.heuristics.other;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.Heuristics;
-import de.jpx3.intave.module.tracker.player.AbilityTracker;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
 import org.bukkit.enchantments.Enchantment;
@@ -52,7 +52,7 @@ public final class AttackReduceIgnoreHeuristic extends MetaCheckPart<Heuristics,
     boolean knockbackEnchantment = itemStack != null && itemStack.containsEnchantment(Enchantment.KNOCKBACK);
     boolean flying = abilities.probablyFlying() || abilities.allowFlying();
 
-    if (knockbackEnchantment || flying || abilities.inGameModeIncludePending(AbilityTracker.GameMode.SPECTATOR)) {
+    if (knockbackEnchantment || flying || abilities.inGameModeIncludePending(GameMode.SPECTATOR)) {
       return;
     }
 

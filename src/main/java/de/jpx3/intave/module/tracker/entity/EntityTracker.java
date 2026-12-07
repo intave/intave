@@ -16,7 +16,6 @@ import ac.intave.samples.event.EntityRemoveEvent;
 import ac.intave.samples.event.EntitySpawnEvent;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.collision.entity.StaticEntityCollisions;
 import de.jpx3.intave.check.movement.physics.environment.Pose;
 import de.jpx3.intave.entity.size.HitboxSize;
@@ -33,40 +32,29 @@ import de.jpx3.intave.module.nayoro.SampleTypes;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.entity.EntityMetadataEntries;
 import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
-import de.jpx3.intave.share.Motion;
-import de.jpx3.intave.share.Position;
-import de.jpx3.intave.share.RawVector3d;
-import de.jpx3.intave.share.Rotation;
-import de.jpx3.intave.user.MessageChannel;
+import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
-import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.world.Particles;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import org.bukkit.ChatColor;
 import org.bukkit.World;
-import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 
 import javax.annotation.Nullable;
-import java.util.ArrayDeque;
-import java.util.List;
-import java.util.OptionalInt;
-import java.util.Queue;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.module.feedback.FeedbackOptions.*;
-import static de.jpx3.intave.packet.ListenerPriority.LATER;
-import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerPriority.*;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
@@ -80,8 +68,6 @@ public final class EntityTracker extends Module {
   private final EntityMountTracker mountTracker = new EntityMountTracker();
   private final PeriodicEntityCoverageSelector coverageSelector;
 //  private final PeriodicTickedEntitySelector tickedEntitySelector;
-
-  private final boolean NEW_POSITION_PROCESSING_1_9 = MinecraftVersions.VER1_9_0.atOrAbove();
 
   public EntityTracker() {
     this(new EntityTypeResolver());
@@ -130,6 +116,20 @@ public final class EntityTracker extends Module {
   }
 
   @OnSend(priority = LATER)
+  public void sentPlayerProfiles(User user, PlayerInfoPacket packet) {
+    ConnectionMetadata connection = user.meta().connection();
+    packet.forEachAddedProfile(connection.playerProfileNames::put);
+    if (packet.hasAction(PlayerInfoAction.REMOVE_PLAYER)) {
+      packet.playerIds().forEach(connection.playerProfileNames::remove);
+    }
+  }
+
+  @OnSend(priority = LATER)
+  public void removedPlayerProfiles(User user, PlayerInfoRemovePacket packet) {
+    packet.playerIds().forEach(user.meta().connection().playerProfileNames::remove);
+  }
+
+  @OnSend(priority = LATER)
   public void sendEntitySpawn(User user, EntitySpawnPacket packet, PacketSendEvent event) {
     if (event.isCancelled()) {
 	    return;
@@ -141,7 +141,9 @@ public final class EntityTracker extends Module {
     }
     boolean player = "Player".equals(type.name());
     boolean small = packet.initiallySmall(user.protocolVersion());
-    Entity entity = processEntitySpawn(user, packet.entityId(), type, packet.position(), player);
+    UUID uuid = packet.entityUuid();
+    String entry = player ? user.meta().connection().playerProfileNames.get(uuid) : Objects.toString(uuid, null);
+    Entity entity = processEntitySpawn(user, packet.entityId(), type, packet.position(), player, entry);
     if (packet instanceof Rotated) entity.setSpawnRotation(((Rotated) packet).rotation());
     if (small) {
 	    entity.setTypeData(type.scaled(0.5));
@@ -198,15 +200,7 @@ public final class EntityTracker extends Module {
       attackData.nullifyLastAttackedEntity();
     }
 
-    if (NEW_POSITION_PROCESSING_1_9) {
-      List<Integer> sitters = connection.sittingOn(entityId);
-      for (Integer sitter : sitters) {
-        Entity sitterEntity = connection.entityBy(sitter);
-        if (sitterEntity != null) {
-          sitterEntity.unmountFromEntity();
-        }
-      }
-    }
+    mountTracker.removeEntity(connection, entityId, entity);
 
     if (IntaveControl.DEBUG_ENTITY_TRACKING && entity != null) {
       EntityTypeData typeData = entity.typeData();
@@ -216,14 +210,11 @@ public final class EntityTracker extends Module {
 
   @OnReceive(stage = BEFORE, priority = NORMAL)
   public void receiveMovement(User user, OncePerTick packet, PacketReceiveEvent event) {
-    if (event.isCancelled() || !user.meta().movement().countsAsClientTick(packet)) {
+    MovementMetadata movement = user.meta().movement();
+    if (event.isCancelled() || !movement.ticksTrackedEntities(packet)) {
 	    return;
     }
     ConnectionMetadata synchronizeData = user.meta().connection();
-    MovementMetadata movement = user.meta().movement();
-    if (user.protocolVersion() < VER_26_3 && movement.ticksPast(TELEPORT) == 0) {
-      return;
-    }
     for (Entity entity : synchronizeData.entitiesForClientTick()) {
       boolean interpolating = entity.isInterpolating();
       entity.onUpdate(synchronizeData.relativeEntityTickSpeed());
@@ -231,13 +222,7 @@ public final class EntityTracker extends Module {
         nayoroEntityPositionUpdate(user, entity);
       }
 
-      if (user.receives(MessageChannel.DEBUG_HITBOXES)) {
-        for (Position vertex : entity.boundingBox().vertices()) {
-          Particles.spawnVillagerHappyParticleAt(user, vertex);
-        }
-      }
-
-      if (movement.isRiding(entity.entityId()) && !MinecraftVersions.VER1_9_0.atOrAbove()) {
+      if (movement.isRiding(entity.entityId()) && !user.meta().protocol().supportsVehicleMovePackets()) {
         double originalX = entity.position.newPosX;
         double originalY = entity.position.newPosY;
         double originalZ = entity.position.newPosZ;
@@ -378,7 +363,8 @@ public final class EntityTracker extends Module {
 	      return null;
       }
       EntityTypeData type = entityTypeResolver.entityTypeDataOfBukkitEntity(target);
-      Entity entity = new Entity(id, type, target.getType() == EntityType.PLAYER);
+      boolean player = target instanceof Player;
+      Entity entity = new Entity(id, type, player, player ? target.getName() : Objects.toString(target.getUniqueId(), null));
       entity.spawnAt(Position.of(target.getLocation()), protocol);
       if (target instanceof LivingEntity) {
 	      entity.health = (float) ((LivingEntity) target).getHealth();
@@ -467,7 +453,11 @@ public final class EntityTracker extends Module {
   }
 
   Entity processEntitySpawn(User user, int entityId, EntityTypeData type, Position spawn, boolean player) {
-    Entity entity = new Entity(entityId, type, player);
+    return processEntitySpawn(user, entityId, type, spawn, player, null);
+  }
+
+  private Entity processEntitySpawn(User user, int entityId, EntityTypeData type, Position spawn, boolean player, String entry) {
+    Entity entity = new Entity(entityId, type, player, entry);
     entity.spawnAt(spawn, user.protocolVersion());
     registerEntity(user, entity);
     return entity;
@@ -519,6 +509,15 @@ public final class EntityTracker extends Module {
       applyLivingMetadata(user, entity, packet, event);
       long revision = entity.applyMetadataAge(packet.baby(type));
       refreshServerDimensions(user, entity, revision);
+    }
+  }
+
+  // AFTER/LAST sees the forwarded values and runs after the spawn creates its tracked entity.
+  @OnSend(priority = LAST)
+  public void collectEntityMetadata(User user, EntityMetadataEntries packet) {
+    Entity entity = entityByIdentifier(user, packet.entityId());
+    if (entity != null && !(entity instanceof Entity.Destroyed) && entity.hasTypeData()) {
+      entity.applyMetadataEntries(packet, user.protocolVersion());
     }
   }
 
@@ -600,22 +599,12 @@ public final class EntityTracker extends Module {
     }
 
     int rocketId = packet.entityId();
-    InventoryMetadata inventory = user.meta().inventory();
-    int handSlot = inventory.handSlot();
-    long revision = movement.nextFireworkPowerRevision();
-    Synchronizer.synchronize(user, () -> {
-      if (!user.player().isOnline() || !movement.isCurrentFireworkPowerRevision(revision)) {
-	      return;
-      }
-      int power = inventory.fireworkPower(handSlot);
-      user.binding().eventLoop().execute(() -> {
-        if (movement.isCurrentFireworkPowerRevision(revision)) {
-	        movement.fireworkRocketsPower = power;
-        }
-      });
-    });
     if (movement.beginFireworkRocketAttachment(rocketId)) {
-      Modules.feedback().synchronize(user, event, () -> movement.confirmFireworkRocketAttachment(rocketId));
+      int power = user.meta().inventory().fireworkPower();
+      Modules.feedback().synchronize(user, event, () -> {
+        movement.confirmFireworkRocketAttachment(rocketId);
+        movement.fireworkRocketsPower = power;
+      });
     }
   }
 

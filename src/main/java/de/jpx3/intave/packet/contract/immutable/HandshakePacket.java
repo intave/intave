@@ -12,13 +12,13 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import static de.jpx3.intave.packet.ConnectionState.HANDSHAKING;
 import static de.jpx3.intave.packet.contract.PacketType.Client.SET_PROTOCOL;
 
-public interface HandshakePacket extends PacketContract {
+public interface HandshakePacket extends Packet {
 	int protocolVersion();
 
 	String serverAddress();
@@ -28,7 +28,12 @@ public interface HandshakePacket extends PacketContract {
 	ConnectionState nextConnectionState();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == HANDSHAKING && packetType == SET_PROTOCOL;
+	default PacketType type() {
+		return SET_PROTOCOL;
+	}
+
+	@Override
+	default boolean appliesTo(ConnectionState state) {
+		return state == HANDSHAKING;
 	}
 }

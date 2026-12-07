@@ -12,22 +12,27 @@
 package de.jpx3.intave.packet.event;
 
 import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.user.User;
 
 public final class PacketReceiveEvent extends PacketEvent {
-  private final PacketType.Client packetId;
+	private final long incomingPacketNumber;
 
-	public PacketReceiveEvent(
-		User user, PacketType.Client packetId, PacketContract packet
-	) {
-		this(user, packetId, packet, false);
+	public PacketReceiveEvent(User user, Packet packet) {
+		this(user, packet, false);
 	}
 
-	public PacketReceiveEvent(User user, PacketType.Client packetId, PacketContract packet, boolean cancelled) {
+	public PacketReceiveEvent(User user, Packet packet, boolean cancelled) {
+		this(user, packet, cancelled, 0L);
+	}
+
+	public PacketReceiveEvent(User user, Packet packet, boolean cancelled, long incomingPacketNumber) {
 		super(user, packet, cancelled);
-		this.packetId = packetId;
+		if (!(packet.type() instanceof PacketType.Client)) {
+			throw new IllegalArgumentException("Expected a serverbound packet, got " + packet.type());
+		}
+		this.incomingPacketNumber = incomingPacketNumber;
 	}
 
 	@Override
@@ -36,6 +41,10 @@ public final class PacketReceiveEvent extends PacketEvent {
 	}
 
 	public PacketType.Client packetId() {
-		return packetId;
+		return (PacketType.Client) packet().type();
+	}
+
+	public long incomingPacketNumber() {
+		return incomingPacketNumber;
 	}
 }

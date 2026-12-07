@@ -22,6 +22,7 @@ import de.jpx3.intave.item.codec.ComponentItemStackCodec;
 import de.jpx3.intave.item.codec.NbtItemStackProtocol393Codec;
 import de.jpx3.intave.item.codec.NbtItemStackProtocol404Codec;
 import de.jpx3.intave.item.codec.NbtItemStackProtocol47Codec;
+import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import io.netty.buffer.ByteBuf;
@@ -29,13 +30,34 @@ import org.bukkit.Material;
 
 import java.util.*;
 
-public final class ItemStack {
+import static de.jpx3.intave.codec.JsonStreamCodecs.*;
+
+public final class ItemStack implements Itemlike {
+	public static final int DURABILITY_BAR_PIXELS = 13;
 	private static final int FIRST_COMPONENT_PROTOCOL = 766;
 	private static final MinecraftKey AIR = MinecraftKey.withDefaultNamespace("air");
 	private static final MinecraftKey ENCHANTED_BOOK = MinecraftKey.withDefaultNamespace("enchanted_book");
 	private static final MinecraftKey ENCHANTMENTS = MinecraftKey.withDefaultNamespace("enchantments");
 	private static final MinecraftKey STORED_ENCHANTMENTS = MinecraftKey.withDefaultNamespace("stored_enchantments");
 	private static final MinecraftKey PROFILE = MinecraftKey.withDefaultNamespace("profile");
+	private static final MinecraftKey ELYTRA = MinecraftKey.withDefaultNamespace("elytra");
+	private static final MinecraftKey GLIDER = MinecraftKey.withDefaultNamespace("glider");
+	private static final MinecraftKey ATTACK_RANGE = MinecraftKey.withDefaultNamespace("attack_range");
+	private static final MinecraftKey USE_COOLDOWN = MinecraftKey.withDefaultNamespace("use_cooldown");
+	private static final MinecraftKey FOOD = MinecraftKey.withDefaultNamespace("food");
+	private static final MinecraftKey CONSUMABLE = MinecraftKey.withDefaultNamespace("consumable");
+	private static final MinecraftKey USE_EFFECTS = MinecraftKey.withDefaultNamespace("use_effects");
+	private static final MinecraftKey BLOCKS_ATTACKS = MinecraftKey.withDefaultNamespace("blocks_attacks");
+	private static final MinecraftKey KINETIC_WEAPON = MinecraftKey.withDefaultNamespace("kinetic_weapon");
+	private static final MinecraftKey CHARGED_PROJECTILES = MinecraftKey.withDefaultNamespace("charged_projectiles");
+	private static final MinecraftKey RIPTIDE = MinecraftKey.withDefaultNamespace("riptide");
+	private static final MinecraftKey EQUIPPABLE = MinecraftKey.withDefaultNamespace("equippable");
+	private static final MinecraftKey MAX_DAMAGE = MinecraftKey.withDefaultNamespace("max_damage");
+	private static final MinecraftKey MAX_STACK_SIZE = MinecraftKey.withDefaultNamespace("max_stack_size");
+	private static final MinecraftKey DAMAGE = MinecraftKey.withDefaultNamespace("damage");
+	private static final MinecraftKey UNBREAKABLE = MinecraftKey.withDefaultNamespace("unbreakable");
+	private static final MinecraftKey FIREWORK_ROCKET = MinecraftKey.withDefaultNamespace("firework_rocket");
+	private static final MinecraftKey FIREWORKS = MinecraftKey.withDefaultNamespace("fireworks");
 
 	private final int protocol;
 	private MinecraftKey type;
@@ -76,12 +98,165 @@ public final class ItemStack {
 		return type;
 	}
 
+	public boolean hasAttackRange() {
+		return protocol >= 774 && hasComponent(ATTACK_RANGE, "minecraft".equals(type.namespace()) && type.path().endsWith("_spear"));
+	}
+
+	public MinecraftKey cooldownGroup() {
+		ItemComponentValue component = components.get(USE_COOLDOWN);
+		ItemComponentValue group = component == null ? null : component.field("cooldown_group");
+		return group == null ? type : MinecraftKey.parse(group.string());
+	}
+
+	public String describeForInventoryDebug() {
+		String name = "minecraft".equals(type.namespace()) ? type.path().replace('_', ' ') : type.fullKey();
+		String stack = amount == 1 ? name : name + " ×" + amount;
+		if (legacyData != null && legacyData != 0) return stack + " (data " + legacyData + ")";
+		int damage = tagOrComponentDamage();
+		return damage == 0 ? stack : stack + " (damage " + damage + ")";
+	}
+
+	private int tagOrComponentDamage() {
+		if (usesComponents()) return componentInt(DAMAGE, 0);
+		return tag == null ? 0 : tag.getInt("Damage", 0);
+	}
+
+	/** Filled pixels in the inventory durability bar. A pristine or unbreakable stack has no bar. */
+	public OptionalInt durabilityBarWidth() {
+		int damage = protocol < 393 ? legacyDataOrZero() : tagOrComponentDamage();
+		if (damage <= 0) return OptionalInt.empty();
+		int base = EquipmentDefaults.value("max_damage", type, 0);
+		int maximum = usesComponents() ? componentInt(MAX_DAMAGE, base) : base;
+		boolean unbreakable = usesComponents() ? hasComponent(UNBREAKABLE, false) : tag != null && tag.getBoolean("Unbreakable", false);
+		if (maximum <= 0 || unbreakable) return OptionalInt.empty();
+		float pixelsUsed = Math.min(damage, maximum) * (float) DURABILITY_BAR_PIXELS / maximum;
+		return OptionalInt.of(Math.round(DURABILITY_BAR_PIXELS - pixelsUsed));
+	}
+
+	public @Nullable EquipmentSlot usableGliderSlot() {
+		boolean elytra = ELYTRA.equals(type);
+		if (protocol < 768) {
+			if (protocol < 107 || !elytra) return null;
+			int damage = protocol < 393 ? legacyDataOrZero() : tagOrComponentDamage();
+			return damage < componentInt(MAX_DAMAGE, 432) - 1 ? EquipmentSlot.CHEST : null;
+		}
+
+		if (!hasComponent(GLIDER, elytra)) return null;
+		int baseDurability = EquipmentDefaults.value("max_damage", type, 0);
+		int maxDamage = componentInt(MAX_DAMAGE, baseDurability);
+		boolean damageable = hasComponent(MAX_DAMAGE, baseDurability > 0)
+			&& hasComponent(DAMAGE, baseDurability > 0) && !hasComponent(UNBREAKABLE, false);
+		if (damageable && componentInt(DAMAGE, 0) >= maxDamage - 1) return null;
+		return equipmentSlot();
+	}
+
+	/** The flight power used for rocket tracking, or zero when this stack is not a rocket. */
+	public int fireworkPower() {
+		if (!type.equals(protocol < 393 ? FIREWORKS : FIREWORK_ROCKET)) return 0;
+		if (usesComponents()) {
+			ItemComponentValue fireworks = components.get(FIREWORKS);
+			return fireworks == null ? 1 : Math.max(1, fireworks.field("flight_duration").number().intValue());
+		}
+		CompoundTag fireworks = tag == null ? null : tag.getCompoundTag("Fireworks");
+		return fireworks == null ? 1 : Math.max(1, fireworks.getByte("Flight", (byte) 0));
+	}
+
+	/** Preferred equipment slot, if the client recognizes one for this item. */
+	public @Nullable EquipmentSlot equipmentSlot() {
+		if (protocol < 768 && "minecraft".equals(type.namespace())) {
+			if (protocol >= 107 && type.path().equals("shield")) return EquipmentSlot.OFF_HAND;
+			if (protocol < 393 && (type.path().equals("skull") || type.path().equals("pumpkin"))) return EquipmentSlot.HEAD;
+		}
+		if (components.removed().contains(EQUIPPABLE)) return null;
+		ItemComponentValue equippable = components.get(EQUIPPABLE);
+		int id = equippable == null
+			? EquipmentDefaults.value("equippable", type, -1)
+			: equippable.field("slot").number().intValue();
+		EquipmentSlot slot = EquipmentSlot.fromComponentId(id);
+		if (slot == EquipmentSlot.SADDLE && protocol < 770 || slot == EquipmentSlot.BODY && protocol < 768) return null;
+		return slot;
+	}
+
+	private boolean hasComponent(MinecraftKey key, boolean presentByDefault) {
+		return components.get(key) != null || presentByDefault && !components.removed().contains(key);
+	}
+
+	public boolean hasFood(boolean defaultFood) {
+		return hasComponent(FOOD, defaultFood);
+	}
+
+	public boolean hasConsumable(boolean defaultConsumable) {
+		return protocol < 768 || hasComponent(CONSUMABLE, defaultConsumable);
+	}
+
+	public boolean takesTimeToConsume() {
+		ItemComponentValue component = components.get(protocol < 768 ? FOOD : CONSUMABLE);
+		if (component == null) return true;
+		float seconds = component.field(protocol < 768 ? "eat_seconds" : "consume_seconds").number().floatValue();
+		return (int) (seconds * 20.0F) > 0;
+	}
+
+	public boolean canAlwaysEat(boolean defaultValue) {
+		ItemComponentValue food = components.get(FOOD);
+		return food == null ? defaultValue : food.field("can_always_eat").bool();
+	}
+
+	public boolean blocksAttacks() {
+		return protocol >= 770 && hasComponent(BLOCKS_ATTACKS, type.fullKey().equals("minecraft:shield"));
+	}
+
+	private boolean vanillaSpear() {
+		return protocol >= 774 && type.namespace().equals("minecraft") && type.path().endsWith("_spear");
+	}
+
+	public boolean hasKineticWeapon() {
+		return hasComponent(KINETIC_WEAPON, vanillaSpear());
+	}
+
+	public @Nullable ItemComponentValue useEffects() {
+		return components.get(USE_EFFECTS);
+	}
+
+	public boolean defaultSpearUseEffects() {
+		return vanillaSpear() && !components.removed().contains(USE_EFFECTS);
+	}
+
+	public boolean crossbowLoaded() {
+		if (!usesComponents()) return tag != null && tag.getBoolean("Charged", false);
+		ItemComponentValue charged = components.get(CHARGED_PROJECTILES);
+		return charged != null && !charged.elements().isEmpty();
+	}
+
+	public int riptideLevel() {
+		return "minecraft:trident".equals(type.fullKey()) ? appliedEnchantments().enchantmentLevel(RIPTIDE) : 0;
+	}
+
+	private int componentInt(MinecraftKey key, int defaultValue) {
+		ItemComponentValue value = components.get(key);
+		if (value != null) return value.number().intValue();
+		return components.removed().contains(key) ? 0 : defaultValue;
+	}
+
+	private static final class EquipmentDefaults {
+		// Extracted from the vanilla item component exports for 1.21.2 through 26.3.
+		// Saddle gained an equippable default in protocol 770, when its slot ID was introduced.
+		private static final Map<String, Map<String, Integer>> VALUES = decodeFromString(
+			stringMapCodec(stringMapCodec(INTEGER)), Resources.resourceFromJarOrBuild("registry/item_equipment_defaults.json").readAsString()
+		);
+
+		static int value(String component, MinecraftKey item, int fallback) {
+			return VALUES.get(component).getOrDefault(item.fullKey(), fallback);
+		}
+	}
+
 	/** Resolves this item's type against the running server's Bukkit materials. */
 	public Optional<Material> bukkitMaterial() {
-		Material material = MinecraftVersions.VER1_13_0.below()
-			? Material.getMaterial(ItemRegistry.forProtocol(ServerProtocolVersion.current()).idOf(type))
-			: Material.getMaterial(type.path().toUpperCase(Locale.ROOT));
-		return Optional.ofNullable(material);
+		if (MinecraftVersions.VER1_13_0.below()) {
+			int id = ItemRegistry.forProtocol(ServerProtocolVersion.current()).idOf(type);
+			if (id < 0) return Optional.empty();
+			return Optional.ofNullable(Material.getMaterial(id));
+		}
+		return Optional.ofNullable(Material.getMaterial(type.path().toUpperCase(Locale.ROOT)));
 	}
 
 	public void setType(MinecraftKey type) {
@@ -96,6 +271,56 @@ public final class ItemStack {
 		return amount;
 	}
 
+	public int maxStackSize() {
+		if (components.removed().contains(MAX_STACK_SIZE)) return 1;
+		ItemComponentValue override = components.get(MAX_STACK_SIZE);
+		if (override != null) return override.number().intValue();
+		String key = type.fullKey();
+		if (protocol < 765 && key.equals("minecraft:decorated_pot")) return 1;
+		return StackLimits.VANILLA.getOrDefault(key, 64);
+	}
+
+	private static final class StackLimits {
+		// Vanilla item registrations and component defaults. The usual stack limit is 64.
+		private static final Map<String, Integer> VANILLA = decodeFromString(stringMapCodec(INTEGER),
+			Resources.resourceFromJarOrBuild("registry/item_stack_limits.json").readAsString());
+	}
+
+	/** Vanilla stack identity excludes the count. Legacy stacks carry damage and NBT on the wire. */
+	public boolean sameItemAndComponents(ItemStack other) {
+		return type.equals(other.type) && legacyDataOrZero() == other.legacyDataOrZero() && Objects.equals(tag, other.tag)
+			&& components.equals(other.components);
+	}
+
+	/** Legacy clients compare variant data when the previously held stack is not damageable. */
+	public boolean keepsAttackCooldown(ItemStack next) {
+		if (!type.equals(next.type)) return false;
+		if (protocol >= 393 || legacyDataOrZero() == next.legacyDataOrZero()) return true;
+		return EquipmentDefaults.value("max_damage", type, 0) > 0 && (tag == null || !tag.getBoolean("Unbreakable", false));
+	}
+
+	public int itemAndComponentsHash() {
+		int hash = 31 * type.hashCode() + legacyDataOrZero();
+		return 31 * (31 * hash + Objects.hashCode(tag)) + components.hashCode();
+	}
+
+	private int legacyDataOrZero() {
+		return legacyData == null ? 0 : legacyData;
+	}
+
+	/** Compares complete stacks, including their counts. Two empty slots match. */
+	public static boolean matches(@Nullable ItemStack first, @Nullable ItemStack second) {
+		return first == second || first != null && second != null
+			&& first.amount == second.amount && first.sameItemAndComponents(second);
+	}
+
+	public boolean mayStackWith(ItemStack other) {
+		if (!usesComponents() || !other.usesComponents() || components.equals(other.components)) {
+			return sameItemAndComponents(other);
+		}
+		return type.equals(other.type) && maxStackSize() == other.maxStackSize() && components.mayMatch(other.components);
+	}
+
 	public void setAmount(int amount) {
 		if (amount <= 0) {
 			throw new IllegalArgumentException("Item amount must be positive");
@@ -105,6 +330,13 @@ public final class ItemStack {
 
 	public ItemEnchantments enchantments() {
 		return usesComponents() ? enchantments(EnchantmentRegistry.forProtocol(protocol)) : nbtEnchantments();
+	}
+
+	/** Enchantments applied to this stack, independent of any enchantments stored in a book. */
+	public ItemEnchantments appliedEnchantments() {
+		if (!ENCHANTED_BOOK.equals(type)) return enchantments();
+		if (usesComponents()) return ItemEnchantments.fromComponent(components.get(ENCHANTMENTS), EnchantmentRegistry.forProtocol(protocol));
+		return ItemEnchantments.fromNbt(tag == null ? null : tag.getListTag(protocol < 393 ? "ench" : "Enchantments", CompoundTag.class), protocol);
 	}
 
 	public ItemEnchantments enchantments(EnchantmentRegistry registry) {
@@ -277,6 +509,10 @@ public final class ItemStack {
 	 * Returns an independent copy, including all data outside the exposed fields.
 	 */
 	public ItemStack copy() {
+		return copyWithAmount(amount);
+	}
+
+	public ItemStack copyWithAmount(int amount) {
 		ItemStack copy = new ItemStack(type, amount, protocol);
 		copy.legacyData = legacyData;
 		copy.tag = nbt();

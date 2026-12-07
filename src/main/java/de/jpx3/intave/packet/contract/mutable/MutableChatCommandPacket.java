@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.packet.contract.mutable;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 
 /** A dedicated command packet carries the command text without the leading slash. */
-public interface MutableChatCommandPacket extends PacketContract, MutableTextual {
+public interface MutableChatCommandPacket extends Packet, MutableTextual {
 	default boolean hasSignedArguments() { return false; }
 }

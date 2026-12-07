@@ -43,8 +43,48 @@ public final class ItemComponentPatch {
 		return removed;
 	}
 
+	@Override public boolean equals(Object other) {
+		if (this == other) return true;
+		if (!(other instanceof ItemComponentPatch)) return false;
+		ItemComponentPatch patch = (ItemComponentPatch) other;
+		return added.equals(patch.added) && removed.equals(patch.removed);
+	}
+
+	@Override public int hashCode() {
+		return 31 * added.hashCode() + removed.hashCode();
+	}
+
 	public ItemComponentValue get(MinecraftKey key) {
 		return added.get(key);
+	}
+
+	/** Either patch may omit a component that the other explicitly sets to its vanilla default. */
+	boolean mayMatch(ItemComponentPatch other) {
+		return acceptsAdditions(other) && other.acceptsAdditions(this);
+	}
+
+	private boolean acceptsAdditions(ItemComponentPatch other) {
+		for (Map.Entry<MinecraftKey, ItemComponentValue> entry : other.added.entrySet()) {
+			MinecraftKey key = entry.getKey();
+			if (removed.contains(key)) return false;
+			ItemComponentValue value = added.get(key);
+			if (value == null) {
+				if (!couldBeDefault(key, entry.getValue())) return false;
+			} else if (!value.equals(entry.getValue())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean couldBeDefault(MinecraftKey key, ItemComponentValue value) {
+		if (!"minecraft".equals(key.namespace())) return true;
+		switch (key.path()) {
+			case "damage": return value.number().intValue() == 0;
+			case "custom_name":
+			case "custom_data": return false;
+			default: return true;
+		}
 	}
 
 	public ItemComponentPatch with(MinecraftKey key, ItemComponentValue value) {

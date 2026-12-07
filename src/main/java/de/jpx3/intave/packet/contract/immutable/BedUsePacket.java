@@ -11,21 +11,19 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BED;
 
-public interface BedUsePacket extends PacketContract, SingleEntityAddressed, BlockAddressed {
+public interface BedUsePacket extends Packet, SingleEntityAddressed, BlockAddressed {
 	@Override
 	default boolean hasBlockPosition() {
 		return true;
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == BED;
+	default PacketType type() {
+		return BED;
 	}
 }

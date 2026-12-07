@@ -12,7 +12,6 @@
 package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.EntityRelativeMovePacket;
 import de.jpx3.intave.packet.contract.immutable.Rotated;
@@ -65,8 +64,8 @@ public final class EntityLookWirePacket {
 		}
 
 		@Override
-		public boolean appliesTo(ConnectionState state, PacketType type) {
-			return state == ConnectionState.PLAY && type == PacketType.Server.ENTITY_LOOK;
+		public PacketType type() {
+			return PacketType.Server.ENTITY_LOOK;
 		}
 	}
 

@@ -50,13 +50,13 @@ final class UseItemBrancher extends MovementSearchBrancher {
         // old stack. Preserve that final slowed movement for this packet only;
         // InventoryMetadata clears the interrupted snapshot at tick end.
         outputBranches.add(modernActiveBranch(
-          input, inputBranch, protocol,
+          input, inputBranch, protocol.viaVersionShieldBlockReplacement(),
           inventory.interruptedItemAllowsSprinting(),
           inventory.interruptedItemUseSpeedMultiplier()
         ));
       }
       ItemProperties.ItemUseProfile selectedItemProfile = ItemProperties.itemUseProfile(
-        input.user(), inventory.heldItem()
+        input.user(), inventory.heldItem(), inventory.handSlot()
       );
       // A held-slot packet can confirm the local switch inferred on the
       // preceding move. If use remains held, handleKeybinds starts the newly
@@ -66,7 +66,7 @@ final class UseItemBrancher extends MovementSearchBrancher {
         && selectedItemProfile != null
         && itemUseStateObservable(inputBranch)) {
         outputBranches.add(modernActiveBranch(
-          input, inputBranch, protocol,
+          input, inputBranch, viaVersionShieldReplacement,
           selectedItemProfile.canSprint(), selectedItemProfile.speedMultiplier()
         ));
       }
@@ -74,8 +74,10 @@ final class UseItemBrancher extends MovementSearchBrancher {
       return;
     }
 
+    boolean activeViaVersionShieldReplacement = viaVersionShieldReplacement
+      && inventory.activeHand() == PlayerHand.MAIN_HAND;
     MovementSearchBranch activeBranch = modernActiveBranch(
-      input, inputBranch, protocol,
+      input, inputBranch, activeViaVersionShieldReplacement,
       inventory.activeItemAllowsSprinting(), inventory.activeItemUseSpeedMultiplier()
     );
     if (input.environment().legacyItemUseSlotSwitchPending()) {
@@ -83,8 +85,6 @@ final class UseItemBrancher extends MovementSearchBrancher {
     }
     outputBranches.add(activeBranch);
 
-    boolean activeViaVersionShieldReplacement = viaVersionShieldReplacement
-      && inventory.activeHand() == PlayerHand.MAIN_HAND;
     if (activeViaVersionShieldReplacement) {
       // ViaVersion implements 1.8 sword blocking by showing a fake shield to
       // the modern client. That translated blocking state does not prove the
@@ -109,14 +109,14 @@ final class UseItemBrancher extends MovementSearchBrancher {
   private MovementSearchBranch modernActiveBranch(
     MovementSearchInput input,
     MovementSearchBranch inputBranch,
-    ProtocolMetadata protocol,
+    boolean translatedSwordBlock,
     boolean itemAllowsSprinting,
     float speedMultiplier
   ) {
     MovementSearchBranch activeBranch = inputBranch.withHandActive(true, speedMultiplier);
     if (inputBranch.isSprinting()
-      && !protocol.viaVersionShieldBlockReplacement()
-      && !protocol.sprintCompatibleWithHandActive(
+      && !translatedSwordBlock
+      && !input.user().meta().protocol().sprintCompatibleWithHandActive(
         input.environment().isSprinting(),
         input.environment().areEyesInWater(),
         itemAllowsSprinting

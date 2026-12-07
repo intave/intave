@@ -11,14 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.EXPLOSION;
 
-public interface ExplosionPacket extends PacketContract, MotionUpdate {
+public interface ExplosionPacket extends Packet, MotionUpdate {
 	double x();
 
 	double y();
@@ -33,7 +31,7 @@ public interface ExplosionPacket extends PacketContract, MotionUpdate {
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == EXPLOSION;
+	default PacketType type() {
+		return EXPLOSION;
 	}
 }

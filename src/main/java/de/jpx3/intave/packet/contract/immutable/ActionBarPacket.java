@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 
 /** A clientbound packet that can write to the action bar. */
-public interface ActionBarPacket extends PacketContract {
+public interface ActionBarPacket extends Packet {
 	boolean isActionBar();
 }

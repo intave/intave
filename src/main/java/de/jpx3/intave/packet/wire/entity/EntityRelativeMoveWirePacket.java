@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityRelativeMovePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
@@ -71,8 +70,8 @@ public final class EntityRelativeMoveWirePacket {
 		}
 
 		@Override
-		public boolean appliesTo(ConnectionState state, PacketType type) {
-			return state == ConnectionState.PLAY && type == PacketType.Server.REL_ENTITY_MOVE;
+		public PacketType type() {
+			return PacketType.Server.REL_ENTITY_MOVE;
 		}
 
 		@Override

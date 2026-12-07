@@ -14,7 +14,6 @@ package de.jpx3.intave.module.player;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import io.netty.buffer.ByteBuf;
@@ -31,8 +30,7 @@ class QPressDebugTrackerTest {
 		for (int protocol : new int[]{47, 754, 772}) {
 			ByteBuf encoded = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(ConnectionState.PLAY, PacketType.Server.ENTITY_VELOCITY, protocol,
-					QPressDebugTracker.velocityPacket(protocol, 321, new Vector(8, -8, -0.12349)), encoded);
+				WirePackets.encodePacket(ConnectionState.PLAY, QPressDebugTracker.velocityPacket(protocol, 321, new Vector(8, -8, -0.12349)), protocol, encoded);
 				ByteBufStreamCodecs.VARINT.decode(encoded);
 				assertEquals(321, ByteBufStreamCodecs.VARINT.decode(encoded));
 				assertEquals(31200, encoded.readShort());
@@ -50,8 +48,7 @@ class QPressDebugTrackerTest {
 		for (int protocol : new int[]{773, 777}) {
 			ByteBuf encoded = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(ConnectionState.PLAY, PacketType.Server.ENTITY_VELOCITY, protocol,
-					QPressDebugTracker.velocityPacket(protocol, 321, new Vector(8, 0.4, -8)), encoded);
+				WirePackets.encodePacket(ConnectionState.PLAY, QPressDebugTracker.velocityPacket(protocol, 321, new Vector(8, 0.4, -8)), protocol, encoded);
 				EntityVelocityPacket packet = WirePackets.decodePacket(PacketDirection.CLIENTBOUND, ConnectionState.PLAY, protocol, encoded);
 				assertEquals(321, packet.entityId());
 				assertEquals(8, packet.motion().motionX(), 0.001);

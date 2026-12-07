@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.linker.packetperfect;
 
 import de.jpx3.intave.packet.CancellationPolicy;
+import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.ListenerPriority;
 import de.jpx3.intave.packet.ListenerStage;
 
@@ -20,6 +21,8 @@ import java.lang.annotation.RetentionPolicy;
 
 @Retention(RetentionPolicy.RUNTIME)
 public @interface OnSend {
+	/** Limits delivery to the listed states. An empty list accepts every state. */
+	ConnectionState[] state() default {};
 	ListenerPriority priority() default ListenerPriority.NORMAL;
 	ListenerStage stage() default ListenerStage.AUTOMATIC;
 	CancellationPolicy cancellationPolicy() default CancellationPolicy.AUTOMATIC;

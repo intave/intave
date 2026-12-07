@@ -105,7 +105,7 @@ final class EntityEffectWirePacketCodecsTest {
 			assertTrue(removal.couldHaveBeenMutated());
 			ByteBuf encoded = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(PLAY, REMOVE_ENTITY_EFFECT, protocol, removal, encoded);
+				WirePackets.encodePacket(PLAY, removal, protocol, encoded);
 				RemoveEntityEffectPacket decoded = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, encoded);
 				assertEquals(300, decoded.entityId());
 				assertEquals(MinecraftKey.withDefaultNamespace("speed"), decoded.effectType());

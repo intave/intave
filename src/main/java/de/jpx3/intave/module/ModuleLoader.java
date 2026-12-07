@@ -87,6 +87,7 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.player.ViaVersionProxyListener", ModuleSettings.builder().bootAt(BootSegment.STAGE_8).build());
     prepareModule("de.jpx3.intave.module.player.StorageLoader", defaultBoot);
     prepareModule("de.jpx3.intave.module.player.QPressDebugTracker", defaultBoot);
+    prepareModule("de.jpx3.intave.module.debug.DebugBoxRenderer", defaultBoot);
     prepareModule("de.jpx3.intave.module.player.PlaytimeRecorder", defaultBoot);
 //    prepareModule("de.jpx3.intave.module.player.PlaytimeUpdater", lateBoot);
     prepareModule("de.jpx3.intave.module.player.MiscBukkitEvents", defaultBoot);

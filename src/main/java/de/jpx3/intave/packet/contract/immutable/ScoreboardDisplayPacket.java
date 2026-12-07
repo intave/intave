@@ -11,14 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.SCOREBOARD_DISPLAY_OBJECTIVE;
 
-public interface ScoreboardDisplayPacket extends PacketContract, ObjectiveAddressed {
+public interface ScoreboardDisplayPacket extends Packet, ObjectiveAddressed {
 	String displaySlot();
 
 	default boolean clearsDisplaySlot() {
@@ -26,7 +24,7 @@ public interface ScoreboardDisplayPacket extends PacketContract, ObjectiveAddres
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == SCOREBOARD_DISPLAY_OBJECTIVE;
+	default PacketType type() {
+		return SCOREBOARD_DISPLAY_OBJECTIVE;
 	}
 }

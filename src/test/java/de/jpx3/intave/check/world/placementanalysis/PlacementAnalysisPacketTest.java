@@ -18,9 +18,11 @@ import de.jpx3.intave.check.CheckConfiguration;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.check.world.placementanalysis.clicking.Stability;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PlayerPacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.module.violation.ViolationProcessor;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerActionPacket;
@@ -34,7 +36,9 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import io.netty.buffer.Unpooled;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Server;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +62,7 @@ final class PlacementAnalysisPacketTest {
   private final List<CheckPart<?>> parts = new ArrayList<>();
   private MinecraftVersion savedVersion;
   private PlacementAnalysis check;
+  private int reports;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -162,13 +167,12 @@ final class PlacementAnalysisPacketTest {
   @Test
   void cancelledPlacementIsObservedButSkipsTheBlockRotationChecks() throws Exception {
     User legacy = user(47);
-    // Exercise the two cancellation guards and the legacy cursor reader in isolation from Bukkit world access.
+    // Exercise the cancellation guards in isolation from Bukkit world access.
     linker.disable();
     linker.linkSubscriptionsIn(part(BlockRotation.class, legacy));
     linker.linkSubscriptionsIn(part(RotationFlick.class, legacy));
     linker.linkSubscriptionsIn(part(Stability.class, legacy));
     linker.linkSubscriptionsIn(new Facing(check));
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
     MutableBlockInteractionPacket placement = WirePackets.createPlayPacket(USE_ITEM_ON, 47);
     placement.setDirection(Direction.NORTH);
     placement.setHitPosition(new RawVector3d(0, 0.5, 1));
@@ -176,6 +180,57 @@ final class PlacementAnalysisPacketTest {
     assertTrue(field(Stability.class, "lastSwing").getLong(part(Stability.class, legacy)) > 0);
     assertEquals(0L, field(BlockRotation.class, "lastPlacement").getLong(part(BlockRotation.class, legacy)));
     assertEquals(0L, field(RotationFlick.class, "lastPlacement").getLong(part(RotationFlick.class, legacy)));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void checksPlacementCursorBoundsForTheClientProtocol() throws Exception {
+    linker.disable();
+    linker.linkSubscriptionsIn(new Facing(check));
+    // The real violation processor looks up the player once, then exits for an offline player.
+    var server = field(Bukkit.class, "server");
+    var savedServer = server.get(null);
+    var pool = field(Modules.class, "pool").get(null);
+    var modules = (Map<Class<?>, Object>) field(pool.getClass(), "moduleClassMappings").get(pool);
+    var savedProcessor = modules.put(ViolationProcessor.class, new ViolationProcessor());
+    try {
+      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
+        (proxy, method, args) -> {
+          if (method.getName().equals("getPlayer")) reports++;
+          return null;
+        }));
+      for (var version : List.of(MinecraftVersions.VER1_8_0, MinecraftVersions.VER26_3)) {
+        MinecraftVersion.setCurrent(version);
+        for (int protocol : new int[]{47, 404, 477, 777}) {
+          var user = user(protocol);
+          MutableBlockInteractionPacket packet = WirePackets.createPlayPacket(USE_ITEM_ON, protocol);
+          packet.setDirection(Direction.NORTH);
+          assertCursorReport(user, packet, new RawVector3d(0, 0.5, 1), false);
+          assertCursorReport(user, packet, new RawVector3d(0.5, 1.5, 1), protocol < 477);
+          assertCursorReport(user, packet, new RawVector3d(0.5, 1, 2), true);
+          if (protocol >= 477) {
+            assertCursorReport(user, packet, new RawVector3d(Math.nextDown(-0.5F), 0, 0), false);
+            assertCursorReport(user, packet, new RawVector3d(Math.nextDown(Math.nextDown(-0.5F)), 0, 0), true);
+            assertCursorReport(user, packet, new RawVector3d(0, Double.NaN, 0), true);
+          }
+          if (protocol == 47) {
+            packet.clearDirection();
+            assertCursorReport(user, packet, new RawVector3d(2, 2, 2), false);
+          }
+        }
+      }
+    } finally {
+      server.set(null, savedServer);
+      if (savedProcessor == null) modules.remove(ViolationProcessor.class);
+      else modules.put(ViolationProcessor.class, savedProcessor);
+    }
+  }
+
+  private void assertCursorReport(User user, MutableBlockInteractionPacket packet, RawVector3d cursor, boolean expected) {
+    int before = reports;
+    packet.setHitPosition(cursor);
+    receive(user, USE_ITEM_ON, packet, false);
+    assertEquals(expected ? 1 : 0, reports - before, () -> "protocol " + user.protocolVersion() + ", cursor " + cursor);
   }
 
   @Test
@@ -229,12 +284,12 @@ final class PlacementAnalysisPacketTest {
     receive(user, type, WirePackets.createPlayPacket(type, user.protocolVersion()), false);
   }
 
-  private void receive(User user, Client type, PacketContract packet, boolean cancelled) {
+  private void receive(User user, Client type, Packet packet, boolean cancelled) {
     var bytes = Unpooled.buffer();
     try {
-      WirePackets.encodePacket(PLAY, type, user.protocolVersion(), packet, bytes);
+      WirePackets.encodePacket(PLAY, packet, user.protocolVersion(), bytes);
       var decoded = WirePackets.decodeServerboundPacket(PLAY, user.protocolVersion(), bytes);
-      var event = new PacketReceiveEvent(user, type, decoded, cancelled);
+      var event = new PacketReceiveEvent(user, decoded, cancelled);
       PacketEventBus.dispatch(event);
       assertFalse(event.dirty(), type.name());
       assertEquals(cancelled, event.isCancelled());

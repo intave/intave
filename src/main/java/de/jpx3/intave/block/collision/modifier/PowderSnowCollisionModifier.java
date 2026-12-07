@@ -15,12 +15,14 @@ import de.jpx3.intave.block.collision.CollisionOrigin;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import org.bukkit.Material;
-import org.bukkit.inventory.ItemStack;
 
 public final class PowderSnowCollisionModifier extends CollisionModifier {
+  private static final MinecraftKey LEATHER_BOOTS = MinecraftKey.withDefaultNamespace("leather_boots");
   private static final BlockShape FALLING_SHAPE = BoundingBox.originFromX16(0.0, 0.0, 0.0, 16.0, 0.9F * 16.0, 16.0);
   private static final BlockShape POWDER_SNOW_FROM_ABOVE = BlockShapes.originCube();
 
@@ -52,8 +54,7 @@ public final class PowderSnowCollisionModifier extends CollisionModifier {
   }
 
   public static boolean canWalkOnPowderSnow(User user) {
-    ItemStack boots = user.player().getInventory().getBoots();
-    return boots != null && boots.getType() == Material.LEATHER_BOOTS;
+    return user.meta().inventory().hasEquipped(EquipmentSlot.FEET, LEATHER_BOOTS);
   }
 
   @Override

@@ -11,21 +11,19 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_CHANGED_ACK;
 
-public interface BlockChangedAckPacket extends PacketContract, Sequenced {
+public interface BlockChangedAckPacket extends Packet, Sequenced {
 	@Override
 	default boolean hasSequenceNumber() {
 		return true;
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == BLOCK_CHANGED_ACK;
+	default PacketType type() {
+		return BLOCK_CHANGED_ACK;
 	}
 }

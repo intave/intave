@@ -13,6 +13,7 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableWindowClosePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
@@ -34,10 +35,6 @@ public final class WindowCloseWirePacket {
 
 	static abstract class Base extends AbstractMutable implements MutableWindowClosePacket {
 		protected int containerId;
-
-		protected Base() {
-			this(0);
-		}
 
 		protected Base(int containerId) {
 			this.containerId = containerId;
@@ -63,11 +60,16 @@ public final class WindowCloseWirePacket {
 			);
 
 		public Protocol47() {
-			super();
+			this(0);
 		}
 
 		public Protocol47(int containerId) {
 			super(containerId);
+		}
+
+		@Override
+		public PacketType type() {
+			return PacketType.Client.CLOSE_WINDOW;
 		}
 
 		@Override
@@ -84,11 +86,16 @@ public final class WindowCloseWirePacket {
 			);
 
 		public Protocol768() {
-			super();
+			this(0);
 		}
 
 		public Protocol768(int containerId) {
 			super(containerId);
+		}
+
+		@Override
+		public PacketType type() {
+			return PacketType.Client.CLOSE_WINDOW;
 		}
 
 		@Override

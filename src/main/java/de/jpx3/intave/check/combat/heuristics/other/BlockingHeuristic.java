@@ -137,7 +137,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
     if (operations <= 2 || movementData.ticksPast(TELEPORT) < 10) return;
     ProtocolMetadata clientData = user.meta().protocol();
     // Clients that omit idle movement can switch slots across several unobserved ticks.
-    if (!clientData.sendsClientTickEnd() && !clientData.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE()) return;
+    if (!clientData.sendsClientTickEnd() && !clientData.emptyFlyingPacketsAreExplicitlySent()) return;
     flag(user, "sent too many item operations", "operations: " + operations + ", version: " + clientData.versionString());
   }
 

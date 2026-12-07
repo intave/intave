@@ -11,19 +11,17 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.ClientCommand;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CLIENT_COMMAND;
 
-public interface ClientCommandPacket extends PacketContract {
+public interface ClientCommandPacket extends Packet {
 	ClientCommand command();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == CLIENT_COMMAND;
+	default PacketType type() {
+		return CLIENT_COMMAND;
 	}
 }

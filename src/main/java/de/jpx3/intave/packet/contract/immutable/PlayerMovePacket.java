@@ -12,11 +12,6 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketType;
-
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 
 public interface PlayerMovePacket extends OncePerTick, Positioned, Rotated {
 	boolean isVehicleMove();
@@ -38,15 +33,5 @@ public interface PlayerMovePacket extends OncePerTick, Positioned, Rotated {
 
 	default boolean hasHorizontalCollision() {
 		return horizontalCollision() != null;
-	}
-
-	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY
-			&& (packetType == FLYING
-				|| packetType == LOOK
-				|| packetType == POSITION
-				|| packetType == POSITION_LOOK
-				|| packetType == VEHICLE_MOVE);
 	}
 }

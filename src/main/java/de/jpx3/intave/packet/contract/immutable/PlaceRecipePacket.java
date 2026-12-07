@@ -11,18 +11,16 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.AUTO_RECIPE;
 
-public interface PlaceRecipePacket extends PacketContract, WindowAddressed {
+public interface PlaceRecipePacket extends Packet, WindowAddressed {
 	boolean placeAll();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == AUTO_RECIPE;
+	default PacketType type() {
+		return AUTO_RECIPE;
 	}
 }

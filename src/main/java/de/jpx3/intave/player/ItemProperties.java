@@ -13,7 +13,9 @@ package de.jpx3.intave.player;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
-import de.jpx3.intave.module.tracker.player.AbilityTracker;
+import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.share.GameMode;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
@@ -22,7 +24,6 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.*;
@@ -32,26 +33,25 @@ import static de.jpx3.intave.player.Enchantments.tridentRiptideEnchanted;
 
 public final class ItemProperties {
   private static final ItemUseProfile DEFAULT_USE_PROFILE = new ItemUseProfile(false, 0.2F);
+  private static final ItemUseProfile SPEAR_USE_PROFILE = new ItemUseProfile(true, 1.0F);
+  public static final MinecraftKey FISHING_ROD = MinecraftKey.withDefaultNamespace("fishing_rod");
   public static final Material ITEM_TRIDENT = materialByName("TRIDENT");
   public static final Material CROSSBOW = materialByName("CROSSBOW");
   private static final Set<Material> materialSwordItems = EnumSet.noneOf(Material.class);
   private static final Set<Material> materialTrapdoorItems = EnumSet.noneOf(Material.class);
   private static final Set<Material> foodLevelConstraintFoodItems = EnumSet.noneOf(Material.class);
   private static final Set<Material> nonFoodLevelConstraintFoodItems = EnumSet.noneOf(Material.class);
-  private static final Set<Material> arrowItems = EnumSet.noneOf(Material.class);
 
   public static void setup() {
     try {
       loadDefaultUseItems();
       loadFoodItems();
-      loadArrows();
     } catch (Exception exception) {
       throw new IllegalStateException(exception);
     }
   }
 
-  private static void loadFoodItems() {
-    List<String> foodLevelConstraintFoodItemNames = Arrays.asList(
+  private static final Set<String> FOOD_NAMES = new HashSet<>(Arrays.asList(
       "apple", "bread", "porkchop", "cooked_porkchop",
       "pork", "grilled_pork", "cookie", "melon", "beef", "raw_beef",
       "cooked_beef", "chicken", "cooked_chicken", "rotten_flesh",
@@ -61,20 +61,18 @@ public final class ItemProperties {
       "carrot_item", "potato_item", "rabbit_stew", "beetroot", "beetroot_soup",
       "carrot", "cod", "cooked_cod", "cooked_salmon", "dried_kelp", "glow_berries",
       "melon_slice", "mushroom_stew", "potato", "pufferfish", "salmon", "sweet_berries",
-      "tropical_fish"
-    );
-    List<String> nonFoodLevelConstraintFoodItemNames =
-      Arrays.asList("golden_apple", "enchanted_golden_apple", "chorus_fruit");
-    materialListConvert(foodLevelConstraintFoodItemNames, foodLevelConstraintFoodItems);
-    materialListConvert(nonFoodLevelConstraintFoodItemNames, nonFoodLevelConstraintFoodItems);
+      "tropical_fish", "fish", "suspicious_stew"
+    ));
+  private static final Set<String> ALWAYS_EDIBLE = new HashSet<>(Arrays.asList(
+    "golden_apple", "enchanted_golden_apple", "chorus_fruit"));
+
+  private static void loadFoodItems() {
+    materialListConvert(FOOD_NAMES, foodLevelConstraintFoodItems);
+    materialListConvert(ALWAYS_EDIBLE, nonFoodLevelConstraintFoodItems);
   }
 
-  private static void materialListConvert(List<String> input, Set<? super Material> output) {
+  private static void materialListConvert(Collection<String> input, Set<? super Material> output) {
     input.stream().map(ItemProperties::materialByName).filter(Objects::nonNull).forEach(output::add);
-  }
-
-  private static void loadArrows() {
-    materialListConvert(Arrays.asList("arrow", "spectral_arrow", "tipped_arrow"), arrowItems);
   }
 
   private static void loadDefaultUseItems() {
@@ -93,6 +91,15 @@ public final class ItemProperties {
     return itemStack != null
       && itemStack.getType().name().equals("BRUSH")
       && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4;
+  }
+
+  @Nullable
+  public static ItemUseProfile itemUseProfile(User user, @Nullable ItemStack stack, int inventorySlot) {
+    if (stack != null && stack.getType().name().equals("SHIELD")
+      && user.meta().inventory().playerInventory().shieldOnCooldown(inventorySlot)) {
+      return null;
+    }
+    return itemUseProfile(user, stack);
   }
 
   @Nullable
@@ -195,7 +202,7 @@ public final class ItemProperties {
 
   private static boolean foodAllowed(User user, boolean alwaysEdible) {
     AbilityMetadata abilityData = user.meta().abilities();
-    boolean creative = abilityData.inGameMode(AbilityTracker.GameMode.CREATIVE);
+    boolean creative = abilityData.inGameMode(GameMode.CREATIVE);
     int protocolVersion = user.protocolVersion();
     if (creative && protocolVersion < ProtocolMetadata.VER_1_15) {
       return false;
@@ -223,13 +230,14 @@ public final class ItemProperties {
   }
 
   private static boolean tridentUsable(User user, ItemStack itemStack) {
+    return !tridentRiptideEnchanted(itemStack) || wetForRiptide(user);
+  }
+
+  private static boolean wetForRiptide(User user) {
     Player player = user.player();
     World world = player.getWorld();
     SimulationEnvironment movementData = user.meta().movement();
-    if (tridentRiptideEnchanted(itemStack)) {
-      return movementData.inWater() || (world.isThundering() || world.hasStorm());
-    }
-    return true;
+    return movementData.inWater() || world.isThundering() || world.hasStorm();
   }
 
   private static List<Material> materialsMatching(String name) {
@@ -251,51 +259,18 @@ public final class ItemProperties {
     return null;
   }
 
-  private static boolean inventoryContains(Player player, Collection<Material> items) {
-    if (player == null) {
-      return false;
-    }
-    PlayerInventory inventory = player.getInventory();
-    for (ItemStack content : inventory.getContents()) {
-      if (content != null && items.contains(content.getType())) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   private static boolean projectileAvailable(User user, boolean crossbow) {
-    if (user.meta().abilities().inGameMode(AbilityTracker.GameMode.CREATIVE)) {
+    if (user.meta().abilities().inGameMode(GameMode.CREATIVE)) {
       return true;
     }
-    Player player = user.player();
-    if (player == null) {
-      return false;
-    }
-    if (crossbow) {
-      PlayerInventory inventory = player.getInventory();
-      if (crossbowHeldProjectile(inventory.getItemInMainHand())
-        || crossbowHeldProjectile(inventory.getItemInOffHand())) {
-        return true;
-      }
-    }
-    return inventoryContains(player, arrowItems);
-  }
-
-  private static boolean crossbowHeldProjectile(@Nullable ItemStack itemStack) {
-    return itemStack != null && crossbowProjectile(itemStack.getType(), true);
-  }
-
-  static boolean crossbowProjectile(Material type, boolean held) {
-    return type != null && (arrowItems.contains(type)
-      || held && type.name().equals("FIREWORK_ROCKET"));
+    return user.meta().inventory().playerInventory().hasProjectile(user.protocolVersion(), crossbow);
   }
 
   static boolean isDefaultUseItem(Material type, int protocolVersion) {
-    if (type == null) {
-      return false;
-    }
-    String name = type.name();
+    return type != null && isDefaultUseItem(type.name(), protocolVersion);
+  }
+
+  private static boolean isDefaultUseItem(String name, int protocolVersion) {
     if (name.equals("BUNDLE") || name.endsWith("_BUNDLE")) {
       return protocolVersion >= ProtocolMetadata.VER_1_21_2;
     }
@@ -318,6 +293,80 @@ public final class ItemProperties {
         return name.endsWith("_SPEAR")
           && protocolVersion >= ProtocolMetadata.VER_1_21_11;
     }
+  }
+
+  /** Evaluates the stack present in the client's inventory, including items absent from Bukkit. */
+  @Nullable
+  public static ItemUseProfile clientUseProfile(User user, de.jpx3.intave.item.ItemStack stack) {
+    if (user.meta().inventory().playerInventory().onCooldown(stack) || !clientItemUsable(user, stack)) {
+      return null;
+    }
+    ItemComponentValue effects = stack.useEffects();
+    if (effects != null) {
+      return useProfile(effects.field("can_sprint").bool(), effects.field("speed_multiplier").number().floatValue());
+    }
+    return stack.defaultSpearUseEffects() ? SPEAR_USE_PROFILE : DEFAULT_USE_PROFILE;
+  }
+
+  private static boolean clientItemUsable(User user, de.jpx3.intave.item.ItemStack stack) {
+    int protocol = user.protocolVersion();
+    String name = stack.type().path();
+    boolean vanilla = "minecraft".equals(stack.type().namespace());
+    if (vanilla) {
+      switch (name) {
+        case "bow": return projectileAvailable(user, false);
+        case "crossbow": return clientCrossbowChargeable(user, stack);
+        case "trident": return protocol >= ProtocolMetadata.VER_1_13 && (stack.riptideLevel() == 0 || wetForRiptide(user));
+      }
+    }
+    boolean food = hasDefaultFood(stack);
+    boolean consumable = food || hasDefaultDrink(stack);
+    if (protocol >= ProtocolMetadata.VER_1_21_2 && stack.hasConsumable(consumable)) {
+      return stack.takesTimeToConsume() && (!stack.hasFood(food) || clientFoodAllowed(user, stack));
+    }
+    if (stack.blocksAttacks() || stack.hasKineticWeapon()) return true;
+    if (protocol < ProtocolMetadata.VER_1_21_2 && stack.hasFood(food)) {
+      return stack.takesTimeToConsume() && clientFoodAllowed(user, stack);
+    }
+    if (!vanilla || consumable && protocol >= ProtocolMetadata.VER_1_21_2) return false;
+    switch (name) {
+      case "potion": return stack.legacyData() == null || (stack.legacyData() & 0x4000) == 0;
+      case "shield": return protocol >= ProtocolMetadata.VER_1_9 && protocol < ProtocolMetadata.VER_1_21_5;
+      default:
+        if (name.endsWith("_spear")) return false; // Requires the kinetic weapon component.
+        return isDefaultUseItem(name.toUpperCase(Locale.ROOT), protocol);
+    }
+  }
+
+  public static boolean clientCrossbowChargeable(User user, de.jpx3.intave.item.ItemStack stack) {
+    return user.protocolVersion() >= ProtocolMetadata.VER_1_14 && stack.type().fullKey().equals("minecraft:crossbow")
+      && !stack.crossbowLoaded() && projectileAvailable(user, true);
+  }
+
+  public static boolean clientFoodConsumable(User user, de.jpx3.intave.item.ItemStack stack) {
+    boolean defaultFood = hasDefaultFood(stack);
+    return stack.hasFood(defaultFood) && stack.hasConsumable(defaultFood || hasDefaultDrink(stack))
+      && stack.takesTimeToConsume() && clientFoodAllowed(user, stack);
+  }
+
+  private static boolean hasDefaultDrink(de.jpx3.intave.item.ItemStack stack) {
+    String name = stack.type().path();
+    return "minecraft".equals(stack.type().namespace())
+      && (name.equals("potion") || name.equals("milk_bucket") || name.equals("ominous_bottle"));
+  }
+
+  private static boolean hasDefaultFood(de.jpx3.intave.item.ItemStack stack) {
+    if (!"minecraft".equals(stack.type().namespace())) return false;
+    String name = stack.type().path();
+    if (name.equals("melon")) return stack.protocol() < ProtocolMetadata.VER_1_13;
+    return FOOD_NAMES.contains(name) || ALWAYS_EDIBLE.contains(name) || name.equals("honey_bottle");
+  }
+
+  private static boolean clientFoodAllowed(User user, de.jpx3.intave.item.ItemStack stack) {
+    String name = stack.type().path();
+    boolean alwaysEdible = "minecraft".equals(stack.type().namespace()) && (ALWAYS_EDIBLE.contains(name)
+      || name.equals("honey_bottle") || name.equals("suspicious_stew") && user.protocolVersion() >= ProtocolMetadata.VER_1_17);
+    return foodAllowed(user, stack.canAlwaysEat(alwaysEdible));
   }
 
   static boolean isFood(Material type) {
@@ -433,6 +482,10 @@ public final class ItemProperties {
       return DEFAULT_USE_PROFILE;
     }
     float multiplier = speedMultiplier.floatValue();
+    return useProfile(canSprint, multiplier);
+  }
+
+  private static ItemUseProfile useProfile(boolean canSprint, float multiplier) {
     if (!Float.isFinite(multiplier) || multiplier < 0.0F || multiplier > 1.0F) {
       return DEFAULT_USE_PROFILE;
     }

@@ -13,16 +13,17 @@ package de.jpx3.intave.module.feedback;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.immutable.PongPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.connection.PongWirePacket;
-import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
+import de.jpx3.intave.packet.wire.window.TransactionAckWirePacket;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -90,11 +91,16 @@ final class FeedbackReceiverTest {
   void standaloneFeedbackUsesTheClientProtocol() throws Exception {
     for (MinecraftVersion server : new MinecraftVersion[]{MinecraftVersions.VER1_8_0, MinecraftVersions.VER26_3}) {
       MinecraftVersion.setCurrent(server);
-      for (int protocol : new int[]{47, 755, 777}) {
+      for (int protocol : new int[]{47, 754, 755, 756, 777}) {
         setProtocol(protocol);
         List<String> callbacks = new ArrayList<>();
         feedback.sender.synchronize(user.player(), "target", (player, target) -> callbacks.add(target));
         var reply = readAcknowledgement();
+        if (protocol >= 755) {
+          short key = user.meta().connection().feedbackQueue().peek().userKey();
+          int expectedId = FeedbackSender.PING_MASK | Short.toUnsignedInt(key);
+          assertEquals(expectedId, ((PongPacket) reply.packet()).id(), () -> "client " + protocol + ", server " + server);
+        }
         assertTrue(callbacks.isEmpty());
         PacketEventBus.dispatch(reply);
         assertTrue(reply.isCancelled());
@@ -111,9 +117,9 @@ final class FeedbackReceiverTest {
     ByteBuf bytes = channel.readOutbound();
     assertNotNull(bytes);
     try {
-      PacketContract sent = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
+      Packet sent = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
       assertNotNull(sent);
-      return NativeFeedbackTestSupport.acknowledgement(user, sent.typedTo(type));
+      return NativeFeedbackTestSupport.acknowledgement(user, sent);
     } finally {
       bytes.release();
     }
@@ -127,9 +133,8 @@ final class FeedbackReceiverTest {
       var reply = NativeFeedbackTestSupport.queueAcknowledgement(user, () -> callbacks.add("ack"));
       short key = user.meta().connection().feedbackQueue().peek().userKey();
       PacketReceiveEvent unrelated = protocol == 47
-        ? new PacketReceiveEvent(user, TRANSACTION_IN, new TransactionWirePacket(1, key, true))
-        : new PacketReceiveEvent(user, PONG, new PongWirePacket(
-          protocol == 755 ? FeedbackSender.PING_MASK | Short.toUnsignedInt(key) : key));
+        ? new PacketReceiveEvent(user, new TransactionAckWirePacket(1, key, true))
+        : new PacketReceiveEvent(user, new PongWirePacket(key));
       PacketEventBus.dispatch(unrelated);
       assertFalse(unrelated.isCancelled());
       if (protocol == 777) {
@@ -142,7 +147,7 @@ final class FeedbackReceiverTest {
       assertEquals(1, user.meta().connection().feedbackQueue().size());
       PacketEventBus.dispatch(reply);
       assertTrue(reply.isCancelled());
-      var duplicate = new PacketReceiveEvent(user, reply.packetId(), reply.packet());
+      var duplicate = new PacketReceiveEvent(user, reply.packet());
       PacketEventBus.dispatch(duplicate);
       assertFalse(duplicate.isCancelled());
       assertEquals(List.of("ack"), callbacks);
@@ -184,7 +189,7 @@ final class FeedbackReceiverTest {
         if (protocol == 777) assertInteraction(USE_ITEM, age > 16000);
         connection.feedbackQueue().poll();
       }
-      connection.outboundPacketBuffer().holdForBlink(new PacketSendEvent(user, Server.ENTITY_STATUS,
+      connection.outboundPacketBuffer().holdForBlink(new PacketSendEvent(user,
         WirePackets.createPlayPacket(Server.ENTITY_STATUS, protocol)), protocol);
       assertInteraction(USE_ENTITY, true);
       assertInteraction(BLOCK_DIG, false);
@@ -199,7 +204,7 @@ final class FeedbackReceiverTest {
     var connection = user.meta().connection();
     connection.eligibleForTransactionTimeout = false;
     var packet = WirePackets.createPlayPacket(type, user.protocolVersion());
-    var event = new PacketReceiveEvent(user, type, packet);
+    var event = new PacketReceiveEvent(user, packet);
     PacketEventBus.dispatch(event);
     assertEquals(cancelled, event.isCancelled(), type.name());
     assertTrue(connection.eligibleForTransactionTimeout, type.name());

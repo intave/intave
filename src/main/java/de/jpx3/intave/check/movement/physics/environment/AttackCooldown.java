@@ -11,97 +11,190 @@
 
 package de.jpx3.intave.check.movement.physics.environment;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
-import org.bukkit.Material;
-import org.bukkit.inventory.ItemStack;
+import de.jpx3.intave.item.EquipmentSlot;
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.player.inventory.PlayerInventory;
+
+import java.util.EnumSet;
+
+import static de.jpx3.intave.math.MathHelper.formatDouble;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_4;
 
 public final class AttackCooldown {
+	public enum ResetCause {
+		START("Start"), ATTACK("Attack"), STAB("Stab"),
+		ITEM("Item change", "The held item may have changed."), RESPAWN("Respawn"),
+		SWING("Swing", "An air miss resets charge. A block swing can preserve it."),
+		DIG_ABORT("Dig abort", "Stopping a dig can reset charge. Switching blocks can preserve it."),
+		UNKNOWN("Unknown", "A cooldown reset could not be confirmed.");
+
+		private final String label;
+		private final String possibleResetHint;
+
+		ResetCause(String label) {
+			this(label, label + " may have reset charge.");
+		}
+
+		ResetCause(String label, String possibleResetHint) {
+			this.label = label;
+			this.possibleResetHint = possibleResetHint;
+		}
+
+		public String label() {
+			return label;
+		}
+	}
+
+	private static final int WAIT_FOR_PLAYER_LOADED = -1;
+	private static final int CLIENT_LOAD_TIMEOUT_TICKS = 60;
+	private static final float CHARGED_THRESHOLD = 0.9F;
+	private static final String CHARGE_BAR = "||||||||||";
+	private int remainingLoadTicks;
 	private int minimumTicksSinceLastAttack;
 	private int ticksSinceConfirmedReset;
-	private Material lastItemInMainHand = Material.AIR;
-	private short lastItemData;
-	private Material pendingItemInMainHand = Material.AIR;
-	private short pendingItemData;
+	private ResetCause lastReset = ResetCause.START;
+	private final EnumSet<ResetCause> possibleResets = EnumSet.noneOf(ResetCause.class);
+	private ItemStack lastItemInMainHand;
+	private boolean lastItemKnown = true;
 
 	public int minimumTicksSinceLastAttack() {
 		return minimumTicksSinceLastAttack;
 	}
 
 	public void tick() {
+		tick(null, true);
+	}
+
+	/** The client compares only the hand it ends the tick with, including any acknowledged slot replacements. */
+	public void tick(PlayerInventory inventory) {
+		synchronized (inventory) {
+			tick(inventory.equipped(EquipmentSlot.MAIN_HAND), inventory.isKnown(EquipmentSlot.MAIN_HAND));
+		}
+	}
+
+	private void tick(@Nullable ItemStack hand, boolean known) {
+		if (remainingLoadTicks > 0) {
+			remainingLoadTicks--;
+		}
+		if (remainingLoadTicks != 0) {
+			return;
+		}
+
 		if (minimumTicksSinceLastAttack < Integer.MAX_VALUE) {
 			minimumTicksSinceLastAttack++;
 		}
 		if (ticksSinceConfirmedReset < Integer.MAX_VALUE) {
 			ticksSinceConfirmedReset++;
 		}
-		if (lastItemInMainHand != pendingItemInMainHand
-			|| lastItemData != pendingItemData) {
-			reset();
-			lastItemInMainHand = pendingItemInMainHand;
-			lastItemData = pendingItemData;
+		if (!known || !lastItemKnown) {
+			possibleReset(ResetCause.ITEM, true);
+		} else if (lastItemInMainHand == null ? hand != null : hand == null || !lastItemInMainHand.keepsAttackCooldown(hand)) {
+			reset(ResetCause.ITEM);
 		}
-	}
-
-	/**
-	 * Records the final main-hand item that the client will observe on its next
-	 * player tick. Multiple slot changes before that tick intentionally replace
-	 * this value: the client increments its cooldown and compares only the final
-	 * main-hand stack, rather than resetting for every held-slot packet.
-	 */
-	public void observeHeldItem(@Nullable ItemStack itemStack) {
-		observeHeldItem(itemStack, !MinecraftVersions.VER1_13_0.atOrAbove());
-	}
-
-	void observeHeldItem(@Nullable ItemStack itemStack, boolean legacyDataValues) {
-		if (itemStack == null || itemStack.getAmount() <= 0
-			|| itemStack.getType() == Material.AIR) {
-			pendingItemInMainHand = Material.AIR;
-			pendingItemData = 0;
-			return;
-		}
-		Material material = itemStack.getType();
-		boolean damageable = legacyDataValues && material.getMaxDurability() > 0;
-		observeHeldItem(
-			material, itemStack.getDurability(), damageable, legacyDataValues
-		);
-	}
-
-	void observeHeldItem(
-		Material material, short data, boolean damageable, boolean legacyDataValues
-	) {
-		pendingItemInMainHand = material;
-		pendingItemData = legacyDataValues && !damageable ? data : 0;
+		lastItemInMainHand = hand;
+		lastItemKnown = known;
 	}
 
 	public void reset() {
-		ticksSinceConfirmedReset = 0;
-		possibleReset();
+		reset(ResetCause.UNKNOWN);
 	}
 
-	/** A main-hand swing or a digging abort can accompany a client-side cooldown reset. */
-	public void possibleReset() {
+	public void reset(ResetCause cause) {
+		lastReset = cause;
+		possibleResets.clear();
+		ticksSinceConfirmedReset = 0;
 		minimumTicksSinceLastAttack = 0;
 	}
 
+	public void respawn(int clientProtocol) {
+		reset(ResetCause.RESPAWN);
+		lastItemInMainHand = null;
+		lastItemKnown = true;
+		if (clientProtocol >= VER_1_21_11) {
+			remainingLoadTicks = WAIT_FOR_PLAYER_LOADED;
+		} else if (clientProtocol >= VER_1_21_4) {
+			// These clients also resume the player tick when the load timer reaches zero.
+			remainingLoadTicks = CLIENT_LOAD_TIMEOUT_TICKS;
+		} else {
+			remainingLoadTicks = 0;
+		}
+	}
+
+	public void playerLoaded() {
+		remainingLoadTicks = 0;
+	}
+
+	public void possibleReset() {
+		possibleReset(ResetCause.UNKNOWN, true);
+	}
+
+	/** Returns true the first time this cause introduces uncertainty since the confirmed reset. */
+	public boolean possibleReset(ResetCause cause, boolean sendsTickEnd) {
+		minimumTicksSinceLastAttack = 0;
+		return (!sendsTickEnd || ticksSinceConfirmedReset > 0) && possibleResets.add(cause);
+	}
+
 	public boolean definitelyCharged(double attackSpeed) {
-		return chargedAfter(minimumTicksSinceLastAttack, attackSpeed);
+		return strengthAfter(minimumTicksSinceLastAttack, attackSpeed) > CHARGED_THRESHOLD;
 	}
 
-	/** An upper bound when every client tick is observable. */
 	public boolean possiblyCharged(double attackSpeed) {
-		return chargedAfter(ticksSinceConfirmedReset, attackSpeed);
+		return strengthAfter(ticksSinceConfirmedReset, attackSpeed) > CHARGED_THRESHOLD;
 	}
 
-	private boolean chargedAfter(int ticks, double attackSpeed) {
-		if (!Double.isFinite(attackSpeed) || attackSpeed <= 0.0D) {
-			return false;
+	private float strengthAfter(int ticks, double attackSpeed) {
+		if (!Double.isFinite(attackSpeed) || attackSpeed < 0.0D) {
+			return Float.NaN;
+		}
+		if (attackSpeed == 0.0D) {
+			return 0.0F;
 		}
 		float attackDelay = (float) (1.0D / attackSpeed * 20.0D);
-		float attackStrength = Math.min(
-			((float) ticks + 0.5F) / attackDelay,
-			1.0F
-		);
-		return attackStrength > 0.9F;
+		return Math.min(((float) ticks + 0.5F) / attackDelay, 1.0F);
 	}
+
+	public String debugSummary(double attackSpeed, boolean sendsTickEnd) {
+		float low = strengthAfter(minimumTicksSinceLastAttack, attackSpeed);
+		if (Float.isNaN(low)) {
+			return "§7Charge unknown";
+		}
+		float high = sendsTickEnd ? strengthAfter(ticksSinceConfirmedReset, attackSpeed)
+			: (attackSpeed == 0.0D ? 0.0F : 1.0F);
+		int certain = (int) (low * CHARGE_BAR.length());
+		int possible = (int) (high * CHARGE_BAR.length());
+		StringBuilder bar = new StringBuilder();
+		if (certain > 0) {
+			bar.append("§d").append(CHARGE_BAR, 0, certain);
+		}
+		if (possible > certain) {
+			bar.append("§6").append(CHARGE_BAR, certain, possible);
+		}
+		if (possible < CHARGE_BAR.length()) {
+			bar.append("§8").append(CHARGE_BAR, possible, CHARGE_BAR.length());
+		}
+		return bar.toString();
+	}
+
+	public String debugDetails(double attackSpeed, boolean sendsTickEnd) {
+		StringBuilder details = new StringBuilder("§7Last confirmed reset  §f").append(lastReset.label)
+			.append("\n§7Elapsed client ticks  §f").append(minimumTicksSinceLastAttack);
+		if (!sendsTickEnd) {
+			details.append("+\n§7Idle ticks can go unreported.");
+		} else if (minimumTicksSinceLastAttack != ticksSinceConfirmedReset) {
+			details.append('–').append(ticksSinceConfirmedReset);
+		}
+		details.append("\n§7Attack speed  §f").append(formatDouble(attackSpeed, 2));
+		for (ResetCause cause : possibleResets) {
+			details.append("\n§e").append(cause.possibleResetHint);
+		}
+		if (remainingLoadTicks == WAIT_FOR_PLAYER_LOADED) {
+			details.append("\n§6Waiting for the client to load.");
+		} else if (remainingLoadTicks > 0) {
+			details.append("\n§6Loading for up to ").append(remainingLoadTicks).append(" more ticks.");
+		}
+		return details.toString();
+	}
+
 }

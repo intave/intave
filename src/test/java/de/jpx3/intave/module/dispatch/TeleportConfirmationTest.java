@@ -129,7 +129,7 @@ class TeleportConfirmationTest {
       MutablePlayerMovePacket packet = WirePackets.createPlayPacket(POSITION_LOOK, 766);
       packet.setPosition(target);
       packet.setRotation(new Rotation(20, 10));
-      var event = new PacketReceiveEvent(user, POSITION_LOOK, packet);
+      var event = new PacketReceiveEvent(user, packet);
       long tick = movement.currentTick();
       PacketEventBus.dispatch(event);
       assertFalse(event.isCancelled());

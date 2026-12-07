@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.packet;
 
-import de.jpx3.intave.packet.contract.TypedPacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.user.User;
 import io.netty.channel.ChannelFuture;
@@ -34,15 +34,15 @@ public final class PacketSender {
 		return user.binding();
 	}
 
-	public static ChannelFuture send(User user, TypedPacketContract packet) {
+	public static ChannelFuture send(User user, Packet packet) {
 		return reportFailure(bindingOf(user).send(packet));
 	}
 
-	public static ChannelFuture sendSilently(User user, TypedPacketContract packet) {
+	public static ChannelFuture sendSilently(User user, Packet packet) {
 		return reportFailure(bindingOf(user).sendSilently(packet));
 	}
 
-	public static ChannelFuture sendSilently(User user, Supplier<TypedPacketContract> packetFactory) {
+	public static ChannelFuture sendSilently(User user, Supplier<Packet> packetFactory) {
 		return reportFailure(bindingOf(user).sendSilently(packetFactory));
 	}
 

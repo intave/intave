@@ -75,14 +75,14 @@ final class PlayerEnvironmentRecorderTest {
     linker.linkSubscriptionsIn(recorder);
     try {
       MutableGameStateChangePacket weather = WirePackets.createPlayPacket(GAME_STATE_CHANGE, 776);
-      weather.setType(BEGIN_RAIN);
+      weather.setGameStateChangeType(BEGIN_RAIN);
       RespawnPacket respawn = WirePackets.createPlayPacket(RESPAWN, 776);
-      PacketEventBus.dispatch(new PacketSendEvent(user, GAME_STATE_CHANGE, weather, true));
-      PacketEventBus.dispatch(new PacketSendEvent(user, GAME_STATE_CHANGE, weather));
-      PacketEventBus.dispatch(new PacketSendEvent(user, RESPAWN, respawn, true));
+      PacketEventBus.dispatch(new PacketSendEvent(user, weather, true));
+      PacketEventBus.dispatch(new PacketSendEvent(user, weather));
+      PacketEventBus.dispatch(new PacketSendEvent(user, respawn, true));
       assertEquals(1, events.size());
       assertTrue(assertInstanceOf(WeatherEvent.class, events.get(0)).raining());
-      PacketEventBus.dispatch(new PacketSendEvent(user, RESPAWN, respawn));
+      PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
       assertEquals(3, events.size());
       assertNull(assertInstanceOf(WeatherEvent.class, events.get(1)).raining());
       assertNull(assertInstanceOf(TimeEvent.class, events.get(2)).time());
@@ -104,8 +104,8 @@ final class PlayerEnvironmentRecorderTest {
           b.writeLong(42).writeLong(-1);
           if (protocol == 774) b.writeBoolean(true);
         });
-        PacketEventBus.dispatch(new PacketSendEvent(user, UPDATE_TIME, time, true));
-        PacketEventBus.dispatch(new PacketSendEvent(user, UPDATE_TIME, time));
+        PacketEventBus.dispatch(new PacketSendEvent(user, time, true));
+        PacketEventBus.dispatch(new PacketSendEvent(user, time));
       }
       assertEquals(2, events.size());
       assertEquals(1L, events.get(0).time());
@@ -129,8 +129,7 @@ final class PlayerEnvironmentRecorderTest {
     linker.linkSubscriptionsIn(new PlayerEnvironmentRecorder((u, event) -> events.add(event)));
     try (Binding binding = Binding.bind(channel)) {
       ByteBuf handshake = channel.alloc().buffer();
-      WirePackets.encodePacket(ConnectionState.HANDSHAKING, PacketType.Client.SET_PROTOCOL, protocol,
-        new HandshakeWirePacket(protocol, "localhost", 25565, ConnectionState.LOGIN), handshake);
+      WirePackets.encodePacket(ConnectionState.HANDSHAKING, new HandshakeWirePacket(protocol, "localhost", 25565, ConnectionState.LOGIN), protocol, handshake);
       assertTrue(channel.writeInbound(handshake));
       channel.<ByteBuf>readInbound().release();
       acknowledge(channel, binding, PacketType.Client.LOGIN_ACK);

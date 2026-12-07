@@ -12,15 +12,13 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.Input;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.PLAYER_INPUT;
 
-public interface PlayerInputPacket extends PacketContract {
+public interface PlayerInputPacket extends Packet {
 	@Nullable
 	Input input();
 
@@ -47,7 +45,7 @@ public interface PlayerInputPacket extends PacketContract {
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == PLAYER_INPUT;
+	default PacketType type() {
+		return PLAYER_INPUT;
 	}
 }

@@ -133,7 +133,7 @@ final class ExplosionWirePacketCodecsTest {
 			packet.setMotion(new Motion(0.125, -0.25, 0.5));
 			ByteBuf output = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(CLIENTBOUND, PLAY, PacketType.Server.EXPLOSION, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				assertEquals(id, ByteBufStreamCodecs.VARINT.decode(output));
 				if (protocol < 761) {
 					assertEquals(-10.25f, output.readFloat());
@@ -204,11 +204,9 @@ final class ExplosionWirePacketCodecsTest {
 							IllegalArgumentException.class,
 							() ->
 									WirePackets.encodePacket(
-											CLIENTBOUND,
 											PLAY,
-											PacketType.Server.EXPLOSION,
-											protocol,
 											packet,
+											protocol,
 											output));
 					assertEquals(1, output.writerIndex());
 					assertEquals(0x55, output.getUnsignedByte(0));

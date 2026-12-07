@@ -16,9 +16,8 @@ import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.Nayoro;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -27,6 +26,7 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
+import de.jpx3.intave.share.TeamCollisionRule;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -44,6 +44,7 @@ import java.util.UUID;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CLIENT_TICK_END;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
@@ -69,6 +70,28 @@ final class EntityTrackerMovementTest {
   void unlinkTracker() throws Exception {
     players.forEach(UserRepository::unregisterUser);
     feedback.close();
+  }
+
+  @Test
+  void spawnedPlayerKeepsItsProfileNameForTeamCollisionAfterTabRemoval() {
+    int protocol = 107;
+    User user = client(protocol);
+    UUID id = UUID.randomUUID();
+    send(user, PLAYER_INFO, roundTrip(CLIENTBOUND, PLAYER_INFO, protocol, out -> {
+      out.writeByte(0).writeByte(1).writeLong(id.getMostSignificantBits()).writeLong(id.getLeastSignificantBits());
+      VARINT_STRING.encode(out, "Remote");
+      out.writeZero(4); // no properties, survival, zero latency, no display name
+    }), false);
+    send(user, NAMED_ENTITY_SPAWN, roundTrip(CLIENTBOUND, NAMED_ENTITY_SPAWN, protocol, out -> {
+      VARINT.encode(out, ID);
+      out.writeLong(id.getMostSignificantBits()).writeLong(id.getLeastSignificantBits());
+      out.writeZero(26).writeByte(255); // position, rotation, empty metadata
+    }), false);
+    send(user, PLAYER_INFO, roundTrip(CLIENTBOUND, PLAYER_INFO, protocol, out ->
+      out.writeByte(4).writeByte(1).writeLong(id.getMostSignificantBits()).writeLong(id.getLeastSignificantBits())
+    ), false);
+    user.meta().connection().clientScoreboard().createTeam("remote", "", "", "reset", TeamCollisionRule.NEVER, List.of("Remote"));
+    assertFalse(user.meta().connection().entityBy(ID).teamAllowsPush(user));
   }
 
   @Test
@@ -332,17 +355,17 @@ final class EntityTrackerMovementTest {
     acknowledge(user, stateSent, TICKING_STATE);
     assertEquals(2f, user.meta().connection().relativeEntityTickSpeed());
     user.meta().movement().setPast(TELEPORT, 5);
-    PacketContract tick = WirePackets.createPlayPacket(CLIENT_TICK_END, 777);
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, CLIENT_TICK_END, tick));
+    Packet tick = WirePackets.createPlayPacket(CLIENT_TICK_END, 777);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, tick));
     assertEquals(new Position(-11.5, 64, 3), player.position.toPosition());
     assertEquals(new Position(-12.5, 64, 3), zombie.position.toPosition());
 
     var step = roundTrip(CLIENTBOUND, TICKING_STEP_STATE, 777, out -> VARINT.encode(out, 1));
     acknowledge(user, send(user, TICKING_STEP_STATE, step, false), TICKING_STEP_STATE);
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, CLIENT_TICK_END, tick));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, tick));
     assertEquals(new Position(-11.5, 64, 6), player.position.toPosition());
     assertEquals(new Position(-11.5, 64, 3), zombie.position.toPosition());
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, CLIENT_TICK_END, tick));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, tick));
     assertEquals(new Position(-11.5, 64, 3), zombie.position.toPosition());
   }
 
@@ -448,7 +471,7 @@ final class EntityTrackerMovementTest {
     return tracker.processEntitySpawn(user, ID, type, new Position(-12.5, 64, 3), true);
   }
 
-  private PacketContract move(int protocol, Server type, int id, int dx) {
+  private Packet move(int protocol, Server type, int id, int dx) {
     return roundTrip(CLIENTBOUND, type, protocol, out -> {
       VARINT.encode(out, id);
       if (protocol == 47) out.writeByte(dx).writeZero(2);
@@ -465,12 +488,13 @@ final class EntityTrackerMovementTest {
     return packet;
   }
 
-  private List<TypedPacketContract> send(User user, Server type, PacketContract packet, boolean cancelled) {
-    var event = new PacketSendEvent(user, type, packet, cancelled);
+  private List<Packet> send(User user, Server type, Packet packet, boolean cancelled) {
+    assertSame(type, packet.type());
+    var event = new PacketSendEvent(user, packet, cancelled);
     return PacketEventBus.dispatch(event);
   }
 
-  private void acknowledge(User user, List<TypedPacketContract> sent, Server type) {
+  private void acknowledge(User user, List<Packet> sent, Server type) {
     assertEquals(2, sent.size());
     assertEquals(type, sent.get(0).type());
     var reply = NativeFeedbackTestSupport.acknowledgement(user, sent.get(1));

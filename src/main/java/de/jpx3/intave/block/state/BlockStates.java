@@ -100,6 +100,12 @@ public final class BlockStates {
 		return state;
 	}
 
+	public static BlockState stateOf(int protocolVersion, MinecraftKey key, Map<String, String> properties) {
+		BlockState state = registryFor(protocolVersion).find(key.fullKey(), properties);
+		if (state == null) throw new IllegalArgumentException("Unknown block state " + key + properties + " for protocol " + protocolVersion);
+		return state;
+	}
+
 
 	public static Optional<MaterialAndVariant> materialAndVariantOf(int protocolVersion, int stateId) {
 		return Resolution.resolve(protocolVersion, stateId);

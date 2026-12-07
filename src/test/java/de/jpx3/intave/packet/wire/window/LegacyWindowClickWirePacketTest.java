@@ -57,7 +57,7 @@ final class LegacyWindowClickWirePacketTest {
 			assertNull(packet.clickedItem());
 			ByteBuf output = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(SERVERBOUND, PLAY, WINDOW_CLICK, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				WindowClickPacket empty = WirePackets.decodePacket(SERVERBOUND, PLAY, protocol, output);
 				assertTrue(empty.hasClickedItem());
 				assertNull(empty.clickedItem());
@@ -103,7 +103,7 @@ final class LegacyWindowClickWirePacketTest {
 				stack.setAmount(7);
 				MutableWindowClickPacket packet = WirePackets.createPlayPacket(WINDOW_CLICK, protocol);
 				packet.setClickedItem(stack);
-				WirePackets.encodePacket(SERVERBOUND, PLAY, WINDOW_CLICK, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				WindowClickPacket decoded = WirePackets.decodePacket(SERVERBOUND, PLAY, protocol, output);
 				assertEquals(STONE, decoded.clickedItem().type());
 				assertEquals(7, decoded.clickedItem().amount());
@@ -126,7 +126,7 @@ final class LegacyWindowClickWirePacketTest {
 			packet.setRevision(-32768);
 			ByteBuf output = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(SERVERBOUND, PLAY, WINDOW_CLICK, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				WindowClickPacket decoded = WirePackets.decodePacket(SERVERBOUND, PLAY, protocol, output);
 				assertEquals(7, decoded.clickedItem().amount());
 				assertEquals(-999, decoded.slot());
@@ -150,7 +150,7 @@ final class LegacyWindowClickWirePacketTest {
 				MutableWindowClickPacket packet = WirePackets.decodePacket(SERVERBOUND, PLAY, protocol, frame);
 				assertNull(packet.clickedItem());
 				packet.setContainerId(5);
-				WirePackets.encodePacket(SERVERBOUND, PLAY, WINDOW_CLICK, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				frame.setByte(headerStart, 5);
 				assertEquals(frame, output);
 			} finally {

@@ -17,6 +17,10 @@ import de.jpx3.intave.registry.PacketTypeRegistries;
 import io.netty.buffer.ByteBuf;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
@@ -33,11 +37,30 @@ final class EntitySpawnWirePacketTest {
         int typeId = protocol < 393 ? (kind == SPAWN_ENTITY_LIVING ? 54 : 1) : 1;
         EntitySpawnPacket packet = spawn(protocol, kind, typeId, false);
         assertEquals(300, packet.entityId());
+        assertEquals(protocol == 47 && kind != NAMED_ENTITY_SPAWN ? null : new UUID(91, -16), packet.entityUuid());
         assertEquals(-0.5, packet.position().getX());
         assertEquals(64.25, packet.position().getY());
         assertEquals(-3, packet.position().getZ());
         assertNotNull(packet.typeData(), "Missing type for " + kind + " on " + protocol);
       }
+    }
+  }
+
+  @Test
+  void readsInlinePlayerMetadataAfterRotationAndTheLegacyHeldItem() {
+    for (int protocol : new int[]{47, 107, 477}) {
+      EntitySpawnPacket packet = roundTrip(CLIENTBOUND, NAMED_ENTITY_SPAWN, protocol, out -> {
+        VARINT.encode(out, 5);
+        out.writeZero(16 + (protocol == 47 ? 12 : 24));
+        out.writeShort(0x1234);
+        if (protocol == 47) out.writeShort(52);
+        out.writeByte(0);
+        if (protocol != 47) VARINT.encode(out, 0);
+        out.writeByte(8).writeByte(protocol == 47 ? 127 : 255);
+      });
+      var fields = new TreeMap<Integer, String>();
+      ((EntityMetadataEntries) packet).collectMetadata(protocol, packet.typeData(), (index, value) -> fields.put(index, value.get()));
+      assertEquals(Map.of(0, "flags (byte) = 8 [sprinting]"), fields);
     }
   }
 

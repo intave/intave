@@ -13,7 +13,6 @@ package de.jpx3.intave.test;
 
 import com.google.common.collect.ImmutableList;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.description.ByteCodeElement;
 import net.bytebuddy.description.modifier.ModifierContributor;
@@ -88,7 +87,7 @@ public final class FakePlayerFactory {
             ? new Location(null, 0, 0, 0)
             : new Location(Bukkit.getWorlds().get(0), 0, 0, 0);
         case "getHealth":
-          return MinecraftVersions.VER1_9_0.atOrAbove() ? 20.0 : 20.0f;
+          return 20.0;
         case "getFoodLevel":
           return 20;
         case "getSaturation":

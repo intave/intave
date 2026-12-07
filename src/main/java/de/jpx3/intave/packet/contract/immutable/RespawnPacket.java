@@ -13,13 +13,12 @@ package de.jpx3.intave.packet.contract.immutable;
 
 import com.viaversion.nbt.tag.CompoundTag;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MinecraftKey;
 
-public interface RespawnPacket extends PacketContract {
+public interface RespawnPacket extends Packet {
 	boolean isLegacyDimensionIdAvailable();
 
 	int legacyDimensionId();
@@ -102,7 +101,7 @@ public interface RespawnPacket extends PacketContract {
 	int seaLevel();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.RESPAWN;
+	default PacketType type() {
+		return PacketType.Server.RESPAWN;
 	}
 }

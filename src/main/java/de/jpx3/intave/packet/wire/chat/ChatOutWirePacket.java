@@ -12,8 +12,7 @@
 package de.jpx3.intave.packet.wire.chat;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableChatOutPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
@@ -26,7 +25,6 @@ import java.util.List;
 import java.util.UUID;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.*;
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.CHAT_OUT;
 import static de.jpx3.intave.packet.contract.PacketType.Server.SET_ACTION_BAR_TEXT;
 import static de.jpx3.intave.share.ChatComponent.JSON_CODEC;
@@ -80,7 +78,10 @@ public final class ChatOutWirePacket {
 			markMutated();
 		}
 
-		@Override public boolean appliesTo(ConnectionState state, PacketType type) { return state == PLAY && type == CHAT_OUT; }
+		@Override
+		public PacketType type() {
+			return CHAT_OUT;
+		}
 	}
 
 	static final class Protocol47 extends LegacyChat {
@@ -111,7 +112,10 @@ public final class ChatOutWirePacket {
 		@Override public void setChannel(Channel channel) {
 			if (channel != Channel.ACTION_BAR) throw new IllegalArgumentException("Dedicated action bar has a fixed channel");
 		}
-		@Override public boolean appliesTo(ConnectionState state, PacketType type) { return state == PLAY && type == SET_ACTION_BAR_TEXT; }
+		@Override
+		public PacketType type() {
+			return SET_ACTION_BAR_TEXT;
+		}
 	}
 
 	static final class Protocol755 extends ActionBarText {
@@ -122,7 +126,7 @@ public final class ChatOutWirePacket {
 	}
 
 	/** Preserve the complete signed player chat payload when delaying delivery. */
-	static final class Protocol759 extends AbstractMutable implements PacketContract {
+	static final class Protocol759 extends AbstractMutable implements Packet {
 		static final StreamCodec<ByteBuf, ByteBuf, Protocol759> STREAM_CODEC = StreamCodec.of(
 			(output, packet) -> output.writeBytes(packet.payload),
 			input -> new Protocol759(bytes(input, input.readableBytes()))
@@ -131,7 +135,10 @@ public final class ChatOutWirePacket {
 
 		Protocol759() { this(new byte[0]); }
 		private Protocol759(byte[] payload) { this.payload = payload; }
-		@Override public boolean appliesTo(ConnectionState state, PacketType type) { return state == PLAY && type == CHAT_OUT; }
+		@Override
+		public PacketType type() {
+			return CHAT_OUT;
+		}
 		@Override public boolean appliesTo(int protocol) { return protocol >= 759; }
 	}
 

@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.player;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableArmAnimationPacket;
@@ -38,6 +37,11 @@ public final class ArmAnimationWirePacket {
 	}
 
 	static abstract class Base extends AbstractMutable implements MutableArmAnimationPacket {
+		@Override
+		public PacketType type() {
+			return PacketType.Client.ARM_ANIMATION;
+		}
+
 		protected PlayerHand hand;
 
 		protected Base() {
@@ -115,8 +119,8 @@ public final class ArmAnimationWirePacket {
 			StreamCodec.of(new Protocol777());
 
 		@Override
-		public boolean appliesTo(ConnectionState state, PacketType type) {
-			return state == ConnectionState.PLAY && type == PacketType.Client.PUNCH;
+		public PacketType type() {
+			return PacketType.Client.PUNCH;
 		}
 
 		@Override

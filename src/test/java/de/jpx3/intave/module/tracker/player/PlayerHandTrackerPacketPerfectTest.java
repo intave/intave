@@ -11,12 +11,15 @@
 
 package de.jpx3.intave.module.tracker.player;
 
+import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.item.ItemRegistry;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -39,6 +42,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -47,6 +51,7 @@ import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerHandTrackerPacketPerfectTest {
@@ -72,11 +77,11 @@ final class PlayerHandTrackerPacketPerfectTest {
 			User user = user(protocol);
 			held(user, Material.GOLDEN_APPLE);
 			PacketType.Client type = protocol < 107 ? USE_ITEM_ON : USE_ITEM;
-			PacketContract use = use(protocol, PlayerHand.MAIN_HAND);
+			Packet use = use(protocol, PlayerHand.MAIN_HAND);
 			receive(user, type, use, true);
 			assertFalse(user.meta().inventory().handActive());
 			if (protocol == 47) {
-				PacketContract placement = roundTrip(SERVERBOUND, USE_ITEM_ON, 47,
+				Packet placement = roundTrip(SERVERBOUND, USE_ITEM_ON, 47,
 					out -> out.writeLong(0).writeByte(1).writeShort(-1).writeByte(0).writeByte(0).writeByte(0));
 				receive(user, USE_ITEM_ON, placement, false);
 				assertFalse(user.meta().inventory().handActive());
@@ -97,8 +102,8 @@ final class PlayerHandTrackerPacketPerfectTest {
 	void useOnBlockOnlyStartsBrushAndRecentSwordPunishmentCancelsUse() {
 		User modern = user(777);
 		held(modern, Material.BOW);
-		modern.player().getInventory().setItem(1, new org.bukkit.inventory.ItemStack(Material.ARROW));
-		PacketContract onBlock = WirePackets.createPlayPacket(USE_ITEM_ON, 777);
+		setHotbarItem(modern, 1, "arrow");
+		Packet onBlock = WirePackets.createPlayPacket(USE_ITEM_ON, 777);
 		receive(modern, USE_ITEM_ON, onBlock, false);
 		assertFalse(modern.meta().inventory().handActive());
 		held(modern, Material.BRUSH);
@@ -160,7 +165,7 @@ final class PlayerHandTrackerPacketPerfectTest {
 		assertFalse(user.meta().inventory().handActive());
 
 		user.meta().inventory().recordPreviousHeldItemForReach(new org.bukkit.inventory.ItemStack(Material.IRON_SPEAR));
-		PacketContract end = roundTrip(SERVERBOUND, CLIENT_TICK_END, 777, out -> {});
+		Packet end = roundTrip(SERVERBOUND, CLIENT_TICK_END, 777, out -> {});
 		receive(user, CLIENT_TICK_END, end, true);
 		assertNotNull(user.meta().inventory().previousSpearThisTick());
 		receive(user, CLIENT_TICK_END, end, false);
@@ -172,13 +177,41 @@ final class PlayerHandTrackerPacketPerfectTest {
 		for (int protocol : new int[]{47, 107, 777}) {
 			User user = user(protocol);
 			held(user, Material.GOLDEN_APPLE);
-			PacketContract slot = new CarriedItemSlotWirePacket(2);
+			Packet slot = new CarriedItemSlotWirePacket(2);
 			assertTrue(send(user, HELD_ITEM_SLOT_OUT, slot, true).isEmpty());
-			List<TypedPacketContract> sent = send(user, HELD_ITEM_SLOT_OUT, slot, false);
+			List<Packet> sent = send(user, HELD_ITEM_SLOT_OUT, slot, false);
 			assertEquals(0, user.meta().inventory().handSlot());
 			acknowledge(user, sent);
 			assertEquals(2, user.meta().inventory().handSlot());
 		}
+	}
+
+	@Test
+	void serverSlotSwitchPreservesChargeUntilTheTickObservesADifferentItem() {
+		feedback.linker.linkSubscriptionsIn(new AttackDispatcher());
+		User user = user(777);
+		setHotbarItem(user, 0, "diamond_sword");
+		setHotbarItem(user, 1, "diamond_sword");
+		setHotbarItem(user, 2, null);
+		var cooldown = user.meta().attack().attackCooldown();
+		Packet tick = WirePackets.createPlayPacket(CLIENT_TICK_END, 777);
+		receive(user, CLIENT_TICK_END, tick, false); // Equip the first sword.
+		for (int i = 0; i < 11; i++) receive(user, CLIENT_TICK_END, tick, false);
+		assertTrue(cooldown.definitelyCharged(1.6));
+
+		acknowledge(user, send(user, HELD_ITEM_SLOT_OUT, new CarriedItemSlotWirePacket(1), false));
+		assertTrue(cooldown.definitelyCharged(1.6));
+		receive(user, CLIENT_TICK_END, tick, false);
+		assertEquals(12, cooldown.minimumTicksSinceLastAttack());
+
+		receive(user, HELD_ITEM_SLOT_IN, new HeldItemSlotWirePacket(0), false);
+		acknowledge(user, send(user, HELD_ITEM_SLOT_OUT, new CarriedItemSlotWirePacket(2), false));
+		user.meta().inventory().updateSlotSwitch(); // Finish the earlier client switch.
+		assertEquals(2, user.meta().inventory().handSlot());
+		assertTrue(cooldown.definitelyCharged(1.6));
+		receive(user, CLIENT_TICK_END, tick, false); // Empty hand.
+		assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+		assertFalse(cooldown.possiblyCharged(1.6));
 	}
 
 	@Test
@@ -189,9 +222,9 @@ final class PlayerHandTrackerPacketPerfectTest {
 				held(user, Material.GOLDEN_APPLE);
 				user.meta().inventory().activateHand(PlayerHand.MAIN_HAND);
 				ItemStack replacement = new ItemStack(MinecraftKey.withDefaultNamespace("golden_apple"), 1, protocol);
-				PacketContract packet = inventoryPacket(protocol, type, 0, 36, replacement);
+				Packet packet = inventoryPacket(protocol, type, 0, 36, replacement);
 				assertTrue(send(user, type, packet, true).isEmpty());
-				List<TypedPacketContract> sent = send(user, type, packet, false);
+				List<Packet> sent = send(user, type, packet, false);
 				assertTrue(user.meta().inventory().handActive());
 				acknowledge(user, sent);
 				assertEquals(protocol >= 477, user.meta().inventory().handActive(), "protocol " + protocol);
@@ -212,13 +245,94 @@ final class PlayerHandTrackerPacketPerfectTest {
 		user.meta().inventory().activateHand(PlayerHand.OFF_HAND);
 		assertEquals(1, send(user, SET_SLOT, inventoryPacket(777, SET_SLOT, 1, 45, null), false).size());
 		assertEquals(1, send(user, SET_SLOT, inventoryPacket(777, SET_SLOT, 0, 36, null), false).size());
-		List<TypedPacketContract> sent = send(user, SET_SLOT, inventoryPacket(777, SET_SLOT, 0, 45, null), false);
+		List<Packet> sent = send(user, SET_SLOT, inventoryPacket(777, SET_SLOT, 0, 45, null), false);
 		user.meta().inventory().deactivateHand();
 		user.meta().inventory().activateHand(PlayerHand.OFF_HAND);
 		acknowledge(user, sent);
 		assertTrue(user.meta().inventory().handActive());
 		acknowledge(user, send(user, SET_SLOT, inventoryPacket(777, SET_SLOT, 0, 45, null), false));
 		assertFalse(user.meta().inventory().handActive());
+	}
+
+	@Test
+	void axeDisableStopsBlockingOnMetadataAndPreventsRetriesUntilExpiry() {
+		feedback.linker.linkSubscriptionsIn(new MetadataTracker());
+		MinecraftKey shield = MinecraftKey.withDefaultNamespace("shield");
+		for (int protocol : new int[]{107, 767, 768, 777}) {
+			for (PlayerHand hand : PlayerHand.values()) {
+				User user = user(protocol);
+				if (hand == PlayerHand.MAIN_HAND) held(user, Material.SHIELD);
+				else user.player().getInventory().setItemInOffHand(new org.bukkit.inventory.ItemStack(Material.SHIELD));
+				Packet use = use(protocol, hand);
+				receive(user, USE_ITEM, use, false);
+				Packet disable = cooldown(protocol, shield, 2);
+				var delivery = send(user, SET_COOLDOWN, disable, false);
+				assertTrue(user.meta().inventory().handActive());
+				acknowledge(user, delivery);
+				assertTrue(user.meta().inventory().handActive(), "Cooldown alone leaves existing use active");
+
+				MutableEntityMetadataPacket stop = WirePackets.createPlayPacket(ENTITY_METADATA, protocol);
+				stop.setEntityId(user.player().getEntityId());
+				stop.setLivingFlags((byte) 0);
+				acknowledge(user, send(user, ENTITY_METADATA, stop, false));
+				assertFalse(user.meta().inventory().handActive());
+				for (int i = 0; i < 2; i++) {
+					assertFalse(receive(user, USE_ITEM, use, false).isCancelled());
+					assertFalse(user.meta().inventory().handActive(), "Retry during cooldown, protocol " + protocol);
+					assertFalse(user.meta().inventory().suspiciousNoSlowdownPacketPatternThisTick());
+					user.meta().inventory().tickComplete();
+				}
+				assertFalse(user.meta().inventory().handActive());
+				receive(user, USE_ITEM, use, false);
+				assertTrue(user.meta().inventory().handActive(), "First use after expiry");
+			}
+		}
+	}
+
+	private static Packet cooldown(int protocol, MinecraftKey group, int ticks) {
+		return roundTrip(CLIENTBOUND, SET_COOLDOWN, protocol, out -> {
+			if (protocol < 768) VARINT.encode(out, ItemRegistry.forProtocol(protocol).idOf(group));
+			else MinecraftKey.STREAM_CODEC.encode(out, group);
+			VARINT.encode(out, ticks);
+		});
+	}
+
+	@Test
+	void onlyDeliveredUpdatesForTheShieldsGroupPreventUse() {
+		int protocol = 768;
+		User user = user(protocol);
+		MinecraftKey shield = MinecraftKey.withDefaultNamespace("shield");
+		MinecraftKey group = MinecraftKey.from("test:guard");
+		held(user, Material.SHIELD);
+		user.player().getInventory().setItemInOffHand(new org.bukkit.inventory.ItemStack(Material.SHIELD));
+		ItemStack offhand = new ItemStack(shield, 1, protocol);
+		offhand.setComponents(offhand.components().with(MinecraftKey.withDefaultNamespace("use_cooldown"),
+			ItemComponentValue.fields(Map.of("seconds", ItemComponentValue.of(1.0F),
+				"cooldown_group", ItemComponentValue.of(group.fullKey())))));
+		var inventory = user.meta().inventory();
+		inventory.playerInventory().restoreContents(Map.of(40, offhand));
+		var packet = cooldown(protocol, group, 2);
+		assertTrue(send(user, SET_COOLDOWN, packet, true).isEmpty());
+		var delivery = send(user, SET_COOLDOWN, packet, false);
+		receive(user, USE_ITEM, use(protocol, PlayerHand.OFF_HAND), false);
+		assertTrue(inventory.handActive());
+		inventory.deactivateHand();
+		acknowledge(user, delivery);
+		receive(user, USE_ITEM, use(protocol, PlayerHand.OFF_HAND), false);
+		assertFalse(inventory.handActive());
+		receive(user, USE_ITEM, use(protocol, PlayerHand.MAIN_HAND), false);
+		assertTrue(inventory.handActive());
+		inventory.deactivateHand();
+
+		inventory.tickComplete();
+		acknowledge(user, send(user, SET_COOLDOWN, cooldown(protocol, group, 10), false));
+		inventory.tickComplete();
+		var removal = send(user, SET_COOLDOWN, cooldown(protocol, group, 0), false);
+		receive(user, USE_ITEM, use(protocol, PlayerHand.OFF_HAND), false);
+		assertFalse(inventory.handActive());
+		acknowledge(user, removal);
+		receive(user, USE_ITEM, use(protocol, PlayerHand.OFF_HAND), false);
+		assertTrue(inventory.handActive());
 	}
 
 	private User user(int protocol) {
@@ -241,25 +355,27 @@ final class PlayerHandTrackerPacketPerfectTest {
 		user.meta().inventory().setHeldItemSlot(0);
 	}
 
-	private static PacketReceiveEvent receive(User user, PacketType.Client type, PacketContract packet, boolean cancelled) {
-		PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet, cancelled);
+	private static PacketReceiveEvent receive(User user, PacketType.Client type, Packet packet, boolean cancelled) {
+		assertSame(type, packet.type());
+		PacketReceiveEvent event = new PacketReceiveEvent(user, packet, cancelled);
 		PacketEventBus.dispatch(event);
 		return event;
 	}
 
-	private static List<TypedPacketContract> send(User user, PacketType.Server type, PacketContract packet, boolean cancelled) {
-		PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
+	private static List<Packet> send(User user, PacketType.Server type, Packet packet, boolean cancelled) {
+		assertSame(type, packet.type());
+		PacketSendEvent event = new PacketSendEvent(user, packet, cancelled);
 		return PacketEventBus.dispatch(event);
 	}
 
-	private static void acknowledge(User user, List<TypedPacketContract> sent) {
+	private static void acknowledge(User user, List<Packet> sent) {
 		assertEquals(2, sent.size(), "Item update followed by exactly one acknowledgement request");
 		PacketReceiveEvent reply = NativeFeedbackTestSupport.acknowledgement(user, sent.get(1));
 		PacketEventBus.dispatch(reply);
 		assertTrue(reply.isCancelled());
 	}
 
-	private static PacketContract use(int protocol, PlayerHand hand) {
+	private static Packet use(int protocol, PlayerHand hand) {
 		return roundTrip(SERVERBOUND, protocol < 107 ? USE_ITEM_ON : USE_ITEM, protocol, out -> {
 			if (protocol < 107) {
 				out.writeLong(-1).writeByte(255).writeShort(-1).writeByte(0).writeByte(0).writeByte(0);
@@ -271,7 +387,7 @@ final class PlayerHandTrackerPacketPerfectTest {
 		});
 	}
 
-	private static PacketContract inventoryPacket(int protocol, PacketType.Server type, int container, int slot, ItemStack item) {
+	private static Packet inventoryPacket(int protocol, PacketType.Server type, int container, int slot, ItemStack item) {
 		return roundTrip(CLIENTBOUND, type, protocol, out -> {
 			if (protocol < 768) out.writeByte(container);
 			else VARINT.encode(out, container);

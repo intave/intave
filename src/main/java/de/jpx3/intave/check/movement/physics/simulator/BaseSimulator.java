@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.movement.physics.simulator;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.inside.BlockInsideChecks;
@@ -27,7 +26,6 @@ import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.player.Effects;
-import de.jpx3.intave.player.Enchantments;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.*;
@@ -43,7 +41,6 @@ import java.util.Collections;
 import java.util.List;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.IN_LAVA;
-import static de.jpx3.intave.share.ClientMath.clamp_double;
 import static de.jpx3.intave.share.ClientMath.floor;
 
 class BaseSimulator extends Simulator {
@@ -366,13 +363,9 @@ class BaseSimulator extends Simulator {
     motion = motion.copy();
 
     if (crouching || visuallyCrawling) {
-      double sneakingSpeed = user.meta().abilities().attributeValue("player.sneaking_speed");
-      if (Double.isNaN(sneakingSpeed)) {
-        sneakingSpeed = 0.3 + Enchantments.resolveSwiftSpeedModifier(user.player()) * 0.15f;
-      }
-      double sneakingModifier = clamp_double(sneakingSpeed, 0.0f, 1.0f);
-      forward = (float) ((double) forward * sneakingModifier);
-      strafe = (float) ((double) strafe * sneakingModifier);
+      float sneakingSpeed = user.meta().abilities().sneakingSpeed(user.meta().inventory().playerInventory());
+      forward *= sneakingSpeed;
+      strafe *= sneakingSpeed;
     }
     if (handActive) {
       float itemUseSpeedMultiplier = environment.itemUseSpeedMultiplier();
@@ -635,8 +628,7 @@ class BaseSimulator extends Simulator {
       }
     }
 
-    if (protocol.combatUpdate()
-      && MinecraftVersions.VER1_9_0.atOrAbove() /* todo: add scoreboard check */) {
+    if (protocol.combatUpdate()) {
       performGlobalEntityPush(user, environment, motion, boundingBox);
     }
 
@@ -689,8 +681,7 @@ class BaseSimulator extends Simulator {
     User user, SimulationEnvironment environment,
     MovementConfiguration configuration, Motion motion
   ) {
-    Player player = user.player();
-	  MetadataBundle meta = user.meta();
+    MetadataBundle meta = user.meta();
     ProtocolMetadata clientData = meta.protocol();
 
     Material block = environment.collideMaterial();
@@ -720,10 +711,8 @@ class BaseSimulator extends Simulator {
     if (clientData.beeUpdate()
       && !environment.flying()
       && !environment.shouldHaveFallFlyingPose()) {
-      int soulSandModifier = Enchantments.resolveSoulSpeedModifier(player);
-      boolean movementEfficiencyAttribute = clientData.supportsMovementEfficiencyAttribute()
-        && meta.abilities().hasAttribute("generic.movement_efficiency");
-      if (movementEfficiencyAttribute || soulSandModifier == 0 || !environment.blockOnPositionSoulSpeedAffected()) {
+      if (clientData.supportsMovementEfficiencyAttribute() || clientData.protocolVersion() < ProtocolMetadata.VER_1_16
+        || !environment.blockOnPositionSoulSpeedAffected() || meta.inventory().playerInventory().soulSpeedLevel() <= 0) {
         float speedFactor = environment.blockSpeedFactor();
         motion.motionX *= speedFactor;
         motion.motionZ *= speedFactor;
@@ -909,8 +898,7 @@ class BaseSimulator extends Simulator {
     float efficientValue
   ) {
     MetadataBundle meta = user.meta();
-    if (meta.protocol().supportsWaterMovementEfficiencyAttribute()
-      && meta.abilities().hasWaterMovementEfficiency()) {
+    if (meta.protocol().supportsWaterMovementEfficiencyAttribute()) {
       float efficiency = (float) meta.abilities().waterMovementEfficiency();
       if (!environment.lastOnGround()) {
         efficiency *= 0.5F;
@@ -920,7 +908,7 @@ class BaseSimulator extends Simulator {
         : currentValue;
     }
 
-    float depthStrider = Enchantments.resolveDepthStriderModifier(user.player());
+    float depthStrider = meta.inventory().playerInventory().depthStriderLevel();
     if (depthStrider > 3.0F) {
       depthStrider = 3.0F;
     }
@@ -1031,20 +1019,19 @@ class BaseSimulator extends Simulator {
   private void performGlobalEntityPush(User user, SimulationEnvironment environment, Motion context, BoundingBox boundingBox) {
     Collection<Entity> entities = user.meta().connection().tracedEntities();
     environment.setPushedByEntity(false);
+    if (entities.isEmpty() || user.meta().abilities().inGameMode(GameMode.SPECTATOR)) return;
     for (Entity entity : entities) {
-      if (
-        !entity.tracingEnabled() ||
-        (!entity.hasTypeData() || entity.typeData().isArmorStand())
-      ) {
+      if (!entity.tracingEnabled() || !entity.hasTypeData() || entity.typeData().isArmorStand()) {
         continue;
       }
       BoundingBox entityBoundingBox = entity.boundingBox();
+      if (!entityBoundingBox.growHorizontally(0.2).intersectsWith(boundingBox)
+        || !entity.teamAllowsPush(user)) {
+        continue;
+      }
+      environment.setPushedByEntity(true);
       if (entityBoundingBox.intersectsWith(boundingBox)) {
         applyEntityPush(environment, context, entity);
-      }
-      if (entityBoundingBox.growHorizontally(0.2).intersectsWith(boundingBox)) {
-//        applyEntityPush(environment, context, entity);
-        environment.setPushedByEntity(true);
       }
     }
   }

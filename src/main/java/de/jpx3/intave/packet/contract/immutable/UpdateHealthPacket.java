@@ -11,14 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.UPDATE_HEALTH;
 
-public interface UpdateHealthPacket extends PacketContract {
+public interface UpdateHealthPacket extends Packet {
 	float health();
 
 	int foodLevel();
@@ -26,7 +24,7 @@ public interface UpdateHealthPacket extends PacketContract {
 	float saturation();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == UPDATE_HEALTH;
+	default PacketType type() {
+		return UPDATE_HEALTH;
 	}
 }

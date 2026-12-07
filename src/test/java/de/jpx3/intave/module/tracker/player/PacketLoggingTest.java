@@ -48,11 +48,11 @@ class PacketLoggingTest {
     try {
       logging.setPacketLoggingState(player, true);
       logging.setPacketLoggingState(player, true);
-      PacketEventBus.dispatch(new PacketReceiveEvent(target, PacketType.Client.PONG, new PongWirePacket(17)));
+      PacketEventBus.dispatch(new PacketReceiveEvent(target, new PongWirePacket(17)));
       PingWirePacket ping = new PingWirePacket(23);
-      PacketEventBus.dispatch(new PacketSendEvent(target, PacketType.Server.PING, ping));
+      PacketEventBus.dispatch(new PacketSendEvent(target, ping));
       assertFalse(ping.couldHaveBeenMutated());
-      PacketEventBus.dispatch(new PacketSendEvent(user(UUID.randomUUID()), PacketType.Server.PING, ping));
+      PacketEventBus.dispatch(new PacketSendEvent(user(UUID.randomUUID()), ping));
       logging.logSystemMessage(target, () -> "system message");
       logging.onQuit(new PlayerQuitEvent(player, ""));
       logging.logSystemMessage(target, () -> fail("Closed stream should not format system messages"));

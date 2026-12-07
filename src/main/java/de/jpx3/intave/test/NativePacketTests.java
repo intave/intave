@@ -40,7 +40,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static de.jpx3.intave.packet.contract.PacketType.Client.ARM_ANIMATION;
-import static de.jpx3.intave.packet.contract.PacketType.Client.PONG;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_CHANGED_ACK;
 import static de.jpx3.intave.packet.contract.PacketType.Server.PING;
 
@@ -95,20 +94,20 @@ public final class NativePacketTests extends IntegrationTests {
       // 26.2 sends a swing after successful placement. 26.3 proceeds without one.
       if (MinecraftVersions.VER26_3.below()) {
         ArmAnimationPacket swing = WirePackets.createPlayPacket(ARM_ANIMATION, user.protocolVersion());
-        check.receiveSwingContext(user, swing, new PacketReceiveEvent(user, ARM_ANIMATION, swing));
+        check.receiveSwingContext(user, swing, new PacketReceiveEvent(user, swing));
       }
       check.receivePong(user, new PongWirePacket(0));
       assertTrue(cache.isClientSpeculatingAt(0, 64, 0));
       assertFalse(messages.stream().anyMatch(message -> message.contains("UNDO_PLACE")));
       MutableBlockChangedAckPacket ack = WirePackets.createPlayPacket(BLOCK_CHANGED_ACK, user.protocolVersion());
       ack.setSequenceNumber(37);
-      PacketSendEvent event = new PacketSendEvent(user, BLOCK_CHANGED_ACK, ack);
+      PacketSendEvent event = new PacketSendEvent(user, ack);
       PacketEventBus.dispatch(event);
       assertEquals(1, event.sendAfter().size());
       assertEquals(PING, event.sendAfter().get(0).type());
       assertTrue(cache.isClientSpeculatingAt(0, 64, 0));
-      PingPacket ping = (PingPacket) event.sendAfter().get(0).contract();
-      PacketReceiveEvent pong = new PacketReceiveEvent(user, PONG, new PongWirePacket(ping.id()));
+      PingPacket ping = (PingPacket) event.sendAfter().get(0);
+      PacketReceiveEvent pong = new PacketReceiveEvent(user, new PongWirePacket(ping.id()));
       PacketEventBus.dispatch(pong);
       assertTrue(pong.isCancelled());
       assertFalse(cache.isClientSpeculatingAt(0, 64, 0));

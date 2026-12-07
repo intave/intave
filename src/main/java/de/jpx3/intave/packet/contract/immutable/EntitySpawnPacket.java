@@ -13,10 +13,14 @@ package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.entity.type.EntityTypeData;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.MinecraftKey;
 
-public interface EntitySpawnPacket extends PacketContract, SingleEntityAddressed, Positioned {
+import java.util.UUID;
+
+public interface EntitySpawnPacket extends Packet, SingleEntityAddressed, Positioned {
+	@Nullable UUID entityUuid();
+
 	@Nullable MinecraftKey entityType();
 
 	@Nullable EntityTypeData typeData();

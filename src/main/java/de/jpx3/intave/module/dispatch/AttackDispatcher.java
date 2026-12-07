@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.check.movement.physics.environment.AttackCooldown;
+import de.jpx3.intave.check.movement.physics.environment.AttackCooldown.ResetCause;
 import de.jpx3.intave.check.movement.physics.update.Reduce;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
@@ -22,10 +22,15 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.player.CooldownSubtitle;
 import de.jpx3.intave.player.DamageModify;
+import de.jpx3.intave.share.PlayerDigAction;
+import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
+import net.md_5.bungee.api.chat.HoverEvent;
+import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
@@ -39,8 +44,7 @@ import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
-import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
-import static de.jpx3.intave.share.PlayerDigAction.STAB;
+import static de.jpx3.intave.share.PlayerDigAction.*;
 import static de.jpx3.intave.share.PlayerHand.MAIN_HAND;
 import static org.bukkit.event.entity.EntityDamageEvent.DamageModifier.BLOCKING;
 
@@ -57,30 +61,43 @@ public final class AttackDispatcher extends Module {
     if (event.isCancelled() || !user.meta().movement().countsAsClientTick(packet)) return;
     MetadataBundle meta = user.meta();
     AttackCooldown attackCooldown = meta.attack().attackCooldown();
-    attackCooldown.observeHeldItem(meta.inventory().heldItem());
-    attackCooldown.tick();
+    CooldownSubtitle subtitle = meta.attack().cooldownSubtitleForTick(user);
     if (packet instanceof ClientTickEndPacket) {
       meta.movement().inactiveTick(ATTACK_REDUCE);
     }
-  }
-
-  @OnReceive(stage = BEFORE)
-  public void receiveSwing(User user, ArmAnimationPacket packet) {
-    if (user.meta().protocol().hasAttackCooldown() && packet.hand() == MAIN_HAND) {
-      // An air miss resets charge. A swing for a block or interaction can look identical.
-      user.meta().attack().attackCooldown().possibleReset();
+    attackCooldown.tick(meta.inventory().playerInventory());
+    if (subtitle != null) {
+      subtitle.tick(user, attackCooldown.debugSummary(meta.abilities().attackSpeed(), meta.protocol().sendsClientTickEnd()));
     }
   }
 
   @OnReceive(stage = BEFORE)
-  public void receiveDigAction(User user, BlockDigPacket packet) {
+  public void receivePlayerLoaded(User user, PlayerLoadedPacket packet) {
+    user.meta().attack().attackCooldown().playerLoaded();
+  }
+
+  @OnReceive(stage = BEFORE)
+  public void receiveDigAction(User user, BlockDigPacket packet, PacketReceiveEvent event) {
     if (!user.meta().protocol().hasAttackCooldown()) return;
-    if (packet.action() == ABORT_DESTROY_BLOCK) {
+    AttackMetadata attack = user.meta().attack();
+    PlayerDigAction action = packet.action();
+    if (action == START_DESTROY_BLOCK || action == STOP_DESTROY_BLOCK) {
+      attack.lastDigStartOrStopPacketNumber = event.incomingPacketNumber();
+    } else if (action == ABORT_DESTROY_BLOCK) {
       // Stopping a dig resets charge. Switching directly to another block also sends an abort.
-      user.meta().attack().attackCooldown().possibleReset();
-    } else if (packet.action() == STAB) {
-      user.meta().attack().attackCooldown().reset();
+      notePossibleReset(user, ResetCause.DIG_ABORT);
+    } else if (action == STAB) {
+      debugCooldown(user, ResetCause.STAB);
+      attack.attackCooldown().reset(ResetCause.STAB);
     }
+  }
+
+  @OnReceive(stage = BEFORE)
+  public void receiveSwing(User user, ArmAnimationPacket packet, PacketReceiveEvent event) {
+    if (!user.meta().protocol().hasAttackCooldown() || packet.hand() != MAIN_HAND) return;
+    long digNumber = user.meta().attack().lastDigStartOrStopPacketNumber;
+    if (digNumber != 0 && event.incomingPacketNumber() == digNumber + 1) return;
+    notePossibleReset(user, ResetCause.SWING);
   }
 
   @OnReceive(priority = EARLY)
@@ -100,21 +117,23 @@ public final class AttackDispatcher extends Module {
     boolean isAttacking = packet.action() == ATTACK;
 
     AttackCooldown attackCooldown = attackData.attackCooldown();
-    double attackSpeed = MinecraftVersions.VER1_9_0.below()
-      ? 20.0D
-      : meta.abilities().attributeValue("generic.attackSpeed");
-    boolean definitelyCharged = !meta.protocol().hasAttackCooldown()
-      || attackCooldown.definitelyCharged(attackSpeed);
-    boolean chargeUncertain = !definitelyCharged
-      && (!meta.protocol().sendsClientTickEnd() || attackCooldown.possiblyCharged(attackSpeed));
+    boolean definitelyCharged = true;
+    boolean chargeUncertain = false;
+    if (meta.protocol().hasAttackCooldown()) {
+      double attackSpeed = meta.abilities().attackSpeed();
+      definitelyCharged = attackCooldown.definitelyCharged(attackSpeed);
+      chargeUncertain = !definitelyCharged
+        && (!meta.protocol().sendsClientTickEnd() || attackCooldown.possiblyCharged(attackSpeed));
+    }
     if (isAttacking) {
-      attackCooldown.reset();
+      debugCooldown(user, ResetCause.ATTACK);
+      attackCooldown.reset(ResetCause.ATTACK);
     }
 
     InventoryMetadata inventoryData = meta.inventory();
     ItemStack itemStack = inventoryData.heldItem();
 
-    double f = user.meta().abilities().attributeValue("generic.attackDamage");
+    double f = meta.abilities().attackDamage();
     double f1 = itemStack == null ? 0 : Math.max(itemStack.getEnchantmentLevel(Enchantment.DAMAGE_ARTHROPODS), itemStack.getEnchantmentLevel(Enchantment.DAMAGE_UNDEAD));
     double itemKnockback = itemStack == null ? 0 : itemStack.getEnchantmentLevel(Enchantment.KNOCKBACK);
     boolean isSprinting = movementData.isSprinting();
@@ -151,6 +170,30 @@ public final class AttackDispatcher extends Module {
         }
       }
     }
+  }
+
+  private void notePossibleReset(User user, ResetCause cause) {
+    MetadataBundle meta = user.meta();
+    if (meta.attack().attackCooldown().possibleReset(cause, meta.protocol().sendsClientTickEnd())) {
+      debugCooldown(user, cause);
+    }
+  }
+
+  private void debugCooldown(User user, ResetCause action) {
+    if (!user.receives(MessageChannel.DEBUG_COOLDOWN)) return;
+    MetadataBundle meta = user.meta();
+    String actionLabel = "  §f⚔ §7" + action.label();
+    if (!meta.protocol().hasAttackCooldown()) {
+      user.sendMessage("§7No cooldown (pre-1.9)" + actionLabel);
+      return;
+    }
+    AttackCooldown cooldown = meta.attack().attackCooldown();
+    double speed = meta.abilities().attackSpeed();
+    boolean sendsTickEnd = meta.protocol().sendsClientTickEnd();
+    TextComponent reading = new TextComponent(TextComponent.fromLegacyText(cooldown.debugSummary(speed, sendsTickEnd) + actionLabel));
+    reading.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+      TextComponent.fromLegacyText(cooldown.debugDetails(speed, sendsTickEnd))));
+    user.sendRichMessage(reading);
   }
 
   @BukkitEventSubscription

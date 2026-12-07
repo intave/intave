@@ -15,7 +15,7 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.PayloadInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePayloadInPacket;
@@ -45,6 +45,7 @@ import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CUSTOM_PAYLOAD_IN;
 import static de.jpx3.intave.packet.contract.PacketType.Client.SETTINGS;
+import static de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket.MainHand.RIGHT;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class SettingsTrackerTest {
@@ -68,15 +69,17 @@ final class SettingsTrackerTest {
   }
 
   @Test
-  void usesReportedLocaleAcrossSettingsLayoutsAndIgnoresCancelledChanges() {
+  void usesReportedSettingsAcrossLayoutsAndIgnoresCancelledChanges() {
     for (int protocol : new int[]{47, 107, 755, 757, 764, 768, 777}) {
       User user = client(protocol);
       user.meta().protocol().setLocale("en_us");
-      PacketContract packet = settings(PLAY, protocol, "de_de");
+      Packet packet = settings(PLAY, protocol, "de_de");
       receive(user, SETTINGS, packet, true);
       assertEquals("en_us", user.meta().protocol().locale());
+      assertNull(user.meta().protocol().mainHand());
       receive(user, SETTINGS, packet, false);
       assertEquals("de_de", user.meta().protocol().locale());
+      assertEquals(protocol >= 107 ? RIGHT : null, user.meta().protocol().mainHand());
       receive(user, SETTINGS, settings(PLAY, protocol, "ja_jp"), false);
       assertEquals("ja_jp", user.meta().protocol().locale());
     }
@@ -155,7 +158,7 @@ final class SettingsTrackerTest {
     return UserFactory.createTestUserFor(player, protocol);
   }
 
-  private PacketContract settings(ConnectionState state, int protocol, String locale) {
+  private Packet settings(ConnectionState state, int protocol, String locale) {
     return decode(state, SETTINGS, protocol, b -> {
       VARINT_STRING.encode(b, locale);
       b.writeByte(10).writeByte(0).writeBoolean(true).writeByte(127);
@@ -173,14 +176,14 @@ final class SettingsTrackerTest {
     });
   }
 
-  private PacketContract decode(ConnectionState state, PacketType.Client type, int protocol, Consumer<ByteBuf> body) {
+  private Packet decode(ConnectionState state, PacketType.Client type, int protocol, Consumer<ByteBuf> body) {
     ByteBuf input = Unpooled.buffer();
     try {
       int id = PacketTypeRegistries.serverbound().idOf(state, type, protocol);
       assertTrue(id >= 0);
       VARINT.encode(input, id);
       body.accept(input);
-      PacketContract packet = WirePackets.decodePacket(SERVERBOUND, state, protocol, input);
+      Packet packet = WirePackets.decodePacket(SERVERBOUND, state, protocol, input);
       assertNotNull(packet);
       return packet;
     } finally {
@@ -188,16 +191,17 @@ final class SettingsTrackerTest {
     }
   }
 
-  private void receive(User user, PacketType.Client type, PacketContract packet, boolean cancelled) {
+  private void receive(User user, PacketType.Client type, Packet packet, boolean cancelled) {
+    assertSame(type, packet.type());
     ByteBuf before = Unpooled.buffer(), after = Unpooled.buffer();
     try {
       // Settings and payload layouts are shared between play and configuration.
-      WirePackets.encodePacket(PLAY, type, user.protocolVersion(), packet, before);
-      PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet, cancelled);
+      WirePackets.encodePacket(PLAY, packet, user.protocolVersion(), before);
+      PacketReceiveEvent event = new PacketReceiveEvent(user, packet, cancelled);
       PacketEventBus.dispatch(event);
       assertFalse(event.dirty(), "Observing settings must not mark packets as mutated");
       assertEquals(cancelled, event.isCancelled());
-      WirePackets.encodePacket(PLAY, type, user.protocolVersion(), packet, after);
+      WirePackets.encodePacket(PLAY, packet, user.protocolVersion(), after);
       assertEquals(before, after);
     } finally {
       before.release();

@@ -15,7 +15,7 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.MotionUpdate;
@@ -63,7 +63,7 @@ class NativeTeleportFeedbackTest {
 			packet.setPosition(new Position(5, 72, 0));
 			packet.setFlags(EnumSet.of(Relative.X));
 			if (packet.hasTeleportId()) packet.setTeleportId(42);
-			var cancelled = new PacketSendEvent(client.user, Server.POSITION, packet, true);
+			var cancelled = new PacketSendEvent(client.user, packet, true);
 			assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
 			assertTrue(client.user.meta().movement().pendingTeleports.get().isEmpty());
 
@@ -259,8 +259,7 @@ class NativeTeleportFeedbackTest {
 			field.setAccessible(true);
 			field.set(binding, user);
 			ByteBuf handshake = channel.alloc().buffer();
-			WirePackets.encodePacket(ConnectionState.HANDSHAKING, PacketType.Client.SET_PROTOCOL, protocol,
-				new HandshakeWirePacket(protocol, "localhost", 25565, ConnectionState.LOGIN), handshake);
+			WirePackets.encodePacket(ConnectionState.HANDSHAKING, new HandshakeWirePacket(protocol, "localhost", 25565, ConnectionState.LOGIN), protocol, handshake);
 			assertTrue(channel.writeInbound(handshake));
 			channel.<ByteBuf>readInbound().release();
 			ByteBuf login = channel.alloc().buffer();
@@ -292,13 +291,14 @@ class NativeTeleportFeedbackTest {
 			return teleports.getFirst();
 		}
 
-		ByteBuf encode(PacketType type, PacketContract packet) {
+		ByteBuf encode(PacketType type, Packet packet) {
+			assertSame(type, packet.type());
 			ByteBuf bytes = channel.alloc().buffer();
-			WirePackets.encodePacket(PLAY, type, protocol, packet, bytes);
+			WirePackets.encodePacket(PLAY, packet, protocol, bytes);
 			return bytes;
 		}
 
-		<T extends PacketContract> T read(Server type) {
+		<T extends Packet> T read(Server type) {
 			ByteBuf bytes = channel.readOutbound();
 			assertNotNull(bytes, type.name());
 			try {
@@ -309,8 +309,8 @@ class NativeTeleportFeedbackTest {
 			}
 		}
 
-		void ack(PacketContract marker) {
-			var ack = NativeFeedbackTestSupport.acknowledgement(user, marker.typedTo(feedbackType));
+		void ack(Packet marker) {
+			var ack = NativeFeedbackTestSupport.acknowledgement(user, marker);
 			assertFalse(channel.writeInbound(encode(ack.packetId(), ack.packet())));
 		}
 

@@ -11,10 +11,8 @@
 
 package de.jpx3.intave.check.movement.physics.simulator;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
 
 import java.util.Arrays;
 import java.util.List;
@@ -32,9 +30,7 @@ public final class Simulators {
   }
 
   public static Simulator selectFor(SimulationEnvironment environment) {
-    ProtocolMetadata protocol = environment.user().meta().protocol();
-    boolean clientVehicleMovement = MinecraftVersions.VER1_9_0.atOrAbove() && protocol.combatUpdate();
-    if (environment.isInVehicle() && clientVehicleMovement) {
+    if (environment.isInVehicle() && environment.user().meta().protocol().supportsVehicleMovePackets()) {
       Entity vehicle = environment.vehicle();
       return vehicle.typeData().isBoat() ? BOAT : HORSE;
     }

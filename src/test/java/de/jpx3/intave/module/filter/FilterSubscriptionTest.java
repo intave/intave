@@ -18,7 +18,7 @@ import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.*;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -155,7 +155,7 @@ final class FilterSubscriptionTest {
     MutableEntityMetadataPacket packet = WirePackets.createPlayPacket(ENTITY_METADATA, protocol);
     packet.setEntityId(id);
     packet.setHealth(health);
-    PacketEventBus.dispatch(new PacketSendEvent(user, ENTITY_METADATA, packet));
+    PacketEventBus.dispatch(new PacketSendEvent(user, packet));
     return packet.health();
   }
 
@@ -229,22 +229,22 @@ final class FilterSubscriptionTest {
         assertFalse(receiveCommand(signedType, "msg Alice hello", true).dirty());
         MutableChatPacket chat = WirePackets.createPlayPacket(CHAT_IN, client);
         chat.setText("/iac");
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, CHAT_IN, chat));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, chat));
         assertEquals("/iac", chat.text());
       }
       MutableTabCompleteResponsePacket packet = WirePackets.createPlayPacket(TAB_COMPLETE_OUT, protocol);
       packet.setSuggestions(List.of("iac", "help"));
-      PacketEventBus.dispatch(new PacketSendEvent(user, TAB_COMPLETE_OUT, packet));
+      PacketEventBus.dispatch(new PacketSendEvent(user, packet));
       assertEquals(List.of("help"), packet.suggestions());
       protocol = 47;
       assertEquals(List.of("/help"), suggestions("/intave", "/help").suggestions());
     }
     protocol = 340;
-    PacketContract assumed = roundTrip(SERVERBOUND, TAB_COMPLETE_IN, protocol, out -> {
+    Packet assumed = roundTrip(SERVERBOUND, TAB_COMPLETE_IN, protocol, out -> {
       VARINT_STRING.encode(out, "iac");
       out.writeBoolean(true).writeBoolean(false);
     });
-    PacketReceiveEvent event = new PacketReceiveEvent(user, TAB_COMPLETE_IN, assumed);
+    PacketReceiveEvent event = new PacketReceiveEvent(user, assumed);
     PacketEventBus.dispatch(event);
     assertEquals("intavecommandforward", text(event));
   }
@@ -275,11 +275,11 @@ final class FilterSubscriptionTest {
       }
     }
     byte[] tail = signingData;
-    PacketContract packet = roundTrip(SERVERBOUND, type, protocol, out -> {
+    Packet packet = roundTrip(SERVERBOUND, type, protocol, out -> {
       VARINT_STRING.encode(out, command);
       out.writeBytes(tail);
     });
-    PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet);
+    PacketReceiveEvent event = new PacketReceiveEvent(user, packet);
     PacketEventBus.dispatch(event);
     ByteBuf encoded = Unpooled.buffer();
     try {
@@ -315,7 +315,7 @@ final class FilterSubscriptionTest {
             else TRUSTED_TAG.encode(out, new StringTag(name));
           }
         });
-        PacketEventBus.dispatch(new PacketSendEvent(user, TAB_COMPLETE_OUT, packet));
+        PacketEventBus.dispatch(new PacketSendEvent(user, packet));
         List<String> expected = start == 5 ? names.subList(0, names.size() - 1) : List.of("Alice", "iachelp");
         assertEquals(expected, packet.suggestions());
         ByteBuf encoded = Unpooled.buffer();
@@ -349,28 +349,28 @@ final class FilterSubscriptionTest {
       MutablePlayerInfoPacket packet = WirePackets.createPlayPacket(PLAYER_INFO, version);
       packet.setActions(Set.of(ADD_PLAYER));
       packet.setPlayerIds(List.of(id));
-      PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO, packet, true));
+      PacketEventBus.dispatch(new PacketSendEvent(user, packet, true));
       assertFalse(shown.contains(id));
-      PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO, packet));
+      PacketEventBus.dispatch(new PacketSendEvent(user, packet));
       assertTrue(shown.contains(id));
       packet.setActions(Set.of(UPDATE_LATENCY));
       packet.setPlayerIds(List.of(UUID.randomUUID(), id));
-      PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO, packet));
+      PacketEventBus.dispatch(new PacketSendEvent(user, packet));
       assertEquals(List.of(id), packet.playerIds());
       packet.setPlayerIds(List.of(UUID.randomUUID()));
-      PacketSendEvent unknown = new PacketSendEvent(user, PLAYER_INFO, packet);
+      PacketSendEvent unknown = new PacketSendEvent(user, packet);
       PacketEventBus.dispatch(unknown);
       assertTrue(unknown.isCancelled());
       if (version < 761) {
         packet.setActions(Set.of(REMOVE_PLAYER));
         packet.setPlayerIds(List.of(id));
-        PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO, packet));
+        PacketEventBus.dispatch(new PacketSendEvent(user, packet));
       } else {
         MutablePlayerInfoRemovePacket removal = WirePackets.createPlayPacket(PLAYER_INFO_REMOVE, version);
         removal.setPlayerIds(List.of(UUID.randomUUID(), id));
-        PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO_REMOVE, removal, true));
+        PacketEventBus.dispatch(new PacketSendEvent(user, removal, true));
         assertTrue(shown.contains(id));
-        PacketEventBus.dispatch(new PacketSendEvent(user, PLAYER_INFO_REMOVE, removal));
+        PacketEventBus.dispatch(new PacketSendEvent(user, removal));
         assertEquals(List.of(id), removal.playerIds());
       }
       assertFalse(shown.contains(id));
@@ -382,7 +382,7 @@ final class FilterSubscriptionTest {
   }
 
   private PacketReceiveEvent receive(PacketType.Client type, String text, boolean cancelled) {
-    PacketContract packet = roundTrip(SERVERBOUND, type, protocol, out -> {
+    Packet packet = roundTrip(SERVERBOUND, type, protocol, out -> {
       if (type == TAB_COMPLETE_IN && protocol >= 393) VARINT.encode(out, 7);
       VARINT_STRING.encode(out, text);
       if (type == TAB_COMPLETE_IN && protocol < 393) {
@@ -390,7 +390,7 @@ final class FilterSubscriptionTest {
         out.writeBoolean(false);
       }
     });
-    PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet, cancelled);
+    PacketReceiveEvent event = new PacketReceiveEvent(user, packet, cancelled);
     PacketEventBus.dispatch(event);
     return event;
   }
@@ -404,7 +404,7 @@ final class FilterSubscriptionTest {
       VARINT.encode(out, names.length);
       for (String name : names) VARINT_STRING.encode(out, name);
     });
-    PacketEventBus.dispatch(new PacketSendEvent(user, TAB_COMPLETE_OUT, packet));
+    PacketEventBus.dispatch(new PacketSendEvent(user, packet));
     return packet;
   }
 

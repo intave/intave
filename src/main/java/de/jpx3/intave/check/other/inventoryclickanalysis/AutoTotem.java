@@ -11,103 +11,131 @@
 
 package de.jpx3.intave.check.other.inventoryclickanalysis;
 
-import de.jpx3.intave.block.type.MaterialSearch;
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.other.InventoryClickAnalysis;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Material;
 import org.bukkit.event.Cancellable;
-import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
-
-import java.util.List;
 
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.share.WindowClickType.PICKUP;
 
 public final class AutoTotem extends MetaCheckPart<InventoryClickAnalysis, AutoTotem.AutoTotemMeta> {
-  private static final int OFFHAND_SLOT = 45;
-  private static final Material TOTEM_OF_UNDYING = MaterialSearch.materialThatIsNamed("TOTEM_OF_UNDYING");
+	private static final MinecraftKey TOTEM = MinecraftKey.withDefaultNamespace("totem_of_undying");
+	private static final MinecraftKey LEGACY_TOTEM = MinecraftKey.withDefaultNamespace("totem");
+	private static final int OFFHAND_SLOT = 45;
 
-  public AutoTotem(InventoryClickAnalysis parentCheck) {
-    super(parentCheck, AutoTotemMeta.class);
-  }
+	public AutoTotem(InventoryClickAnalysis parentCheck) {
+		super(parentCheck, AutoTotemMeta.class);
+	}
 
-  @OnReceive(cancellationPolicy = RECEIVE_CANCELLED)
-  public void receiveWindowClick(User user, Cancellable cancellable, WindowClickHeaderPacket packet) {
-    if (packet.clickType() != PICKUP) {
-      return;
-    }
-    int slot = packet.slot();
-    List<String> items = user.meta().inventory().items();
-    boolean pickedUpTotem = packet.containerId() == 0 && items != null && slot >= 0 && slot < items.size()
-      && "TOTEM_OF_UNDYING".equalsIgnoreCase(items.get(slot));
-    AutoTotemMeta meta = metaOf(user);
-    if (pickedUpTotem || (slot != OFFHAND_SLOT && meta.vl > 4)) {
-      meta.pickupClick = System.currentTimeMillis();
-    } else if (slot == OFFHAND_SLOT) {
-      if (meta.pickupClick > 0) {
-        long timeSincePickup = System.currentTimeMillis() - meta.pickupClick;
-        if (meta.locked) {
-          meta.sus |= timeSincePickup < 100;
-          cancellable.setCancelled(true);
-          return;
-        }
-        if (timeSincePickup < 100) {
-          meta.sus = true;
-          Violation violation = Violation.builderFor(InventoryClickAnalysis.class)
-            .forUser(user)
-            .withMessage("might be using auto-totem")
-            .withDetails(timeSincePickup + "ms delay")
-            .withVL(meta.vl).build();
-          Modules.violationProcessor().processViolation(violation);
-          Synchronizer.synchronizeDelayed(user, () -> {
-            PlayerInventory inventory = user.player().getInventory();
-            int freeSlot = inventory.firstEmpty();
-            // move totem to free slot, if possible
-            if (freeSlot >= 0) {
-              ItemStack totem = inventory.getItemInOffHand();
-              inventory.setItemInOffHand(null);
-              inventory.setItem(freeSlot, totem);
-              meta.pickupClick = System.currentTimeMillis();
-              meta.sus = false;
-              meta.locked = true;
-              user.refreshSprintState(x -> {
-                Synchronizer.synchronizeDelayed(user, () -> {
-                  PlayerInventory inventory2 = user.player().getInventory();
-                  // undo if not sus
-                  if (!meta.sus) {
-                    inventory2.setItem(OFFHAND_SLOT, totem);
-                    inventory2.setItem(freeSlot, null);
-                    meta.vl = 4;
-                  } else {
-                    meta.vl *= 2;
-                  }
-                  meta.locked = false;
-                }, 8);
-              });
-            }
-          }, 2);
-        }
-      }
-    }
-  }
+	@OnReceive(cancellationPolicy = RECEIVE_CANCELLED)
+	public void receiveWindowClick(User user, Cancellable cancellable, WindowClickHeaderPacket packet) {
+		if (packet.clickType() != PICKUP || packet.containerId() != 0 || user.protocolVersion() < ProtocolMetadata.VER_1_11) {
+			return;
+		}
+		int slot = packet.slot();
+		de.jpx3.intave.player.inventory.PlayerInventory tracked = user.meta().inventory().playerInventory();
+		if (!tracked.acceptsMenuClick(user.protocolVersion(), 0, slot)) {
+			return;
+		}
+		ItemStack clicked = tracked.menuItem(0, slot);
+		AutoTotemMeta meta = metaOf(user);
+		long now = System.currentTimeMillis();
+		long timeSincePickup = now - meta.pickupClick;
+		if (slot == OFFHAND_SLOT && meta.locked) {
+			if (timeSincePickup < 100) {
+				meta.sus = true;
+			}
+			cancellable.setCancelled(true);
+			return;
+		}
+		boolean pickedUpTotem = clicked != null && (TOTEM.equals(clicked.type()) || LEGACY_TOTEM.equals(clicked.type()));
+		if (pickedUpTotem || (slot != OFFHAND_SLOT && meta.vl > 4)) {
+			meta.pickupClick = now;
+			return;
+		}
+		if (slot != OFFHAND_SLOT || meta.pickupClick == 0 || timeSincePickup >= 100) {
+			return;
+		}
 
-  public static class AutoTotemMeta extends CheckCustomMetadata {
-    private long pickupClick;
-    private int vl = 4;
-    private boolean sus;
-    private boolean locked;
-  }
+		meta.sus = true;
+		Violation violation = Violation.builderFor(InventoryClickAnalysis.class)
+			.forUser(user)
+			.withMessage("might be using auto-totem")
+			.withDetails(timeSincePickup + "ms delay")
+			.withVL(meta.vl).build();
+		Modules.violationProcessor().processViolation(violation);
+		if (!cancellable.isCancelled()) {
+			Synchronizer.synchronizeDelayed(user, () -> moveTotem(user, meta), 2);
+		}
+	}
 
-  @Override
-  public boolean enabled() {
-    return super.enabled() && TOTEM_OF_UNDYING != null;
-  }
+	void moveTotem(User user, AutoTotemMeta meta) {
+		if (meta.locked || MinecraftVersions.VER1_11_0.below()) {
+			return;
+		}
+		int slot = user.meta().inventory().playerInventory().firstKnownEmptyStorageSlot();
+		if (slot < 0) {
+			return;
+		}
+
+		// Both delayed writes must still be valid in the authoritative server inventory.
+		PlayerInventory inventory = user.player().getInventory();
+		org.bukkit.inventory.ItemStack totem = inventory.getItemInOffHand();
+		if (empty(totem) || !empty(inventory.getItem(slot))) {
+			return;
+		}
+		String type = totem.getType().name();
+		if (!type.equals("TOTEM_OF_UNDYING") && !type.equals("TOTEM")) {
+			return;
+		}
+		org.bukkit.inventory.ItemStack original = totem.clone();
+		inventory.setItemInOffHand(null);
+		inventory.setItem(slot, totem);
+		meta.pickupClick = System.currentTimeMillis();
+		meta.sus = false;
+		meta.locked = true;
+		user.refreshSprintState(ignored -> Synchronizer.synchronizeDelayed(user, () -> finishTotemMove(user, meta, slot, original), 8));
+	}
+
+	void finishTotemMove(User user, AutoTotemMeta meta, int slot, org.bukkit.inventory.ItemStack original) {
+		try {
+			if (meta.sus) {
+				meta.vl *= 2;
+				return;
+			}
+			PlayerInventory current = user.player().getInventory();
+			org.bukkit.inventory.ItemStack moved = current.getItem(slot);
+			if (empty(current.getItemInOffHand()) && original.equals(moved)) {
+				current.setItemInOffHand(moved);
+				current.setItem(slot, null);
+			}
+			meta.vl = 4;
+		} finally {
+			meta.locked = false;
+		}
+	}
+
+	private boolean empty(org.bukkit.inventory.ItemStack item) {
+		return item == null || item.getAmount() <= 0 || item.getType() == Material.AIR;
+	}
+
+	public static class AutoTotemMeta extends CheckCustomMetadata {
+		private volatile long pickupClick;
+		private volatile int vl = 4;
+		private volatile boolean sus;
+		private volatile boolean locked;
+	}
 }

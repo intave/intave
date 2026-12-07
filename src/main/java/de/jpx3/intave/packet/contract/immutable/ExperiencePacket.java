@@ -11,14 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.EXPERIENCE;
 
-public interface ExperiencePacket extends PacketContract {
+public interface ExperiencePacket extends Packet {
 	float progress();
 
 	int totalExperience();
@@ -26,7 +24,7 @@ public interface ExperiencePacket extends PacketContract {
 	int level();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == EXPERIENCE;
+	default PacketType type() {
+		return EXPERIENCE;
 	}
 }

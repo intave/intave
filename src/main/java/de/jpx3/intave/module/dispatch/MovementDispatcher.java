@@ -17,8 +17,6 @@ import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
-import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.special.BedWakeupPositionSearch;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.check.CheckService;
@@ -63,7 +61,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.user.meta.MovementMetadata.IgnoredMovement;
-import de.jpx3.intave.world.Particles;
 import de.jpx3.intave.world.border.WorldBorder;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
@@ -173,8 +170,7 @@ public final class MovementDispatcher extends Module {
       return;
     }
     Location location = event.getTo();
-    ProtocolMetadata clientData = meta.protocol();
-    if (clientData.protocolVersion() >= VER_1_9) {
+    if (meta.protocol().supportsVehicleMovePackets()) {
       return;
     }
     movementData.lastPositionX = movementData.positionX;
@@ -200,6 +196,7 @@ public final class MovementDispatcher extends Module {
     violationLevelData.physicsVL = Math.max(0, violationLevelData.physicsVL - 10);
 
     Modules.feedback().synchronize(user, event, () -> {
+      meta.attack().attackCooldown().respawn(user.protocolVersion());
       movement.sneaking = false;
       movement.sleepingBedPosition = null;
       movement.setSprinting(false);
@@ -330,8 +327,7 @@ public final class MovementDispatcher extends Module {
       return;
     }
 
-    boolean clientVehicleMovement = MinecraftVersions.VER1_9_0.atOrAbove() && protocol.combatUpdate();
-    if (movement.isInRidingVehicle() && !vehicleMove && clientVehicleMovement) {
+    if (movement.isInRidingVehicle() && !vehicleMove && protocol.supportsVehicleMovePackets()) {
       movement.dismountRidingEntity("Client vehicle movement");
     }
 
@@ -377,17 +373,7 @@ public final class MovementDispatcher extends Module {
       logging.logSystemMessage(user, () -> "MOTION LOGIC: Received motion: " + movement.sentOffsetMotion());
     }
 
-    if (IntaveControl.DEBUG_COLLISION_BOXES || user.receives(MessageChannel.DEBUG_COLLISIONS)) {
-      BoundingBox box = movement.boundingBox().grow(0.1);
-      BlockShape shape = Collision.shape(user, movement, box);
-      drawDebugBoxes(user, BlockShapes.optimize(shape).elementaryBoxes());
-    }
-
-    if (user.receives(MessageChannel.DEBUG_HITBOX)) {
-      for (Position vertex : movement.boundingBox().vertices()) {
-        Particles.spawnVillagerHappyParticleAt(user, vertex);
-      }
-    }
+    Modules.debugBoxes().updateMovement(user, movement);
 
     if (!teleportController.forwardMovementPackets(user)) {
       logging.logSystemMessage(user, () -> "MOVEMENT IGNORED: Teleport forward ignore " + movement.awaitTeleport + " " + movement.awaitOutgoingTeleport);
@@ -481,14 +467,6 @@ public final class MovementDispatcher extends Module {
     }
   }
 
-  private void drawDebugBoxes(User user, List<BoundingBox> boxes) {
-    boxes
-      .stream()
-      .flatMap(box -> box.vertices().stream())
-      .distinct()
-      .forEach(position -> Particles.spawnVillagerHappyParticleAt(user, position));
-  }
-
   private void updatePotionEffects(User user) {
     boolean infiniteEffectsAllowed = user.protocolVersion() >= 763;
     EffectMetadata potionData = user.meta().potions();
@@ -534,7 +512,7 @@ public final class MovementDispatcher extends Module {
     Binding binding = user.binding();
     MutableBlockDigPacket release = WirePackets.createPlayPacket(BLOCK_DIG, binding.protocolVersion());
     release.setAction(PlayerDigAction.RELEASE_USE_ITEM);
-    binding.prepareReplay(BLOCK_DIG, release).run();
+    binding.prepareReplay(release).run();
     Synchronizer.synchronize(user, player::updateInventory);
     if (IntaveControl.DEBUG_ITEM_USAGE) {
       user.sendMessage(ChatColor.DARK_PURPLE + "Release item");
@@ -1023,12 +1001,10 @@ public final class MovementDispatcher extends Module {
         stopSneak(user);
         break;
       case START_FALL_FLYING:
-        if (movementData.hasElytraEquipped() && protocol.canUseElytra()) {
-          if (protocol.serversideElytra()) {
-            movementData.gliding = true;
-            if (IntaveControl.DEBUG_ELYTRA) {
-              user.sendMessage(ChatColor.GREEN + "Activated elytra flying (START_FALL_FLYING)");
-            }
+        if (protocol.predictsFallFlyingStart() && meta.inventory().hasUsableGlider()) {
+          movementData.gliding = true;
+          if (IntaveControl.DEBUG_ELYTRA) {
+            user.sendMessage(ChatColor.GREEN + "Activated elytra flying (START_FALL_FLYING)");
           }
         }
         break;
@@ -1046,7 +1022,11 @@ public final class MovementDispatcher extends Module {
       movementData.dismountRidingEntity("Sneak exit");
       movementData.setSneaking(false);
     } else {
+      boolean started = !movementData.isSneaking();
       movementData.setSneaking(true);
+      if (started && user.receives(MessageChannel.DEBUG_INVENTORY) && !cancelable.isCancelled()) {
+        Modules.debugBoxes().toggleInventory(user);
+      }
     }
     if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
       user.sendMessage(ChatColor.GREEN + "Start sneaking " + movementData.sneaking);

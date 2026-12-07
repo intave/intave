@@ -17,20 +17,25 @@ import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.tracker.player.InventoryTracker;
+import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.ListenerPriority;
 import de.jpx3.intave.packet.ListenerStage;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.immutable.KeepAlivePacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerInputPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowClickPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableKeepAlivePacket;
 import de.jpx3.intave.packet.event.*;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.connection.PingWirePacket;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.MetadataBundle;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.junit.jupiter.api.AfterEach;
@@ -44,7 +49,10 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static de.jpx3.intave.packet.CancellationPolicy.DONT_RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
+import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
+import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.keepAlive;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.keepAliveResponse;
 import static org.junit.jupiter.api.Assertions.*;
 
 public final class PacketPerfectSubscriptionLinkerTest {
@@ -81,7 +89,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		for (int protocolVersion : new int[] {47, 767, 768, 776}) {
 			PlayerInputPacket packet = WirePackets.createPlayPacket(PacketType.Client.PLAYER_INPUT, protocolVersion);
 			expected.add(packet);
-			PacketEventBus.dispatch(new PacketReceiveEvent(user(true), PacketType.Client.PLAYER_INPUT, packet));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user(true), packet));
 			assertEquals(expected, subscriber.received, "Input delivery for protocol " + protocolVersion);
 		}
 	}
@@ -95,20 +103,23 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		assertEquals(ListenerStage.MUTABLE, clickSubscriptions[0].stage());
 		assertEquals(ListenerPriority.LAST, clickSubscriptions[0].priority());
 		List<MessageChannel> debugChecks = new ArrayList<>();
-		User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
-			(proxy, method, arguments) -> {
-				if (method.getName().equals("hasPlayer")) return true;
-				if (method.getName().equals("receives")) {
-					debugChecks.add((MessageChannel) arguments[0]);
-					return false;
-				}
-				throw new AssertionError("Debug-disabled clicks must not access " + method.getName());
-			});
+		var metadata = new MetadataBundle(null, null);
 		int expectedCalls = 0;
 		for (int protocol : new int[]{47, 107, 755, 756, 768, 770, 777}) {
+			User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+				(proxy, method, arguments) -> {
+					if (method.getName().equals("protocolVersion")) return protocol;
+					if (method.getName().equals("meta")) return metadata;
+					if (method.getName().equals("hasPlayer")) return true;
+					if (method.getName().equals("receives")) {
+						debugChecks.add((MessageChannel) arguments[0]);
+						return false;
+					}
+					throw new AssertionError("Debug-disabled clicks must not access " + method.getName());
+				});
 			for (boolean cancelled : new boolean[]{false, true}) {
-				PacketContract packet = WirePackets.createPlayPacket(PacketType.Client.WINDOW_CLICK, protocol);
-				PacketReceiveEvent event = new PacketReceiveEvent(user, PacketType.Client.WINDOW_CLICK, packet, cancelled);
+				Packet packet = WirePackets.createPlayPacket(PacketType.Client.WINDOW_CLICK, protocol);
+				PacketReceiveEvent event = new PacketReceiveEvent(user, packet, cancelled);
 				PacketEventBus.dispatch(event);
 				assertEquals(++expectedCalls, debugChecks.size());
 				assertEquals(MessageChannel.DEBUG_INVENTORY, debugChecks.get(expectedCalls - 1));
@@ -123,8 +134,8 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		FullStackClickSubscriber subscriber = new FullStackClickSubscriber();
 		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
 		for (int protocol : new int[]{47, 107, 393, 401, 404, 754, 755, 756, 766, 769, 770, 777}) {
-			PacketContract packet = WirePackets.createPlayPacket(PacketType.Client.WINDOW_CLICK, protocol);
-			PacketEventBus.dispatch(new PacketReceiveEvent(user(true), PacketType.Client.WINDOW_CLICK, packet));
+			Packet packet = WirePackets.createPlayPacket(PacketType.Client.WINDOW_CLICK, protocol);
+			PacketEventBus.dispatch(new PacketReceiveEvent(user(true), packet));
 		}
 		assertEquals(10, subscriber.calls);
 	}
@@ -143,12 +154,12 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	void retainsEveryDistinctPacketTypeMatchedByAContract() {
 		ContractSubscriber subscriber = new ContractSubscriber();
 		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
-		PacketContract input = WirePackets.createPlayPacket(PacketType.Client.PLAYER_INPUT, 768);
-		PacketContract abilities = WirePackets.createPlayPacket(PacketType.Client.ABILITIES_IN, 768);
+		Packet input = WirePackets.createPlayPacket(PacketType.Client.PLAYER_INPUT, 768);
+		Packet abilities = WirePackets.createPlayPacket(PacketType.Client.ABILITIES_IN, 768);
 
-		PacketEventBus.dispatch(new PacketReceiveEvent(user(true), PacketType.Client.PLAYER_INPUT, input));
-		PacketEventBus.dispatch(new PacketReceiveEvent(user(true), PacketType.Client.ABILITIES_IN, abilities));
-		PacketEventBus.dispatch(new PacketReceiveEvent(user(true), PacketType.Client.PLAYER_INPUT, input));
+		PacketEventBus.dispatch(new PacketReceiveEvent(user(true), input));
+		PacketEventBus.dispatch(new PacketReceiveEvent(user(true), abilities));
+		PacketEventBus.dispatch(new PacketReceiveEvent(user(true), input));
 
 		assertEquals(Arrays.asList(input, abilities, input), subscriber.received);
 	}
@@ -162,10 +173,10 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		for (int protocolVersion : new int[]{47, 340, 768, 776}) {
 			KeepAlivePacket outbound = WirePackets.createPlayPacket(PacketType.Server.KEEP_ALIVE_OUT, protocolVersion);
 			expected.add(outbound);
-			assertEquals(Collections.singletonList(outbound.typedTo(PacketType.Server.KEEP_ALIVE_OUT)),
-				PacketEventBus.dispatch(new PacketSendEvent(user(true), PacketType.Server.KEEP_ALIVE_OUT, outbound)));
+			assertEquals(Collections.singletonList(outbound),
+				PacketEventBus.dispatch(new PacketSendEvent(user(true), outbound)));
 			KeepAlivePacket inbound = WirePackets.createPlayPacket(PacketType.Client.KEEP_ALIVE_IN, protocolVersion);
-			PacketEventBus.dispatch(new PacketReceiveEvent(user(true), PacketType.Client.KEEP_ALIVE_IN, inbound));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user(true), inbound));
 			assertEquals(expected, subscriber.received, "Send delivery for protocol " + protocolVersion);
 		}
 	}
@@ -174,13 +185,13 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	void retainsEveryDistinctOutgoingPacketTypeMatchedByAContract() {
 		SendContractSubscriber subscriber = new SendContractSubscriber();
 		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
-		List<PacketContract> expected = new ArrayList<>();
+		List<Packet> expected = new ArrayList<>();
 		for (PacketType.Server type : new PacketType.Server[]{
 			PacketType.Server.KEEP_ALIVE_OUT, PacketType.Server.TRANSACTION_OUT, PacketType.Server.CLOSE_WINDOW
 		}) {
-			PacketContract packet = WirePackets.createPlayPacket(type, 47);
+			Packet packet = WirePackets.createPlayPacket(type, 47);
 			expected.add(packet);
-			PacketEventBus.dispatch(new PacketSendEvent(user(true), type, packet));
+			PacketEventBus.dispatch(new PacketSendEvent(user(true), packet));
 		}
 		assertEquals(expected, subscriber.received);
 	}
@@ -191,11 +202,11 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
 		MutableKeepAlivePacket packet = keepAlive(0);
 
-		List<TypedPacketContract> result = PacketEventBus.dispatch(new PacketSendEvent(user(true), PacketType.Server.KEEP_ALIVE_OUT, packet));
+		List<Packet> result = PacketEventBus.dispatch(new PacketSendEvent(user(true), packet));
 
 		assertEquals(Arrays.asList("before:0", "first:0", "last:1", "after:2"), subscriber.calls);
 		assertEquals(2, packet.id());
-		assertEquals(Collections.singletonList(packet.typedTo(PacketType.Server.KEEP_ALIVE_OUT)), result);
+		assertEquals(Collections.singletonList(packet), result);
 	}
 
 	@Test
@@ -210,9 +221,9 @@ public final class PacketPerfectSubscriptionLinkerTest {
 				return method.getName().equals("player") ? player : null;
 			});
 		MutableKeepAlivePacket packet = keepAlive(42);
-		PacketSendEvent event = new PacketSendEvent(user, PacketType.Server.KEEP_ALIVE_OUT, packet);
+		PacketSendEvent event = new PacketSendEvent(user, packet);
 
-		List<TypedPacketContract> result = PacketEventBus.dispatch(event);
+		List<Packet> result = PacketEventBus.dispatch(event);
 
 		assertSame(event, subscriber.event);
 		assertNotSame(event, subscriber.cancellable);
@@ -221,19 +232,19 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		assertSame(player, subscriber.player);
 		assertSame(packet, subscriber.packet);
 		assertTrue(event.isCancelled());
-		assertEquals(Arrays.asList(subscriber.before.typedTo(PacketType.Server.PING), subscriber.after.typedTo(PacketType.Server.PING)), result);
+		assertEquals(Arrays.asList(subscriber.before, subscriber.after), result);
 	}
 
 	@Test
 	void allowsOutgoingPacketReplacementInMutableStage() {
 		ReplacementSubscriber subscriber = new ReplacementSubscriber();
 		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
-		PacketSendEvent event = new PacketSendEvent(user(true), PacketType.Server.KEEP_ALIVE_OUT, keepAlive(0));
+		PacketSendEvent event = new PacketSendEvent(user(true), keepAlive(0));
 
-		List<TypedPacketContract> result = PacketEventBus.dispatch(event);
+		List<Packet> result = PacketEventBus.dispatch(event);
 
 		assertSame(subscriber.replacement, event.packet());
-		assertEquals(Collections.singletonList(subscriber.replacement.typedTo(PacketType.Server.KEEP_ALIVE_OUT)), result);
+		assertEquals(Collections.singletonList(subscriber.replacement), result);
 	}
 
 	@Test
@@ -244,14 +255,14 @@ public final class PacketPerfectSubscriptionLinkerTest {
 			subscriber.restore = restore;
 			List<String> expected = restore ? List.of("before", "edit", "cancel", "restore", "after")
 				: List.of("before", "edit", "cancel", "restore");
-			PacketReceiveEvent receive = new PacketReceiveEvent(user(true), PacketType.Client.KEEP_ALIVE_IN, keepAlive(0));
+			PacketReceiveEvent receive = new PacketReceiveEvent(user(true), keepAliveResponse(0));
 			PacketEventBus.dispatch(receive);
 			assertEquals(!restore, receive.isCancelled());
 			assertEquals(expected, subscriber.calls);
 			subscriber.calls.clear();
 
-			PacketSendEvent send = new PacketSendEvent(user(true), PacketType.Server.KEEP_ALIVE_OUT, keepAlive(0));
-			assertEquals(restore ? List.of(send.typedPacket()) : List.of(), PacketEventBus.dispatch(send));
+			PacketSendEvent send = new PacketSendEvent(user(true), keepAlive(0));
+			assertEquals(restore ? List.of(send.packet()) : List.of(), PacketEventBus.dispatch(send));
 			assertEquals(expected, subscriber.calls);
 			subscriber.calls.clear();
 		}
@@ -293,7 +304,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	@Test
 	void rejectsMutationByAnOutgoingImmutableObserver() {
 		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(new MutatingObserverSubscriber());
-		PacketSendEvent event = new PacketSendEvent(user(true), PacketType.Server.KEEP_ALIVE_OUT, keepAlive(0));
+		PacketSendEvent event = new PacketSendEvent(user(true), keepAlive(0));
 		assertThrows(UnsupportedOperationException.class, () -> PacketEventBus.dispatch(event));
 	}
 
@@ -382,8 +393,8 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		LifecycleSubscriber subscriber = new LifecycleSubscriber();
 		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
 		for (User user : new User[]{null, user(false)}) {
-			PacketEventBus.dispatch(new PacketReceiveEvent(user, PacketType.Client.KEEP_ALIVE_IN, keepAlive(0)));
-			PacketEventBus.dispatch(new PacketSendEvent(user, PacketType.Server.KEEP_ALIVE_OUT, keepAlive(0)));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, keepAliveResponse(0)));
+			PacketEventBus.dispatch(new PacketSendEvent(user, keepAlive(0)));
 		}
 		assertEquals(0, subscriber.calls);
 		dispatchBothDirections();
@@ -396,8 +407,52 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	}
 
 	private static void dispatchBothDirections() {
-		PacketEventBus.dispatch(new PacketReceiveEvent(user(true), PacketType.Client.KEEP_ALIVE_IN, keepAlive(0)));
-		PacketEventBus.dispatch(new PacketSendEvent(user(true), PacketType.Server.KEEP_ALIVE_OUT, keepAlive(0)));
+		PacketEventBus.dispatch(new PacketReceiveEvent(user(true), keepAliveResponse(0)));
+		PacketEventBus.dispatch(new PacketSendEvent(user(true), keepAlive(0)));
+	}
+
+	@Test
+	void filtersAndInjectsTheCurrentStateInBothDirections() throws ReflectiveOperationException {
+		var subscriber = new ConnectionStateSubscriber();
+		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
+		var channel = new EmbeddedChannel();
+		channel.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
+		channel.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
+		try (Binding binding = Binding.bind(channel)) {
+			User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+				(proxy, method, args) -> switch (method.getName()) {
+					case "hasPlayer" -> true;
+					case "binding" -> binding;
+					default -> null;
+				});
+			Field state = Binding.class.getDeclaredField("connectionState");
+			state.setAccessible(true);
+			for (ConnectionState current : List.of(CONFIGURATION, PLAY)) {
+				state.set(binding, current);
+				PacketEventBus.dispatch(new PacketReceiveEvent(user, keepAliveResponse(1)));
+				PacketEventBus.dispatch(new PacketSendEvent(user, keepAlive(1)));
+			}
+			assertEquals(List.of(CONFIGURATION, PLAY), subscriber.received);
+			assertEquals(List.of(CONFIGURATION), subscriber.sent);
+		} finally {
+			channel.finishAndReleaseAll();
+		}
+	}
+
+	public static final class ConnectionStateSubscriber implements PacketEventSubscriber {
+		private final List<ConnectionState> received = new ArrayList<>();
+		private final List<ConnectionState> sent = new ArrayList<>();
+
+		@OnReceive(state = {CONFIGURATION, PLAY})
+		@OnSend(state = CONFIGURATION)
+		public void onKeepAlive(KeepAlivePacket packet, ConnectionState state, User user,
+		                        Cancellable cancellation, PacketEvent event, Player player) {
+			assertSame(packet, event.packet());
+			assertSame(user, event.user());
+			assertSame(user.player(), player);
+			assertFalse(cancellation.isCancelled());
+			(event instanceof PacketReceiveEvent ? received : sent).add(state);
+		}
 	}
 
 	@Test
@@ -410,7 +465,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		long sentBefore = sent.recordedCalls();
 
 		dispatchBothDirections();
-		PacketEventBus.dispatch(new PacketReceiveEvent(user(false), PacketType.Client.KEEP_ALIVE_IN, keepAlive(0)));
+		PacketEventBus.dispatch(new PacketReceiveEvent(user(false), keepAliveResponse(0)));
 		subscriber.enabled = false;
 		dispatchBothDirections();
 
@@ -428,7 +483,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 
 		@OnReceive
 		@OnSend
-		public void onPacket(PacketContract packet) {
+		public void onPacket(Packet packet) {
 			calls++;
 		}
 
@@ -465,10 +520,10 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	}
 
 	public static final class SendContractSubscriber implements PacketEventSubscriber {
-		private final List<PacketContract> received = new ArrayList<>();
+		private final List<Packet> received = new ArrayList<>();
 
 		@OnSend
-		public void onPacket(PacketContract packet) {
+		public void onPacket(Packet packet) {
 			received.add(packet);
 		}
 	}
@@ -516,8 +571,8 @@ public final class PacketPerfectSubscriptionLinkerTest {
 			this.player = player;
 			this.packet = packet;
 			cancellable.setCancelled(true);
-			event.addSendBefore(before.typedTo(PacketType.Server.PING));
-			event.addSendAfter(after.typedTo(PacketType.Server.PING));
+			event.addSendBefore(before);
+			event.addSendAfter(after);
 		}
 	}
 
@@ -634,10 +689,10 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	}
 
 	public static final class ContractSubscriber implements PacketEventSubscriber {
-		private final List<PacketContract> received = new ArrayList<>();
+		private final List<Packet> received = new ArrayList<>();
 
 		@OnReceive
-		public void onPacket(PacketContract packet) {
+		public void onPacket(Packet packet) {
 			received.add(packet);
 		}
 	}

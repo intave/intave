@@ -12,12 +12,15 @@
 package de.jpx3.intave.module.tracker.entity;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
@@ -29,7 +32,9 @@ import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
+import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -50,6 +55,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
+import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.Executor;
@@ -67,6 +73,7 @@ import static org.junit.jupiter.api.Assertions.*;
 final class EntityDestroyFeedbackTest {
   private final Queue<Runnable> scheduled = new ArrayDeque<>();
   private NativeFeedbackTestSupport feedback;
+  private EntityTracker tracker;
   private Field executorField;
   private Executor previousExecutor;
   private HitboxSize serverSize;
@@ -81,7 +88,7 @@ final class EntityDestroyFeedbackTest {
     executorField.setAccessible(true);
     previousExecutor = (Executor) executorField.get(null);
     executorField.set(null, (Executor) scheduled::add);
-    feedback.linker.linkSubscriptionsIn(new EntityTracker(new EntityTypeResolver() {
+    tracker = new EntityTracker(new EntityTypeResolver() {
       @Override
       org.bukkit.entity.Entity findServerEntity(World world, int id) {
         recoveryLookups++;
@@ -99,7 +106,8 @@ final class EntityDestroyFeedbackTest {
         dimensionReads++;
         return serverSize;
       }
-    }));
+    });
+    feedback.linker.linkSubscriptionsIn(tracker);
   }
 
   @AfterEach
@@ -153,7 +161,7 @@ final class EntityDestroyFeedbackTest {
         out.writeInt(1).writeBoolean(false); // Relative X.
       });
       for (int i = 0; i < 2; i++) {
-        assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(client.user, Server.ENTITY_TELEPORT, offset)).size());
+        assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(client.user, offset)).size());
       }
       offset.setPosition(new Position(100, 64, 0));
       assertEquals(1, scheduled.size());
@@ -197,7 +205,7 @@ final class EntityDestroyFeedbackTest {
   void skippedPositionsDoNotStartLookupsAndMissingBukkitEntitiesCanBeRetried() throws Exception {
     try (Client client = new Client(47)) {
       var packet = client.position(Server.ENTITY_TELEPORT, 34, 9);
-      var cancelled = new PacketSendEvent(client.user, Server.ENTITY_TELEPORT, packet, true);
+      var cancelled = new PacketSendEvent(client.user, packet, true);
       assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
       client.writeSilently(Server.ENTITY_TELEPORT, packet);
       client.write(Server.ENTITY_TELEPORT, client.position(Server.ENTITY_TELEPORT, -1, 9));
@@ -208,8 +216,8 @@ final class EntityDestroyFeedbackTest {
       assertNull(client.user.meta().connection().entityBy(34));
       client.provideServerEntity();
       client.write(Server.ENTITY_TELEPORT, packet);
-      PacketContract respawn = WirePackets.createPlayPacket(Server.RESPAWN, 47);
-      PacketEventBus.dispatch(new PacketSendEvent(client.user, Server.RESPAWN, respawn));
+      Packet respawn = WirePackets.createPlayPacket(Server.RESPAWN, 47);
+      PacketEventBus.dispatch(new PacketSendEvent(client.user, respawn));
       scheduled.remove().run();
       client.channel.runPendingTasks();
       assertNull(client.user.meta().connection().entityBy(34));
@@ -346,6 +354,60 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
+  void destroyingVehicleOnLegacyServerDetachesModernPassengers() throws Exception {
+    feedback.linker.removeSubscriptionsOf(tracker);
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+    feedback.linker.linkSubscriptionsIn(new EntityTracker());
+    try (Client client = new Client(107)) {
+      var connection = client.user.meta().connection();
+      Entity vehicle = client.track(10, "Horse");
+      Entity passenger = client.track(11, "Pig");
+      int playerId = client.user.player().getEntityId();
+      client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{11, playerId}));
+      client.acknowledge();
+      client.destroy(true, 10);
+      assertSame(vehicle, passenger.vehicle());
+      assertSame(vehicle, client.user.meta().movement().vehicle());
+
+      client.destroy(false, 10);
+      assertNull(passenger.vehicle());
+      assertFalse(client.user.meta().movement().isInVehicle());
+      assertTrue(vehicle.passengers().isEmpty());
+      assertTrue(connection.sittingOn(10).isEmpty());
+      assertNull(connection.vehicleOf(11));
+      assertNull(connection.vehicleOf(playerId));
+    }
+  }
+
+  @Test
+  void destroyingLegacyVehicleOnModernServerClearsBothMountRelationships() throws Exception {
+    try (Client client = new Client(47)) {
+      var connection = client.user.meta().connection();
+      Entity root = client.track(10, "Horse");
+      Entity vehicle = client.track(11, "Pig");
+      Entity rider = client.track(12, "Player");
+      client.write(Server.ATTACH_ENTITY, roundTrip(CLIENTBOUND, Server.ATTACH_ENTITY, 47,
+        out -> out.writeInt(11).writeInt(10).writeByte(0)));
+      client.acknowledge();
+      client.write(Server.ATTACH_ENTITY, roundTrip(CLIENTBOUND, Server.ATTACH_ENTITY, 47,
+        out -> out.writeInt(12).writeInt(11).writeByte(0)));
+      client.acknowledge();
+      assertSame(root, vehicle.vehicle());
+      assertSame(vehicle, rider.vehicle());
+
+      client.destroy(false, 11);
+      assertNull(rider.vehicle());
+      assertNull(vehicle.vehicle());
+      assertTrue(vehicle.passengers().isEmpty());
+      assertTrue(root.passengers().isEmpty());
+      assertNull(connection.vehicleOf(12));
+      assertNull(connection.vehicleOf(11));
+      assertTrue(connection.sittingOn(10).isEmpty());
+      assertTrue(connection.sittingOn(11).isEmpty());
+    }
+  }
+
+  @Test
   void interactionsAndDestructionAffectOnlyTheAddressedEntity() throws Exception {
     int targetId = 300;
     int otherId = 42;
@@ -438,7 +500,7 @@ final class EntityDestroyFeedbackTest {
       live.health = 16f;
       live.setResponseTracingEnabled(true);
       var death = new EntityStatusWirePacket(10, (byte) 3);
-      var cancelled = new PacketSendEvent(client.user, Server.ENTITY_STATUS, death, true);
+      var cancelled = new PacketSendEvent(client.user, death, true);
       assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
       client.writeSilently(Server.ENTITY_STATUS, death);
       client.write(Server.ENTITY_STATUS, new EntityStatusWirePacket(10, (byte) 2));
@@ -460,17 +522,46 @@ final class EntityDestroyFeedbackTest {
   void legacyMobSpawnAppliesInlineSizeAndHonoursCancellation() throws Exception {
     try (Client client = new Client(47)) {
       var connection = client.user.meta().connection();
-      PacketContract baby = roundTrip(CLIENTBOUND, Server.SPAWN_ENTITY_LIVING, 47, out -> {
+      Packet baby = roundTrip(CLIENTBOUND, Server.SPAWN_ENTITY_LIVING, 47, out -> {
         VARINT.encode(out, 33);
         out.writeByte(54).writeZero(12 + 9).writeByte(12).writeByte(1).writeByte(127);
       });
-      var cancelled = new PacketSendEvent(client.user, Server.SPAWN_ENTITY_LIVING, baby, true);
+      var cancelled = new PacketSendEvent(client.user, baby, true);
       assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
       assertNull(connection.entityBy(33));
       client.write(Server.SPAWN_ENTITY_LIVING, baby);
       assertEquals(1.95F / 2, connection.entityBy(33).typeData().size().height());
+      assertTrue(connection.entityBy(33).describeMetadata().contains("#12 baby (byte) = 1"));
       assertTrue(scheduled.isEmpty());
       assertNull(client.channel.readOutbound());
+    }
+  }
+
+  @Test
+  void inspectionMergesForwardedMetadataInWireOrderForEachViewerAndSpawn() throws Exception {
+    try (Client first = new Client(776); Client other = new Client(776)) {
+      Entity target = first.spawn(10, "Player");
+      Entity separate = other.spawn(10, "Player");
+      Packet update = roundTrip(CLIENTBOUND, Server.ENTITY_METADATA, 776, out -> {
+        VARINT.encode(out, 10);
+        out.writeByte(22).writeByte(1).writeByte(23);
+        out.writeByte(18).writeByte(1).writeByte(7);
+        out.writeByte(0).writeByte(0).writeByte(8);
+        out.writeByte(22).writeByte(1).writeByte(41);
+        out.writeByte(255);
+      });
+      first.write(Server.ENTITY_METADATA, update);
+      var health = first.metadata(10);
+      health.setHealth(12.5f);
+      first.write(Server.ENTITY_METADATA, health);
+      String snapshot = "Metadata (4)\n#0 flags (byte) = 8 [sprinting]\n#9 health (float) = 12.5\n#18 score (int) = 7\n#22 int = 41";
+      assertEquals(snapshot, target.describeMetadata());
+      health.setHealth(3f);
+      assertTrue(PacketEventBus.dispatch(new PacketSendEvent(first.user, health, true)).isEmpty());
+      assertEquals(snapshot, target.describeMetadata());
+      assertTrue(separate.metadataSnapshot().isEmpty());
+      first.destroy(false, 10);
+      assertTrue(first.spawn(10, "Player").metadataSnapshot().isEmpty());
     }
   }
 
@@ -510,7 +601,7 @@ final class EntityDestroyFeedbackTest {
       target.setResponseTracingEnabled(true);
       var packet = client.metadata(10);
       packet.setHealth(5f);
-      var cancelled = new PacketSendEvent(client.user, Server.ENTITY_METADATA, packet, true);
+      var cancelled = new PacketSendEvent(client.user, packet, true);
       assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
       client.writeSilently(Server.ENTITY_METADATA, packet);
       client.user.meta().connection().markForDeletion(10, new Entity.Destroyed());
@@ -547,7 +638,7 @@ final class EntityDestroyFeedbackTest {
       assertEquals(1f, entity.boundingBox().height());
 
       metadata.setBaby(entity.typeData(), false);
-      PacketEventBus.dispatch(new PacketSendEvent(client.user, Server.ENTITY_METADATA, metadata));
+      PacketEventBus.dispatch(new PacketSendEvent(client.user, metadata));
       client.channel.runPendingTasks();
       assertEquals(2f, entity.boundingBox().height());
       scheduled.remove().run();
@@ -587,7 +678,7 @@ final class EntityDestroyFeedbackTest {
         var metadata = client.metadata(10);
         metadata.setEntityFlags((byte) 1);
         metadata.setHealth(3f);
-        assertTrue(client.binding.send(metadata.typedTo(Server.ENTITY_METADATA)).isSuccess());
+        assertTrue(client.binding.send(metadata).isSuccess());
         EntityMetadataPacket sent = client.readMetadata();
         assertEquals(10, sent.entityId());
         assertEquals((byte) 1, sent.entityFlags());
@@ -632,16 +723,21 @@ final class EntityDestroyFeedbackTest {
       movement.gliding = true;
       var packet = client.metadata(10);
       packet.setAttachedEntityId(client.user.player().getEntityId());
+      ItemStack rocket = new ItemStack(MinecraftKey.withDefaultNamespace("firework_rocket"), 1, 776);
+      rocket.setComponents(rocket.components().with(MinecraftKey.withDefaultNamespace("fireworks"),
+        ItemComponentValue.fields(Map.of("flight_duration", ItemComponentValue.of(3), "explosions", ItemComponentValue.list(java.util.List.of())))));
+      client.user.meta().inventory().playerInventory().restoreContents(Map.of(40, rocket));
       client.write(Server.ENTITY_METADATA, packet);
       assertEquals(0, movement.activeFireworkRockets());
+      assertEquals(1, movement.fireworkRocketsPower);
+      client.user.meta().inventory().playerInventory().restoreContents(Map.of());
       // Dispatch a repeat while the attachment is still pending.
-      assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(client.user, Server.ENTITY_METADATA, packet)).size());
+      assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(client.user, packet)).size());
       client.acknowledge();
       assertEquals(1, movement.activeFireworkRockets());
-      movement.fireworkRocketsPower = 3;
       while (!scheduled.isEmpty()) scheduled.remove().run();
       client.channel.runPendingTasks();
-      assertEquals(1, movement.fireworkRocketsPower);
+      assertEquals(3, movement.fireworkRocketsPower);
       assertNull(client.channel.readOutbound());
     }
   }
@@ -723,7 +819,7 @@ final class EntityDestroyFeedbackTest {
       int protocol = user.protocolVersion();
       boolean namedPlayer = protocol < 764 && name.equals("Player");
       Server kind = namedPlayer ? Server.NAMED_ENTITY_SPAWN : Server.SPAWN_ENTITY;
-      PacketContract packet = roundTrip(CLIENTBOUND, kind, protocol, out -> {
+      Packet packet = roundTrip(CLIENTBOUND, kind, protocol, out -> {
         VARINT.encode(out, id);
         out.writeZero(16);
         if (!namedPlayer) VARINT.encode(out, name.equals("Player") ? 155 : 53); // 26.2 registry
@@ -768,25 +864,25 @@ final class EntityDestroyFeedbackTest {
 
     void destroy(boolean cancelled, int... ids) {
       int protocol = user.protocolVersion();
-      PacketContract packet = roundTrip(CLIENTBOUND, Server.ENTITY_DESTROY, protocol, out -> {
+      Packet packet = roundTrip(CLIENTBOUND, Server.ENTITY_DESTROY, protocol, out -> {
         if (protocol != 755) VARINT.encode(out, ids.length);
         for (int id : ids) VARINT.encode(out, id);
       });
       if (cancelled) {
-        var event = new PacketSendEvent(user, Server.ENTITY_DESTROY, packet, true);
+        var event = new PacketSendEvent(user, packet, true);
         assertTrue(PacketEventBus.dispatch(event).isEmpty());
       } else {
         write(Server.ENTITY_DESTROY, packet);
       }
     }
 
-    void write(Server type, PacketContract packet) {
-      assertTrue(binding.send(packet.typedTo(type)).isSuccess());
+    void write(Server type, Packet packet) {
+      assertTrue(binding.send(packet).isSuccess());
       assertWritten(type);
     }
 
-    void writeSilently(Server type, PacketContract packet) {
-      assertTrue(binding.sendSilently(packet.typedTo(type)).isSuccess());
+    void writeSilently(Server type, Packet packet) {
+      assertTrue(binding.sendSilently(packet).isSuccess());
       assertWritten(type);
     }
 
@@ -803,9 +899,9 @@ final class EntityDestroyFeedbackTest {
 
     ByteBuf inboundPacket(PacketType.Client type) {
       int protocol = user.protocolVersion();
-      PacketContract packet = WirePackets.createPlayPacket(type, protocol);
+      Packet packet = WirePackets.createPlayPacket(type, protocol);
       ByteBuf input = channel.alloc().buffer();
-      WirePackets.encodePacket(ConnectionState.PLAY, type, protocol, packet, input);
+      WirePackets.encodePacket(ConnectionState.PLAY, packet, protocol, input);
       return input;
     }
 
@@ -846,8 +942,9 @@ final class EntityDestroyFeedbackTest {
       try {
         int protocol = user.protocolVersion();
         Server type = protocol < 755 ? Server.TRANSACTION_OUT : Server.PING;
-        PacketContract packet = WirePackets.decodePacket(CLIENTBOUND, ConnectionState.PLAY, protocol, output);
-        var ack = NativeFeedbackTestSupport.acknowledgement(user, packet.typedTo(type));
+        Packet packet = WirePackets.decodePacket(CLIENTBOUND, ConnectionState.PLAY, protocol, output);
+        assertSame(type, packet.type());
+        var ack = NativeFeedbackTestSupport.acknowledgement(user, packet);
         PacketEventBus.dispatch(ack);
         assertTrue(ack.isCancelled());
       } finally {

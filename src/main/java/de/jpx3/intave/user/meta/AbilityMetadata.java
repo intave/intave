@@ -11,22 +11,19 @@
 
 package de.jpx3.intave.user.meta;
 
-import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.ImmutableSetMultimap;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.module.tracker.player.AbilityTracker;
 import de.jpx3.intave.player.attribute.Attribute;
+import de.jpx3.intave.player.attribute.AttributeInstance;
 import de.jpx3.intave.player.attribute.AttributeModifier;
-import org.bukkit.GameMode;
+import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.inventory.PlayerInventory;
+import de.jpx3.intave.share.GameMode;
 import org.bukkit.entity.Player;
 
 import java.util.*;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
-import static de.jpx3.intave.module.tracker.player.AbilityTracker.GameMode.NOT_SET;
+import static de.jpx3.intave.share.GameMode.NOT_SET;
 
 public final class AbilityMetadata {
   private static final UUID SPEED_MODIFIER_SPRINTING_UUID = UUID.fromString("662A6B8D-DA3E-4C1C-8813-96EA6097278D");
@@ -55,23 +52,18 @@ public final class AbilityMetadata {
   private boolean startedFlying;
   public boolean disabledFlying;
 
-  private AbilityTracker.GameMode gameMode = NOT_SET;
-  private AbilityTracker.GameMode pendingGameMode = NOT_SET;
+  private GameMode gameMode = NOT_SET;
+  private GameMode pendingGameMode = NOT_SET;
+  // A client already online at enable may have received custom abilities.
+  private boolean mayHaveInfiniteMaterials = true;
+  private long creativePermissionOrder;
+  private long pendingGameModeGrant;
+  private long pendingMaterialsGrant;
 
   private float flySpeed = 0.05f;
 
-	private final AtomicReference<Map<String, Attribute>> attributes = new AtomicReference<>(new HashMap<>());
-  private final AtomicReference<Map<String, List<AttributeModifier>>> attributeModifiers = new AtomicReference<>(new HashMap<>());
-  private double scaleCache;
-  private boolean scaleCacheValid;
-  private double maxHealthCache;
-  private boolean maxHealthCacheValid;
-  private double armorCache;
-  private boolean armorCacheValid;
-  private double armorToughnessCache;
-  private boolean armorToughnessCacheValid;
-  private double jumpStrengthCache;
-  private boolean jumpStrengthCacheValid;
+  private volatile Map<PlayerAttributeType, AttributeInstance> attributes = Collections.emptyMap();
+  private volatile int clientProtocol;
 
   public float unsynchronizedHealth;
   public float health;
@@ -83,8 +75,9 @@ public final class AbilityMetadata {
   public int ticksToLastHealthUpdate;
   public boolean hasViewEntity;
 
-  public AbilityMetadata(Player player) {
+  public AbilityMetadata(Player player, int clientProtocol) {
     this.player = player;
+    this.clientProtocol = clientProtocol;
     boolean hasPlayer = (player != null);
     if (hasPlayer) {
       this.allowFlying = player.getAllowFlight();
@@ -128,405 +121,288 @@ public final class AbilityMetadata {
     this.totalExperience = totalExperience;
   }
 
-  private void setupDefaultGameMode(GameMode gameMode) {
+  private void setupDefaultGameMode(org.bukkit.GameMode gameMode) {
     if (gameMode == null) {
       IntaveLogger.logger().warn("Player " + player.getName() + " has no game mode set, this is quite dangerous and may lead to unexpected behaviour.");
     }
     int gameModeValue = gameMode == null ? -1 : gameMode.getValue();
-    this.gameMode = Arrays.stream(AbilityTracker.GameMode.values())
-      .filter(mode -> mode.id() == gameModeValue)
-      .findFirst().orElse(NOT_SET);
+    this.gameMode = GameMode.byId(gameModeValue);
     this.pendingGameMode = this.gameMode;
   }
 
   public void setupAttributes() {
-    boolean atLeastMinecraft16 = MinecraftVersions.VER1_16_0.atOrAbove();
-    setupAttribute("generic.movementSpeed", atLeastMinecraft16 ? (double) 0.1F : 0.1D);
-    setupAttribute("generic.maxHealth", 20.0D);
-    if (MinecraftVersions.VER1_9_0.atOrAbove()) {
-      setupAttribute("generic.attackSpeed", 4.0D);
-      setupAttribute("generic.armor", 0.0D);
-      setupAttribute("generic.armorToughness", 0.0D);
-    }
-    setupAttribute("generic.knockbackResistance", 0.0D);
-    setupAttribute("generic.attackDamage", 1.0D);
-    if (MinecraftVersions.VER1_19.atOrAbove()) {
-      setupAttribute("player.sneaking_speed", 0.3D);
-    }
-    if (MinecraftVersions.VER1_20_5.atOrAbove()) {
-      setupAttribute("player.block_interaction_range", 4.5D);
-      setupAttribute("player.entity_interaction_range", 3.0D);
-      setupAttribute("generic.gravity", 0.08D);
-      setupAttribute("generic.jump_strength", 0.42f);
-      setupAttribute("generic.step_height", 0.6D);
-    }
-    if (MinecraftVersions.VER1_21.atOrAbove()) {
-      setupAttribute("generic.scale", 1.0D);
-      setupAttribute("generic.movement_efficiency", 0.0D);
-      setupAttribute("generic.water_movement_efficiency", 0.0D);
-    }
-    if (MinecraftVersions.VER26_2.atOrAbove()) {
-      setupAttribute("generic.air_drag_modifier", 1.0D);
-      setupAttribute("generic.bounciness", 0.0D);
-      setupAttribute("generic.friction_modifier", 1.0D);
-    }
+    replaceAttributeSnapshot(Collections.emptyMap());
   }
 
-  private void setupAttribute(String name, double baseValue) {
-    name = keyTranslation(name);
-    try {
-      Attribute attribute = Attribute.newBuilder()
-        .withAttributeKey(name).withBaseValue(baseValue).build();
-      String finalName = name;
-      attributes.updateAndGet(oldMap -> {
-        Map<String, Attribute> newMap = new HashMap<>(oldMap);
-        newMap.put(finalName, reduceNumberPrecision(attribute));
-        return newMap;
-      });
-      attributeModifiers.updateAndGet(oldMap -> {
-        Map<String, List<AttributeModifier>> newMap = new HashMap<>(oldMap);
-        newMap.put(finalName, new CopyOnWriteArrayList<>());
-        return newMap;
-      });
-      clearAttributeCaches();
-    } catch (Exception e) {
-      IntaveLogger.logger().error("Unable to setup attribute " + name + " for player " + player.getName());
-      e.printStackTrace();
+  public synchronized void applyClientProtocol(int protocol) {
+    if (clientProtocol == protocol) {
+      return;
     }
+    Map<String, Attribute> previous = attributeSnapshot();
+    clientProtocol = protocol;
+    replaceAttributeSnapshot(previous);
   }
 
-  private void clearAttributeCaches() {
-    scaleCacheValid = false;
-    maxHealthCacheValid = false;
-    armorCacheValid = false;
-    armorToughnessCacheValid = false;
-    jumpStrengthCacheValid = false;
+  public double movementSpeed() {
+    return attributeValue(PlayerAttributeType.MOVEMENT_SPEED);
   }
 
-  public double scale() {
-    if (!scaleCacheValid) {
-      scaleCache = attributeValue("generic.scale");
-      scaleCacheValid = true;
-    }
-    return scaleCache;
+  public double movementSpeedWithoutSprinting() {
+    return attributeValue(PlayerAttributeType.MOVEMENT_SPEED, EXCLUDE_SPRINT_MODIFIER);
   }
 
   public double maxHealth() {
-    if (!maxHealthCacheValid) {
-      maxHealthCache = attributeValue("generic.maxHealth");
-      maxHealthCacheValid = true;
-    }
-    return maxHealthCache;
+    return attributeValue(PlayerAttributeType.MAX_HEALTH);
+  }
+
+  public double knockbackResistance() {
+    return attributeValue(PlayerAttributeType.KNOCKBACK_RESISTANCE);
+  }
+
+  public double attackDamage() {
+    return attributeValue(PlayerAttributeType.ATTACK_DAMAGE);
+  }
+
+  public double attackSpeed() {
+    return attributeValue(PlayerAttributeType.ATTACK_SPEED);
   }
 
   public double armor() {
-    if (!armorCacheValid) {
-      armorCache = attributeValue("generic.armor");
-      armorCacheValid = true;
-    }
-    return armorCache;
+    return attributeValue(PlayerAttributeType.ARMOR);
   }
 
   public double armorToughness() {
-    if (!armorToughnessCacheValid) {
-      armorToughnessCache = attributeValue("generic.armorToughness");
-      armorToughnessCacheValid = true;
-    }
-    return armorToughnessCache;
+    return attributeValue(PlayerAttributeType.ARMOR_TOUGHNESS);
+  }
+
+  public double scale() {
+    return attributeValue(PlayerAttributeType.SCALE);
   }
 
   public double jumpStrength() {
-    if (!jumpStrengthCacheValid) {
-      jumpStrengthCache = attributeValue("generic.jump_strength");
-      jumpStrengthCacheValid = true;
-    }
-    return jumpStrengthCache;
+    return attributeValue(PlayerAttributeType.JUMP_STRENGTH);
   }
 
   public double entityInteractionRange() {
-    String attributeKey = "player.entity_interaction_range";
-    if (findAttribute(attributeKey) == null) {
+    if (!hasAttribute(PlayerAttributeType.ENTITY_INTERACTION_RANGE)) {
       return inGameMode(GameMode.CREATIVE) ? 5.0D : 3.0D;
     }
 
-    double value = attributeValue(attributeKey);
+    double value = attributeValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE);
     return Double.isNaN(value) ? 0.0D : Math.max(0.0D, Math.min(64.0D, value));
   }
 
   public double blockInteractionRange() {
-    String attributeKey = "player.block_interaction_range";
-    if (findAttribute(attributeKey) == null) {
+    if (!hasAttribute(PlayerAttributeType.BLOCK_INTERACTION_RANGE)) {
       return inGameMode(GameMode.CREATIVE) ? 5.0D : 4.5D;
     }
 
-    double value = attributeValue(attributeKey);
+    double value = attributeValue(PlayerAttributeType.BLOCK_INTERACTION_RANGE);
     return Double.isNaN(value) ? 0.0D : Math.max(0.0D, Math.min(64.0D, value));
   }
 
   public double gravity() {
-    String attributeKey = "generic.gravity";
-    if (findAttribute(attributeKey) == null) {
-      return 0.08D;
-    }
-
-    double value = attributeValue(attributeKey);
-    return Double.isNaN(value) ? -1.0D : Math.max(-1.0D, Math.min(1.0D, value));
+    return boundedAttributeValue(PlayerAttributeType.GRAVITY, 0.08D, -1.0D, 1.0D);
   }
 
   public double stepHeight() {
-    String attributeKey = "generic.step_height";
-    if (findAttribute(attributeKey) == null) {
-      return 0.6D;
-    }
-
-    double value = attributeValue(attributeKey);
-    return Double.isNaN(value) ? 0.0D : Math.max(0.0D, Math.min(10.0D, value));
+    return boundedAttributeValue(PlayerAttributeType.STEP_HEIGHT, 0.6D, 0.0D, 10.0D);
   }
 
   public double movementEfficiency() {
-    return unitIntervalAttributeValue("generic.movement_efficiency");
+    return unitIntervalAttributeValue(PlayerAttributeType.MOVEMENT_EFFICIENCY);
+  }
+
+  public double sneakingSpeedAttribute() {
+    return attributeValue(PlayerAttributeType.SNEAKING_SPEED);
+  }
+
+  public float sneakingSpeed(PlayerInventory inventory) {
+    if (clientProtocol >= ProtocolMetadata.VER_1_21) {
+      return (float) boundedAttributeValue(PlayerAttributeType.SNEAKING_SPEED, 0.3D, 0.0D, 1.0D);
+    }
+    if (clientProtocol >= ProtocolMetadata.VER_1_19) {
+      float speed = 0.3F + inventory.swiftSneakLevel() * 0.15F;
+      return Math.max(0.0F, Math.min(1.0F, speed));
+    }
+    return 0.3F;
   }
 
   public double waterMovementEfficiency() {
-    return unitIntervalAttributeValue("generic.water_movement_efficiency");
+    return unitIntervalAttributeValue(PlayerAttributeType.WATER_MOVEMENT_EFFICIENCY);
   }
 
   public boolean hasWaterMovementEfficiency() {
-    return hasAttribute("generic.water_movement_efficiency");
+    return hasAttribute(PlayerAttributeType.WATER_MOVEMENT_EFFICIENCY);
   }
 
   public double airDragModifier() {
-    return boundedAttributeValue("generic.air_drag_modifier", 1.0D, 0.0D, 2048.0D);
+    return boundedAttributeValue(PlayerAttributeType.AIR_DRAG_MODIFIER, 1.0D, 0.0D, 2048.0D);
   }
 
   public double bounciness() {
-    return boundedAttributeValue("generic.bounciness", 0.0D, 0.0D, 1.0D);
+    return boundedAttributeValue(PlayerAttributeType.BOUNCINESS, 0.0D, 0.0D, 1.0D);
   }
 
   public double frictionModifier() {
-    return boundedAttributeValue("generic.friction_modifier", 1.0D, 0.0D, 2048.0D);
+    return boundedAttributeValue(PlayerAttributeType.FRICTION_MODIFIER, 1.0D, 0.0D, 2048.0D);
   }
 
-  private double unitIntervalAttributeValue(String attributeKey) {
-    return boundedAttributeValue(attributeKey, 0.0D, 0.0D, 1.0D);
+  private double unitIntervalAttributeValue(PlayerAttributeType type) {
+    return boundedAttributeValue(type, 0.0D, 0.0D, 1.0D);
   }
 
   private double boundedAttributeValue(
-    String attributeKey,
+    PlayerAttributeType type,
     double defaultValue,
     double minValue,
     double maxValue
   ) {
-    if (findAttribute(attributeKey) == null) {
+    if (!hasAttribute(type)) {
       return defaultValue;
     }
 
-    double value = attributeValue(attributeKey);
+    double value = attributeValue(type);
     return Double.isNaN(value) ? minValue : Math.max(minValue, Math.min(maxValue, value));
   }
 
-  public double attributeValue(String key) {
-    return attributeValue(key, x -> true);
+  public double attributeValue(PlayerAttributeType type) {
+    AttributeInstance instance = attributes.get(type);
+    return instance == null ? Double.NaN : instance.value();
   }
 
-  public double attributeValue(String key, Predicate<? super AttributeModifier> filter) {
-    key = keyTranslation(key);
-    Attribute attribute = attributes.get().get(key);
-    List<AttributeModifier> attributeModifiers = this.attributeModifiers.get().get(key);
-    if (attribute == null || attributeModifiers == null) {
-      return Double.NaN;
-    }
-    double x = attribute.baseValue();
-    double y = 0.0;
-    // ProtocolLib code pasted,
-    for(int phase = 0; phase < 3; ++phase) {
-      for (AttributeModifier modifier : attributeModifiers) {
-        if (!filter.test(modifier)) {
-          continue;
-        }
-        if (modifier.operation().getId() == phase) {
-          switch (phase) {
-            case 0:
-              x += modifier.amount();
-              break;
-            case 1:
-              y += x * modifier.amount();
-              break;
-            case 2:
-              y *= 1.0 + modifier.amount();
-              break;
-          }
-        }
-      }
-      if (phase == 0) {
-        y = x;
-      }
-    }
-    return y;
+  public double attributeValue(PlayerAttributeType type, Predicate<? super AttributeModifier> filter) {
+    AttributeInstance instance = attributes.get(type);
+    return instance == null ? Double.NaN : instance.value(filter);
   }
 
-  public List<AttributeModifier> modifiersOf(Attribute attribute) {
-    return attributeModifiers.get().get(keyTranslation(attribute.attributeKey()));
+  public synchronized List<AttributeModifier> modifiersOf(Attribute attribute) {
+    AttributeInstance instance = attributes.get(PlayerAttributeType.byKey(attribute.attributeKey()));
+    return instance == null ? null : instance.mutableModifiers();
+  }
+
+  public synchronized void setModifierEnabled(PlayerAttributeType type, AttributeModifier modifier, boolean enabled) {
+    AttributeInstance instance = attributes.get(type);
+    if (instance != null) {
+      instance.setModifierEnabled(modifier, enabled);
+    }
   }
 
   public Map<String, Attribute> attributeSnapshot() {
     Map<String, Attribute> snapshot = new HashMap<>();
-    Map<String, Attribute> currentAttributes = attributes.get();
-    Map<String, List<AttributeModifier>> currentModifiers = attributeModifiers.get();
-    currentAttributes.forEach((key, attribute) -> snapshot.put(
-      key,
-      Attribute.newBuilder(attribute)
-        .withAttributeModifiers(new HashSet<>(currentModifiers.getOrDefault(key, Collections.emptyList())))
-        .build()
-    ));
+    for (AttributeInstance instance : attributes.values()) {
+      Attribute attribute = instance.snapshot();
+      snapshot.put(attribute.attributeKey(), attribute);
+    }
     return snapshot;
   }
 
-  public void replaceAttributeSnapshot(Map<String, Attribute> snapshot) {
-    Map<String, Attribute> newAttributes = new HashMap<>();
-    Map<String, List<AttributeModifier>> newModifiers = new HashMap<>();
-    snapshot.forEach((key, attribute) -> {
-      newAttributes.put(key, Attribute.newBuilder(attribute).withAttributeModifiers(Collections.emptySet()).build());
-      newModifiers.put(key, new CopyOnWriteArrayList<>(attribute.modifiers()));
+  public synchronized void replaceAttributeSnapshot(Map<String, Attribute> snapshot) {
+    // Older recordings use the host's attribute names and may omit defaults known to this client.
+    Map<PlayerAttributeType, AttributeInstance> restored = new EnumMap<>(PlayerAttributeType.class);
+    snapshot.forEach((key, recorded) -> {
+      PlayerAttributeType type = PlayerAttributeType.byKey(key);
+      if (type != null && type.supportedBy(clientProtocol)) {
+        restored.put(type, AttributeInstance.fromSnapshot(type, clientProtocol, recorded));
+      }
     });
-    attributes.set(newAttributes);
-    attributeModifiers.set(newModifiers);
-    clearAttributeCaches();
-  }
-
-  private Attribute reduceNumberPrecision(Attribute input) {
-    double baseValue = reducePrecision(input.baseValue());
-    return Attribute.newBuilder(input).withBaseValue(baseValue).build();
-  }
-
-  private static final double REDUCE_APPLIER = 1000d;
-
-  private double reducePrecision(double input) {
-    return Math.round(input * REDUCE_APPLIER) / REDUCE_APPLIER;
-  }
-
-  public Attribute findAttribute(String key) {
-    Attribute attribute = attributes.get().get(keyTranslation(key));
-    if (attribute == null) {
-      attribute = attributes.get().get(keyTranslation("generic." + key));
+    for (PlayerAttributeType type : PlayerAttributeType.values()) {
+      if (type.supportedBy(clientProtocol) && !restored.containsKey(type)) {
+        restored.put(type, new AttributeInstance(type, clientProtocol));
+      }
     }
-    return attribute;
+    attributes = restored;
   }
 
-  public boolean hasAttribute(String key) {
-    return findAttribute(key) != null;
+  public Attribute findAttribute(PlayerAttributeType type) {
+    AttributeInstance instance = attributes.get(type);
+    return instance == null ? null : instance.baseAttribute();
+  }
+
+  public boolean hasAttribute(PlayerAttributeType type) {
+    return attributes.containsKey(type);
   }
 
   public Attribute findWireAttribute(String key) {
-    if (key.startsWith("minecraft:")) {
-      key = key.substring("minecraft:".length());
-    }
-    Attribute tracked = findAttribute(key);
-    if (tracked != null) return tracked;
-    // The client can use a different naming scheme than the server storing these attributes.
-    for (String alias : WIRE_ATTRIBUTE_ALIASES.get(key)) {
-      tracked = findAttribute(alias);
-      if (tracked != null) return tracked;
-    }
-    return null;
+    return findAttribute(PlayerAttributeType.byWireKey(key, clientProtocol));
   }
 
-  private static final Map<String, String> LEGACY_WRAPPED_KEY_REMAP;
-  private static final Map<String, String> MODERN_WRAPPED_KEY_REMAP;
-  private static final ImmutableSetMultimap<String, String> WIRE_ATTRIBUTE_ALIASES;
-
-  static {
-    Map<String, String> legacyRemap = new HashMap<>();
-    legacyRemap.put("generic.maxHealth", "generic.max_health");
-    legacyRemap.put("generic.followRange", "generic.follow_range");
-    legacyRemap.put("generic.knockbackResistance", "generic.knockback_resistance");
-    legacyRemap.put("generic.movementSpeed", "generic.movement_speed");
-    legacyRemap.put("generic.attackDamage", "generic.attack_damage");
-    legacyRemap.put("generic.attackSpeed", "generic.attack_speed");
-    legacyRemap.put("generic.armorToughness", "generic.armor_toughness");
-    legacyRemap.put("generic.attackKnockback", "generic.attack_knockback");
-    legacyRemap.put("horse.jumpStrength", "horse.jump_strength");
-    legacyRemap.put("zombie.spawnReinforcements", "zombie.spawn_reinforcements");
-    LEGACY_WRAPPED_KEY_REMAP = ImmutableMap.copyOf(legacyRemap);
-
-    Map<String, String> modernRemap = new HashMap<>();
-    modernRemap.put("generic.maxHealth", "max_health");
-    modernRemap.put("generic.followRange", "follow_range");
-    modernRemap.put("generic.knockbackResistance", "knockback_resistance");
-    modernRemap.put("generic.movementSpeed", "movement_speed");
-    modernRemap.put("generic.attackDamage", "attack_damage");
-    modernRemap.put("generic.attackSpeed", "attack_speed");
-    modernRemap.put("generic.armor", "armor");
-    modernRemap.put("generic.armorToughness", "armor_toughness");
-    modernRemap.put("generic.attackKnockback", "attack_knockback");
-    modernRemap.put("generic.jump_strength", "jump_strength");
-    modernRemap.put("horse.jumpStrength", "jump_strength");
-    modernRemap.put("horse.jump_strength", "jump_strength");
-    modernRemap.put("zombie.spawnReinforcements", "spawn_reinforcements");
-    modernRemap.put("generic.gravity", "gravity");
-    modernRemap.put("generic.scale", "scale");
-    modernRemap.put("generic.step_height", "step_height");
-    modernRemap.put("generic.movement_efficiency", "movement_efficiency");
-    modernRemap.put("generic.water_movement_efficiency", "water_movement_efficiency");
-    modernRemap.put("generic.air_drag_modifier", "air_drag_modifier");
-    modernRemap.put("generic.bounciness", "bounciness");
-    modernRemap.put("generic.friction_modifier", "friction_modifier");
-    modernRemap.put("player.sneaking_speed", "sneaking_speed");
-    modernRemap.put("player.block_interaction_range", "block_interaction_range");
-    modernRemap.put("player.entity_interaction_range", "entity_interaction_range");
-    MODERN_WRAPPED_KEY_REMAP = ImmutableMap.copyOf(modernRemap);
-    ImmutableSetMultimap.Builder<String, String> aliases = ImmutableSetMultimap.builder();
-    legacyRemap.forEach((legacy, key) -> aliases.put(key, legacy));
-    modernRemap.forEach((legacy, key) -> aliases.put(key, legacy));
-    WIRE_ATTRIBUTE_ALIASES = aliases.build();
-  }
-
-  private String keyTranslation(String key) {
-    if (!MinecraftVersions.VER1_16_0.atOrAbove()) {
-      return key;
-    }
-    Map<String, String> remap = MinecraftVersions.VER1_21_2.atOrAbove()
-      ? MODERN_WRAPPED_KEY_REMAP
-      : LEGACY_WRAPPED_KEY_REMAP;
-    return remap.getOrDefault(key, key);
-  }
-
-  public void modifyBaseValue(String key, double baseValue) {
-    Attribute attribute = findAttribute(key);
-    if (attribute != null) {
-      updateAttribute(attribute, baseValue, modifiersOf(attribute));
+  public synchronized void modifyBaseValue(PlayerAttributeType type, double baseValue) {
+    AttributeInstance current = attributes.get(type);
+    if (current != null) {
+      replaceAttribute(type, current.withBaseValue(baseValue));
     }
   }
 
-  public void updateAttribute(Attribute tracked, double baseValue, Collection<AttributeModifier> modifiers) {
-    String key = tracked.attributeKey();
-    attributes.updateAndGet(oldMap -> {
-      Map<String, Attribute> newMap = new HashMap<>(oldMap);
-      newMap.put(key, Attribute.newBuilder(tracked).withBaseValue(baseValue).build());
-      return newMap;
-    });
-    attributeModifiers.updateAndGet(oldMap -> {
-      Map<String, List<AttributeModifier>> newMap = new HashMap<>(oldMap);
-      newMap.put(key, new ArrayList<>(modifiers));
-      return newMap;
-    });
-    clearAttributeCaches();
+  public synchronized void updateAttribute(Attribute tracked, double baseValue, Collection<AttributeModifier> modifiers) {
+    PlayerAttributeType type = PlayerAttributeType.byKey(tracked.attributeKey());
+    AttributeInstance current = attributes.get(type);
+    if (current != null) {
+      replaceAttribute(type, current.withBaseValueAndModifiers(baseValue, modifiers));
+    }
   }
 
-  public boolean inGameModeIncludePending(AbilityTracker.GameMode gameMode) {
+  private void replaceAttribute(PlayerAttributeType type, AttributeInstance instance) {
+    Map<PlayerAttributeType, AttributeInstance> updated = new EnumMap<>(attributes);
+    updated.put(type, instance);
+    attributes = updated;
+  }
+
+  public boolean inGameModeIncludePending(GameMode gameMode) {
     return this.gameMode == gameMode || this.pendingGameMode == gameMode;
   }
 
   public boolean ignoringMovementPackets() {
-    return inGameModeIncludePending(AbilityTracker.GameMode.SPECTATOR) || hasViewEntity;
+    return inGameModeIncludePending(GameMode.SPECTATOR) || hasViewEntity;
   }
 
-  public boolean inGameMode(GameMode gameMode) {
+  public boolean inGameMode(org.bukkit.GameMode gameMode) {
     return this.gameMode.id() == gameMode.getValue();
   }
 
-  public boolean inGameMode(AbilityTracker.GameMode gameMode) {
+  public boolean inGameMode(GameMode gameMode) {
     return this.gameMode == gameMode;
+  }
+
+  public synchronized boolean canOpenCreativeInventory() {
+    return clientProtocol >= ProtocolMetadata.VER_1_21_5 ? mayHaveInfiniteMaterials
+      : gameMode == GameMode.CREATIVE || gameMode == NOT_SET;
+  }
+
+  public synchronized boolean maySendCreativeSlotEdit() {
+    return clientProtocol >= ProtocolMetadata.VER_1_21_5 ? mayHaveInfiniteMaterials()
+      : pendingGameModeGrant != 0 || canOpenCreativeInventory();
+  }
+
+  public synchronized boolean mayHaveInfiniteMaterials() {
+    return pendingMaterialsGrant != 0 || mayHaveInfiniteMaterials;
+  }
+
+  public synchronized Runnable recordInfiniteMaterials(boolean allowed) {
+    return recordCreativePermission(allowed, false,
+      () -> mayHaveInfiniteMaterials = allowed);
+  }
+
+  public synchronized Runnable recordGameMode(GameMode mode) {
+    pendingGameMode = mode;
+    return recordCreativePermission(mode == GameMode.CREATIVE || mode == NOT_SET, true,
+      () -> setGameMode(mode));
+  }
+
+  private Runnable recordCreativePermission(boolean grants, boolean changesGameMode, Runnable apply) {
+    long order = ++creativePermissionOrder;
+    if (grants) {
+      pendingMaterialsGrant = order;
+      if (changesGameMode) pendingGameModeGrant = order;
+    }
+    return () -> {
+      synchronized (this) {
+        apply.run();
+        // Receipt of this packet confirms all preceding grants. Later grants may already be visible.
+        if (order >= pendingGameModeGrant) pendingGameModeGrant = 0;
+        if (order >= pendingMaterialsGrant) pendingMaterialsGrant = 0;
+      }
+    };
   }
 
   public boolean probablyFlying() {
@@ -591,19 +467,20 @@ public final class AbilityMetadata {
 
   public void setWalkSpeed(float walkSpeed) {
 // "walkspeed" is just baseline value for fov, not actual speed
-//    modifyBaseValue("generic.movementSpeed", walkSpeed);
+//    modifyBaseValue(PlayerAttributeType.MOVEMENT_SPEED, walkSpeed);
   }
 
   public void setFlySpeed(float flySpeed) {
     this.flySpeed = flySpeed;
   }
 
-  public void setGameMode(AbilityTracker.GameMode gameMode) {
-    if (this.gameMode == AbilityTracker.GameMode.SPECTATOR && gameMode == AbilityTracker.GameMode.CREATIVE) {
+  public synchronized void setGameMode(GameMode gameMode) {
+    if (this.gameMode == GameMode.SPECTATOR && gameMode == GameMode.CREATIVE) {
       setAllowFlying(true);
       setFlying(true);
     }
     this.gameMode = gameMode;
+    this.mayHaveInfiniteMaterials = gameMode == GameMode.CREATIVE || gameMode == NOT_SET;
   }
 
   public void tickComplete() {
@@ -616,7 +493,7 @@ public final class AbilityMetadata {
     setStartedFlying(false);
   }
 
-  public void setPendingGameMode(AbilityTracker.GameMode pendingGameMode) {
+  public void setPendingGameMode(GameMode pendingGameMode) {
     this.pendingGameMode = pendingGameMode;
   }
 }

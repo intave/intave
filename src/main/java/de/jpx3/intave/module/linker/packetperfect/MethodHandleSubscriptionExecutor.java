@@ -16,6 +16,7 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.diagnostic.timings.Timing;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
+import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.event.PacketEvent;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -27,6 +28,8 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.function.BiFunction;
 
 public final class MethodHandleSubscriptionExecutor {
@@ -36,8 +39,14 @@ public final class MethodHandleSubscriptionExecutor {
 	private final int argumentCount;
 	private final int cancellableIndex;
 	private final Class<?> nativeTargetType;
+	private final EnumSet<ConnectionState> states = EnumSet.noneOf(ConnectionState.class);
 
 	public MethodHandleSubscriptionExecutor(Method calledMethod) {
+		this(calledMethod, new ConnectionState[0]);
+	}
+
+	MethodHandleSubscriptionExecutor(Method calledMethod, ConnectionState[] states) {
+		Collections.addAll(this.states, states);
 		this.calledMethod = calledMethod;
 		Class<?>[] parameterTypes = calledMethod.getParameterTypes();
 		this.handle = handleOf(calledMethod);
@@ -51,6 +60,9 @@ public final class MethodHandleSubscriptionExecutor {
 	public void invoke(PacketEventSubscriber subscriber, PacketEvent event, @Nullable Cancellable cancellation) {
 		User user = event.user();
 		if (user == null || !user.hasPlayer()) {
+			return;
+		}
+		if (!states.isEmpty() && !states.contains(user.binding().connectionState())) {
 			return;
 		}
 		if (!IntaveControl.USE_TIMINGS) {
@@ -137,12 +149,13 @@ public final class MethodHandleSubscriptionExecutor {
 				}
 				break;
 			default:
-				Object[] arguments = new Object[argumentCount];
+				Object[] arguments = new Object[argumentCount + 1];
+				arguments[0] = subscriber;
 				for (int i = 0; i < argumentCount; i++) {
-					arguments[i] = argumentResolvers[i].apply(event, cancellation);
+					arguments[i + 1] = argumentResolvers[i].apply(event, cancellation);
 				}
 				try {
-					handle.invokeWithArguments(subscriber, arguments);
+					handle.invokeWithArguments(arguments);
 				} catch (Throwable e) {
 					throw new RuntimeException(e);
 				}
@@ -166,6 +179,7 @@ public final class MethodHandleSubscriptionExecutor {
 		int userIndex = findParameterPosition(parameterTypes, User.class);
 		int playerIndex = findParameterPosition(parameterTypes, Player.class);
 		int packetEventIndex = findParameterPosition(parameterTypes, PacketEvent.class);
+		int stateIndex = findParameterPosition(parameterTypes, ConnectionState.class);
 
 		//noinspection unchecked
 		BiFunction<PacketEvent, Cancellable, Object>[] resolvers = new BiFunction[parameterTypes.length];
@@ -175,6 +189,7 @@ public final class MethodHandleSubscriptionExecutor {
 		set(playerIndex, resolvers, (event, cancellation) -> event.user().player());
 		set(cancellableIndex, resolvers, (event, cancellation) -> cancellation);
 		set(packetEventIndex, resolvers, (event, cancellation) -> event);
+		set(stateIndex, resolvers, (event, cancellation) -> event.user().binding().connectionState());
 		set(targetIndex, resolvers, (event, cancellation) -> nativeTargetType.cast(event.packet()));
 
 		return resolvers;

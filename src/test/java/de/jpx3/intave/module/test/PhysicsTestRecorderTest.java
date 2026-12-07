@@ -41,7 +41,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_DIG;
+import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ITEM;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PhysicsTestRecorderTest {
@@ -170,14 +171,14 @@ final class PhysicsTestRecorderTest {
 		try {
 			MutableBlockInteractionPacket use = WirePackets.createPlayPacket(USE_ITEM, user.protocolVersion());
 			use.setHand(PlayerHand.OFF_HAND);
-			PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ITEM, use, true));
-			PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ITEM, use));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, use, true));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
 			MutableBlockDigPacket release = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
 			release.setAction(PlayerDigAction.RELEASE_USE_ITEM);
 			release.setBlockPosition(BlockPosition.ORIGIN);
 			release.setDirection(Direction.DOWN);
-			PacketEventBus.dispatch(new PacketReceiveEvent(user, BLOCK_DIG, release));
-			PacketEventBus.dispatch(new PacketReceiveEvent(user, HELD_ITEM_SLOT_IN, new HeldItemSlotWirePacket(2)));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, release));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(2)));
 		} finally {
 			linker.disable();
 		}

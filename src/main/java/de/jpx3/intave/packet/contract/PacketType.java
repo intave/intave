@@ -20,10 +20,6 @@ public interface PacketType {
 
 	PacketDirection direction();
 
-	default TypedPacketContract with(PacketContract contract) {
-		return new TypedPacketContract(this, contract);
-	}
-
 	enum Client implements PacketType {
 		ABILITIES_IN("ABILITIES"),
 		ACCEPT_CODE_OF_CONDUCT("ACCEPT_CODE_OF_CONDUCT"),

@@ -79,6 +79,11 @@ public class AbilityOutWirePacket extends AbstractMutable implements MutableAbil
 	}
 
 	@Override
+	public boolean instantBuild() {
+		return (flags & 8) != 0;
+	}
+
+	@Override
 	public void setFlying(boolean value) {
 		markMutated();
 		flags = value ? flags | 2 : flags & ~2;

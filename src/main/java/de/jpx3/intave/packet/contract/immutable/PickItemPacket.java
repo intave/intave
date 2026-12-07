@@ -11,16 +11,14 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.PICK_ITEM;
 
-public interface PickItemPacket extends PacketContract, SlotAddressed {
+public interface PickItemPacket extends Packet, SlotAddressed {
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == PICK_ITEM;
+	default PacketType type() {
+		return PICK_ITEM;
 	}
 }

@@ -14,7 +14,7 @@ package de.jpx3.intave.module.nayoro;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.module.tracker.player.AbilityTracker;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
@@ -24,7 +24,6 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
-import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 
 import java.util.UUID;
@@ -95,8 +94,8 @@ public final class UserPlayerContainer implements PlayerContainer {
   }
 
   @Override
-  public boolean inGameMode(GameMode gameMode) {
-    AbilityTracker.GameMode nativeGameMode = AbilityTracker.GameMode.fromBukkit(gameMode);
+  public boolean inGameMode(org.bukkit.GameMode gameMode) {
+    GameMode nativeGameMode = GameMode.fromBukkit(gameMode);
     return user.meta().abilities().inGameModeIncludePending(nativeGameMode);
   }
 
@@ -190,7 +189,7 @@ public final class UserPlayerContainer implements PlayerContainer {
 
     MovementMetadata movementData = meta.movement();
     ProtocolMetadata clientData = meta.protocol();
-    double blockReachDistance = reachDistance(inGameMode(GameMode.CREATIVE));
+    double blockReachDistance = reachDistance(inGameMode(org.bukkit.GameMode.CREATIVE));
     float lastRotationYaw = movementData.lastRotationYaw % 360;
     float rotationYaw = movementData.rotationYaw % 360;
     boolean alternativePositionY = clientData.protocolVersion() == VER_1_8;

@@ -12,10 +12,10 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.ChatComponent;
 
-public interface ScoreboardScorePacket extends PacketContract, ObjectiveAddressed {
+public interface ScoreboardScorePacket extends Packet, ObjectiveAddressed {
 	String owner();
 
 	boolean removed();

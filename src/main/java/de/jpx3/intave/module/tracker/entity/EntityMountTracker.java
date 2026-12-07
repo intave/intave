@@ -48,6 +48,13 @@ final class EntityMountTracker {
     for (int passengerId : desired) attach(observer, vehicle, passengerId);
   }
 
+  void removeEntity(ConnectionMetadata connection, int entityId, Entity removed) {
+    for (int passengerId : connection.sittingOn(entityId)) {
+      unlinkPassenger(connection, passengerId, connection.entityBy(passengerId));
+    }
+    unlinkPassenger(connection, entityId, removed);
+  }
+
   private void attach(User observer, Entity vehicle, int passengerId) {
     ConnectionMetadata connection = observer.meta().connection();
     Entity passenger = connection.entityBy(passengerId);
@@ -71,17 +78,20 @@ final class EntityMountTracker {
 
   private void detach(User observer, int passengerId) {
     ConnectionMetadata connection = observer.meta().connection();
-    Entity passenger = connection.entityBy(passengerId);
+    unlinkPassenger(connection, passengerId, connection.entityBy(passengerId));
+    if (passengerId == observer.player().getEntityId()) {
+      // The server has already changed the mount; teleporting here would undo it.
+      observer.meta().movement().dismountRidingEntity("Dismount", false);
+    }
+  }
+
+  private void unlinkPassenger(ConnectionMetadata connection, int passengerId, Entity passenger) {
     if (present(passenger)) {
       Entity vehicle = passenger.vehicle();
       if (vehicle != null) vehicle.removePassenger(passenger);
       passenger.unmountFromEntity();
     }
     connection.noteDismount(passengerId);
-    if (passengerId == observer.player().getEntityId()) {
-      // The server has already changed the mount; teleporting here would undo it.
-      observer.meta().movement().dismountRidingEntity("Dismount", false);
-    }
   }
 
   private boolean present(Entity entity) {

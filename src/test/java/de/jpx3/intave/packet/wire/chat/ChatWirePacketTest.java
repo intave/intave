@@ -12,7 +12,7 @@
 package de.jpx3.intave.packet.wire.chat;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.wire.WirePackets;
 import io.netty.buffer.ByteBuf;
@@ -187,7 +187,7 @@ final class ChatWirePacketTest {
 	}
 
 	private static ChatWirePacket.Base roundTrip(int protocol, Consumer<ByteBuf> writer) {
-		PacketContract prototype = WirePackets.createPacket(PLAY, PacketType.Client.CHAT_IN, protocol);
+		Packet prototype = WirePackets.createPacket(PLAY, PacketType.Client.CHAT_IN, protocol);
 		ByteBuf input = Unpooled.buffer();
 		try {
 			writer.accept(input);
@@ -203,7 +203,7 @@ final class ChatWirePacketTest {
 		}
 	}
 
-	private static void assertEncoding(PacketContract packet, Consumer<ByteBuf> writer) {
+	private static void assertEncoding(Packet packet, Consumer<ByteBuf> writer) {
 		ByteBuf expected = Unpooled.buffer(), actual = Unpooled.buffer();
 		try {
 			writer.accept(expected);

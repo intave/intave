@@ -27,7 +27,8 @@ import java.util.function.Supplier;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.*;
 
 public final class WindowClickWirePacket {
-	private WindowClickWirePacket() { }
+	private WindowClickWirePacket() {
+	}
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
@@ -61,11 +62,28 @@ public final class WindowClickWirePacket {
 		protected OptionalInt revision = OptionalInt.of(0);
 		protected byte[] originalItemPayload;
 
-		@Override public int containerId() { return containerId; }
-		@Override public int slot() { return slot; }
-		@Override public int button() { return button; }
-		@Override public OptionalInt revision() { return revision; }
-		@Override public WindowClickType clickType() {
+		@Override
+		public int containerId() {
+			return containerId;
+		}
+
+		@Override
+		public int slot() {
+			return slot;
+		}
+
+		@Override
+		public int button() {
+			return button;
+		}
+
+		@Override
+		public OptionalInt revision() {
+			return revision;
+		}
+
+		@Override
+		public WindowClickType clickType() {
 			return clickId >= 0 && clickId < CLICK_TYPES.length ? CLICK_TYPES[clickId] : WindowClickType.PICKUP;
 		}
 
@@ -100,12 +118,33 @@ public final class WindowClickWirePacket {
 		protected Map<Integer, ItemStack> changedSlots = Collections.emptyMap();
 		protected ItemStack carriedItem;
 
-		@Override public boolean hasClickedItem() { return false; }
-		@Override public ItemStack clickedItem() { return null; }
-		@Override public boolean hasSlotPredictions() { return true; }
-		@Override public boolean hasCarriedItem() { return true; }
-		@Override public ItemStack carriedItem() { return carriedItem == null ? null : carriedItem.copy(); }
-		@Override public Map<Integer, ItemStack> itemMap() {
+		@Override
+		public boolean hasClickedItem() {
+			return false;
+		}
+
+		@Override
+		public ItemStack clickedItem() {
+			return null;
+		}
+
+		@Override
+		public boolean hasSlotPredictions() {
+			return true;
+		}
+
+		@Override
+		public boolean hasCarriedItem() {
+			return true;
+		}
+
+		@Override
+		public ItemStack carriedItem() {
+			return carriedItem == null ? null : carriedItem.copy();
+		}
+
+		@Override
+		public Map<Integer, ItemStack> itemMap() {
 			Map<Integer, ItemStack> copy = new LinkedHashMap<>();
 			changedSlots.forEach((slot, item) -> copy.put(slot, item == null ? null : item.copy()));
 			return Collections.unmodifiableMap(copy);
@@ -145,8 +184,15 @@ public final class WindowClickWirePacket {
 		protected Map<Integer, HashedItemStack> changedSlots = Collections.emptyMap();
 		protected HashedItemStack carriedItem;
 
-		@Override public Map<Integer, HashedItemStack> hashedItemMap() { return changedSlots; }
-		@Override public HashedItemStack hashedCarriedItem() { return carriedItem; }
+		@Override
+		public Map<Integer, HashedItemStack> hashedItemMap() {
+			return changedSlots;
+		}
+
+		@Override
+		public HashedItemStack hashedCarriedItem() {
+			return carriedItem;
+		}
 
 		protected static <P extends HashedClick> StreamCodec<ByteBuf, ByteBuf, P> codec(int protocol, Supplier<P> factory) {
 			StreamCodec<ByteBuf, ByteBuf, HashedItemStack> items = HashedItemStack.codecFor(protocol);
@@ -179,127 +225,254 @@ public final class WindowClickWirePacket {
 
 	static final class Protocol755 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol755> STREAM_CODEC = codec(755, Protocol755::new);
-		public Protocol755() { revision = OptionalInt.empty(); }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 755 && protocol < 756; }
+
+		public Protocol755() {
+			revision = OptionalInt.empty();
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 755;
+		}
 	}
 
 	static final class Protocol756 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol756> STREAM_CODEC = codec(756, Protocol756::new);
-		public Protocol756() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 756 && protocol < 757; }
+
+		public Protocol756() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 756;
+		}
 	}
 
 	static final class Protocol757 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol757> STREAM_CODEC = codec(757, Protocol757::new);
-		public Protocol757() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 757 && protocol < 759; }
+
+		public Protocol757() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol >= 757 && protocol < 759;
+		}
 	}
 
 	static final class Protocol759 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol759> STREAM_CODEC = codec(759, Protocol759::new);
-		public Protocol759() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 759 && protocol < 761; }
+
+		public Protocol759() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol >= 759 && protocol < 761;
+		}
 	}
 
 	static final class Protocol761 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol761> STREAM_CODEC = codec(761, Protocol761::new);
-		public Protocol761() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 761 && protocol < 762; }
+
+		public Protocol761() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 761;
+		}
 	}
 
 	static final class Protocol762 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol762> STREAM_CODEC = codec(762, Protocol762::new);
-		public Protocol762() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 762 && protocol < 763; }
+
+		public Protocol762() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 762;
+		}
 	}
 
 	static final class Protocol763 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol763> STREAM_CODEC = codec(763, Protocol763::new);
-		public Protocol763() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 763 && protocol < 764; }
+
+		public Protocol763() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 763;
+		}
 	}
 
 	static final class Protocol764 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol764> STREAM_CODEC = codec(764, Protocol764::new);
-		public Protocol764() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 764 && protocol < 765; }
+
+		public Protocol764() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 764;
+		}
 	}
 
 	static final class Protocol765 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol765> STREAM_CODEC = codec(765, Protocol765::new);
-		public Protocol765() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 765 && protocol < 766; }
+
+		public Protocol765() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 765;
+		}
 	}
 
 	static final class Protocol766 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol766> STREAM_CODEC = codec(766, Protocol766::new);
-		public Protocol766() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 766 && protocol < 767; }
+
+		public Protocol766() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 766;
+		}
 	}
 
 	static final class Protocol767 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol767> STREAM_CODEC = codec(767, Protocol767::new);
-		public Protocol767() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 767 && protocol < 768; }
+
+		public Protocol767() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 767;
+		}
 	}
 
 	static final class Protocol768 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC = codec(768, Protocol768::new);
-		public Protocol768() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 768 && protocol < 769; }
+
+		public Protocol768() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 768;
+		}
 	}
 
 	static final class Protocol769 extends StackClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol769> STREAM_CODEC = codec(769, Protocol769::new);
-		public Protocol769() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 769 && protocol < 770; }
+
+		public Protocol769() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 769;
+		}
 	}
 
 	static final class Protocol770 extends HashedClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol770> STREAM_CODEC = codec(770, Protocol770::new);
-		public Protocol770() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 770 && protocol < 771; }
+
+		public Protocol770() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 770;
+		}
 	}
 
 	static final class Protocol771 extends HashedClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol771> STREAM_CODEC = codec(771, Protocol771::new);
-		public Protocol771() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 771 && protocol < 772; }
+
+		public Protocol771() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 771;
+		}
 	}
 
 	static final class Protocol772 extends HashedClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol772> STREAM_CODEC = codec(772, Protocol772::new);
-		public Protocol772() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 772 && protocol < 773; }
+
+		public Protocol772() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 772;
+		}
 	}
 
 	static final class Protocol773 extends HashedClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol773> STREAM_CODEC = codec(773, Protocol773::new);
-		public Protocol773() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 773 && protocol < 774; }
+
+		public Protocol773() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 773;
+		}
 	}
 
 	static final class Protocol774 extends HashedClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol774> STREAM_CODEC = codec(774, Protocol774::new);
-		public Protocol774() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 774 && protocol < 775; }
+
+		public Protocol774() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 774;
+		}
 	}
 
 	static final class Protocol775 extends HashedClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol775> STREAM_CODEC = codec(775, Protocol775::new);
-		public Protocol775() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 775 && protocol < 776; }
+
+		public Protocol775() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 775;
+		}
 	}
 
 	static final class Protocol776 extends HashedClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol776> STREAM_CODEC = codec(776, Protocol776::new);
-		public Protocol776() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 776 && protocol < 777; }
+
+		public Protocol776() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 776;
+		}
 	}
 
 	static final class Protocol777 extends HashedClick {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC = codec(777, Protocol777::new);
-		public Protocol777() { }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 777 && protocol < 778; }
+
+		public Protocol777() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 777;
+		}
 	}
 }

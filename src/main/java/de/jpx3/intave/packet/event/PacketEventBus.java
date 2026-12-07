@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.packet.event;
 
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
@@ -119,7 +119,7 @@ public final class PacketEventBus {
 		}
 	}
 
-	public static List<TypedPacketContract> dispatch(PacketSendEvent event) {
+	public static List<Packet> dispatch(PacketSendEvent event) {
 		return dispatchSendPlan(event).packets();
 	}
 
@@ -147,7 +147,7 @@ public final class PacketEventBus {
 			subscriptions[subscriptionIndex++].dispatch(event);
 		}
 		if (!event.isCancelled()) {
-			plan.packets().add(event.typedPacket());
+			plan.packets().add(event.packet());
 		}
 		for (int afterIndex = 0; afterIndex < event.sendAfter().size(); afterIndex++) {
 			dispatched = subDispatch(event, event.sendAfter().get(afterIndex), plan, depth + 1, dispatched);
@@ -159,17 +159,12 @@ public final class PacketEventBus {
 	}
 
 	private static int subDispatch(
-		PacketSendEvent parent, TypedPacketContract packet, PacketSendPlan plan, int depth, int dispatched
+		PacketSendEvent parent, Packet packet, PacketSendPlan plan, int depth, int dispatched
 	) {
 		if (packet == null) {
 			throw new IllegalArgumentException("Packet is null");
 		}
-		if (!(packet.type() instanceof PacketType.Server)) {
-			throw new IllegalArgumentException("Expected a clientbound packet type, got " + packet.type());
-		}
-		PacketSendEvent event = new PacketSendEvent(
-			parent.user(), (PacketType.Server) packet.type(), packet.contract()
-		);
+		PacketSendEvent event = new PacketSendEvent(parent.user(), packet);
 		return dispatch(event, plan, depth, dispatched);
 	}
 }

@@ -90,7 +90,14 @@ final class LegacyProperties {
 
 	static Map<String, String> propertiesForTarget(BlockState state, int targetProtocol) {
 		Map<String, String> properties = properties(state);
-		if (targetProtocol >= 393) return properties;
+		if (targetProtocol >= 393) {
+			if (state.legacy() && state.name().endsWith("_leaves")) {
+				// Vanilla's LeavesFix starts with the default distance until neighbors are known.
+				properties.put("persistent", Boolean.toString("false".equals(properties.remove("decayable"))));
+				properties.remove("check_decay");
+			}
+			return properties;
+		}
 		String name = name(state);
 		if (name.endsWith("_leaves") && properties.containsKey("persistent")) {
 			// LeavesFix maps decayable=false to persistent=true. Distance is computed

@@ -17,6 +17,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -71,6 +72,7 @@ public final class AbilityTracker extends Module {
     float walkingSpeed = packet.walkingSpeed();
     boolean flying = packet.flying();
     boolean allowedFlight = packet.flyingAllowed();
+    Runnable confirmMaterials = abilityData.recordInfiniteMaterials(packet.instantBuild());
     boolean critical = abilityData.allowFlying() && !allowedFlight && movement.criticalTeleportRateLimiter.tryAcquire();
     if (critical) {
       if (movement.criticalFlyingDisallowStacks++ == 0) {
@@ -83,6 +85,7 @@ public final class AbilityTracker extends Module {
       abilityData.setWalkSpeed(walkingSpeed);
       abilityData.setFlySpeed(flyingSpeed);
       abilityData.setAllowFlying(allowedFlight);
+      confirmMaterials.run();
       abilityData.acknowledgeFlying(flying);
       if (critical) {
         if (movement.criticalFlyingDisallowStacks > 0) {
@@ -99,7 +102,13 @@ public final class AbilityTracker extends Module {
       return;
     }
     // Respawn creates fresh abilities, including when the packet keeps entity data or changes dimension.
-    Modules.feedback().synchronize(user, event, () -> user.meta().abilities().setFlySpeed(0.05F));
+    AbilityMetadata abilities = user.meta().abilities();
+    GameMode mode = GameMode.byId(packet.gameModeId());
+    Runnable confirmMode = abilities.recordGameMode(mode);
+    Modules.feedback().synchronize(user, event, () -> {
+      abilities.setFlySpeed(0.05F);
+      confirmMode.run();
+    });
   }
 
   @OnSend
@@ -109,54 +118,12 @@ public final class AbilityTracker extends Module {
 
   @OnSend
   public void outgoingGameModeUpdate(User user, GameStateChangePacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || packet.type() != CHANGE_GAME_MODE) {
+    if (event.isCancelled() || packet.gameStateChangeType() != CHANGE_GAME_MODE) {
       return;
     }
-    GameMode gameMode = gameModeOf((int) (packet.value() + 0.5F));
+    GameMode gameMode = GameMode.byId((int) (packet.value() + 0.5F));
     AbilityMetadata abilityData = user.meta().abilities();
-    abilityData.setPendingGameMode(gameMode);
-    Modules.feedback().synchronize(user, event, () -> abilityData.setGameMode(gameMode));
-  }
-
-  private GameMode gameModeOf(int id) {
-    for (GameMode value : GameMode.values()) {
-      if (value.id == id) {
-        return value;
-      }
-    }
-    throw new IllegalStateException("Unable to resolve gamemode with id " + id);
-  }
-
-  public enum GameMode {
-    NOT_SET(-1),
-    SURVIVAL(0),
-    CREATIVE(1),
-    ADVENTURE(2),
-    SPECTATOR(3);
-
-    private final int id;
-
-    GameMode(int id) {
-      this.id = id;
-    }
-
-    public static GameMode fromBukkit(org.bukkit.GameMode gameMode) {
-      switch (gameMode) {
-        case SURVIVAL:
-          return SURVIVAL;
-        case CREATIVE:
-          return CREATIVE;
-        case ADVENTURE:
-          return ADVENTURE;
-        case SPECTATOR:
-          return SPECTATOR;
-        default:
-          throw new IllegalArgumentException("Unable to resolve game mode " + gameMode);
-      }
-    }
-
-    public int id() {
-      return id;
-    }
+    Runnable confirmMode = abilityData.recordGameMode(gameMode);
+    Modules.feedback().synchronize(user, event, confirmMode::run);
   }
 }

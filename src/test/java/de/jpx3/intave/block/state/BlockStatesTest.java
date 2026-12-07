@@ -29,6 +29,26 @@ final class BlockStatesTest {
 	}
 
 	@Test
+	void legacyLeavesPreserveSpeciesAndPersistenceInModernRegistries() {
+		// The low two bits select the species in leaves (18) and leaves2 (161).
+		for (int base : new int[]{288, 289, 290, 291, 2576, 2577}) {
+			for (int flags : new int[]{0, 4, 8, 12}) {
+				int stateId = base | flags;
+				String species = BlockStates.stateOf(340, stateId).name();
+				String persistent = Boolean.toString((flags & 4) != 0);
+
+				BlockState flattened = BlockStates.translate(340, stateId, 393);
+				assertEquals(species, flattened.name());
+				assertEquals(Map.of("persistent", persistent, "distance", "7"), flattened.properties());
+
+				BlockState modern = BlockStates.translate(340, stateId, 775);
+				assertEquals(species, modern.name());
+				assertEquals(Map.of("persistent", persistent, "distance", "7", "waterlogged", "false"), modern.properties());
+			}
+		}
+	}
+
+	@Test
 	void connectedFenceResolvesToLegacyMetadata() {
 		BlockState source = BlockStates.stateOf(774, 6787);
 		assertEquals("minecraft:oak_fence[east=false,north=true,south=false,waterlogged=false,west=false]", source.toString());

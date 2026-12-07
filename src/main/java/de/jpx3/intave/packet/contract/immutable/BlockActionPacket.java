@@ -12,12 +12,11 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.MinecraftKey;
 
-public interface BlockActionPacket extends PacketContract, BlockAddressed {
+public interface BlockActionPacket extends Packet, BlockAddressed {
 	@Nullable MinecraftKey blockType();
 
 	int action();
@@ -25,7 +24,7 @@ public interface BlockActionPacket extends PacketContract, BlockAddressed {
 	int data();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == ConnectionState.PLAY && packetType == PacketType.Server.BLOCK_ACTION;
+	default PacketType type() {
+		return PacketType.Server.BLOCK_ACTION;
 	}
 }

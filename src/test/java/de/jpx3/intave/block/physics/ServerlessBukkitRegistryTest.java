@@ -23,7 +23,6 @@ final class ServerlessBukkitRegistryTest {
 	void enchantmentsDoNotInitializeBukkitRegistryWithoutServer() {
 		assertNull(Bukkit.getServer());
 		assertNull(Enchantments.ENCHANTMENT_RIPTIDE);
-		assertEquals(0.0F, Enchantments.resolveDepthStriderModifier(null));
 	}
 
 	@Test

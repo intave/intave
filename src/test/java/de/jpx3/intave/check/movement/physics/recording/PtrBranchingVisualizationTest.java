@@ -396,7 +396,7 @@ final class PtrBranchingVisualizationTest {
 			}
 		}
 
-		return new EnvironmentTrace(formatPosition(origin), origin.getX(), origin.getY(), origin.getZ(), environment.rotation().yaw(), environment.rotation().pitch(), environment.pose().name(), environment.onGround(), environment.shouldHaveFallFlyingPose(), environment.shouldHaveFallFlyingPose() || user.meta().movement().hasElytraEquipped(), playerBox.maxX - playerBox.minX, playerBox.maxY - playerBox.minY, blocks);
+		return new EnvironmentTrace(formatPosition(origin), origin.getX(), origin.getY(), origin.getZ(), environment.rotation().yaw(), environment.rotation().pitch(), environment.pose().name(), environment.onGround(), environment.shouldHaveFallFlyingPose(), environment.shouldHaveFallFlyingPose() || user.meta().inventory().hasUsableGlider(), playerBox.maxX - playerBox.minX, playerBox.maxY - playerBox.minY, blocks);
 	}
 
 	private static BlockTrace blockTrace(BlockCacheEntry state, boolean collidable, BoundingBox box, Position origin) {

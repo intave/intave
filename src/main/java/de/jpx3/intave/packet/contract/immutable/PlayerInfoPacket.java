@@ -11,20 +11,23 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.PlayerInfoAction;
 
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.BiConsumer;
 
-public interface PlayerInfoPacket extends PacketContract, PlayerAddressed {
+public interface PlayerInfoPacket extends Packet, PlayerAddressed {
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.PLAYER_INFO;
+	default PacketType type() {
+		return PacketType.Server.PLAYER_INFO;
 	}
 
 	Set<PlayerInfoAction> actions();
+
+	void forEachAddedProfile(BiConsumer<UUID, String> consumer);
 
 	default boolean hasAction(PlayerInfoAction action) {
 		return actions().contains(action);

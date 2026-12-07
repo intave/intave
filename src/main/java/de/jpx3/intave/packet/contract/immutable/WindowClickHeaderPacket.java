@@ -11,18 +11,17 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.WindowClickType;
 
-public interface WindowClickHeaderPacket extends PacketContract, WindowRevision, SlotAddressed {
+public interface WindowClickHeaderPacket extends Packet, WindowRevision, SlotAddressed {
 	WindowClickType clickType();
 
 	int button();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Client.WINDOW_CLICK;
+	default PacketType type() {
+		return PacketType.Client.WINDOW_CLICK;
 	}
 }

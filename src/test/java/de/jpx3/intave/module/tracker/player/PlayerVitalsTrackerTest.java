@@ -19,13 +19,13 @@ import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.Nayoro;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.mutable.MutableExperiencePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUpdateHealthPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.player.attribute.PlayerAttributeType;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -33,6 +33,7 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
@@ -55,11 +56,11 @@ final class PlayerVitalsTrackerTest {
   void invalidatesCachedMaxHealthWhenTheAttributeChanges() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
     AbilityMetadata abilities = new AbilityMetadata(
-      FakePlayerFactory.createPlayer((ignored, arguments) -> null)
+      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4
     );
 
     assertEquals(20.0, abilities.maxHealth());
-    abilities.modifyBaseValue("generic.maxHealth", 24.0);
+    abilities.modifyBaseValue(PlayerAttributeType.MAX_HEALTH, 24.0);
     assertEquals(24.0, abilities.maxHealth());
   }
 
@@ -67,13 +68,13 @@ final class PlayerVitalsTrackerTest {
   void invalidatesCachedArmorWhenTheAttributesChange() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
     AbilityMetadata abilities = new AbilityMetadata(
-      FakePlayerFactory.createPlayer((ignored, arguments) -> null)
+      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4
     );
 
     assertEquals(0.0, abilities.armor());
     assertEquals(0.0, abilities.armorToughness());
-    abilities.modifyBaseValue("generic.armor", 8.0);
-    abilities.modifyBaseValue("generic.armorToughness", 3.0);
+    abilities.modifyBaseValue(PlayerAttributeType.ARMOR, 8.0);
+    abilities.modifyBaseValue(PlayerAttributeType.ARMOR_TOUGHNESS, 3.0);
     assertEquals(8.0, abilities.armor());
     assertEquals(3.0, abilities.armorToughness());
   }
@@ -82,7 +83,7 @@ final class PlayerVitalsTrackerTest {
   void combinesAcknowledgedHealthAndExperienceUpdates() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
     AbilityMetadata abilities = new AbilityMetadata(
-      FakePlayerFactory.createPlayer((ignored, arguments) -> null)
+      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4
     );
     abilities.synchronizeExperience(0.25F, 4, 80);
 
@@ -158,8 +159,8 @@ final class PlayerVitalsTrackerTest {
         var movement = user.meta().movement();
         MutableUpdateHealthPacket health = health(user, 13.5F, 7, 1.5F);
         MutableExperiencePacket experience = experience(user, 0.75F, 12, 325);
-        TypedPacketContract healthAck = send(user, UPDATE_HEALTH, health, false).get(1);
-        TypedPacketContract experienceAck = send(user, EXPERIENCE, experience, false).get(1);
+        Packet healthAck = send(user, UPDATE_HEALTH, health, false).get(1);
+        Packet experienceAck = send(user, EXPERIENCE, experience, false).get(1);
         health.setHealth(1);
         health.setFoodLevel(0);
         health.setSaturation(0);
@@ -209,8 +210,8 @@ final class PlayerVitalsTrackerTest {
         for (int food : new int[]{6, 0}) {
           User user = client(protocol);
           var movement = user.meta().movement();
-          TypedPacketContract hungry = send(user, UPDATE_HEALTH, health(user, 18, food, 0), false).get(1);
-          TypedPacketContract refilled = send(user, UPDATE_HEALTH, health(user, 20, 20, 5), false).get(1);
+          Packet hungry = send(user, UPDATE_HEALTH, health(user, 18, food, 0), false).get(1);
+          Packet refilled = send(user, UPDATE_HEALTH, health(user, 20, 20, 5), false).get(1);
           assertTrue(movement.isSprinting());
           acknowledge(user, hungry);
           assertFalse(movement.isSprinting());
@@ -276,17 +277,18 @@ final class PlayerVitalsTrackerTest {
       });
     }
 
-    private List<TypedPacketContract> send(User user, PacketType.Server type, PacketContract packet, boolean cancelled) {
-      PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
-      List<TypedPacketContract> sent = PacketEventBus.dispatch(event);
+    private List<Packet> send(User user, PacketType.Server type, Packet packet, boolean cancelled) {
+      assertSame(type, packet.type());
+      PacketSendEvent event = new PacketSendEvent(user, packet, cancelled);
+      List<Packet> sent = PacketEventBus.dispatch(event);
       if (!cancelled) {
         assertEquals(2, sent.size());
-        assertSame(packet, sent.get(0).contract());
+        assertSame(packet, sent.get(0));
       }
       return sent;
     }
 
-    private void acknowledge(User user, TypedPacketContract packet) {
+    private void acknowledge(User user, Packet packet) {
       var reply = NativeFeedbackTestSupport.acknowledgement(user, packet);
       PacketEventBus.dispatch(reply);
       assertTrue(reply.isCancelled());

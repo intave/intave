@@ -14,7 +14,7 @@ package de.jpx3.intave.module.feedback;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityStatusPacket;
@@ -162,8 +162,8 @@ final class PacketDelayerTest {
     assertTrue(third.sendBefore().isEmpty());
     buffer.releaseBefore(third, 100);
     assertEquals(2, third.sendBefore().size());
-    assertEquals(1, payloadByte(third.sendBefore().get(0).contract()));
-    assertEquals(2, payloadByte(third.sendBefore().get(1).contract()));
+    assertEquals(1, payloadByte(third.sendBefore().get(0)));
+    assertEquals(2, payloadByte(third.sendBefore().get(1)));
 
     buffer.delayUntil(first, CLIENT, Long.MAX_VALUE);
     buffer.delayUntil(second, CLIENT, Long.MAX_VALUE);
@@ -201,16 +201,16 @@ final class PacketDelayerTest {
   private PacketSendEvent equipment(int value) {
     ByteBuf input = frame(ENTITY_EQUIPMENT, new byte[]{(byte) value});
     try {
-      return new PacketSendEvent(user, ENTITY_EQUIPMENT, WirePackets.decodePacket(CLIENTBOUND, PLAY, CLIENT, input));
+      return new PacketSendEvent(user, WirePackets.decodePacket(CLIENTBOUND, PLAY, CLIENT, input));
     } finally {
       input.release();
     }
   }
 
-  private int payloadByte(PacketContract packet) {
+  private int payloadByte(Packet packet) {
     ByteBuf output = Unpooled.buffer();
     try {
-      WirePackets.encodePacket(PLAY, ENTITY_EQUIPMENT, CLIENT, packet, output);
+      WirePackets.encodePacket(PLAY, packet, CLIENT, output);
       VARINT.decode(output);
       return output.readUnsignedByte();
     } finally {

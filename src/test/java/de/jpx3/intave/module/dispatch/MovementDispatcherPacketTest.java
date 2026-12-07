@@ -16,12 +16,15 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.check.movement.physics.simulator.Simulators;
+import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.PacketType.Server;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -70,6 +73,24 @@ final class MovementDispatcherPacketTest {
   @AfterEach
   void unlink() throws Exception {
     feedback.close();
+  }
+
+  @Test
+  void mountedSimulatorFollowsTheClientVehicleProtocol() {
+    Entity boat = new Entity(10, new EntityTypeData("Boat", HitboxSize.of(1.375F, 0.5625F), 1, false, 0), false);
+    Entity horse = new Entity(11, new EntityTypeData("Horse", HitboxSize.of(1.4F, 1.6F), 1, true, 0), false);
+    for (MinecraftVersion server : List.of(MinecraftVersions.VER1_8_0, MinecraftVersions.VER26_3)) {
+      MinecraftVersion.setCurrent(server);
+      for (int protocol : new int[]{47, 107, 777}) {
+        var movement = client(protocol).meta().movement();
+        movement.setVehicle(boat);
+        assertSame(protocol == 47 ? Simulators.PLAYER : Simulators.BOAT, Simulators.selectFor(movement),
+          () -> "boat, client " + protocol + ", server " + server);
+        movement.setVehicle(horse);
+        assertSame(protocol == 47 ? Simulators.PLAYER : Simulators.HORSE, Simulators.selectFor(movement),
+          () -> "horse, client " + protocol + ", server " + server);
+      }
+    }
   }
 
   @Test
@@ -177,12 +198,7 @@ final class MovementDispatcherPacketTest {
 
   @Test
   void respawnResetsViolationsOnSendAndMovementOnAcknowledgement() throws Exception {
-    var executor = Synchronizer.class.getDeclaredField("synchronizationExecutor");
-    executor.setAccessible(true);
-    var previous = executor.get(null);
-    var scheduled = new ArrayDeque<Runnable>();
-    executor.set(null, (Executor) scheduled::add);
-    try {
+    withQueuedSynchronization(scheduled -> {
       for (int protocol : new int[]{47, 776}) {
         User user = client(protocol);
         var meta = user.meta();
@@ -190,10 +206,10 @@ final class MovementDispatcherPacketTest {
         meta.violationLevel().physicsVL = 19;
         meta.movement().sneaking = true;
         meta.movement().baseMotionY = 3;
-        var packet = WirePackets.<PacketContract>createPlayPacket(RESPAWN, protocol);
-        assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, RESPAWN, packet, true)).isEmpty());
+        var packet = WirePackets.<Packet>createPlayPacket(RESPAWN, protocol);
+        assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, packet, true)).isEmpty());
         assertEquals(19, meta.violationLevel().physicsVL);
-        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, RESPAWN, packet));
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, packet));
         assertEquals(RESPAWN, sent.get(0).type());
         assertEquals(9, meta.violationLevel().physicsVL);
         assertEquals(0, meta.violationLevel().physicsVelocityVL);
@@ -206,6 +222,47 @@ final class MovementDispatcherPacketTest {
         scheduled.remove().run();
         assertTrue(meta.inventory().releaseItemNextTick);
       }
+    });
+  }
+
+  @Test
+  void acknowledgedRespawnClearsEmptyHandChargeAndRechargesOnPlayerTicks() throws Exception {
+    feedback.linker.linkSubscriptionsIn(new AttackDispatcher());
+    withQueuedSynchronization(scheduled -> {
+      for (int protocol : new int[]{768, 769, 773, 774, 777}) {
+        User user = client(protocol);
+        var cooldown = user.meta().attack().attackCooldown();
+        for (int tick = 0; tick < 5; tick++) cooldown.tick();
+        var respawn = WirePackets.<Packet>createPlayPacket(RESPAWN, protocol);
+        assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, respawn, true)).isEmpty());
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
+        assertTrue(cooldown.definitelyCharged(4.0));
+        acknowledge(user, sent.get(1));
+        assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+        assertFalse(cooldown.possiblyCharged(4.0));
+
+        if (protocol >= 769) {
+          for (int tick = 0; tick < 5; tick++) cooldown.tick();
+          assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+          receive(user, Client.PLAYER_LOADED, out -> {});
+        }
+        for (int tick = 0; tick < 4; tick++) cooldown.tick();
+        assertFalse(cooldown.possiblyCharged(4.0));
+        cooldown.tick();
+        assertTrue(cooldown.definitelyCharged(4.0));
+        scheduled.remove().run();
+      }
+    });
+  }
+
+  private static void withQueuedSynchronization(Consumer<ArrayDeque<Runnable>> test) throws Exception {
+    var executor = Synchronizer.class.getDeclaredField("synchronizationExecutor");
+    executor.setAccessible(true);
+    var previous = executor.get(null);
+    var scheduled = new ArrayDeque<Runnable>();
+    executor.set(null, (Executor) scheduled::add);
+    try {
+      test.accept(scheduled);
     } finally {
       executor.set(null, previous);
     }
@@ -236,16 +293,16 @@ final class MovementDispatcherPacketTest {
   }
 
   private static PacketReceiveEvent receive(User user, Client type, Consumer<ByteBuf> payload) {
-    var event = new PacketReceiveEvent(user, type, roundTrip(SERVERBOUND, type, user.protocolVersion(), payload));
+    var event = new PacketReceiveEvent(user, roundTrip(SERVERBOUND, type, user.protocolVersion(), payload));
     PacketEventBus.dispatch(event);
     return event;
   }
 
-  private static List<TypedPacketContract> send(User user, Server type, Consumer<ByteBuf> payload) {
-    return PacketEventBus.dispatch(new PacketSendEvent(user, type, roundTrip(CLIENTBOUND, type, user.protocolVersion(), payload)));
+  private static List<Packet> send(User user, Server type, Consumer<ByteBuf> payload) {
+    return PacketEventBus.dispatch(new PacketSendEvent(user, roundTrip(CLIENTBOUND, type, user.protocolVersion(), payload)));
   }
 
-  private static void acknowledge(User user, TypedPacketContract marker) {
+  private static void acknowledge(User user, Packet marker) {
     PacketReceiveEvent reply = NativeFeedbackTestSupport.acknowledgement(user, marker);
     PacketEventBus.dispatch(reply);
     assertTrue(reply.isCancelled());

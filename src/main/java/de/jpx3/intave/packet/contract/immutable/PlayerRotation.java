@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.Rotation;
 
 /** POSITION_LOOK and LOOK */
-public interface PlayerRotation extends PacketContract, Positioned, Rotated {
+public interface PlayerRotation extends Packet, Positioned, Rotated {
 	@Override
 	Rotation rotation();
 

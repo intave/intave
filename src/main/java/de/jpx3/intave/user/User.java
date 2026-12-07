@@ -55,6 +55,7 @@ import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.version.ServerProtocolVersion;
+import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -554,6 +555,8 @@ public interface User {
    */
   void sendMessage(String message);
 
+  void sendRichMessage(BaseComponent message);
+
   default void teleport(Position position) {
     teleport(
       PositionMoveRotation.withoutMotion(position, Rotation.zero()),
@@ -585,7 +588,7 @@ public interface User {
 
   default void sendExperienceLevel(int level) {
     if (hasPlayer()) {
-      PacketSender.send(this, new ExperienceWirePacket(0, level, 0).typedTo(PacketType.Server.EXPERIENCE));
+      PacketSender.send(this, new ExperienceWirePacket(0, level, 0));
     }
   }
 
@@ -598,7 +601,7 @@ public interface User {
     if (!state.isPresent()) return false;
     MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(PacketType.Server.BLOCK_CHANGE, protocol);
     packet.setBlockUpdate(new BlockUpdate(new BlockPosition(location), state.getAsInt()));
-    PacketSender.send(this, packet.typedTo(PacketType.Server.BLOCK_CHANGE));
+    PacketSender.send(this, packet);
     return true;
   }
 

@@ -47,8 +47,6 @@ import java.util.Objects;
 
 @PatchyAutoTranslation
 public final class v20BlockAccessor implements BlockAccessor {
-  private static final boolean INVENTORY_VIA_GETTER = MinecraftVersions.VER1_17_0.atOrAbove();
-
   static {
 //    checkVersion();
   }
@@ -194,12 +192,7 @@ public final class v20BlockAccessor implements BlockAccessor {
     User user = UserRepository.userOf(player);
     int heldSlot = user.meta().inventory().handSlot();
     IBlockData blockData = (IBlockData) VolatileBlockAccess.rawVariantAccess(user, world, nativeBlockPosition);
-    Object heldItem;
-    if (INVENTORY_VIA_GETTER) {
-      heldItem = ((CraftPlayer) player).getHandle().getInventory().getItem(heldSlot).getItem();
-    } else {
-      heldItem = ((CraftPlayer) player).getHandle().getInventory().getItem(heldSlot).getItem();
-    }
+    Item heldItem = ((CraftPlayer) player).getHandle().getInventory().getItem(heldSlot).getItem();
     Item targetItem = blockData.getBlock().getItem();
     // implement this properly, without reflections
     boolean replaceable = false;

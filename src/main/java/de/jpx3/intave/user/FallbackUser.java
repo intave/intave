@@ -46,6 +46,7 @@ import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
+import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
@@ -383,6 +384,10 @@ final class FallbackUser implements User {
   @Override
   public void sendMessage(String message) {
 
+  }
+
+  @Override
+  public void sendRichMessage(BaseComponent message) {
   }
 
   @Override

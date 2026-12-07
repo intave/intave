@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
 import de.jpx3.intave.packet.contract.immutable.PrimaryEntityAddressed;
 import de.jpx3.intave.packet.wire.AbstractMutable;
@@ -43,7 +43,7 @@ final class PacketLogFormatter {
     }
   };
 
-  static String describe(PacketContract packet, User user) {
+  static String describe(Packet packet, User user) {
     StringJoiner fields = new StringJoiner(", ", "{", "}");
     try {
       for (Field field : FIELDS.get(packet.getClass())) {

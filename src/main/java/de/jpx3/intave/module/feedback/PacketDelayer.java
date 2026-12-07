@@ -18,13 +18,13 @@ import de.jpx3.intave.diagnostic.message.MessageCategory;
 import de.jpx3.intave.diagnostic.message.MessageSeverity;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
-import de.jpx3.intave.module.tracker.player.AbilityTracker;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.ConfigurationAckPacket;
 import de.jpx3.intave.packet.contract.immutable.PrimaryEntityAddressed;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -120,8 +120,8 @@ public final class PacketDelayer extends Module {
     FeedbackRequest<?> oldest = connection.feedbackQueue().peek();
     long transactionAge = oldest == null ? 0 : oldest.passedTime();
     boolean transactionTimeout = transactionAge * (lowToleranceMode ? 1.25 : 1) > lagTolerance + playerPing + averagePing / 2.0;
-    long positionTimeoutTolerance = meta.protocol().emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() ? 0 : 1100;
-    boolean activeExclude = meta.movement().isInVehicle() || meta.abilities().inGameModeIncludePending(AbilityTracker.GameMode.SPECTATOR);
+    long positionTimeoutTolerance = meta.protocol().emptyFlyingPacketsAreExplicitlySent() ? 0 : 1100;
+    boolean activeExclude = meta.movement().isInVehicle() || meta.abilities().inGameModeIncludePending(GameMode.SPECTATOR);
     boolean positionTimeout = !activeExclude && now - connection.lastMovementPacket() > playerPing + averagePing / 2 + lagTolerance + positionTimeoutTolerance;
     boolean requestBuffer = transactionTimeout || positionTimeout;
     if (!requestBuffer && connection.lastBlinkState) {

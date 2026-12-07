@@ -13,43 +13,23 @@ package de.jpx3.intave.packet.wire.payload;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
 
-import java.util.EnumSet;
-
-import static de.jpx3.intave.packet.contract.PacketType.Server.*;
-
-/** Play packets whose payload is forwarded intact without interpreting version-specific fields. */
-public final class PassthroughWirePacket extends AbstractMutable implements PacketContract {
-	private static final EnumSet<PacketType.Server> TYPES = EnumSet.of(
-		SPAWN_ENTITY_EXPERIENCE_ORB, SPAWN_ENTITY_PAINTING, SPAWN_ENTITY_WEATHER,
-		ENTITY_EQUIPMENT, ENTITY_HEAD_ROTATION, ENTITY_SOUND, WORLD_PARTICLES, CUSTOM_SOUND_EFFECT, NAMED_SOUND_EFFECT
+/** Play packet whose version-specific payload is forwarded intact. */
+abstract class PassthroughWirePacket extends AbstractMutable implements Packet {
+	static final StreamCodec<ByteBuf, ByteBuf, byte[]> PAYLOAD = StreamCodec.of(
+		(output, bytes) -> output.writeBytes(bytes),
+		input -> ByteBufStreamCodecs.bytes(input, input.readableBytes())
 	);
-	public static final StreamCodec<ByteBuf, ByteBuf, PassthroughWirePacket> STREAM_CODEC = StreamCodec.of(
-		(output, packet) -> output.writeBytes(packet.payload),
-		input -> new PassthroughWirePacket(ByteBufStreamCodecs.bytes(input, input.readableBytes()))
-	);
-	private final byte[] payload;
+	final byte[] payload;
 
-	public PassthroughWirePacket() {
+	PassthroughWirePacket() {
 		this(new byte[0]);
 	}
 
-	private PassthroughWirePacket(byte[] payload) {
+	PassthroughWirePacket(byte[] payload) {
 		this.payload = payload;
-	}
-
-	@Override
-	public boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && TYPES.contains(type);
-	}
-
-	@Override
-	public boolean appliesTo(int protocol) {
-		return protocol >= 47;
 	}
 }

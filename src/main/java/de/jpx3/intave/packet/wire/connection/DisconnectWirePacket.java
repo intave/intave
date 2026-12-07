@@ -52,8 +52,13 @@ public final class DisconnectWirePacket {
 		}
 
 		@Override
-		public boolean appliesTo(ConnectionState state, PacketType type) {
-			return (state == ConnectionState.PLAY || state == ConnectionState.CONFIGURATION) && type == PacketType.Server.DISCONNECT;
+		public PacketType type() {
+			return PacketType.Server.DISCONNECT;
+		}
+
+		@Override
+		public boolean appliesTo(ConnectionState state) {
+			return state == ConnectionState.PLAY || state == ConnectionState.CONFIGURATION;
 		}
 	}
 

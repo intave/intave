@@ -14,18 +14,17 @@ package de.jpx3.intave.packet.contract.immutable;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.physics.environment.Pose;
 import de.jpx3.intave.entity.type.EntityTypeData;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.BlockPosition;
 
 import java.util.Optional;
 import java.util.OptionalInt;
 
-public interface EntityMetadataPacket extends PacketContract, PrimaryEntityAddressed {
+public interface EntityMetadataPacket extends Packet, PrimaryEntityAddressed {
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == ConnectionState.PLAY && packetType == PacketType.Server.ENTITY_METADATA;
+	default PacketType type() {
+		return PacketType.Server.ENTITY_METADATA;
 	}
 
 	@Nullable

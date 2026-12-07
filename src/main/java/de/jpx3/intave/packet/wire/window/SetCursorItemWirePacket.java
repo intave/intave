@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.WindowSingleItemPacket;
 import io.netty.buffer.ByteBuf;
@@ -38,8 +37,8 @@ public final class SetCursorItemWirePacket {
 		@Override public ItemStack carriedItem() { return item(); }
 
 		@Override
-		public boolean appliesTo(ConnectionState state, PacketType type) {
-			return state == ConnectionState.PLAY && type == PacketType.Server.SET_CURSOR_ITEM;
+		public PacketType type() {
+			return PacketType.Server.SET_CURSOR_ITEM;
 		}
 
 		static <P extends Base> StreamCodec<ByteBuf, ByteBuf, P> codec(int protocol, Supplier<P> factory) {

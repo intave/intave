@@ -114,13 +114,13 @@ public final class PlayerScoreboardRecorder extends Module {
     ClientScoreboard scoreboard = user.meta().connection().clientScoreboard();
     switch (packet.action()) {
       case CREATE:
-        scoreboard.createTeam(packet.name(), packet.prefixText(), packet.suffixText(), packet.color(), packet.entries());
+        scoreboard.createTeam(packet.name(), packet.prefixText(), packet.suffixText(), packet.color(), packet.collisionRule(), packet.entries());
         break;
       case REMOVE:
         scoreboard.removeTeam(packet.name());
         break;
       case UPDATE:
-        scoreboard.updateTeam(packet.name(), packet.prefixText(), packet.suffixText(), packet.color());
+        scoreboard.updateTeam(packet.name(), packet.prefixText(), packet.suffixText(), packet.color(), packet.collisionRule());
         break;
       case ADD_ENTRIES:
         scoreboard.addTeamEntries(packet.name(), packet.entries());

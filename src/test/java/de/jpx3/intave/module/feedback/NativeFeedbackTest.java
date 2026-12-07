@@ -17,17 +17,16 @@ import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.command.stages.BaseStage;
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.player.InventoryTracker;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
-import de.jpx3.intave.packet.contract.immutable.BundleDelimiterPacket;
-import de.jpx3.intave.packet.contract.immutable.MotionUpdate;
-import de.jpx3.intave.packet.contract.immutable.OpenScreenPacket;
-import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
+import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.contract.mutable.MutableClientCommandPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
@@ -43,6 +42,7 @@ import de.jpx3.intave.packet.wire.connection.PongWirePacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.ClientCommand;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -54,6 +54,7 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
+import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
@@ -64,9 +65,19 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static de.jpx3.intave.module.feedback.NativeFeedbackTestSupport.acknowledgement;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_16_4;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeFeedbackTest {
+	@Test
+	void feedbackIdsFollowTheClientPacketAndHonorCompatibilityMode() {
+		assertEquals(IdGeneratorMode.POSITIVE_RANDOM, FeedbackSender.idGeneratorFor(VER_1_16_4, IdGeneratorMode.POSITIVE_RANDOM));
+		assertEquals(IdGeneratorMode.FULL_RANDOM, FeedbackSender.idGeneratorFor(VER_1_17, IdGeneratorMode.POSITIVE_RANDOM));
+		assertEquals(IdGeneratorMode.highestCompatibility(), FeedbackSender.idGeneratorFor(VER_1_16_4, null));
+		assertEquals(IdGeneratorMode.highestCompatibility(), FeedbackSender.idGeneratorFor(VER_1_17, null));
+	}
+
 	@Test
 	void simulatedLossAppliesToOneConnectionForStandaloneAndBundledFeedback() throws Exception {
 		try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
@@ -100,12 +111,12 @@ class NativeFeedbackTest {
 					assertNull(channel.readOutbound());
 					assertEquals(1, user.meta().connection().feedbackQueue().size());
 
-					PacketSendEvent parent = new PacketSendEvent(user, PacketType.Server.KEEP_ALIVE_OUT, keepAlive(42));
+					PacketSendEvent parent = new PacketSendEvent(user, keepAlive(42));
 					feedback.sender.doubleSynchronize(user, parent, () -> {}, () -> {});
-					List<TypedPacketContract> sent = PacketEventBus.dispatch(parent);
+					List<Packet> sent = PacketEventBus.dispatch(parent);
 					assertEquals(1, sent.size());
 					assertEquals(PacketType.Server.KEEP_ALIVE_OUT, sent.get(0).type());
-					TypedPacketContract pingOrTransaction = parent.sendBefore().get(0);
+					Packet pingOrTransaction = parent.sendBefore().get(0);
 					User otherFallback = UserFactory.createFallback();
 					User other = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
 						(proxy, method, args) -> method.getName().equals("hasPlayer") ? true : method.invoke(otherFallback, args));
@@ -128,6 +139,7 @@ class NativeFeedbackTest {
 	@Test
 	void nativeFeedbackSynchronizesPacketsAndConsumesOnlyItsOwnAcknowledgements() throws Exception {
 		try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
+			feedback.register(new DebugBoxRenderer());
 			PacketPerfectSubscriptionLinker linker = feedback.linker;
 			FeedbackSender sender = feedback.sender;
 			for (int protocol : new int[]{47, 755, 761, 762, 764, 765, 766, 767, 768, 773, 776, 777}) {
@@ -170,24 +182,28 @@ class NativeFeedbackTest {
 					if (protocol == 777) {
 						BaseStage.singletonInstance().debug(user, BaseStage.DebugType.INVENTORY);
 						assertTrue(user.receives(MessageChannel.DEBUG_INVENTORY));
+						assertEquals(1, messages.size(), "Enabling inventory debug sends only the toggle confirmation");
 						messages.clear();
+						verifyInventoryDebugSlotUpdate(user, linker, messages, true);
 						verifyInventoryPackets(user, linker, occupiedBlock);
-						assertTrue(messages.stream().anyMatch(s -> s.contains("Server open for window 0, awaiting feedback | tracked=closed")));
-						assertTrue(messages.stream().anyMatch(s -> s.contains("Open feedback received for window 0 | tracked=open")));
-						assertTrue(messages.stream().anyMatch(s -> s.contains("skipped inside a nether portal | tracked=closed")));
-						assertTrue(messages.stream().anyMatch(s -> s.contains("Skipping open tracking for beacon window 1 | tracked=open, forceInventoryOnClickOpen=false")));
-						assertTrue(messages.stream().anyMatch(s -> s.contains("Close feedback received for window 1 | tracked=closed")));
-						assertEquals(1, messages.stream().filter(s -> s.contains("[Inventory] Respawn feedback received | tracked=closed")).count());
+						var plain = messages.stream().map(ChatColor::stripColor).toList();
+						assertTrue(plain.stream().anyMatch(s -> s.contains("Open pending | window 0 | tracked closed")));
+						assertTrue(plain.stream().anyMatch(s -> s.contains("Open confirmed | window 0 | tracked open")));
+						assertTrue(plain.stream().anyMatch(s -> s.contains("ignored in nether portal | tracked closed")));
+						assertTrue(plain.stream().anyMatch(s -> s.contains("Beacon window 1 | open tracking skipped | tracked open | click check paused")));
+						assertTrue(plain.stream().anyMatch(s -> s.contains("Close confirmed | window 1")));
+						assertEquals(1, plain.stream().filter(s -> s.contains("Inventory › Respawn confirmed | window closed")).count());
 						BaseStage.singletonInstance().debug(user, BaseStage.DebugType.INVENTORY);
 						assertFalse(user.receives(MessageChannel.DEBUG_INVENTORY));
 						messages.clear();
+						verifyInventoryDebugSlotUpdate(user, linker, messages, false);
 						verifyInventoryPackets(user, linker, occupiedBlock);
 						assertTrue(messages.isEmpty());
 					}
 					List<String> callbacks = new ArrayList<>();
-					PacketSendEvent event = new PacketSendEvent(user, PacketType.Server.ENTITY_VELOCITY, entityVelocity(1, new Motion()));
+					PacketSendEvent event = new PacketSendEvent(user, entityVelocity(1, new Motion()));
 					sender.doubleSynchronize(user, event, () -> callbacks.add("before"), () -> callbacks.add("after"));
-					List<TypedPacketContract> batch = dispatchFeedbackGroup(event);
+					List<Packet> batch = dispatchFeedbackGroup(event);
 					assertEquals(3, batch.size());
 					assertEquals(PacketType.Server.ENTITY_VELOCITY, batch.get(1).type());
 					assertEquals(2, user.meta().connection().feedbackQueue().size());
@@ -205,25 +221,25 @@ class NativeFeedbackTest {
 						MutableEntityVelocityPacket velocity = WirePackets.createPlayPacket(PacketType.Server.ENTITY_VELOCITY, protocol);
 						velocity.setEntityId(1);
 						velocity.setMotion(new Motion(0.125, 0.25, -0.5));
-						verifyMotionFeedback(user, velocity.typedTo(PacketType.Server.ENTITY_VELOCITY));
+						verifyMotionFeedback(user, velocity);
 						MutableExplosionPacket explosion = WirePackets.createPlayPacket(PacketType.Server.EXPLOSION, protocol);
 						explosion.setDefaultEffects(protocol);
 						explosion.setMotion(new Motion(0, -1, 0));
-						verifyMotionFeedback(user, explosion.typedTo(PacketType.Server.EXPLOSION));
+						verifyMotionFeedback(user, explosion);
 						for (boolean nativeSend : new boolean[]{false, true}) {
-							verifyWireMotion(user, velocity.typedTo(PacketType.Server.ENTITY_VELOCITY), nativeSend);
-							verifyWireMotion(user, explosion.typedTo(PacketType.Server.EXPLOSION), nativeSend);
+							verifyWireMotion(user, velocity, nativeSend);
+							verifyWireMotion(user, explosion, nativeSend);
 						}
 						if (protocol >= 768) {
 							explosion.setMotion(null);
-							assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(user, PacketType.Server.EXPLOSION,
+							assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(user,
 								explosion)).size());
 							assertEquals(0, user.meta().movement().pendingVelocityPackets.get());
 						}
 					} finally {
 						linker.removeSubscriptionsOf(dispatcher);
 					}
-					PacketReceiveEvent unrelated = new PacketReceiveEvent(user, PacketType.Client.PONG, new PongWirePacket(FeedbackSender.PING_MASK | 1234));
+					PacketReceiveEvent unrelated = new PacketReceiveEvent(user, new PongWirePacket(FeedbackSender.PING_MASK | 1234));
 					PacketEventBus.dispatch(unrelated);
 					assertFalse(unrelated.isCancelled());
 					assertEquals(0, user.meta().connection().feedbackQueue().size());
@@ -231,6 +247,33 @@ class NativeFeedbackTest {
 					UserRepository.unregisterUser(player);
 				}
 			}
+		}
+	}
+
+	private static void verifyInventoryDebugSlotUpdate(User user, PacketPerfectSubscriptionLinker linker, List<String> messages, boolean enabled) {
+		InventoryTracker tracker = new InventoryTracker();
+		linker.linkSubscriptionsIn(tracker);
+		try {
+			int protocol = user.protocolVersion();
+			var type = PacketType.Server.SET_PLAYER_INVENTORY;
+			WindowSingleItemPacket packet = roundTrip(PacketDirection.CLIENTBOUND, type, protocol, out -> {
+				ByteBufStreamCodecs.VARINT.encode(out, 38);
+				ItemStack.codecFor(protocol).encode(out, new ItemStack(MinecraftKey.withDefaultNamespace("elytra"), 1, protocol));
+			});
+			var sent = PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+			assertTrue(messages.isEmpty());
+			PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+			assertTrue(user.meta().inventory().hasUsableGlider());
+			assertEquals(enabled ? 1 : 0, messages.size());
+			if (enabled) {
+				assertTrue(ChatColor.stripColor(messages.get(0)).endsWith("Inventory › Player slot sync | Chest #38 → elytra"));
+			}
+			InventoryMetadata hotbar = new InventoryMetadata(null, user);
+			hotbar.setHeldItemSlot(1);
+			assertEquals(enabled ? 2 : 0, messages.size());
+			if (enabled) assertTrue(ChatColor.stripColor(messages.get(1)).endsWith("Inventory › Selected hotbar #1"));
+		} finally {
+			linker.removeSubscriptionsOf(tracker);
 		}
 	}
 
@@ -242,16 +285,16 @@ class NativeFeedbackTest {
 			verifyInventoryOpenPackets(user, occupiedBlock);
 			RespawnPacket respawn = WirePackets.createPlayPacket(PacketType.Server.RESPAWN, user.protocolVersion());
 			user.meta().inventory().updateInventoryOpenState(true);
-			PacketSendEvent cancelledRespawn = new PacketSendEvent(user, PacketType.Server.RESPAWN, respawn, true);
+			PacketSendEvent cancelledRespawn = new PacketSendEvent(user, respawn, true);
 			assertTrue(PacketEventBus.dispatch(cancelledRespawn).isEmpty());
 			assertTrue(user.meta().inventory().inventoryOpen());
 			assertEquals(0, user.meta().connection().feedbackQueue().size());
 
 			OpenScreenPacket open = WirePackets.createPlayPacket(PacketType.Server.OPEN_WINDOW, user.protocolVersion());
-			List<TypedPacketContract> sentOpen = PacketEventBus.dispatch(new PacketSendEvent(user, PacketType.Server.OPEN_WINDOW, open));
-			List<TypedPacketContract> sentRespawn = PacketEventBus.dispatch(new PacketSendEvent(user, PacketType.Server.RESPAWN, respawn));
+			List<Packet> sentOpen = PacketEventBus.dispatch(new PacketSendEvent(user, open));
+			List<Packet> sentRespawn = PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
 			assertEquals(2, sentRespawn.size());
-			assertSame(respawn, sentRespawn.get(0).contract());
+			assertSame(respawn, sentRespawn.get(0));
 			assertEquals(user.protocolVersion() >= 755 ? PacketType.Server.PING : PacketType.Server.TRANSACTION_OUT, sentRespawn.get(1).type());
 			assertTrue(user.meta().inventory().inventoryOpen(), "Sending respawn must leave the inventory open");
 			PacketEventBus.dispatch(acknowledgement(user, sentOpen.get(1)));
@@ -261,10 +304,16 @@ class NativeFeedbackTest {
 			assertEquals(0, user.meta().connection().feedbackQueue().size());
 
 			MutableWindowClosePacket receivedClose = WirePackets.createPlayPacket(PacketType.Client.CLOSE_WINDOW, user.protocolVersion());
+			var pendingOpen = PacketEventBus.dispatch(new PacketSendEvent(user, open));
+			receivedClose.setContainerId(open.containerId());
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, receivedClose));
+			PacketEventBus.dispatch(acknowledgement(user, pendingOpen.get(1)));
+			assertFalse(user.meta().inventory().inventoryOpen(), "Late open feedback must respect the client's close");
+
 			receivedClose.setContainerId(1);
 			for (boolean cancelled : new boolean[]{false, true}) {
 				user.meta().inventory().updateInventoryOpenState(true);
-				PacketReceiveEvent received = new PacketReceiveEvent(user, PacketType.Client.CLOSE_WINDOW, receivedClose, cancelled);
+				PacketReceiveEvent received = new PacketReceiveEvent(user, receivedClose, cancelled);
 				PacketEventBus.dispatch(received);
 				assertFalse(user.meta().inventory().inventoryOpen(), "Client close must update inventory immediately, even when cancelled");
 				assertEquals(cancelled, received.isCancelled());
@@ -274,15 +323,15 @@ class NativeFeedbackTest {
 			MutableWindowClosePacket close = WirePackets.createPlayPacket(PacketType.Server.CLOSE_WINDOW, user.protocolVersion());
 			close.setContainerId(1);
 			user.meta().inventory().updateInventoryOpenState(true);
-			PacketSendEvent cancelled = new PacketSendEvent(user, PacketType.Server.CLOSE_WINDOW, close, true);
+			PacketSendEvent cancelled = new PacketSendEvent(user, close, true);
 			assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
 			assertEquals(0, user.meta().connection().feedbackQueue().size());
 			assertTrue(user.meta().inventory().inventoryOpen());
 
-			List<TypedPacketContract> sent = PacketEventBus.dispatch(new PacketSendEvent(user, PacketType.Server.CLOSE_WINDOW, close));
+			List<Packet> sent = PacketEventBus.dispatch(new PacketSendEvent(user, close));
 			assertEquals(2, sent.size());
 			assertEquals(PacketType.Server.CLOSE_WINDOW, sent.get(0).type());
-			assertSame(close, sent.get(0).contract());
+			assertSame(close, sent.get(0));
 			assertEquals(user.protocolVersion() >= 755 ? PacketType.Server.PING : PacketType.Server.TRANSACTION_OUT, sent.get(1).type());
 			assertEquals(1, user.meta().connection().feedbackQueue().size());
 			assertTrue(user.meta().inventory().inventoryOpen(), "Inventory must stay open until feedback is acknowledged");
@@ -304,18 +353,18 @@ class NativeFeedbackTest {
 		for (ClientCommand command : ClientCommand.values()) {
 			if (command == ClientCommand.OPEN_INVENTORY || (command == ClientCommand.REQUEST_GAMERULE_VALUES && protocol < 775)) continue;
 			packet.setCommand(command);
-			PacketEventBus.dispatch(new PacketReceiveEvent(user, PacketType.Client.CLIENT_COMMAND, packet));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
 			assertFalse(inventory.inventoryOpen(), command + " in " + protocol);
 		}
 		if (protocol < 335) {
 			packet.setCommand(ClientCommand.OPEN_INVENTORY);
 			occupiedBlock.set(new BlockCacheEntry(BlockShapes.emptyShape(), BlockShapes.emptyShape(), BlockTypeAccess.NETHER_PORTAL, 0));
-			PacketEventBus.dispatch(new PacketReceiveEvent(user, PacketType.Client.CLIENT_COMMAND, packet));
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
 			assertFalse(inventory.inventoryOpen(), "Opening inside a nether portal is ignored");
 			occupiedBlock.set(BlockCacheEntry.empty());
 			for (boolean cancelled : new boolean[]{false, true}) {
 				inventory.updateInventoryOpenState(false);
-				PacketReceiveEvent event = new PacketReceiveEvent(user, PacketType.Client.CLIENT_COMMAND, packet, cancelled);
+				PacketReceiveEvent event = new PacketReceiveEvent(user, packet, cancelled);
 				PacketEventBus.dispatch(event);
 				assertTrue(inventory.inventoryOpen(), "Client open must take effect immediately, even when cancelled");
 				assertEquals(cancelled, event.isCancelled());
@@ -344,7 +393,7 @@ class NativeFeedbackTest {
 		for (OpenScreenPacket packet : new OpenScreenPacket[]{ordinary, beacon}) {
 			inventory.updateInventoryOpenState(false);
 			inventory.forceInventoryOnClickOpen = packet.isBeaconMenu();
-			PacketSendEvent cancelled = new PacketSendEvent(user, PacketType.Server.OPEN_WINDOW, packet, true);
+			PacketSendEvent cancelled = new PacketSendEvent(user, packet, true);
 			assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
 			assertEquals(packet.isBeaconMenu(), inventory.forceInventoryOnClickOpen);
 			assertFalse(inventory.inventoryOpen());
@@ -352,9 +401,9 @@ class NativeFeedbackTest {
 		}
 		inventory.updateInventoryOpenState(true);
 		inventory.forceInventoryOnClickOpen = true;
-		List<TypedPacketContract> sentBeacon = PacketEventBus.dispatch(new PacketSendEvent(user, PacketType.Server.OPEN_WINDOW, beacon));
+		List<Packet> sentBeacon = PacketEventBus.dispatch(new PacketSendEvent(user, beacon));
 		assertEquals(1, sentBeacon.size());
-		assertSame(beacon, sentBeacon.get(0).contract());
+		assertSame(beacon, sentBeacon.get(0));
 		assertEquals(0, user.meta().connection().feedbackQueue().size());
 		assertFalse(inventory.forceInventoryOnClickOpen);
 		assertTrue(inventory.inventoryOpen());
@@ -364,9 +413,9 @@ class NativeFeedbackTest {
 			inventory.updateInventoryOpenState(false);
 			inventory.forceInventoryOnClickOpen = false;
 			occupiedBlock.set(inPortalAtAck ? BlockCacheEntry.empty() : portal);
-			List<TypedPacketContract> sent = dispatchFeedbackGroup(new PacketSendEvent(user, PacketType.Server.OPEN_WINDOW, ordinary));
+			List<Packet> sent = dispatchFeedbackGroup(new PacketSendEvent(user, ordinary));
 			assertEquals(2, sent.size());
-			assertSame(ordinary, sent.get(0).contract());
+			assertSame(ordinary, sent.get(0));
 			assertEquals(protocol >= 755 ? PacketType.Server.PING : PacketType.Server.TRANSACTION_OUT, sent.get(1).type());
 			assertEquals(1, user.meta().connection().feedbackQueue().size());
 			assertTrue(inventory.forceInventoryOnClickOpen);
@@ -403,7 +452,7 @@ class NativeFeedbackTest {
 			boundUser.setAccessible(true);
 			boundUser.set(binding, user);
 			HandshakeWirePacket handshake = new HandshakeWirePacket(protocol, "localhost", 25565, ConnectionState.LOGIN);
-			assertTrue(channel.writeInbound(encode(ConnectionState.HANDSHAKING, handshake.typedTo(PacketType.Client.SET_PROTOCOL), protocol)));
+			assertTrue(channel.writeInbound(encode(ConnectionState.HANDSHAKING, handshake, protocol)));
 			channel.<ByteBuf>readInbound().release();
 			ByteBuf loginSuccess = Unpooled.buffer();
 			ByteBufStreamCodecs.VARINT.encode(loginSuccess, PacketTypeRegistries.clientbound().idOf(ConnectionState.LOGIN, PacketType.Server.SUCCESS, protocol));
@@ -411,8 +460,8 @@ class NativeFeedbackTest {
 			channel.<ByteBuf>readOutbound().release();
 			assertEquals(ConnectionState.PLAY, binding.connectionState());
 
-			TypedPacketContract boundary = WirePackets.createPlayPacket(delimiter, protocol).typedTo(delimiter);
-			TypedPacketContract payload = keepAlive(123).typedTo(target);
+			Packet boundary = WirePackets.createPlayPacket(delimiter, protocol);
+			Packet payload = keepAlive(123);
 			List<PacketType.Server> expectedPackets = doubleSync
 				? List.of(delimiter, ping, target, ping, delimiter)
 				: List.of(delimiter, target, ping, delimiter);
@@ -437,7 +486,7 @@ class NativeFeedbackTest {
 		}
 	}
 
-	private static ByteBuf encode(ConnectionState state, TypedPacketContract packet, int protocol) {
+	private static ByteBuf encode(ConnectionState state, Packet packet, int protocol) {
 		ByteBuf bytes = Unpooled.buffer();
 		WirePackets.encodePacket(state, packet, protocol, bytes);
 		return bytes;
@@ -452,7 +501,7 @@ class NativeFeedbackTest {
 				PacketType.Server type = PacketTypeRegistries.clientbound().typeOf(ConnectionState.PLAY, id, protocol);
 				types.add(type);
 				if (type == PacketType.Server.PING) {
-					TypedPacketContract pong = new PongWirePacket(bytes.readInt()).typedTo(PacketType.Client.PONG);
+					Packet pong = new PongWirePacket(bytes.readInt());
 					assertFalse(channel.writeInbound(encode(ConnectionState.PLAY, pong, protocol)));
 				}
 			} finally {
@@ -462,10 +511,10 @@ class NativeFeedbackTest {
 		return types;
 	}
 
-	private static List<TypedPacketContract> dispatchFeedbackGroup(PacketSendEvent event) {
+	private static List<Packet> dispatchFeedbackGroup(PacketSendEvent event) {
 		int protocol = event.user().protocolVersion();
 		BundleDelimiterPacket delimiter = protocol >= 762 ? WirePackets.createPlayPacket(PacketType.Server.BUNDLE_DELIMITER, protocol) : null;
-		List<TypedPacketContract> sent = PacketEventBus.dispatchSendPlan(event).outgoingPackets(delimiter, false);
+		List<Packet> sent = PacketEventBus.dispatchSendPlan(event).outgoingPackets(delimiter, false);
 		if (delimiter == null) {
 			return sent;
 		}
@@ -474,11 +523,11 @@ class NativeFeedbackTest {
 		return sent.subList(1, sent.size() - 1);
 	}
 
-	private static void verifyMotionFeedback(User user, TypedPacketContract packet) {
-		PacketSendEvent cancelled = new PacketSendEvent(user, (PacketType.Server) packet.type(), packet.contract(), true);
+	private static void verifyMotionFeedback(User user, Packet packet) {
+		PacketSendEvent cancelled = new PacketSendEvent(user, packet, true);
 		assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
 		assertEquals(0, user.meta().movement().pendingVelocityPackets.get());
-		List<TypedPacketContract> sent = PacketEventBus.dispatch(new PacketSendEvent(user, (PacketType.Server) packet.type(), packet.contract()));
+		List<Packet> sent = PacketEventBus.dispatch(new PacketSendEvent(user, packet));
 		assertEquals(3, sent.size());
 		assertEquals(1, user.meta().movement().pendingVelocityPackets.get());
 		assertEquals(2, user.meta().connection().feedbackQueue().size());
@@ -490,7 +539,7 @@ class NativeFeedbackTest {
 	}
 
 
-	private static void verifyWireMotion(User user, TypedPacketContract packet, boolean nativeSend) throws Exception {
+	private static void verifyWireMotion(User user, Packet packet, boolean nativeSend) throws Exception {
 		EmbeddedChannel channel = new EmbeddedChannel();
 		channel.pipeline().addLast("via-decoder", new ChannelInboundHandlerAdapter());
 		channel.pipeline().addLast("via-encoder", new ChannelOutboundHandlerAdapter());
@@ -515,19 +564,20 @@ class NativeFeedbackTest {
 				ByteBuf output = channel.readOutbound();
 				assertNotNull(output);
 				try {
-					de.jpx3.intave.packet.contract.PacketContract decoded = WirePackets.decodePacket(
+					Packet decoded = WirePackets.decodePacket(
 						PacketDirection.CLIENTBOUND, ConnectionState.PLAY, user.protocolVersion(), output);
 					if (index == 1) {
 						if (original != null && packet.type() == PacketType.Server.ENTITY_VELOCITY) {
 							assertEquals(original, output);
 						}
-						assertEquals(((MotionUpdate) packet.contract()).motion().motionY(), ((MotionUpdate) decoded).motion().motionY(), 0.001);
+						assertEquals(((MotionUpdate) packet).motion().motionY(), ((MotionUpdate) decoded).motion().motionY(), 0.001);
 						continue;
 					}
 					PacketType.Server feedbackType = user.protocolVersion() >= 755 ? PacketType.Server.PING : PacketType.Server.TRANSACTION_OUT;
-					PacketReceiveEvent ack = acknowledgement(user, decoded.typedTo(feedbackType));
+					assertSame(feedbackType, decoded.type());
+					PacketReceiveEvent ack = acknowledgement(user, decoded);
 					ByteBuf response = Unpooled.buffer();
-					WirePackets.encodePacket(ConnectionState.PLAY, ack.packet().typedTo(ack.packetId()), user.protocolVersion(), response);
+					WirePackets.encodePacket(ConnectionState.PLAY, ack.packet(), user.protocolVersion(), response);
 					assertFalse(channel.writeInbound(response));
 					assertEquals(0, response.refCnt());
 				} finally {

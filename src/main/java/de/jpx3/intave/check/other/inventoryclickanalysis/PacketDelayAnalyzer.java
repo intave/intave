@@ -19,7 +19,6 @@ import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import org.bukkit.ChatColor;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
@@ -31,13 +30,12 @@ public final class PacketDelayAnalyzer extends MetaCheckPart<InventoryClickAnaly
 
   @OnReceive
   public void receiveInventoryClick(User user, WindowClickHeaderPacket packet) {
-    Player player = user.player();
     TimingData meta = metaOf(user);
     long difference = System.currentTimeMillis() - meta.lastMovementTimestamps;
     double averageMovementPacketTimestamp = user.meta().connection().averageMovementPacketTimestamp();
 
     if (difference < 15 && Math.abs(averageMovementPacketTimestamp - 50) < 10) {
-      String message = ChatColor.RED + "[InvAnalysis] " + player.getName() + " is clicking suspiciously on items: "
+      String message = ChatColor.RED + "[InvAnalysis] " + user.name() + " is clicking suspiciously on items: "
         + difference + " pd, " + averageMovementPacketTimestamp + " md";
 //      Synchronizer.synchronize(() -> processSibylDebug(message));
 //      SibylBroadcast.broadcast(message);

@@ -15,8 +15,12 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.physics.simulator.Simulators;
+import de.jpx3.intave.item.ItemEnchantments;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -31,7 +35,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -51,69 +55,61 @@ final class AbilityMetadataMovementAttributesTest {
 
   @Test
   void registersStepHeightAt1205() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_20_5);
-
-    AbilityMetadata abilities = abilities();
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_1_20_5);
 
     assertEquals(0.6D, abilities.stepHeight());
-    assertTrue(abilities.hasAttribute("generic.step_height"));
-    assertFalse(abilities.hasAttribute("generic.movement_efficiency"));
-    assertFalse(abilities.hasAttribute("generic.water_movement_efficiency"));
+    assertTrue(abilities.hasAttribute(PlayerAttributeType.STEP_HEIGHT));
+    assertFalse(abilities.hasAttribute(PlayerAttributeType.MOVEMENT_EFFICIENCY));
+    assertFalse(abilities.hasAttribute(PlayerAttributeType.WATER_MOVEMENT_EFFICIENCY));
   }
 
   @Test
   void doesNotRegisterStepHeightBefore1205() {
-    MinecraftVersion.setCurrent(new MinecraftVersion("1.20.4"));
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_1_20_3);
 
-    AbilityMetadata abilities = abilities();
-
-    assertFalse(abilities.hasAttribute("generic.step_height"));
+    assertFalse(abilities.hasAttribute(PlayerAttributeType.STEP_HEIGHT));
     assertEquals(0.6D, abilities.stepHeight());
   }
 
   @Test
   void registersEfficiencyAttributesAt121() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_21);
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_1_21);
 
-    AbilityMetadata abilities = abilities();
-
-    assertTrue(abilities.hasAttribute("generic.movement_efficiency"));
-    assertTrue(abilities.hasAttribute("generic.water_movement_efficiency"));
+    assertTrue(abilities.hasAttribute(PlayerAttributeType.MOVEMENT_EFFICIENCY));
+    assertTrue(abilities.hasAttribute(PlayerAttributeType.WATER_MOVEMENT_EFFICIENCY));
     assertEquals(0.0D, abilities.movementEfficiency());
     assertEquals(0.0D, abilities.waterMovementEfficiency());
   }
 
   @Test
   void remapsMovementAttributesAt1212() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_2);
-
-    AbilityMetadata abilities = abilities();
-    Attribute stepHeight = abilities.findAttribute("generic.step_height");
-    Attribute movementEfficiency = abilities.findAttribute("generic.movement_efficiency");
-    Attribute waterMovementEfficiency = abilities.findAttribute("generic.water_movement_efficiency");
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_1_21_2);
+    Attribute stepHeight = abilities.findAttribute(PlayerAttributeType.STEP_HEIGHT);
+    Attribute movementEfficiency = abilities.findAttribute(PlayerAttributeType.MOVEMENT_EFFICIENCY);
+    Attribute waterMovementEfficiency = abilities.findAttribute(PlayerAttributeType.WATER_MOVEMENT_EFFICIENCY);
 
     assertEquals("step_height", stepHeight.attributeKey());
     assertEquals("movement_efficiency", movementEfficiency.attributeKey());
     assertEquals("water_movement_efficiency", waterMovementEfficiency.attributeKey());
-    assertSame(stepHeight, abilities.findAttribute("step_height"));
-    assertSame(movementEfficiency, abilities.findAttribute("movement_efficiency"));
-    assertSame(waterMovementEfficiency, abilities.findAttribute("water_movement_efficiency"));
+    assertSame(stepHeight, abilities.findWireAttribute("step_height"));
+    assertSame(movementEfficiency, abilities.findWireAttribute("movement_efficiency"));
+    assertSame(waterMovementEfficiency, abilities.findWireAttribute("water_movement_efficiency"));
   }
 
   @Test
   void exposesMovementAttributesWithClientBounds() {
-    AbilityMetadata abilities = abilities();
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_1_21_4);
 
-    abilities.modifyBaseValue("step_height", 20.0D);
-    abilities.modifyBaseValue("movement_efficiency", -1.0D);
-    abilities.modifyBaseValue("water_movement_efficiency", 2.0D);
+    abilities.modifyBaseValue(PlayerAttributeType.STEP_HEIGHT, 20.0D);
+    abilities.modifyBaseValue(PlayerAttributeType.MOVEMENT_EFFICIENCY, -1.0D);
+    abilities.modifyBaseValue(PlayerAttributeType.WATER_MOVEMENT_EFFICIENCY, 2.0D);
     assertEquals(10.0D, abilities.stepHeight());
     assertEquals(0.0D, abilities.movementEfficiency());
     assertEquals(1.0D, abilities.waterMovementEfficiency());
 
-    abilities.modifyBaseValue("step_height", Double.NaN);
-    abilities.modifyBaseValue("movement_efficiency", Double.NaN);
-    abilities.modifyBaseValue("water_movement_efficiency", Double.NaN);
+    abilities.modifyBaseValue(PlayerAttributeType.STEP_HEIGHT, Double.NaN);
+    abilities.modifyBaseValue(PlayerAttributeType.MOVEMENT_EFFICIENCY, Double.NaN);
+    abilities.modifyBaseValue(PlayerAttributeType.WATER_MOVEMENT_EFFICIENCY, Double.NaN);
     assertEquals(0.0D, abilities.stepHeight());
     assertEquals(0.0D, abilities.movementEfficiency());
     assertEquals(0.0D, abilities.waterMovementEfficiency());
@@ -121,19 +117,17 @@ final class AbilityMetadataMovementAttributesTest {
 
   @Test
   void registers262MovementAttributesUnderTheirModernKeys() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
-
-    AbilityMetadata abilities = abilities();
-    Attribute airDrag = abilities.findAttribute("generic.air_drag_modifier");
-    Attribute bounciness = abilities.findAttribute("generic.bounciness");
-    Attribute friction = abilities.findAttribute("generic.friction_modifier");
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_26_2);
+    Attribute airDrag = abilities.findAttribute(PlayerAttributeType.AIR_DRAG_MODIFIER);
+    Attribute bounciness = abilities.findAttribute(PlayerAttributeType.BOUNCINESS);
+    Attribute friction = abilities.findAttribute(PlayerAttributeType.FRICTION_MODIFIER);
 
     assertEquals("air_drag_modifier", airDrag.attributeKey());
     assertEquals("bounciness", bounciness.attributeKey());
     assertEquals("friction_modifier", friction.attributeKey());
-    assertSame(airDrag, abilities.findAttribute("air_drag_modifier"));
-    assertSame(bounciness, abilities.findAttribute("bounciness"));
-    assertSame(friction, abilities.findAttribute("friction_modifier"));
+    assertSame(airDrag, abilities.findWireAttribute("air_drag_modifier"));
+    assertSame(bounciness, abilities.findWireAttribute("bounciness"));
+    assertSame(friction, abilities.findWireAttribute("friction_modifier"));
     assertEquals(1.0D, abilities.airDragModifier());
     assertEquals(0.0D, abilities.bounciness());
     assertEquals(1.0D, abilities.frictionModifier());
@@ -141,13 +135,11 @@ final class AbilityMetadataMovementAttributesTest {
 
   @Test
   void keeps262MovementAttributeDefaultsWhenTheyAreUnavailable() {
-    MinecraftVersion.setCurrent(new MinecraftVersion("26.1.2"));
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_26_1_1);
 
-    AbilityMetadata abilities = abilities();
-
-    assertFalse(abilities.hasAttribute("air_drag_modifier"));
-    assertFalse(abilities.hasAttribute("bounciness"));
-    assertFalse(abilities.hasAttribute("friction_modifier"));
+    assertFalse(abilities.hasAttribute(PlayerAttributeType.AIR_DRAG_MODIFIER));
+    assertFalse(abilities.hasAttribute(PlayerAttributeType.BOUNCINESS));
+    assertFalse(abilities.hasAttribute(PlayerAttributeType.FRICTION_MODIFIER));
     assertEquals(1.0D, abilities.airDragModifier());
     assertEquals(0.0D, abilities.bounciness());
     assertEquals(1.0D, abilities.frictionModifier());
@@ -155,19 +147,18 @@ final class AbilityMetadataMovementAttributesTest {
 
   @Test
   void exposes262MovementAttributesWithClientBounds() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
-    AbilityMetadata abilities = abilities();
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_26_2);
 
-    abilities.modifyBaseValue("air_drag_modifier", 4096.0D);
-    abilities.modifyBaseValue("bounciness", 2.0D);
-    abilities.modifyBaseValue("friction_modifier", -1.0D);
+    abilities.modifyBaseValue(PlayerAttributeType.AIR_DRAG_MODIFIER, 4096.0D);
+    abilities.modifyBaseValue(PlayerAttributeType.BOUNCINESS, 2.0D);
+    abilities.modifyBaseValue(PlayerAttributeType.FRICTION_MODIFIER, -1.0D);
     assertEquals(2048.0D, abilities.airDragModifier());
     assertEquals(1.0D, abilities.bounciness());
     assertEquals(0.0D, abilities.frictionModifier());
 
-    abilities.modifyBaseValue("air_drag_modifier", Double.NaN);
-    abilities.modifyBaseValue("bounciness", Double.NaN);
-    abilities.modifyBaseValue("friction_modifier", Double.NaN);
+    abilities.modifyBaseValue(PlayerAttributeType.AIR_DRAG_MODIFIER, Double.NaN);
+    abilities.modifyBaseValue(PlayerAttributeType.BOUNCINESS, Double.NaN);
+    abilities.modifyBaseValue(PlayerAttributeType.FRICTION_MODIFIER, Double.NaN);
     assertEquals(0.0D, abilities.airDragModifier());
     assertEquals(0.0D, abilities.bounciness());
     assertEquals(0.0D, abilities.frictionModifier());
@@ -175,14 +166,51 @@ final class AbilityMetadataMovementAttributesTest {
 
   @Test
   void oldRecordingSnapshotsRetain262IdentityDefaults() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
-    AbilityMetadata abilities = abilities();
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_26_2);
 
     abilities.replaceAttributeSnapshot(Collections.emptyMap());
 
     assertEquals(1.0D, abilities.airDragModifier());
     assertEquals(0.0D, abilities.bounciness());
     assertEquals(1.0D, abilities.frictionModifier());
+  }
+
+  @Test
+  void retainedModifierListAndReplacementUpdateCachedValues() {
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_26_3);
+    Attribute scale = abilities.findAttribute(PlayerAttributeType.SCALE);
+    AttributeModifier growth = AttributeModifier.newBuilder(UUID.randomUUID())
+      .withName("test-growth").withOperation(AttributeModifier.Operation.ADD_NUMBER).withAmount(0.5D).build();
+
+    assertEquals(1.0D, abilities.scale());
+    List<AttributeModifier> modifiers = abilities.modifiersOf(scale);
+    modifiers.add(growth);
+    assertEquals(1.5D, abilities.scale());
+    modifiers.clear();
+    assertEquals(1.0D, abilities.scale());
+
+    abilities.updateAttribute(scale, 2.0D, List.of(growth));
+    modifiers.add(growth);
+    assertEquals(2.5D, abilities.scale());
+    abilities.replaceAttributeSnapshot(Map.of());
+    assertEquals(1.0D, abilities.scale());
+  }
+
+  @Test
+  void movementSpeedAccessorCanExcludeOnlySprinting() {
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_26_3);
+    AttributeModifier sprint = MovementMetadata.SPRINTING_MODIFIER;
+    AttributeModifier boost = AttributeModifier.newBuilder(UUID.randomUUID())
+      .withName("test-boost").withOperation(AttributeModifier.Operation.ADD_NUMBER).withAmount(0.1D).build();
+    abilities.updateAttribute(abilities.findAttribute(PlayerAttributeType.MOVEMENT_SPEED), 0.2D, List.of(boost, sprint));
+    assertEquals(0.3D * (1.0D + sprint.amount()), abilities.movementSpeed(), 1.0E-12D);
+    assertEquals(0.3D, abilities.movementSpeedWithoutSprinting(), 1.0E-12D);
+    assertEquals(0.3D * (1.0D + sprint.amount()), abilities.movementSpeed(), 1.0E-12D);
+    abilities.setModifierEnabled(PlayerAttributeType.MOVEMENT_SPEED, sprint, false);
+    assertEquals(0.3D, abilities.movementSpeed(), 1.0E-12D);
+    abilities.setModifierEnabled(PlayerAttributeType.MOVEMENT_SPEED, sprint, true);
+    abilities.setModifierEnabled(PlayerAttributeType.MOVEMENT_SPEED, sprint, true);
+    assertEquals(0.3D * (1.0D + sprint.amount()), abilities.movementSpeed(), 1.0E-12D);
   }
 
   @Test
@@ -197,6 +225,48 @@ final class AbilityMetadataMovementAttributesTest {
 
 	  assertNotEquals(sprinting, MovementMetadata.SPRINTING_MODIFIER);
     assertTrue(AbilityMetadata.hasSprintModifier(List.of(sprinting)));
+  }
+
+  @Test
+  void restoresOldHostKeysAndModifiersUsingTheRecordedClientProtocol() {
+    AttributeModifier modifier = MovementMetadata.SPRINTING_MODIFIER;
+    Attribute speed = Attribute.newBuilder().withAttributeKey("generic.movementSpeed")
+      .withBaseValue(0.2D).withAttributeModifiers(Collections.singleton(modifier)).build();
+    Attribute sneak = Attribute.newBuilder().withAttributeKey("sneaking_speed").withBaseValue(0.8D).build();
+    Map<String, Attribute> recorded = Map.of(speed.attributeKey(), speed, sneak.attributeKey(), sneak);
+
+    AbilityMetadata abilities = abilities(ProtocolMetadata.VER_1_20_5);
+    abilities.replaceAttributeSnapshot(recorded);
+
+    Attribute restored = abilities.findWireAttribute("minecraft:generic.movement_speed");
+    assertEquals("generic.movement_speed", restored.attributeKey());
+    assertEquals(0.2D, restored.baseValue());
+    assertEquals(List.of(modifier), abilities.modifiersOf(restored));
+    assertEquals(1.0D, abilities.scale());
+    assertFalse(abilities.hasAttribute(PlayerAttributeType.SNEAKING_SPEED));
+
+    abilities.applyClientProtocol(ProtocolMetadata.VER_26_3);
+    assertEquals(0.3F, abilities.sneakingSpeed(new PlayerInventory()));
+    assertEquals(0.2D, abilities.attributeSnapshot().get("movement_speed").baseValue());
+    assertTrue(abilities.attributeSnapshot().get("movement_speed").modifiers().contains(modifier));
+    abilities.applyClientProtocol(ProtocolMetadata.VER_1_8);
+    assertEquals(0.2D, abilities.attributeSnapshot().get("generic.movementSpeed").baseValue());
+    assertTrue(Double.isNaN(abilities.scale()));
+  }
+
+  @Test
+  void readsLeggingsOnlyForClientsThatComputeSwiftSneakFromEquipment() {
+    for (int protocol : new int[]{758, 759, 766, 767}) {
+      AbilityMetadata abilities = abilities(protocol);
+      abilities.modifyBaseValue(PlayerAttributeType.SNEAKING_SPEED, 0.75D);
+      PlayerInventory inventory = new PlayerInventory();
+      ItemStack leggings = new ItemStack(MinecraftKey.withDefaultNamespace("iron_leggings"), 1, protocol);
+      leggings.setEnchantments(ItemEnchantments.of(Map.of(MinecraftKey.withDefaultNamespace("swift_sneak"), 2)));
+      Runnable ack = inventory.update(protocol, 0, false, Map.of(7, leggings), false, null);
+      assertEquals(protocol >= 767 ? 0.75F : 0.3F, abilities.sneakingSpeed(inventory));
+      ack.run();
+      assertEquals(protocol >= 767 ? 0.75F : protocol >= 759 ? 0.6F : 0.3F, abilities.sneakingSpeed(inventory));
+    }
   }
 
   @Test
@@ -228,9 +298,9 @@ final class AbilityMetadataMovementAttributesTest {
   @Test
   void onlyModernClientsUseTrackedPlayerStepHeight() {
     User modern = user(ProtocolMetadata.VER_1_20_5);
-    modern.meta().abilities().modifyBaseValue("step_height", 1.25D);
+    modern.meta().abilities().modifyBaseValue(PlayerAttributeType.STEP_HEIGHT, 1.25D);
     User legacy = user(ProtocolMetadata.VER_1_20_3);
-    legacy.meta().abilities().modifyBaseValue("step_height", 1.25D);
+    legacy.meta().abilities().modifyBaseValue(PlayerAttributeType.STEP_HEIGHT, 1.25D);
 
     assertEquals(1.25F, Simulators.PLAYER.stepHeight(modern));
     assertEquals(0.6F, Simulators.PLAYER.stepHeight(legacy));
@@ -238,8 +308,8 @@ final class AbilityMetadataMovementAttributesTest {
     assertEquals(0.6F, Simulators.HORSE.stepHeight(modern));
   }
 
-  private static AbilityMetadata abilities() {
-    return new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null));
+  private static AbilityMetadata abilities(int protocol) {
+    return new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), protocol);
   }
 
   private static User user(int protocolVersion) {

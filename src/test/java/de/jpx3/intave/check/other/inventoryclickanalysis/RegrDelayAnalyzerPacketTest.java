@@ -45,16 +45,16 @@ final class RegrDelayAnalyzerPacketTest {
       for (int protocol : new int[]{47, 777}) {
         var user = UserFactory.createTestUserFor(player, protocol);
         var meta = analyzer.metaOf(user);
-        var open = new PacketSendEvent(user, OPEN_WINDOW, WirePackets.createPlayPacket(OPEN_WINDOW, protocol));
-        assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, OPEN_WINDOW, open.packet(), true)).isEmpty());
+        var open = new PacketSendEvent(user, WirePackets.createPlayPacket(OPEN_WINDOW, protocol));
+        assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, open.packet(), true)).isEmpty());
         var sent = PacketEventBus.dispatch(open);
         assertEquals(2, sent.size());
-        assertSame(open.packet(), sent.get(0).contract());
+        assertSame(open.packet(), sent.get(0));
         assertFalse(windowOpen.getBoolean(meta));
         PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, sent.get(1)));
         assertTrue(windowOpen.getBoolean(meta));
-        var close = new PacketReceiveEvent(user, CLOSE_WINDOW, WirePackets.createPlayPacket(CLOSE_WINDOW, protocol));
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, CLOSE_WINDOW, close.packet(), true));
+        var close = new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLOSE_WINDOW, protocol));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, close.packet(), true));
         assertTrue(windowOpen.getBoolean(meta));
         PacketEventBus.dispatch(close);
         assertFalse(windowOpen.getBoolean(meta));

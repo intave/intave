@@ -12,7 +12,6 @@
 package de.jpx3.intave.adapter;
 
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.connection.HandshakeWirePacket;
@@ -44,8 +43,7 @@ class ViaVersionAdapterTest {
       try (Binding binding = Binding.bind(channel)) {
         assertEquals(777, ViaVersionAdapter.nativeProtocolVersion(channel));
         ByteBuf handshake = Unpooled.buffer();
-        WirePackets.encodePacket(ConnectionState.HANDSHAKING, PacketType.Client.SET_PROTOCOL, 47,
-          new HandshakeWirePacket(47, "localhost", 25565, ConnectionState.LOGIN), handshake);
+        WirePackets.encodePacket(ConnectionState.HANDSHAKING, new HandshakeWirePacket(47, "localhost", 25565, ConnectionState.LOGIN), 47, handshake);
         assertTrue(channel.writeInbound(handshake));
         channel.<ByteBuf>readInbound().release();
         assertEquals(ConnectionState.LOGIN, binding.connectionState());

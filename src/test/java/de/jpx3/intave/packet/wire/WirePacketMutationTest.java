@@ -14,7 +14,7 @@ package de.jpx3.intave.packet.wire;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket;
 import de.jpx3.intave.packet.contract.mutable.*;
@@ -142,7 +142,7 @@ final class WirePacketMutationTest {
 	@Test
 	void immutablePacketsStayCleanUntilReplaced() {
 		BlockBreakAckWirePacket packet = new BlockBreakAckWirePacket();
-		PacketEvent event = new PacketSendEvent(null, PacketType.Server.BLOCK_BREAK_ACK, packet);
+		PacketEvent event = new PacketSendEvent(null, packet);
 		assertFalse(event.dirty());
 		packet.blockUpdate();
 		packet.blockUpdates();
@@ -185,7 +185,7 @@ final class WirePacketMutationTest {
 		try {
 			encodePayload(new PayloadInWirePacket("test", new byte[]{1, 2}), input);
 			PayloadInWirePacket packet = decodePayload(PayloadInWirePacket.class, input);
-			PacketEvent event = new PacketReceiveEvent(null, PacketType.Client.CUSTOM_PAYLOAD_IN, packet);
+			PacketEvent event = new PacketReceiveEvent(null, packet);
 			assertEquals("test", packet.tag());
 			assertFalse(packet.couldHaveBeenMutated());
 			assertFalse(event.dirty());
@@ -206,18 +206,18 @@ final class WirePacketMutationTest {
 	@Test
 	void eventsDetectInPlaceEditsAndReplacement() {
 		TransactionWirePacket packet = new TransactionWirePacket();
-		PacketEvent event = new PacketSendEvent(null, PacketType.Server.TRANSACTION_OUT, packet);
+		PacketEvent event = new PacketSendEvent(null, packet);
 		assertFalse(event.dirty());
 		packet.setAccepted(true);
 		assertTrue(event.dirty());
 
-		PacketEvent replaced = new PacketSendEvent(null, PacketType.Server.TRANSACTION_OUT, new TransactionWirePacket());
+		PacketEvent replaced = new PacketSendEvent(null, new TransactionWirePacket());
 		assertFalse(replaced.dirty());
 		replaced.setPacket(new TransactionWirePacket());
 		assertTrue(replaced.dirty());
 
 		MountEntityWirePacket mount = new MountEntityWirePacket(1, new int[]{2});
-		PacketEvent aliased = new PacketSendEvent(null, PacketType.Server.MOUNT, mount);
+		PacketEvent aliased = new PacketSendEvent(null, mount);
 		assertFalse(aliased.dirty());
 		mount.passengerIds();
 		assertTrue(aliased.dirty());
@@ -225,20 +225,20 @@ final class WirePacketMutationTest {
 
 	@Test
 	void untrackedImplementationsUseTheConservativeDefault() {
-		class UntrackedPacket implements PacketContract, Mutable {
+		class UntrackedPacket implements Packet, Mutable {
 			@Override
-			public boolean appliesTo(ConnectionState state, PacketType type) {
-				return true;
+			public PacketType type() {
+				return PacketType.Server.TRANSACTION_OUT;
 			}
 		}
 		UntrackedPacket packet = new UntrackedPacket();
 		assertTrue(packet.couldHaveBeenMutated());
-		assertTrue(new PacketSendEvent(null, PacketType.Server.TRANSACTION_OUT, packet).dirty());
+		assertTrue(new PacketSendEvent(null, packet).dirty());
 	}
 
 	@Test
 	void everyRegisteredMutableWirePacketTracksSuccessfulSetters() throws ReflectiveOperationException {
-		Set<Class<? extends PacketContract>> packetClasses = new HashSet<>();
+		Set<Class<? extends Packet>> packetClasses = new HashSet<>();
 		for (PacketDirection direction : PacketDirection.values()) {
 			PacketTypeRegistry<?> registry = registry(direction);
 			for (int protocol : registry.supportedProtocolVersions()) {
@@ -253,7 +253,7 @@ final class WirePacketMutationTest {
 		}
 		assertTrue(packetClasses.size() > 100, "Exercise version-specific implementations as well as base packets");
 		Set<Method> checked = new HashSet<>();
-		for (Class<? extends PacketContract> packetClass : packetClasses) {
+		for (Class<? extends Packet> packetClass : packetClasses) {
 			if (!Mutable.class.isAssignableFrom(packetClass)) {
 				assertFalse(Arrays.stream(packetClass.getMethods()).anyMatch(method ->
 					method.getName().startsWith("set") && !Modifier.isStatic(method.getModifiers())),
@@ -267,13 +267,13 @@ final class WirePacketMutationTest {
 				if (method.getParameterCount() == 0 && !method.getName().startsWith("mutable")
 					&& (method.getReturnType() == Position.class || method.getReturnType() == BlockPosition.class
 					|| method.getReturnType() == PositionAndRotation.class)) {
-					PacketContract packet = definition.createEmpty();
+					Packet packet = definition.createEmpty();
 					Object position = method.invoke(packet);
 					if (position instanceof Position) assertTrue(((Position) position).isImmutable(), method.toString());
 					assertFalse(((Mutable) packet).couldHaveBeenMutated(), method.toString());
 				}
 				if (!method.getName().startsWith("set") || Modifier.isStatic(method.getModifiers())) continue;
-				PacketContract packet = definition.createEmpty();
+				Packet packet = definition.createEmpty();
 				Object[] arguments = Arrays.stream(method.getParameterTypes()).map(WirePacketMutationTest::argument).toArray();
 				try {
 					method.invoke(packet, arguments);

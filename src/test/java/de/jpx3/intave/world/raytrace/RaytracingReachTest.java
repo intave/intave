@@ -17,6 +17,7 @@ import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.combat.AttackRaytrace;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.PlayerAttributeType;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -45,10 +46,9 @@ class RaytracingReachTest {
 
   @Test
   void registersInteractionRangeUnderIts1205Key() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_20_5);
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL));
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_20_5);
 
-    Attribute attribute = abilities.findAttribute("player.entity_interaction_range");
+    Attribute attribute = abilities.findAttribute(PlayerAttributeType.ENTITY_INTERACTION_RANGE);
     assertNotNull(attribute);
     assertEquals("player.entity_interaction_range", attribute.attributeKey());
     assertEquals(3.0D, abilities.entityInteractionRange());
@@ -56,10 +56,9 @@ class RaytracingReachTest {
 
   @Test
   void registersBlockInteractionRangeUnderIts1205Key() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_20_5);
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL));
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_20_5);
 
-    Attribute attribute = abilities.findAttribute("player.block_interaction_range");
+    Attribute attribute = abilities.findAttribute(PlayerAttributeType.BLOCK_INTERACTION_RANGE);
     assertNotNull(attribute);
     assertEquals("player.block_interaction_range", attribute.attributeKey());
     assertEquals(4.5D, abilities.blockInteractionRange());
@@ -67,29 +66,27 @@ class RaytracingReachTest {
 
   @Test
   void remapsInteractionRangeToIts1212Key() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_2);
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL));
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_2);
 
-    Attribute attribute = abilities.findAttribute("player.entity_interaction_range");
+    Attribute attribute = abilities.findAttribute(PlayerAttributeType.ENTITY_INTERACTION_RANGE);
     assertNotNull(attribute);
     assertEquals("entity_interaction_range", attribute.attributeKey());
-    assertSame(attribute, abilities.findAttribute("entity_interaction_range"));
+    assertSame(attribute, abilities.findWireAttribute("entity_interaction_range"));
   }
 
   @Test
   void remapsBlockInteractionRangeToIts1212Key() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_2);
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL));
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_2);
 
-    Attribute attribute = abilities.findAttribute("player.block_interaction_range");
+    Attribute attribute = abilities.findAttribute(PlayerAttributeType.BLOCK_INTERACTION_RANGE);
     assertNotNull(attribute);
     assertEquals("block_interaction_range", attribute.attributeKey());
-    assertSame(attribute, abilities.findAttribute("block_interaction_range"));
+    assertSame(attribute, abilities.findWireAttribute("block_interaction_range"));
   }
 
   @Test
   void usesTrackedInteractionRangeModifiersForModernClients() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL));
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
     addReachModifier(abilities, 2.0D);
 
     assertEquals(5.0D, abilities.entityInteractionRange());
@@ -98,8 +95,8 @@ class RaytracingReachTest {
 
   @Test
   void usesTrackedBlockInteractionRangeForModernClients() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL));
-    abilities.modifyBaseValue("player.block_interaction_range", 8.0D);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
+    abilities.modifyBaseValue(PlayerAttributeType.BLOCK_INTERACTION_RANGE, 8.0D);
 
     assertEquals(8.0D, abilities.blockInteractionRange());
     assertEquals(8.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
@@ -107,33 +104,33 @@ class RaytracingReachTest {
 
   @Test
   void keepsLegacyClientReachSemantics() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.CREATIVE));
-    abilities.modifyBaseValue("player.entity_interaction_range", 40.0D);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.CREATIVE), ProtocolMetadata.VER_1_20_3);
+    abilities.modifyBaseValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE, 40.0D);
 
     assertEquals(5.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_3)));
   }
 
   @Test
   void keepsLegacyClientBlockReachSemantics() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.CREATIVE));
-    abilities.modifyBaseValue("player.block_interaction_range", 40.0D);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.CREATIVE), ProtocolMetadata.VER_1_20_3);
+    abilities.modifyBaseValue(PlayerAttributeType.BLOCK_INTERACTION_RANGE, 40.0D);
 
     assertEquals(5.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_3)));
   }
 
   @Test
-  void fallsBackWhenTheServerHasNoInteractionRangeAttribute() {
+  void usesTheClientEntityRangeDefaultOnAnOlderServer() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_20_2);
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL));
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_20_5);
 
     assertEquals(3.0D, abilities.entityInteractionRange());
     assertEquals(3.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
   }
 
   @Test
-  void fallsBackWhenTheServerHasNoBlockInteractionRangeAttribute() {
+  void usesTheClientBlockRangeDefaultOnAnOlderServer() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_20_2);
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL));
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_20_5);
 
     assertEquals(4.5D, abilities.blockInteractionRange());
     assertEquals(4.5D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
@@ -141,8 +138,8 @@ class RaytracingReachTest {
 
   @Test
   void clampsInteractionRangeLikeTheClientAttribute() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL));
-    abilities.modifyBaseValue("player.entity_interaction_range", 80.0D);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
+    abilities.modifyBaseValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE, 80.0D);
 
     assertEquals(64.0D, abilities.entityInteractionRange());
     assertEquals(64.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
@@ -150,8 +147,8 @@ class RaytracingReachTest {
 
   @Test
   void clampsBlockInteractionRangeLikeTheClientAttribute() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL));
-    abilities.modifyBaseValue("player.block_interaction_range", 80.0D);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
+    abilities.modifyBaseValue(PlayerAttributeType.BLOCK_INTERACTION_RANGE, 80.0D);
 
     assertEquals(64.0D, abilities.blockInteractionRange());
     assertEquals(64.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
@@ -179,7 +176,7 @@ class RaytracingReachTest {
     });
     UserRepository.manuallyRegisterUser(player, user);
     try {
-      user.meta().abilities().modifyBaseValue("player.entity_interaction_range", 12.0D);
+      user.meta().abilities().modifyBaseValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE, 12.0D);
       BoundingBox target = new BoundingBox(-0.3D, 0.0D, 9.5D, 0.3D, 2.0D, 10.1D);
 
       Raytrace result = Raytracing.entityRaytrace(
@@ -227,7 +224,7 @@ class RaytracingReachTest {
   }
 
   private static void addReachModifier(AbilityMetadata abilities, double amount) {
-    Attribute attribute = abilities.findAttribute("player.entity_interaction_range");
+    Attribute attribute = abilities.findAttribute(PlayerAttributeType.ENTITY_INTERACTION_RANGE);
     AttributeModifier modifier = AttributeModifier.newBuilder(UUID.randomUUID())
       .withName("test-reach")
       .withOperation(ADD_NUMBER)

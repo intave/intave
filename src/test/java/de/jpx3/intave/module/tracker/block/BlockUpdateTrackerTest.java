@@ -17,9 +17,8 @@ import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.mutable.*;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -275,7 +274,7 @@ final class BlockUpdateTrackerTest {
   private static final class Harness {
     private final User user;
     private final List<Call> calls = new ArrayList<>();
-    private final Queue<TypedPacketContract> pending = new ArrayDeque<>();
+    private final Queue<Packet> pending = new ArrayDeque<>();
     private boolean speculative, hasOverrides;
 
     private Harness(int protocol) {
@@ -325,18 +324,20 @@ final class BlockUpdateTrackerTest {
       return packet;
     }
 
-    private void send(PacketType.Server type, PacketContract packet, boolean cancelled) {
-      var event = new PacketSendEvent(user, type, packet, cancelled);
+    private void send(PacketType.Server type, Packet packet, boolean cancelled) {
+      assertSame(type, packet.type());
+      var event = new PacketSendEvent(user, packet, cancelled);
       var sent = PacketEventBus.dispatch(event);
       if (cancelled) assertTrue(sent.isEmpty());
       else {
-        assertSame(packet, sent.getFirst().contract());
+        assertSame(packet, sent.getFirst());
         pending.addAll(sent.subList(1, sent.size()));
       }
     }
 
-    private boolean receive(PacketType.Client type, PacketContract packet) {
-      var event = new PacketReceiveEvent(user, type, packet);
+    private boolean receive(PacketType.Client type, Packet packet) {
+      assertSame(type, packet.type());
+      var event = new PacketReceiveEvent(user, packet);
       PacketEventBus.dispatch(event);
       return event.isCancelled();
     }

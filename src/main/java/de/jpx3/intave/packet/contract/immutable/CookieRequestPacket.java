@@ -12,16 +12,20 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import static de.jpx3.intave.packet.ConnectionState.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.COOKIE_REQUEST;
 
-public interface CookieRequestPacket extends PacketContract, CookiePacket {
+public interface CookieRequestPacket extends Packet, CookiePacket {
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return (state == CONFIGURATION || state == LOGIN || state == PLAY)
-			&& packetType == COOKIE_REQUEST;
+	default PacketType type() {
+		return COOKIE_REQUEST;
+	}
+
+	@Override
+	default boolean appliesTo(ConnectionState state) {
+		return state == CONFIGURATION || state == LOGIN || state == PLAY;
 	}
 }

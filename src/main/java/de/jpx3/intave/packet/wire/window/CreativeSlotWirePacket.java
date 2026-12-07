@@ -14,7 +14,6 @@ package de.jpx3.intave.packet.wire.window;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.item.codec.ComponentItemStackCodec;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableCreativeSlotPacket;
 import io.netty.buffer.ByteBuf;
@@ -54,8 +53,8 @@ public final class CreativeSlotWirePacket {
 		}
 
 		@Override
-		public boolean appliesTo(ConnectionState state, PacketType type) {
-			return state == ConnectionState.PLAY && type == PacketType.Client.SET_CREATIVE_SLOT;
+		public PacketType type() {
+			return PacketType.Client.SET_CREATIVE_SLOT;
 		}
 
 		static <P extends Base> StreamCodec<ByteBuf, ByteBuf, P> codec(int protocol, Supplier<P> factory) {

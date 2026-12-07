@@ -13,13 +13,13 @@ package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import static de.jpx3.intave.packet.ConnectionState.*;
 import static de.jpx3.intave.packet.contract.PacketType.Client.COOKIE_RESPONSE;
 
-public interface CookieResponsePacket extends PacketContract, CookiePacket {
+public interface CookieResponsePacket extends Packet, CookiePacket {
 	@Nullable
 	byte[] payload();
 
@@ -28,8 +28,12 @@ public interface CookieResponsePacket extends PacketContract, CookiePacket {
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return (state == CONFIGURATION || state == LOGIN || state == PLAY)
-			&& packetType == COOKIE_RESPONSE;
+	default PacketType type() {
+		return COOKIE_RESPONSE;
+	}
+
+	@Override
+	default boolean appliesTo(ConnectionState state) {
+		return state == CONFIGURATION || state == LOGIN || state == PLAY;
 	}
 }

@@ -18,6 +18,7 @@ import de.jpx3.intave.module.test.record.MovementFrameState;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.action.ActiveItemReplacementAction;
 import de.jpx3.intave.module.test.record.action.ClientTickEndAction;
+import de.jpx3.intave.module.test.record.action.ItemCooldownAction;
 import de.jpx3.intave.module.test.record.action.ItemUsePacketAction;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
@@ -25,7 +26,6 @@ import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.HeldItemSlotPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
 import de.jpx3.intave.player.ActionBar;
-import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
@@ -104,9 +104,7 @@ public final class PhysicsTestRecorder extends Module {
 		}
 		PlayerHand hand = packet.hand();
 		if (!packet.isDirectItemUseRequest()
-			&& !ItemProperties.startsUsingOnBlock(
-				user, user.meta().inventory().itemInHand(hand)
-			)) {
+			&& !user.meta().inventory().startsUsingOnBlock(hand)) {
 			return;
 		}
 		recording.insertAction(ItemUsePacketAction.useItem(hand, recording.ticks()));
@@ -177,12 +175,26 @@ public final class PhysicsTestRecorder extends Module {
 
 	/** Captures an acknowledged clientbound replacement of the actively used stack. */
 	public void recordActiveItemReplacement(User user, Material replacementType) {
+		recordActiveItemReplacement(user, replacementType, null);
+	}
+
+	public void recordActiveItemReplacement(User user, Material replacementType, @Nullable MinecraftKey replacementKey) {
 		MovementRecording movementRecording = recordingSessionOf(user);
 		if (movementRecording != null) {
 			movementRecording.insertAction(ActiveItemReplacementAction.at(
-				replacementType, movementRecording.ticks()
+				replacementType, replacementKey, movementRecording.ticks()
 			));
 		}
+	}
+
+	public void recordItemCooldown(User user, MinecraftKey group, int duration) {
+		MovementRecording recording = recordingSessionOf(user);
+		if (recording != null) recording.insertAction(new ItemCooldownAction(group, duration, recording.ticks()));
+	}
+
+	public void recordInactiveHandMetadata(User user) {
+		MovementRecording recording = recordingSessionOf(user);
+		if (recording != null) recording.insertAction(ItemUsePacketAction.inactiveHandMetadata(recording.ticks()));
 	}
 
 	public static final class VelocityCapture {

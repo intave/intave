@@ -18,6 +18,7 @@ import de.jpx3.intave.check.movement.physics.environment.MockSimulationEnvironme
 import de.jpx3.intave.check.movement.physics.environment.Pose;
 import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
 import de.jpx3.intave.player.ItemProperties;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SuppressWarnings("deprecation")
@@ -416,6 +418,29 @@ final class UseItemBrancherTest {
   }
 
   @Test
+  void usingTranslatedOffhandShieldAppliesClientSprintAndSlowdownRules() {
+    MinecraftVersion previous = MinecraftVersion.current();
+    try {
+      MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+      User user = user(ProtocolMetadata.VER_1_9);
+      user.player().getInventory().setItem(0, new ItemStack(Material.DIAMOND_SWORD));
+      var inventory = user.meta().inventory();
+      var shield = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("shield"), 1, user.protocolVersion());
+      inventory.playerInventory().update(user.protocolVersion(), 0, false, java.util.Map.of(45, shield), false, null).run();
+      assertTrue(inventory.activateHandIfUsable(PlayerHand.OFF_HAND));
+      var environment = environment(user);
+      environment.setSprinting(true);
+      var candidates = branches(user, true, environment, 1, 0);
+      assertEquals(1, candidates.size());
+      assertTrue(candidates.get(0).moveConfig().isHandActive());
+      assertFalse(candidates.get(0).moveConfig().isSprinting());
+      assertEquals(0.2F, candidates.get(0).modifiedImmutableView(environment).itemUseSpeedMultiplier());
+    } finally {
+      MinecraftVersion.setCurrent(previous);
+    }
+  }
+
+  @Test
   void modernEstablishedMainHandUsePermitsOneDelayedSlotSwitchTransition() {
     User user = modernUserWithBow(ProtocolMetadata.VER_26_3);
     user.meta().inventory().activateHand();
@@ -434,12 +459,26 @@ final class UseItemBrancherTest {
   }
 
   @Test
+  void disabledShieldRetriesAndSlotConfirmationKeepNormalMovement() {
+    User user = user(ProtocolMetadata.VER_1_21_4);
+    InventoryMetadata inventory = user.meta().inventory();
+    user.player().getInventory().setItem(1, new ItemStack(Material.SHIELD));
+    inventory.playerInventory().setCooldown(MinecraftKey.withDefaultNamespace("shield"), 2);
+    user.meta().movement().setLegacyItemUseSlotSwitchPending(true);
+    inventory.receiveHeldItemSlot(1, user.player().getInventory().getItem(1));
+    assertFalse(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
+    var candidates = branches(user, false, environment(user), 1, 0);
+    assertEquals(1, candidates.size());
+    assertFalse(candidates.get(0).moveConfig().isHandActive());
+  }
+
+  @Test
   void modernHeldItemBurstCannotCreateANoSlowMovementBranch() {
     User user = user(ProtocolMetadata.VER_26_3);
     user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
     user.player().getInventory().setItem(1, new ItemStack(Material.GOLDEN_APPLE));
     user.player().getInventory().setItem(2, new ItemStack(Material.SHIELD));
-    user.player().getInventory().setItem(3, new ItemStack(Material.ARROW));
+    setHotbarItem(user, 3, "arrow");
     InventoryMetadata inventory = user.meta().inventory();
     inventory.setHeldItemSlot(0);
     inventory.activateHandIfUsable(PlayerHand.MAIN_HAND);
@@ -563,7 +602,7 @@ final class UseItemBrancherTest {
   private static User modernUserWithBow(int protocolVersion) {
     User user = user(protocolVersion);
     user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(1, new ItemStack(Material.ARROW));
+    setHotbarItem(user, 1, "arrow");
     user.meta().inventory().setHeldItemSlot(0);
     return user;
   }

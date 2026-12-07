@@ -25,10 +25,10 @@ import de.jpx3.intave.user.meta.ViolationMetadata;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_14_0;
 import static de.jpx3.intave.check.world.PlacementAnalysis.COMMON_FLAG_MESSAGE;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
 
 public final class Facing extends CheckPart<PlacementAnalysis> {
 	public Facing(PlacementAnalysis parentCheck) {
@@ -37,10 +37,6 @@ public final class Facing extends CheckPart<PlacementAnalysis> {
 
 	@OnReceive(stage = BEFORE)
 	public void checkPlacementVector(User user, BlockInteractionPacket packet) {
-		// The original check read top-level cursor fields, which existed on servers before 1.14.
-		if (VER1_14_0.atOrAbove()) {
-			return;
-		}
 		if (!packet.hasDirection()) {
 			return;
 		}
@@ -48,10 +44,10 @@ public final class Facing extends CheckPart<PlacementAnalysis> {
 		if (facing == null) {
 			return;
 		}
-		double f1 = facing.x();
-		double f2 = facing.y();
-		double f3 = facing.z();
-		if (f1 < 0 || f2 < 0 || f3 < 0 || f1 > 1 || f2 > 1 || f3 > 1) {
+		boolean usesBlockHitResult = user.protocolVersion() >= VER_1_14;
+		if (!validCursorCoordinate(facing.x(), usesBlockHitResult)
+			|| !validCursorCoordinate(facing.y(), usesBlockHitResult)
+			|| !validCursorCoordinate(facing.z(), usesBlockHitResult)) {
 			Violation violation = Violation.builderFor(PlacementAnalysis.class)
 				.forUser(user).withMessage(COMMON_FLAG_MESSAGE)
 				.withDefaultThreshold()
@@ -61,6 +57,14 @@ public final class Facing extends CheckPart<PlacementAnalysis> {
 //      user.nerf(AttackNerfStrategy.CANCEL_FIRST_HIT, "14");
 //      user.nerf(AttackNerfStrategy.DMG_LIGHT, "14");
 		}
+	}
+
+	private static boolean validCursorCoordinate(double value, boolean usesBlockHitResult) {
+		if (usesBlockHitResult) {
+			// Vanilla measures from the block center so protruding outlines can be hit.
+			return Math.abs(value - 0.5D) < 1.0000001D;
+		}
+		return value >= 0.0D && value <= 1.0D;
 	}
 
 	@BukkitEventSubscription(

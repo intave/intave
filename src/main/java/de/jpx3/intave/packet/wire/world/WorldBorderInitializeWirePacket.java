@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
@@ -77,8 +76,8 @@ public final class WorldBorderInitializeWirePacket extends WorldBorderWirePacket
 	}
 
 	@Override
-	public boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.INITIALIZE_BORDER;
+	public PacketType type() {
+		return PacketType.Server.INITIALIZE_BORDER;
 	}
 
 	@Override

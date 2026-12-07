@@ -14,7 +14,9 @@ package de.jpx3.intave.user.meta;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.entity.position.RotationTarget;
+import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket.MainHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.version.ProtocolVersionConverter;
 import org.bukkit.entity.Player;
@@ -59,6 +61,7 @@ public final class ProtocolMetadata {
   public static int VER_1_11_1 = 316; // 1.11.1 - 1.11.2
   public static int VER_1_11 = 315; // 1.11
   public static int VER_1_10 = 210; // 1.10
+  public static int VER_1_9_1 = 108; // 1.9.1
   public static int VER_1_9 = 107; // 1.9
   public static int VERSION_DETAILS = 97; // secret integer for security - DO NOT MODIFY
   public static int MARKED_FOR_PLAYER_REPORT = 78; // secret integer for security - DO NOT MODIFY
@@ -70,6 +73,7 @@ public final class ProtocolMetadata {
   private String versionString;
   private String clientBrand = "Unknown";
   private String locale = "en_US";
+  private @Nullable MainHand mainHand;
   private int protocolVersion;
   private boolean inputPacketsAvailable = true;
   private final User user;
@@ -148,17 +152,15 @@ public final class ProtocolMetadata {
   }
 
   public boolean emptyFlyingPacketsAreExplicitlySent() {
-    // flying packets are guaranteed in 1.8 and below, removed in 1.9
-    // but if the server is 1.9+, via version/backwards will drop them even for 1.8 clients
-    return protocolVersion <= VER_1_8 && !MinecraftVersions.VER1_9_0.atOrAbove();
-  }
-
-  public boolean emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() {
     return protocolVersion <= VER_1_8;
   }
 
   public boolean supportsInventoryAchievementPacket() {
-    return protocolVersion <= VER_1_11_1 && !outdatedClient();
+    return protocolVersion <= VER_1_11_1;
+  }
+
+  public boolean supportsVehicleMovePackets() {
+    return protocolVersion >= VER_1_9;
   }
 
   public boolean supportsTeleportAccepts() {
@@ -206,15 +208,11 @@ public final class ProtocolMetadata {
   }
 
   public boolean canUseElytra() {
-    return protocolVersion >= VER_1_9 && MinecraftVersions.VER1_9_0.atOrAbove();
+    return protocolVersion >= VER_1_9;
   }
 
-  public boolean clientsideElytra() {
-    return canUseElytra() && protocolVersion < VER_1_15;
-  }
-
-  public boolean serversideElytra() {
-    return canUseElytra() && protocolVersion >= VER_1_15;
+  public boolean predictsFallFlyingStart() {
+    return protocolVersion >= VER_1_15;
   }
 
   public boolean affectedByLevitation() {
@@ -338,10 +336,6 @@ public final class ProtocolMetadata {
     return protocolVersion >= VER_26_3;
   }
 
-  public boolean selfAcknowledgePlacements() {
-    return protocolVersion >= VER_1_19_2 && !MinecraftVersions.VER1_19_2.atOrAbove();
-  }
-
   public boolean supportsPacketBundles() {
     return protocolVersion >= VER_1_19_4;
   }
@@ -378,20 +372,8 @@ public final class ProtocolMetadata {
     return protocolVersion >= VER_1_14;
   }
 
-  public boolean noPingMask() {
-    return protocolVersion <= VER_1_17 && MinecraftVersions.VER1_17_0.atOrAbove();
-  }
-
   public boolean sendsClientTickEnd() {
     return protocolVersion >= VER_1_21_2;
-  }
-
-  public int entityPositionScale() {
-    if (MinecraftVersions.VER1_9_0.below()) {
-      return 32;
-    } else {
-      return 4096;
-    }
   }
 
   public RotationTarget entityRotationTarget() {
@@ -402,10 +384,6 @@ public final class ProtocolMetadata {
     } else {
       return INTERPOLATION_TARGET;
     }
-  }
-
-  public boolean supportsEntityPositionSync() {
-    return MinecraftVersions.VER1_21_2.atOrAbove();
   }
 
   public boolean compensateEntitySnapDisplacement() {
@@ -449,6 +427,14 @@ public final class ProtocolMetadata {
 
   public String locale() {
     return locale;
+  }
+
+  public @Nullable MainHand mainHand() {
+    return mainHand;
+  }
+
+  public void setMainHand(@Nullable MainHand mainHand) {
+    this.mainHand = mainHand;
   }
 
   private Boolean behind;

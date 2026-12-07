@@ -14,7 +14,7 @@ package de.jpx3.intave.packet.wire.entity;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.entity.type.EntityTypeData;
-import de.jpx3.intave.packet.ConnectionState;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnPacket;
@@ -31,12 +31,36 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.UNSIGNED_BYTE;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 
 public final class EntitySpawnWirePacket {
   private EntitySpawnWirePacket() {}
+
+  public static Packet blockDisplay(int protocol, int entityId, UUID uuid, Position origin) {
+    return display(protocol, entityId, uuid, origin, Base.BLOCK_DISPLAY);
+  }
+
+  public static Packet textDisplay(int protocol, int entityId, UUID uuid, Position origin) {
+    return display(protocol, entityId, uuid, origin, Base.TEXT_DISPLAY);
+  }
+
+  public static Packet itemDisplay(int protocol, int entityId, UUID uuid, Position origin) {
+    return display(protocol, entityId, uuid, origin, Base.ITEM_DISPLAY);
+  }
+
+  private static Packet display(int protocol, int entityId, UUID uuid, Position origin, MinecraftKey type) {
+    if (protocol < 762) throw new IllegalArgumentException("Display entities require protocol 762 or later");
+    Base packet = WirePackets.createPlayPacket(Server.SPAWN_ENTITY, protocol);
+    packet.entityId = entityId;
+    packet.uuid = uuid;
+    packet.typeId = SpawnEntityTypes.forVersion(packet.typeTable).objectId(type);
+    packet.position = origin.immutable();
+    return packet;
+  }
 
   public static List<Class<?>> registeredClasses() {
     return Collections.unmodifiableList(Arrays.<Class<?>>asList(
@@ -48,7 +72,10 @@ public final class EntitySpawnWirePacket {
     ));
   }
 
-  static abstract class Base implements EntitySpawnPacket {
+  static abstract class Base implements EntitySpawnPacket, EntityMetadataEntries {
+    private static final MinecraftKey BLOCK_DISPLAY = MinecraftKey.withDefaultNamespace("block_display");
+    private static final MinecraftKey TEXT_DISPLAY = MinecraftKey.withDefaultNamespace("text_display");
+    private static final MinecraftKey ITEM_DISPLAY = MinecraftKey.withDefaultNamespace("item_display");
     private final Server packetType;
     private final String typeTable;
     private final StreamCodec<ByteBuf, ByteBuf, Integer> typeCodec;
@@ -62,6 +89,7 @@ public final class EntitySpawnWirePacket {
     private Position position = new Position();
     // Rotation, velocity, spawn data and inline metadata stay in their original wire format.
     private byte[] remaining;
+    private volatile EntityMetadataWirePacket.Base inlineMetadata;
 
     Base(Server packetType, String typeTable, StreamCodec<ByteBuf, ByteBuf, Integer> typeCodec, int firstProtocol) {
       this.packetType = packetType;
@@ -106,46 +134,62 @@ public final class EntitySpawnWirePacket {
       }
     }
 
-    private SpawnEntityTypes.Type type() {
+    private SpawnEntityTypes.Type spawnType() {
       if (packetType == Server.NAMED_ENTITY_SPAWN) return SpawnEntityTypes.PLAYER;
       return SpawnEntityTypes.forVersion(typeTable).get(typeId, packetType == Server.SPAWN_ENTITY_LIVING);
     }
 
     @Override public int entityId() { return entityId; }
+    @Override public UUID entityUuid() { return hasUuid ? uuid : null; }
     @Override public Position position() { return position; }
 
     @Override
     public MinecraftKey entityType() {
-      SpawnEntityTypes.Type type = type();
+      SpawnEntityTypes.Type type = spawnType();
       return type == null ? null : type.key;
     }
 
     @Override
     public EntityTypeData typeData() {
-      SpawnEntityTypes.Type type = type();
+      SpawnEntityTypes.Type type = spawnType();
       return type == null ? null : type.data;
     }
 
     @Override
     public boolean initiallySmall(int protocol) {
-      if (packetType != Server.SPAWN_ENTITY_LIVING || protocol >= 573 || remaining == null) return false;
+      if (packetType != Server.SPAWN_ENTITY_LIVING) return false;
       EntityTypeData type = typeData();
       if (type == null) return false;
-      // Three angles and three velocity shorts precede the inline metadata list.
-      EntityMetadataWirePacket.Base metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+      EntityMetadataWirePacket.Base metadata = inlineMetadata(protocol);
+      return metadata != null && Boolean.TRUE.equals(metadata.baby(type));
+    }
+
+    @Override
+    public void collectMetadata(int protocol, EntityTypeData type, BiConsumer<Integer, Supplier<String>> fields) {
+      EntityMetadataWirePacket.Base metadata = inlineMetadata(protocol);
+      if (metadata != null) metadata.collectMetadata(protocol, type, fields);
+    }
+
+    private EntityMetadataWirePacket.Base inlineMetadata(int protocol) {
+      if (protocol >= 573 || remaining == null || packetType == Server.SPAWN_ENTITY) return null;
+      EntityMetadataWirePacket.Base cached = inlineMetadata;
+      if (cached != null && cached.appliesTo(protocol)) return cached;
       ByteBuf input = Unpooled.wrappedBuffer(remaining);
       try {
-        input.skipBytes(9);
+        // Mobs have three angles and velocity. Players have two angles and, on 1.8, a held item ID.
+        input.skipBytes(packetType == Server.SPAWN_ENTITY_LIVING ? 9 : protocol == 47 ? 4 : 2);
+        EntityMetadataWirePacket.Base metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
         metadata.readEntries(input);
-        return Boolean.TRUE.equals(metadata.baby(type));
+        inlineMetadata = metadata;
+        return metadata;
       } finally {
         input.release();
       }
     }
 
     @Override
-    public boolean appliesTo(ConnectionState state, PacketType type) {
-      return state == ConnectionState.PLAY && packetType == type;
+    public PacketType type() {
+      return packetType;
     }
   }
 

@@ -13,8 +13,11 @@ package de.jpx3.intave.module.actionbar;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.item.EquipmentSlot;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.module.tracker.player.InventoryTracker;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
@@ -37,9 +40,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 import static de.jpx3.intave.module.actionbar.ClickFeeder.TickAction.*;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
@@ -91,8 +92,8 @@ final class ClickFeederTest {
   }
 
   private void receive(User user, Client type) {
-    PacketContract packet = WirePackets.createPlayPacket(type, user.protocolVersion());
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, type, packet));
+    Packet packet = WirePackets.createPlayPacket(type, user.protocolVersion());
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
   }
 
   @Test
@@ -101,8 +102,8 @@ final class ClickFeederTest {
     User user = watchedUser(777);
     ArmAnimationPacket punch = roundTrip(SERVERBOUND, PUNCH, 777, payload -> {});
     assertEquals(PlayerHand.MAIN_HAND, punch.hand());
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, PUNCH, punch));
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, PUNCH, punch, true));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, punch));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, punch, true));
     receive(user, CLIENT_TICK_END);
     assertEquals(CLICK, history(user).actionAtAge(0));
     assertEquals(1, history(user).intensityAtAge(0));
@@ -119,9 +120,9 @@ final class ClickFeederTest {
     User oldClient = watchedUser(47);
     MutableEntityUsePacket legacy = WirePackets.createPlayPacket(USE_ENTITY, 47);
     legacy.setAction(EntityUseAction.INTERACT);
-    PacketEventBus.dispatch(new PacketReceiveEvent(oldClient, USE_ENTITY, legacy));
+    PacketEventBus.dispatch(new PacketReceiveEvent(oldClient, legacy));
     legacy.setAction(EntityUseAction.ATTACK);
-    PacketEventBus.dispatch(new PacketReceiveEvent(oldClient, USE_ENTITY, legacy));
+    PacketEventBus.dispatch(new PacketReceiveEvent(oldClient, legacy));
     receive(oldClient, LOOK);
     assertEquals(ATTACK, history(oldClient).actionAtAge(0));
     assertEquals(1, history(oldClient).intensityAtAge(0));
@@ -129,7 +130,7 @@ final class ClickFeederTest {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
     User modern = watchedUser(776);
     MutableEntityUsePacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 776);
-    PacketEventBus.dispatch(new PacketReceiveEvent(modern, ATTACK_ENTITY, attack, true));
+    PacketEventBus.dispatch(new PacketReceiveEvent(modern, attack, true));
     receive(modern, ATTACK_ENTITY);
     receive(modern, POSITION);
     receive(modern, CLIENT_TICK_END);
@@ -145,12 +146,12 @@ final class ClickFeederTest {
       User user = watchedUser(protocol);
       MutableBlockInteractionPacket block = WirePackets.createPlayPacket(USE_ITEM_ON, protocol);
       block.setDirection(Direction.UP);
-      PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ITEM_ON, block));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, block));
       Client directType = protocol == 47 ? USE_ITEM_ON : USE_ITEM;
       MutableBlockInteractionPacket direct = WirePackets.createPlayPacket(directType, protocol);
       if (protocol == 47) direct.clearDirection();
-      PacketEventBus.dispatch(new PacketReceiveEvent(user, directType, direct, true));
-      PacketEventBus.dispatch(new PacketReceiveEvent(user, directType, direct));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, direct, true));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, direct));
       receive(user, protocol == 47 ? FLYING : CLIENT_TICK_END);
       assertEquals(PLACE, history(user).actionAtAge(0));
       assertEquals(1, history(user).intensityAtAge(0));
@@ -162,18 +163,19 @@ final class ClickFeederTest {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
     User target = watchedUser(47);
     User viewer = watchedUser(47);
+    viewer.meta().inventory().playerInventory().restoreContents(Collections.singletonMap(0, null));
     actionTarget = target.id();
     UserRepository.manuallyRegisterUser(target.player(), target);
     try {
       MutableBlockDigPacket dig = WirePackets.createPlayPacket(BLOCK_DIG, 47);
       dig.setAction(PlayerDigAction.DROP_ITEM);
-      PacketEventBus.dispatch(new PacketReceiveEvent(viewer, BLOCK_DIG, dig, true));
-      PacketEventBus.dispatch(new PacketReceiveEvent(viewer, BLOCK_DIG, dig));
+      PacketEventBus.dispatch(new PacketReceiveEvent(viewer, dig, true));
+      PacketEventBus.dispatch(new PacketReceiveEvent(viewer, dig));
       receive(viewer, FLYING);
       assertEquals(NOTHING, history(viewer).actionAtAge(0));
 
       dig.setAction(PlayerDigAction.START_DESTROY_BLOCK);
-      PacketEventBus.dispatch(new PacketReceiveEvent(target, BLOCK_DIG, dig));
+      PacketEventBus.dispatch(new PacketReceiveEvent(target, dig));
       target.meta().attack().inBreakProcess = true;
       receive(target, FLYING);
       assertEquals(PLACE, history(target).actionAtAge(0));
@@ -181,7 +183,7 @@ final class ClickFeederTest {
       assertTrue(bar.contains(ChatColor.STRIKETHROUGH + "P"), bar);
 
       dig.setAction(PlayerDigAction.STOP_DESTROY_BLOCK);
-      PacketEventBus.dispatch(new PacketReceiveEvent(target, BLOCK_DIG, dig));
+      PacketEventBus.dispatch(new PacketReceiveEvent(target, dig));
       target.meta().attack().inBreakProcess = false;
       receive(target, FLYING);
       String latestFirst = history(target).buildActionBar();
@@ -192,18 +194,42 @@ final class ClickFeederTest {
   }
 
   @Test
+  void aDropOnlyCountsAsAnEmptyHandActionIfTheHandWasEmptyBeforeThePacket() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+    User viewer = watchedUser(47);
+    linker.linkSubscriptionsIn(new InventoryTracker());
+    var inventory = viewer.meta().inventory();
+    inventory.setHeldItemSlot(3);
+    MutableBlockDigPacket dig = WirePackets.createPlayPacket(BLOCK_DIG, 47);
+    dig.setAction(PlayerDigAction.DROP_ITEM);
+    PacketEventBus.dispatch(new PacketReceiveEvent(viewer, dig));
+    receive(viewer, FLYING);
+    assertEquals(PLACE, history(viewer).actionAtAge(0));
+
+    inventory.playerInventory().restoreContents(Map.of(3, new ItemStack(MinecraftKey.withDefaultNamespace("stone"), 1, 47)));
+    PacketEventBus.dispatch(new PacketReceiveEvent(viewer, dig));
+    receive(viewer, FLYING);
+    assertEquals(PLACE, history(viewer).actionAtAge(0));
+    assertTrue(inventory.isKnownEmpty(EquipmentSlot.MAIN_HAND));
+    PacketEventBus.dispatch(new PacketReceiveEvent(viewer, dig));
+    receive(viewer, FLYING);
+    assertEquals(NOTHING, history(viewer).actionAtAge(0));
+    assertTrue(inventory.isKnownEmpty(EquipmentSlot.MAIN_HAND));
+  }
+
+  @Test
   void onlyDeliveredPlayerTicksAdvanceThePositionReminderHistory() throws Exception {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
     User user = watchedUser(767);
     MutablePlayerMovePacket position = WirePackets.createPlayPacket(POSITION, 767);
     position.setPosition(new Position(1, 64, 1));
     receive(user, ARM_ANIMATION);
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, POSITION, position, true));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, position, true));
     receive(user, VEHICLE_MOVE);
     assertTrue(displays.isEmpty());
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, POSITION, position));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, position));
     assertEquals(CLICK, history(user).actionAtAge(0));
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, POSITION, position));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, position));
     assertEquals(CLICK, history(user).actionAtAge(20));
     assertEquals(NOTHING, history(user).actionAtAge(19));
     assertEquals(2, displays.size());

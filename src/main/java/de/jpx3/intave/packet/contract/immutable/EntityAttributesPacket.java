@@ -11,18 +11,17 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.player.attribute.Attribute;
 
 import java.util.List;
 
-public interface EntityAttributesPacket extends PacketContract, SingleEntityAddressed {
+public interface EntityAttributesPacket extends Packet, SingleEntityAddressed {
 	List<Attribute> attributes();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == ConnectionState.PLAY && packetType == PacketType.Server.UPDATE_ATTRIBUTES;
+	default PacketType type() {
+		return PacketType.Server.UPDATE_ATTRIBUTES;
 	}
 }

@@ -88,6 +88,6 @@ public final class CustomClientSupportService implements EventProcessor {
     MutablePayloadOutPacket packet = WirePackets.createPlayPacket(CUSTOM_PAYLOAD_OUT, user.protocolVersion());
     packet.setTag(channel);
     packet.setPayload(ACKNOWLEDGEMENT);
-    PacketSender.send(user, packet.typedTo(CUSTOM_PAYLOAD_OUT));
+    PacketSender.send(user, packet);
   }
 }

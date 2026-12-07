@@ -31,7 +31,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.Executor;
 
-import static de.jpx3.intave.packet.contract.PacketType.Client.CUSTOM_PAYLOAD_IN;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ViaVersionProxyListenerTest {
@@ -140,7 +139,7 @@ final class ViaVersionProxyListenerTest {
 
   private void receive(User user, String channel, String json) {
     PayloadInWirePacket packet = new PayloadInWirePacket(channel, json.getBytes(StandardCharsets.UTF_8));
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, CUSTOM_PAYLOAD_IN, packet));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
     assertFalse(packet.couldHaveBeenMutated());
   }
 }

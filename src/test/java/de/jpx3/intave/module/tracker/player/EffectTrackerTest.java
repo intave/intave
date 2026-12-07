@@ -12,9 +12,8 @@
 package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityEffectPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableRemoveEntityEffectPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -167,7 +166,7 @@ final class EffectTrackerTest {
 
   private static final class Harness {
     private final User user;
-    private final Queue<TypedPacketContract> pending = new ArrayDeque<>();
+    private final Queue<Packet> pending = new ArrayDeque<>();
 
     private Harness(User user) {
       this.user = user;
@@ -189,13 +188,14 @@ final class EffectTrackerTest {
       return packet;
     }
 
-    private void send(PacketType.Server type, PacketContract packet, boolean cancelled) {
-      PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
-      List<TypedPacketContract> sent = PacketEventBus.dispatch(event);
+    private void send(PacketType.Server type, Packet packet, boolean cancelled) {
+      assertSame(type, packet.type());
+      PacketSendEvent event = new PacketSendEvent(user, packet, cancelled);
+      List<Packet> sent = PacketEventBus.dispatch(event);
       if (cancelled) {
         assertTrue(sent.isEmpty());
       } else {
-        assertSame(packet, sent.get(0).contract());
+        assertSame(packet, sent.get(0));
         pending.addAll(sent.subList(1, sent.size()));
       }
     }

@@ -12,7 +12,6 @@
 package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
@@ -41,8 +40,8 @@ public final class WorldBorderSetCenterWirePacket extends WorldBorderWirePacket 
 	}
 
 	@Override
-	public boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.SET_BORDER_CENTER;
+	public PacketType type() {
+		return PacketType.Server.SET_BORDER_CENTER;
 	}
 
 	@Override

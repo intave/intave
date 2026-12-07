@@ -12,20 +12,16 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.Packet;
 
 import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
-import static de.jpx3.intave.packet.contract.PacketType.Client.KEEP_ALIVE_IN;
-import static de.jpx3.intave.packet.contract.PacketType.Server.KEEP_ALIVE_OUT;
 
-public interface KeepAlivePacket extends PacketContract {
+public interface KeepAlivePacket extends Packet {
 	long id();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return (state == CONFIGURATION || state == PLAY)
-			&& (packetType == KEEP_ALIVE_IN || packetType == KEEP_ALIVE_OUT);
+	default boolean appliesTo(ConnectionState state) {
+		return state == CONFIGURATION || state == PLAY;
 	}
 }

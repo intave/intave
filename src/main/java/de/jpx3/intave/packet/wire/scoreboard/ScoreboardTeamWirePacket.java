@@ -17,6 +17,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableScoreboardTeamPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.share.ScoreboardTeamAction;
+import de.jpx3.intave.share.TeamCollisionRule;
 import io.netty.buffer.ByteBuf;
 
 import java.util.*;
@@ -140,6 +141,8 @@ public final class ScoreboardTeamWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol107> STREAM_CODEC = codec(Protocol107::new);
 		private String collision = "always";
 
+		@Override public TeamCollisionRule collisionRule() { return TeamCollisionRule.fromName(collision); }
+
 		Protocol107() {
 		}
 
@@ -157,6 +160,8 @@ public final class ScoreboardTeamWirePacket {
 	static class Protocol393 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol393> STREAM_CODEC = codec(Protocol393::new);
 		private String visibility = "always", collision = "always";
+
+		@Override public TeamCollisionRule collisionRule() { return TeamCollisionRule.fromName(collision); }
 
 		Protocol393() {
 		}
@@ -202,6 +207,8 @@ public final class ScoreboardTeamWirePacket {
 	static class Protocol770 extends Protocol765 {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol770> STREAM_CODEC = codec(Protocol770::new);
 		private int visibility, collision;
+
+		@Override public TeamCollisionRule collisionRule() { return TeamCollisionRule.fromId(collision); }
 
 		Protocol770() {
 		}

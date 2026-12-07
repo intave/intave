@@ -13,11 +13,10 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.mutable.MutableTransactionPacket;
-import de.jpx3.intave.packet.wire.AbstractMutable;
+import de.jpx3.intave.packet.contract.PacketType;
 import io.netty.buffer.ByteBuf;
 
-public class TransactionWirePacket extends AbstractMutable implements MutableTransactionPacket {
+public final class TransactionWirePacket extends AbstractTransactionWirePacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, TransactionWirePacket> STREAM_CODEC =
 		StreamCodec.compound(
 			ByteBufStreamCodecs.UNSIGNED_BYTE, TransactionWirePacket::containerId,
@@ -26,51 +25,15 @@ public class TransactionWirePacket extends AbstractMutable implements MutableTra
 			TransactionWirePacket::new
 		);
 
-	protected int containerId;
-	protected short actionNumber;
-	protected boolean accepted;
-
-	public TransactionWirePacket() {
-		this(0, (short) 0, false);
-	}
+	public TransactionWirePacket() {}
 
 	public TransactionWirePacket(int containerId, short actionNumber, boolean accepted) {
-		this.containerId = containerId;
-		this.actionNumber = actionNumber;
-		this.accepted = accepted;
+		super(containerId, actionNumber, accepted);
 	}
 
 	@Override
-	public int containerId() {
-		return this.containerId;
-	}
-
-	@Override
-	public void setContainerId(int value) {
-		markMutated();
-		this.containerId = value;
-	}
-
-	@Override
-	public short actionNumber() {
-		return this.actionNumber;
-	}
-
-	@Override
-	public void setActionNumber(short value) {
-		markMutated();
-		this.actionNumber = value;
-	}
-
-	@Override
-	public boolean accepted() {
-		return this.accepted;
-	}
-
-	@Override
-	public void setAccepted(boolean value) {
-		markMutated();
-		this.accepted = value;
+	public PacketType type() {
+		return PacketType.Server.TRANSACTION_OUT;
 	}
 
 	@Override

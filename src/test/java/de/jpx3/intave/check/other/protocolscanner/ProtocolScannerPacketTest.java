@@ -21,8 +21,9 @@ import de.jpx3.intave.module.dispatch.TeleportController;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
+import de.jpx3.intave.module.tracker.player.SettingsTracker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket.MainHand;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
@@ -56,7 +57,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.Map;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.*;
+import static de.jpx3.intave.adapter.MinecraftVersions.VER1_8_0;
+import static de.jpx3.intave.adapter.MinecraftVersions.VER26_3;
+import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.FLYING_PACKET_CLIENT;
 import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
@@ -233,24 +236,46 @@ final class ProtocolScannerPacketTest {
   }
 
   @Test
-  void settingsCancellationRespectsMainHandServerVersionAndPlayState() throws Exception {
-    var user = user(762);
+  void checksMovingClientsSettingsAcrossServerVersions() throws Exception {
     linker.linkSubscriptionsIn(new SkinBlinker(check));
+    linker.linkSubscriptionsIn(new SettingsTracker());
+    for (MinecraftVersion version : new MinecraftVersion[]{VER1_8_0, VER26_3}) {
+      MinecraftVersion.setCurrent(version);
+      for (int protocol : new int[]{47, 762, 777}) {
+        var user = user(protocol);
+        var movement = user.meta().movement();
+        field(movement.getClass(), "motionX").setDouble(movement, 0.2);
+        movement.keyForward = 1;
+        movement.setPast(FLYING_PACKET_CLIENT, 3);
+        MutableClientSettingsPacket settings = packet(user, SETTINGS);
+        if (settings.hasMainHand()) {
+          assertFalse(receive(user, SETTINGS, settings).isCancelled());
+          settings.setMainHand(MainHand.LEFT);
+          assertFalse(receive(user, SETTINGS, settings).isCancelled());
+        }
+        assertTrue(receive(user, SETTINGS, settings).isCancelled(), () -> "client " + protocol + ", server " + version);
+      }
+    }
+  }
+
+  @Test
+  void settingsCancellationRespectsMainHandChangesWebsAndConfiguration() throws Exception {
+    var user = user(764);
+    linker.linkSubscriptionsIn(new SkinBlinker(check));
+    linker.linkSubscriptionsIn(new SettingsTracker());
     var movement = user.meta().movement();
     field(movement.getClass(), "motionX").setDouble(movement, 0.2);
     movement.keyForward = 1;
     MutableClientSettingsPacket settings = packet(user, SETTINGS);
-    settings.setMainHand(MainHand.RIGHT);
-    assertFalse(receive(user, SETTINGS, settings).isCancelled());
-    MinecraftVersion.setCurrent(VER1_19_4);
-    assertTrue(receive(user, SETTINGS, settings).isCancelled());
+    field(Binding.class, "connectionState").set(binding, CONFIGURATION);
     settings.setMainHand(MainHand.LEFT);
     assertFalse(receive(user, SETTINGS, settings).isCancelled());
+    field(Binding.class, "connectionState").set(binding, PLAY);
+    assertTrue(receive(user, SETTINGS, settings).isCancelled());
     settings.setMainHand(MainHand.RIGHT);
-    movement.inWeb = true;
     assertFalse(receive(user, SETTINGS, settings).isCancelled());
-    movement.inWeb = false;
-    field(Binding.class, "connectionState").set(binding, CONFIGURATION);
+    assertTrue(receive(user, SETTINGS, settings).isCancelled());
+    movement.inWeb = true;
     assertFalse(receive(user, SETTINGS, settings).isCancelled());
   }
 
@@ -260,7 +285,7 @@ final class ProtocolScannerPacketTest {
       case "isDead" -> false;
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 0, 64, 0);
-      case "getMainHand" -> org.bukkit.inventory.MainHand.RIGHT;
+      case "getMainHand" -> throw new AssertionError("Settings must come from the client packet");
       default -> null;
     });
     return UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
@@ -270,7 +295,7 @@ final class ProtocolScannerPacketTest {
     });
   }
 
-  private static <T extends PacketContract> T packet(User user, Client type) {
+  private static <T extends Packet> T packet(User user, Client type) {
     return WirePackets.createPlayPacket(type, user.protocolVersion());
   }
 
@@ -278,12 +303,14 @@ final class ProtocolScannerPacketTest {
     return receive(user, type, packet(user, type));
   }
 
-  private static PacketReceiveEvent receive(User user, Client type, PacketContract packet) {
+  private static PacketReceiveEvent receive(User user, Client type, Packet packet) {
+    assertSame(type, packet.type());
     var bytes = Unpooled.buffer();
     try {
-      WirePackets.encodePacket(PLAY, type, user.protocolVersion(), packet, bytes);
-      var decoded = WirePackets.decodeServerboundPacket(PLAY, user.protocolVersion(), bytes);
-      var event = new PacketReceiveEvent(user, type, decoded);
+      var state = user.binding().connectionState();
+      WirePackets.encodePacket(state, packet, user.protocolVersion(), bytes);
+      var decoded = WirePackets.decodeServerboundPacket(state, user.protocolVersion(), bytes);
+      var event = new PacketReceiveEvent(user, decoded);
       PacketEventBus.dispatch(event);
       return event;
     } finally {

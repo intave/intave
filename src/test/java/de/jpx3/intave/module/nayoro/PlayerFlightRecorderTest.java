@@ -130,13 +130,13 @@ final class PlayerFlightRecorderTest {
   void recordsOnlyDeliveredGameModeChanges() {
     Fixture fixture = new Fixture();
     MutableGameStateChangePacket mode = WirePackets.createPlayPacket(GAME_STATE_CHANGE, 769);
-    mode.setType(BEGIN_RAIN);
-    PacketEventBus.dispatch(new PacketSendEvent(fixture.user, GAME_STATE_CHANGE, mode));
-    mode.setType(CHANGE_GAME_MODE);
+    mode.setGameStateChangeType(BEGIN_RAIN);
+    PacketEventBus.dispatch(new PacketSendEvent(fixture.user, mode));
+    mode.setGameStateChangeType(CHANGE_GAME_MODE);
     mode.setValue(1);
-    PacketEventBus.dispatch(new PacketSendEvent(fixture.user, GAME_STATE_CHANGE, mode, true));
+    PacketEventBus.dispatch(new PacketSendEvent(fixture.user, mode, true));
     assertTrue(fixture.events.isEmpty());
-    PacketEventBus.dispatch(new PacketSendEvent(fixture.user, GAME_STATE_CHANGE, mode));
+    PacketEventBus.dispatch(new PacketSendEvent(fixture.user, mode));
     assertEquals("CREATIVE", fixture.last().gameMode());
   }
 
@@ -192,7 +192,7 @@ final class PlayerFlightRecorderTest {
   private static void client(User user, boolean flying, boolean cancelled) {
     MutableAbilityInPacket packet = WirePackets.createPlayPacket(ABILITIES_IN, 769);
     packet.setRequestedFlying(flying);
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, ABILITIES_IN, packet, cancelled));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, packet, cancelled));
   }
 
   private final class Fixture {
@@ -239,7 +239,7 @@ final class PlayerFlightRecorderTest {
       packet.setFlyingAllowed(allowed);
       packet.setFlyingSpeed(speed);
       packet.setFlying(flying);
-      PacketEventBus.dispatch(new PacketSendEvent(user, ABILITIES_OUT, packet, cancelled));
+      PacketEventBus.dispatch(new PacketSendEvent(user, packet, cancelled));
     }
   }
 }

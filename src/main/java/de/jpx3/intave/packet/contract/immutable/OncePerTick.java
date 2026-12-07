@@ -11,10 +11,10 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 
 /** A serverbound packet that can mark a client tick on the negotiated wire protocol. */
-public interface OncePerTick extends PacketContract {
+public interface OncePerTick extends Packet {
 	/** Older clients can omit movement on idle ticks, so only observable ticks are reported. */
 	boolean countsAsClientTick(int clientProtocol);
 }

@@ -92,7 +92,7 @@ final class PlayerPositionWirePacketCodecsTest {
 		try {
 			encodePayload(new PlayerPositionWirePacket.Protocol768(new Position(1, 2, 3), 1), input);
 			PlayerPositionWirePacket.Protocol768 packet = decodePayload(PlayerPositionWirePacket.Protocol768.class, input);
-			PacketEvent event = new PacketReceiveEvent(null, PacketType.Client.POSITION, packet);
+			PacketEvent event = new PacketReceiveEvent(null, packet);
 			Position original = packet.position();
 			assertTrue(original.isImmutable());
 			assertEquals(new Position(1, 2, 3), original);

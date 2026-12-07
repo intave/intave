@@ -42,7 +42,7 @@ public final class PlayerEnvironmentRecorder implements PacketEventSubscriber {
 
   @OnSend
   public void weather(User user, GameStateChangePacket packet) {
-    GameStateChangeType type = packet.type();
+    GameStateChangeType type = packet.gameStateChangeType();
     if (!State.isWeather(type)) {
       return;
     }

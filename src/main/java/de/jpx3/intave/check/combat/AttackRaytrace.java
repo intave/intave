@@ -33,7 +33,6 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
-import de.jpx3.intave.module.tracker.player.AbilityTracker;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
@@ -41,8 +40,8 @@ import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
-import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -50,7 +49,6 @@ import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.ChatColor;
-import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
@@ -90,7 +88,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
   }
 
   @OnReceive(priority = LAST)
-  public void receiveUseEntityPacket(User user, Cancellable cancellable, EntityUsePacket packet, PacketReceiveEvent event) {
+  public void receiveUseEntityPacket(User user, Cancellable cancellable, EntityUsePacket packet) {
     if (packet.action() == ATTACK) {
       AbilityMetadata abilities = user.meta().abilities();
       MovementMetadata movement = user.meta().movement();
@@ -110,7 +108,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
         || entity instanceof Entity.Destroyed
         || entity.isInVehicle() || !entity.isEntityAlive()
         || abilities.unsynchronizedHealth <= 0
-        || abilities.inGameModeIncludePending(AbilityTracker.GameMode.SPECTATOR)
+        || abilities.inGameModeIncludePending(GameMode.SPECTATOR)
       ) {
         String reason = entity == null ? "target not tracked"
           : entity instanceof Entity.Destroyed ? "target destroyed"
@@ -151,7 +149,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       boolean resendLater = !firstRaytraceSuccessful || !pendingPushable;
       if (resendLater) {
         if (pendingPushable) {
-          attack.replay = user.binding().prepareReplay(event.packetId(), packet);
+          attack.replay = user.binding().prepareReplay(packet);
         }
         cancellable.setCancelled(true);
       }
@@ -220,7 +218,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
   }
 
   @OnReceive(priority = LAST)
-  public void receiveArmAnimationPacket(User user, Cancellable cancellable, ArmAnimationPacket packet, PacketReceiveEvent event) {
+  public void receiveArmAnimationPacket(User user, Cancellable cancellable, ArmAnimationPacket packet) {
     AttackRaytraceMeta meta = metaOf(user);
     List<Action> pendingActions = meta.queuedActions;
 
@@ -231,7 +229,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
 
     // Only add arm animations to queue if queue size is small enough
     if (pendingActions.size() < MAX_ALLOWED_PENDING_ATTACKS) {
-      pendingActions.add(new Action(user.binding().prepareReplay(event.packetId(), packet)));
+      pendingActions.add(new Action(user.binding().prepareReplay(packet)));
       cancellable.setCancelled(true);
     }
   }
@@ -300,7 +298,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
 
         boolean hasNotTimedOut = !entityInTimeout(user, attackedEntity, pendingAttack.pendingFeedbackPackets());
         boolean unsafeSynchronization = movement.dropPostTickMotionProcessing && protocol.protocolVersion() >= 755;
-        boolean entityOutOfSync = (!protocol.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() && !protocol.sendsClientTickEnd() && movement.receivedFlyingPacketIn(2))
+        boolean entityOutOfSync = (!protocol.emptyFlyingPacketsAreExplicitlySent() && !protocol.sendsClientTickEnd() && movement.receivedFlyingPacketIn(2))
           || !pendingAttack.targetSynchronized || !attackedEntity.clientSynchronized || unsafeSynchronization;
 
         // As entity attack redirections are processed inside this, we don't need to do anything extra to block hits besides
@@ -728,7 +726,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
 
     float baseline;
     // Process 1.8 and lower
-    if (clientData.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE()) {
+    if (clientData.emptyFlyingPacketsAreExplicitlySent()) {
       baseline = attackRaytraceMeta.flyingPacketCounter > 0 ? 0.13f : 0.1f;
     } else {
       baseline = sendsClientTickEnd ? 0.04f : 0.13f;
@@ -804,7 +802,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
       this.entityId = entityId;
       this.target = target;
       // The client picks before ticking remote entities. Keep the geometry until the click's rotation arrives.
-      boolean useAlternativeY = user.meta().protocol().emptyFlyingPacketsAreExplicitlySentCLIENTSIDE();
+      boolean useAlternativeY = user.meta().protocol().emptyFlyingPacketsAreExplicitlySent();
       this.targetHitbox = target == null ? null : target.reachHitbox(useAlternativeY);
       this.targetSynchronized = target != null && target.clientSynchronized;
       this.origin = user.meta().movement().position();
@@ -833,7 +831,7 @@ public final class AttackRaytrace extends MetaCheck<AttackRaytrace.AttackRaytrac
     }
 
     Raytrace traceHistory(User user, Position from, int maxEntriesBack, Raytrace best) {
-      boolean useAlternativeY = user.meta().protocol().emptyFlyingPacketsAreExplicitlySentCLIENTSIDE();
+      boolean useAlternativeY = user.meta().protocol().emptyFlyingPacketsAreExplicitlySent();
       int size = target.positionHistory.size();
       for (int i = 0; i < size && i <= maxEntriesBack; i++) {
         Entity.EntityPositionContext snapshot = target.positionHistory.back(i);

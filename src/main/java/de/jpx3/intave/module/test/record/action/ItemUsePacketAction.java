@@ -21,14 +21,15 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.Objects;
 
-/** A client item-use packet received between two recorded movement frames. */
+/** A packet affecting the tracked hand between two recorded movement frames. */
 public final class ItemUsePacketAction extends Action {
 	public enum Packet {
 		USE_MAIN_HAND,
 		USE_OFF_HAND,
 		RELEASE_USE_ITEM,
 		HELD_ITEM_SLOT,
-		MOVEMENT_SYNC // Retained for decoding older recordings.
+		MOVEMENT_SYNC, // Retained for decoding older recordings.
+		INACTIVE_HAND_METADATA
 	}
 
 	private static final StreamCodec<ByteBuf, ByteBuf, Packet> PACKET_CODEC =
@@ -63,6 +64,10 @@ public final class ItemUsePacketAction extends Action {
 
 	public static ItemUsePacketAction releaseUseItem(long tick) {
 		return new ItemUsePacketAction(Packet.RELEASE_USE_ITEM, -1, oneTick(tick));
+	}
+
+	public static ItemUsePacketAction inactiveHandMetadata(long tick) {
+		return new ItemUsePacketAction(Packet.INACTIVE_HAND_METADATA, -1, oneTick(tick));
 	}
 
 	public static ItemUsePacketAction heldItemSlot(int slot, long tick) {

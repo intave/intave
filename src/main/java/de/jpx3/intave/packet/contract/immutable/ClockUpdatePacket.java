@@ -11,21 +11,20 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import java.util.Map;
 
-public interface ClockUpdatePacket extends PacketContract {
+public interface ClockUpdatePacket extends Packet {
 	long gameTime();
 
 	/** Changed clocks keyed by their ID in the client's world_clock registry. */
 	Map<Integer, Clock> clocks();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.UPDATE_TIME;
+	default PacketType type() {
+		return PacketType.Server.UPDATE_TIME;
 	}
 
 	final class Clock {

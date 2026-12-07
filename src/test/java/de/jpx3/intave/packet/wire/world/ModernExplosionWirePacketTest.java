@@ -40,7 +40,7 @@ class ModernExplosionWirePacketTest {
 			packet.setMotion(new Motion(1, 2, 3));
 			ByteBuf encoded = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(PLAY, PacketType.Server.EXPLOSION, protocol, packet, encoded);
+				WirePackets.encodePacket(PLAY, packet, protocol, encoded);
 				ByteBufStreamCodecs.VARINT.decode(encoded);
 				encoded.skipBytes(24 + 4 + 1 + 6);
 				assertEquals(1, encoded.readFloat());
@@ -62,7 +62,7 @@ class ModernExplosionWirePacketTest {
 			packet.setDefaultEffects(protocol);
 			ByteBuf output = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(PLAY, PacketType.Server.EXPLOSION, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				ByteBufStreamCodecs.VARINT.decode(output);
 				output.skipBytes(24 + 4 + 1 + 12);
 				assertEquals(0, ByteBufStreamCodecs.VARINT.decode(output));
@@ -92,8 +92,7 @@ class ModernExplosionWirePacketTest {
 			for (Motion motion : new Motion[]{null, new Motion(0.125, -1.25, 12.5)}) {
 				ByteBuf encoded = Unpooled.buffer();
 				try {
-					WirePackets.encodePacket(PLAY, PacketType.Server.EXPLOSION, protocol,
-						cloud(protocol, -1.25, 64.000000001, 7.5, 4, motion), encoded);
+					WirePackets.encodePacket(PLAY, cloud(protocol, -1.25, 64.000000001, 7.5, 4, motion), protocol, encoded);
 					ExplosionWirePacket.Protocol768 decoded = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, encoded);
 					assertEquals(motion != null, decoded.hasMotion());
 					if (motion != null) assertEquals(-1.25, decoded.motion().motionY());

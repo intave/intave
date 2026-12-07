@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.user.meta;
 
+import de.jpx3.intave.share.TeamCollisionRule;
+
 import java.util.*;
 
 /** A packet-fed copy of the scoreboard state visible to one client. */
@@ -72,8 +74,14 @@ public final class ClientScoreboard {
     String name, String prefix, String suffix, String color,
     List<String> entries
   ) {
+    createTeam(name, prefix, suffix, color, TeamCollisionRule.ALWAYS, entries);
+  }
+
+  public synchronized void createTeam(
+    String name, String prefix, String suffix, String color, TeamCollisionRule rule, List<String> entries
+  ) {
     removeTeam(name);
-    Team team = new Team(prefix, suffix, color);
+    Team team = new Team(prefix, suffix, color, rule);
     teams.put(name, team);
     addTeamEntries(name, entries);
   }
@@ -81,15 +89,29 @@ public final class ClientScoreboard {
   public synchronized void updateTeam(
     String name, String prefix, String suffix, String color
   ) {
+    Team existing = teams.get(name);
+    updateTeam(name, prefix, suffix, color, existing == null ? TeamCollisionRule.ALWAYS : existing.rule);
+  }
+
+  public synchronized void updateTeam(String name, String prefix, String suffix, String color, TeamCollisionRule rule) {
     Team team = teams.get(name);
     if (team == null) {
-      team = new Team(prefix, suffix, color);
+      team = new Team(prefix, suffix, color, rule);
       teams.put(name, team);
     } else {
       team.prefix = prefix;
       team.suffix = suffix;
       team.color = color;
+      team.rule = rule;
     }
+  }
+
+  public synchronized boolean permitsEntityPush(String playerEntry, String otherEntry) {
+    Team player = teams.get(teamsByEntry.get(playerEntry));
+    Team other = teams.get(teamsByEntry.get(otherEntry));
+    boolean sameTeam = player != null && player == other;
+    return (player == null || player.rule.permitsPush(sameTeam))
+      && (other == null || other.rule.permitsPush(sameTeam));
   }
 
   public synchronized void removeTeam(String name) {
@@ -103,7 +125,7 @@ public final class ClientScoreboard {
   }
 
   public synchronized void addTeamEntries(String name, List<String> entries) {
-    Team team = teams.computeIfAbsent(name, ignored -> new Team("", "", "reset"));
+    Team team = teams.computeIfAbsent(name, ignored -> new Team("", "", "reset", TeamCollisionRule.ALWAYS));
     for (String entry : entries) {
       String previousName = teamsByEntry.put(entry, name);
       if (previousName != null && !previousName.equals(name)) {
@@ -227,12 +249,14 @@ public final class ClientScoreboard {
     private String prefix;
     private String suffix;
     private String color;
+    private TeamCollisionRule rule;
     private final Set<String> entries = new LinkedHashSet<>();
 
-    private Team(String prefix, String suffix, String color) {
+    private Team(String prefix, String suffix, String color, TeamCollisionRule rule) {
       this.prefix = prefix;
       this.suffix = suffix;
       this.color = color;
+      this.rule = rule;
     }
   }
 

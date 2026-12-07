@@ -11,16 +11,14 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import java.util.OptionalInt;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.OPEN_WINDOW_HORSE;
 
-public interface WindowOpenPacket extends PacketContract, WindowAddressed, EntityAddressed {
+public interface WindowOpenPacket extends Packet, WindowAddressed, EntityAddressed {
 	String menuType();
 
 	int slots();
@@ -41,7 +39,7 @@ public interface WindowOpenPacket extends PacketContract, WindowAddressed, Entit
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == OPEN_WINDOW_HORSE;
+	default PacketType type() {
+		return OPEN_WINDOW_HORSE;
 	}
 }

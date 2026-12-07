@@ -11,14 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.UPDATE_TIME;
 
-public interface TimeUpdatePacket extends PacketContract {
+public interface TimeUpdatePacket extends Packet {
 	long gameTime();
 
 	long dayTime();
@@ -26,7 +24,7 @@ public interface TimeUpdatePacket extends PacketContract {
 	boolean ticking();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == UPDATE_TIME;
+	default PacketType type() {
+		return UPDATE_TIME;
 	}
 }

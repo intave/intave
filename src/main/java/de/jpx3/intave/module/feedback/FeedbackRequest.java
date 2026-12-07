@@ -28,7 +28,6 @@ public class FeedbackRequest<T> {
   private final int options;
 
   private boolean preThreadInjectionPassed = false;
-  private int pingId;
   private @Nullable String debugSource;
 
   void setDebugSource(@Nullable String debugSource) {
@@ -39,12 +38,8 @@ public class FeedbackRequest<T> {
     return debugSource == null ? "[transport=native]" : "[transport=native, source=" + debugSource + "]";
   }
 
-  void useUnmaskedPing() {
-    pingId = userKey;
-  }
-
   int pingId() {
-    return pingId;
+    return FeedbackSender.PING_MASK | Short.toUnsignedInt(userKey);
   }
 
   FeedbackRequest(
@@ -57,7 +52,6 @@ public class FeedbackRequest<T> {
     this.observer = observer;
     this.obj = obj;
     this.userKey = userKey;
-    this.pingId = FeedbackSender.PING_MASK | Short.toUnsignedInt(userKey);
     this.key = key;
     this.options = options;
     this.created = System.nanoTime();

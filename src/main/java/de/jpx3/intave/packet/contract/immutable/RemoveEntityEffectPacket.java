@@ -11,16 +11,14 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.REMOVE_ENTITY_EFFECT;
 
-public interface RemoveEntityEffectPacket extends PacketContract, EffectAddressed {
+public interface RemoveEntityEffectPacket extends Packet, EffectAddressed {
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == REMOVE_ENTITY_EFFECT;
+	default PacketType type() {
+		return REMOVE_ENTITY_EFFECT;
 	}
 }

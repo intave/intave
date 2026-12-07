@@ -11,15 +11,32 @@
 
 package de.jpx3.intave.user.meta;
 
+import de.jpx3.intave.share.TeamCollisionRule;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.*;
 
 final class ClientScoreboardTest {
+  @Test
+  void bothTeamsCanPreventPushesAsMembershipAndRulesChange() {
+    ClientScoreboard board = new ClientScoreboard();
+    board.createTeam("red", "", "", "red", TeamCollisionRule.PUSH_OTHER_TEAMS, Arrays.asList("Observer", "Player"));
+    assertTrue(board.permitsEntityPush("Observer", "Player"));
+    assertFalse(board.permitsEntityPush("Observer", "mob"));
+    board.createTeam("blue", "", "", "blue", TeamCollisionRule.NEVER, Collections.singletonList("Player"));
+    board.updateTeam("red", "", "", "red", TeamCollisionRule.ALWAYS);
+    assertFalse(board.permitsEntityPush("Observer", "Player"));
+    board.updateTeam("blue", "", "", "blue", TeamCollisionRule.PUSH_OWN_TEAM);
+    assertTrue(board.permitsEntityPush("Observer", "Player"));
+    board.addTeamEntries("blue", Collections.singletonList("Observer"));
+    assertFalse(board.permitsEntityPush("Observer", "Player"));
+    board.removeTeam("blue");
+    assertTrue(board.permitsEntityPush("Observer", "Player"));
+  }
+
   @Test
   void reproducesScoreOrderTeamFormattingAndModernDisplayNames() {
     ClientScoreboard scoreboard = new ClientScoreboard();

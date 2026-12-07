@@ -13,10 +13,10 @@ package de.jpx3.intave.packet.contract.mutable;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 
 /** A single slot or cursor update. The returned item is a detached copy. */
-public interface MutableSlotItemPacket extends PacketContract, Mutable {
+public interface MutableSlotItemPacket extends Packet, Mutable {
 	@Nullable ItemStack item();
 
 	void setItem(@Nullable ItemStack item);

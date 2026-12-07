@@ -85,7 +85,7 @@ final class WorldBorderFeedbackTest {
         }) {
           var sent = PacketEventBus.dispatch(warning);
           assertEquals(1, sent.size());
-          assertSame(warning.packet(), sent.get(0).contract());
+          assertSame(warning.packet(), sent.get(0));
         }
         assertSame(original, user.meta().movement().border());
         assertEquals(0, user.meta().connection().feedbackQueue().size());
@@ -104,13 +104,13 @@ final class WorldBorderFeedbackTest {
       if (protocol < 755) b.writeByte(legacyAction);
       payload.accept(b);
     });
-    return new PacketSendEvent(user, type, packet, cancelled);
+    return new PacketSendEvent(user, packet, cancelled);
   }
 
   private static PacketReceiveEvent send(PacketSendEvent event) {
     var sent = PacketEventBus.dispatch(event);
     assertEquals(2, sent.size());
-    assertSame(event.packet(), sent.get(0).contract());
+    assertSame(event.packet(), sent.get(0));
     assertEquals(event.user().protocolVersion() < 755 ? TRANSACTION_OUT : PING, sent.get(1).type());
     return NativeFeedbackTestSupport.acknowledgement(event.user(), sent.get(1));
   }

@@ -13,18 +13,14 @@ package de.jpx3.intave.packet.contract;
 
 import de.jpx3.intave.packet.ConnectionState;
 
-public interface PacketContract {
-	default boolean appliesTo(ConnectionState state, PacketType packetType, int protocolVersion) {
-		return appliesTo(state, packetType) && appliesTo(protocolVersion);
-	}
+public interface Packet {
+	PacketType type();
 
-	boolean appliesTo(ConnectionState state, PacketType packetType);
+	default boolean appliesTo(ConnectionState state) {
+		return state == ConnectionState.PLAY;
+	}
 
 	default boolean appliesTo(int protocolVersion) {
 		return true;
-	}
-
-	default TypedPacketContract typedTo(PacketType packetType) {
-		return TypedPacketContract.of(packetType, this);
 	}
 }

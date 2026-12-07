@@ -21,6 +21,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.actionbar.ActionBarDisplayer;
 import de.jpx3.intave.module.actionbar.DisplayType;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
+import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.module.violation.ViolationVerboseMode;
 import de.jpx3.intave.player.ProfileLookup;
 import de.jpx3.intave.user.MessageChannel;
@@ -197,8 +198,25 @@ public final class BaseStage extends CommandStage {
 
     String cleanType = type.name().toLowerCase().replace("_", " ");
     if (receivesDebug) {
+      Modules.debugBoxes().channelDisabled(user, type.channel);
 			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.RED + "no longer " + IntavePlugin.defaultColor() + "receiving " + ChatColor.RED + cleanType + IntavePlugin.defaultColor() + " debug messages");
-		} else {
+    } else if (type == DebugType.INVENTORY && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {
+      user.sendMessage(IntavePlugin.prefix() + "Inventory debug enabled. Press sneak to open or close the tracked inventory. Tan slots are unknown. The white border marks your selected hotbar slot.");
+    } else if (type == DebugType.BLOCK) {
+      user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+        ? "Aim at a block. Gold marks the hit point. Orange outlines collision boxes and cyan outlines extra selection boxes. Hold sneak for details."
+        : "Aim at a block. Particles mark its shape and chat shows its details."));
+    } else if (type == DebugType.ENTITY) {
+      user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+        ? "Aim at an entity within reach to see its hitbox and the metadata sent to your client."
+        : "Aim at an entity within reach. Particles mark its hitbox and chat shows its metadata."));
+    } else if (type == DebugType.WATER) {
+      user.sendMessage(IntavePlugin.prefix() + "Water debug enabled. Arrows show the current, dots mark still water.");
+    } else if (type == DebugType.COOLDOWN) {
+      user.sendMessage(IntavePlugin.prefix() + "§f⚔ Cooldown on  §d| certain  §6| possible  §8| §7empty. Hover for details.");
+      user.meta().inventory().playerInventory().cooldownSnapshot().forEach((group, ticks) ->
+        PlayerHandTracker.sendCooldownDebug(user, group, ticks));
+    } else {
 			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.GREEN + "now " + IntavePlugin.defaultColor() + "receiving " + ChatColor.RED + cleanType + IntavePlugin.defaultColor() + " debug messages");
     }
   }
@@ -213,6 +231,9 @@ public final class BaseStage extends CommandStage {
     REACH(MessageChannel.DEBUG_REACH),
     PACKET_HOLD(MessageChannel.DEBUG_PACKET_HOLD),
     COLLISIONS(MessageChannel.DEBUG_COLLISIONS),
+    WATER(MessageChannel.DEBUG_WATER),
+    BLOCK(MessageChannel.DEBUG_BLOCK),
+    ENTITY(MessageChannel.DEBUG_ENTITY),
     NERFS(MessageChannel.DEBUG_NERFS),
     HITBOXES(MessageChannel.DEBUG_HITBOXES),
     HITBOX(MessageChannel.DEBUG_HITBOX),
@@ -223,6 +244,7 @@ public final class BaseStage extends CommandStage {
     CLOUD_PACKETS(MessageChannel.DEBUG_CLOUD_PACKETS),
     PLAYER_ACTIONS(MessageChannel.DEBUG_PLAYER_ACTIONS),
     ATTACK_RAYTRACE(MessageChannel.DEBUG_ATTACK_RAYTRACE),
+    COOLDOWN(MessageChannel.DEBUG_COOLDOWN),
 
     ;
 

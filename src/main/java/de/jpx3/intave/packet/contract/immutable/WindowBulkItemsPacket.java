@@ -12,8 +12,7 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import java.util.ArrayList;
@@ -21,7 +20,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-public interface WindowBulkItemsPacket extends PacketContract, WindowItemsPacket {
+public interface WindowBulkItemsPacket extends Packet, WindowItemsPacket {
 	default List<ItemStack> items() {
 		Map<Integer, ItemStack> slots = itemMap();
 		List<ItemStack> result = new ArrayList<>(slots.size());
@@ -32,8 +31,8 @@ public interface WindowBulkItemsPacket extends PacketContract, WindowItemsPacket
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.WINDOW_ITEMS;
+	default PacketType type() {
+		return PacketType.Server.WINDOW_ITEMS;
 	}
 
 	@Override

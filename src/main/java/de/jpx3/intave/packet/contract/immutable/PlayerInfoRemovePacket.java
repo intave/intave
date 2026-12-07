@@ -11,16 +11,14 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.PLAYER_INFO_REMOVE;
 
-public interface PlayerInfoRemovePacket extends PacketContract, PlayerAddressed {
+public interface PlayerInfoRemovePacket extends Packet, PlayerAddressed {
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == PLAYER_INFO_REMOVE;
+	default PacketType type() {
+		return PLAYER_INFO_REMOVE;
 	}
 }

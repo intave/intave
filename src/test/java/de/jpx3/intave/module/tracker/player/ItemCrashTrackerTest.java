@@ -14,7 +14,7 @@ package de.jpx3.intave.module.tracker.player;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -90,7 +90,7 @@ final class ItemCrashTrackerTest {
 			ItemStack head = stack(protocol, protocol < 393 ? "skull" : "player_head", "slot" + protocol);
 			ItemStack ordinary = stack(protocol, "stone", "ignored" + protocol);
 			ItemStack unnamed = stack(protocol, protocol < 393 ? "skull" : "player_head", null);
-			PacketContract single = singleSlot(protocol, head);
+			Packet single = singleSlot(protocol, head);
 			send(SET_SLOT, single, true);
 			assertFalse(inventory().skullWhitelisted("slot" + protocol));
 			send(SET_SLOT, single, false);
@@ -101,7 +101,7 @@ final class ItemCrashTrackerTest {
 
 			head.setSkullOwnerName("bulk" + protocol);
 			ItemStack cursor = stack(protocol, protocol < 393 ? "skull" : "player_head", "cursor" + protocol);
-			PacketContract bulk = roundTrip(CLIENTBOUND, WINDOW_ITEMS, protocol, out -> {
+			Packet bulk = roundTrip(CLIENTBOUND, WINDOW_ITEMS, protocol, out -> {
 				if (protocol < 768) out.writeByte(0);
 				else VARINT.encode(out, 0);
 				if (protocol < 756) out.writeShort(4);
@@ -129,10 +129,10 @@ final class ItemCrashTrackerTest {
 	void rejectsOverlongSignLinesAndIgnoresCancelledUpdates() {
 		for (int protocol : new int[]{47, 107, 477, 762, 763, 776, 777}) {
 			for (int line = 0; line < 4; line++) {
-				PacketContract allowed = sign(protocol, line, 500);
+				Packet allowed = sign(protocol, line, 500);
 				assertFalse(receive(UPDATE_SIGN, allowed, false).isCancelled());
 				int previousKicks = kicks.size();
-				PacketContract oversized = sign(protocol, line, 501);
+				Packet oversized = sign(protocol, line, 501);
 				receive(UPDATE_SIGN, oversized, true);
 				assertEquals(previousKicks, kicks.size());
 				assertTrue(receive(UPDATE_SIGN, oversized, false).isCancelled());
@@ -145,7 +145,7 @@ final class ItemCrashTrackerTest {
 	@Test
 	void preservesClickThresholdResetAndFaultToggleAcrossClickContracts() {
 		for (int protocol : new int[]{47, 107, 755, 756, 768, 770, 777}) {
-			PacketContract packet = WirePackets.createPlayPacket(WINDOW_CLICK, protocol);
+			Packet packet = WirePackets.createPlayPacket(WINDOW_CLICK, protocol);
 			inventory().lastWCCReset = System.currentTimeMillis();
 			inventory().windowClickCounter = 500;
 			int previousKicks = kicks.size();
@@ -172,13 +172,15 @@ final class ItemCrashTrackerTest {
 		return user.meta().inventory();
 	}
 
-	private void send(PacketType.Server type, PacketContract packet, boolean cancelled) {
-		PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
+	private void send(PacketType.Server type, Packet packet, boolean cancelled) {
+		assertSame(type, packet.type());
+		PacketSendEvent event = new PacketSendEvent(user, packet, cancelled);
 		PacketEventBus.dispatch(event);
 	}
 
-	private PacketReceiveEvent receive(PacketType.Client type, PacketContract packet, boolean cancelled) {
-		PacketReceiveEvent event = new PacketReceiveEvent(user, type, packet, cancelled);
+	private PacketReceiveEvent receive(PacketType.Client type, Packet packet, boolean cancelled) {
+		assertSame(type, packet.type());
+		PacketReceiveEvent event = new PacketReceiveEvent(user, packet, cancelled);
 		PacketEventBus.dispatch(event);
 		return event;
 	}
@@ -190,7 +192,7 @@ final class ItemCrashTrackerTest {
 		return stack;
 	}
 
-	private static PacketContract singleSlot(int protocol, ItemStack stack) {
+	private static Packet singleSlot(int protocol, ItemStack stack) {
 		return roundTrip(CLIENTBOUND, SET_SLOT, protocol, out -> {
 			if (protocol < 768) out.writeByte(0);
 			else VARINT.encode(out, 0);
@@ -200,7 +202,7 @@ final class ItemCrashTrackerTest {
 		});
 	}
 
-	private static PacketContract sign(int protocol, int longLine, int length) {
+	private static Packet sign(int protocol, int longLine, int length) {
 		return roundTrip(SERVERBOUND, UPDATE_SIGN, protocol, out -> {
 			out.writeLong(0);
 			if (protocol >= 763 && protocol < 777) out.writeBoolean(false);

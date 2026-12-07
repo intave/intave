@@ -12,15 +12,13 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.PositionAndRotation;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.TELEPORT_ACCEPT;
 
-public interface TeleportAcceptPacket extends PacketContract {
+public interface TeleportAcceptPacket extends Packet {
 	int teleportId();
 
 	@Nullable
@@ -31,7 +29,7 @@ public interface TeleportAcceptPacket extends PacketContract {
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == TELEPORT_ACCEPT;
+	default PacketType type() {
+		return TELEPORT_ACCEPT;
 	}
 }

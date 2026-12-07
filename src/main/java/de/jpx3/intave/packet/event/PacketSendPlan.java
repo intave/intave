@@ -12,8 +12,8 @@
 package de.jpx3.intave.packet.event;
 
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.immutable.BundleDelimiterPacket;
 
 import java.util.ArrayList;
@@ -22,12 +22,12 @@ import java.util.List;
 import java.util.Map;
 
 public final class PacketSendPlan {
-	private final List<TypedPacketContract> packets = new ArrayList<>();
+	private final List<Packet> packets = new ArrayList<>();
 	private Map<Integer, Integer> bundleEnds;
 
 	PacketSendPlan() {}
 
-	List<TypedPacketContract> packets() {
+	List<Packet> packets() {
 		return packets;
 	}
 
@@ -43,26 +43,25 @@ public final class PacketSendPlan {
 	}
 
 	/** Supply the sending library's delimiter, or null if this connection cannot send bundles. */
-	public List<TypedPacketContract> outgoingPackets(
+	public List<Packet> outgoingPackets(
 		@Nullable BundleDelimiterPacket delimiter, boolean bundleOpen
 	) {
 		if (delimiter == null || bundleEnds == null) {
 			return packets;
 		}
-		TypedPacketContract typedDelimiter = delimiter.typedTo(PacketType.Server.BUNDLE_DELIMITER);
-		List<TypedPacketContract> framed = new ArrayList<>(packets.size() + 2);
+		List<Packet> framed = new ArrayList<>(packets.size() + 2);
 		int groupEnd = 0;
 		for (int i = 0; i < packets.size();) {
 			if (i >= groupEnd) {
 				groupEnd = bundleEnds.getOrDefault(i, i);
 			}
-			TypedPacketContract packet = packets.get(i);
+			Packet packet = packets.get(i);
 			if (i < groupEnd && !bundleOpen && canBundle(packet)) {
-				framed.add(typedDelimiter);
+				framed.add(delimiter);
 				do {
 					framed.add(packets.get(i++));
 				} while (i < groupEnd && canBundle(packets.get(i)));
-				framed.add(typedDelimiter);
+				framed.add(delimiter);
 			} else {
 				framed.add(packet);
 				if (packet.type() == PacketType.Server.BUNDLE_DELIMITER) {
@@ -74,7 +73,7 @@ public final class PacketSendPlan {
 		return framed;
 	}
 
-	private static boolean canBundle(TypedPacketContract packet) {
+	private static boolean canBundle(Packet packet) {
 		return packet.type() != PacketType.Server.BUNDLE_DELIMITER && packet.type() != PacketType.Server.START_CONFIGURATION;
 	}
 }

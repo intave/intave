@@ -12,7 +12,7 @@
 package de.jpx3.intave.packet.event;
 
 import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.Mutable;
 import de.jpx3.intave.user.User;
 import org.bukkit.event.Cancellable;
@@ -22,15 +22,15 @@ import java.util.function.BiConsumer;
 
 public abstract class PacketEvent implements AutoCloseable {
 	private User user;
-	private PacketContract packet;
+	private Packet packet;
 	private boolean dirty;
 	private boolean cancelled;
 
-	public PacketEvent(User user, PacketContract packet) {
+	public PacketEvent(User user, Packet packet) {
 		this(user, packet, false);
 	}
 
-	protected PacketEvent(User user, PacketContract packet, boolean cancelled) {
+	protected PacketEvent(User user, Packet packet, boolean cancelled) {
 		this.user = user;
 		this.packet = Objects.requireNonNull(packet, "packet cannot be null");
 		this.cancelled = cancelled;
@@ -42,11 +42,15 @@ public abstract class PacketEvent implements AutoCloseable {
 		return user;
 	}
 
-	public PacketContract packet() {
+	public Packet packet() {
 		return packet;
 	}
 
-	public void setPacket(PacketContract newPacket) {
+	public void setPacket(Packet newPacket) {
+		Objects.requireNonNull(newPacket, "newPacket");
+		if (newPacket.type() != packet.type()) {
+			throw new IllegalArgumentException("Cannot replace " + packet.type() + " with " + newPacket.type());
+		}
 		this.packet = newPacket;
 		this.dirty = true;
 	}

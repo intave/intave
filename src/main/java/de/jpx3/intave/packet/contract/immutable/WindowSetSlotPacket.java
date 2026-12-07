@@ -13,14 +13,13 @@ package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import java.util.Collections;
 import java.util.Map;
 
-public interface WindowSetSlotPacket extends PacketContract, ItemUpdates, WindowRevision, SlotAddressed {
+public interface WindowSetSlotPacket extends Packet, ItemUpdates, WindowRevision, SlotAddressed {
 	@Nullable
 	ItemStack item();
 
@@ -35,7 +34,7 @@ public interface WindowSetSlotPacket extends PacketContract, ItemUpdates, Window
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.SET_SLOT;
+	default PacketType type() {
+		return PacketType.Server.SET_SLOT;
 	}
 }

@@ -13,6 +13,8 @@ package de.jpx3.intave.player;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.player.inventory.PlayerInventory;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
@@ -32,10 +34,7 @@ import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ItemPropertiesTest {
 
@@ -61,16 +60,23 @@ class ItemPropertiesTest {
 
   @Test
   void crossbowAcceptsHeldFireworksButOnlyArrowsFromInventory() {
-    assertTrue(ItemProperties.crossbowProjectile(Material.ARROW, false));
-    assertTrue(ItemProperties.crossbowProjectile(Material.TIPPED_ARROW, false));
-    assertTrue(ItemProperties.crossbowProjectile(Material.SPECTRAL_ARROW, false));
-    assertTrue(ItemProperties.crossbowProjectile(Material.FIREWORK_ROCKET, true));
-    assertFalse(ItemProperties.crossbowProjectile(Material.FIREWORK_ROCKET, false));
-
-    Material potterySherd = Material.getMaterial("ARROW_POTTERY_SHERD");
-    if (potterySherd != null) {
-      assertFalse(ItemProperties.crossbowProjectile(potterySherd, true));
+    PlayerInventory inventory = new PlayerInventory();
+    for (String name : new String[]{"arrow", "tipped_arrow", "spectral_arrow"}) {
+      inventory.restoreContents(Map.of(15, new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace(name), 1, 777)));
+      assertTrue(inventory.hasProjectile(777, true));
+      assertTrue(inventory.hasProjectile(777, false));
     }
+    var rocket = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("firework_rocket"), 1, 777);
+    inventory.restoreContents(Map.of(2, rocket));
+    inventory.selectHotbarSlot(1);
+    assertFalse(inventory.hasProjectile(777, true));
+    inventory.selectHotbarSlot(2);
+    assertTrue(inventory.hasProjectile(777, true));
+    assertFalse(inventory.hasProjectile(777, false));
+    inventory.restoreContents(Map.of(40, rocket));
+    assertTrue(inventory.hasProjectile(777, true));
+    inventory.restoreContents(Map.of(0, new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("archer_pottery_sherd"), 1, 777)));
+    assertFalse(inventory.hasProjectile(777, true));
   }
 
   @Test

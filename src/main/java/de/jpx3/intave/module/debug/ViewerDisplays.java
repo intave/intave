@@ -1,0 +1,77 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.module.debug;
+
+import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityDestroyPacket;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.user.MessageChannel;
+import de.jpx3.intave.user.User;
+
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_DESTROY;
+import static de.jpx3.intave.user.MessageChannel.DEBUG_COLLISIONS;
+
+/** Owns overlay lifetimes and a shared display ID space on one connection's event loop. */
+final class ViewerDisplays {
+  private final Map<MessageChannel, DebugOverlay.Ticking> ticking = new EnumMap<>(MessageChannel.class);
+  private final Map<MessageChannel, WireframeOverlay> wireframes = new EnumMap<>(MessageChannel.class);
+  private int nextEntityId = Integer.MIN_VALUE;
+
+  boolean isTicking(MessageChannel channel) {
+    return ticking.containsKey(channel);
+  }
+
+  void tick(User user, DebugOverlay.Kind kind) {
+    ticking.computeIfAbsent(kind.channel, unused -> kind.factory.get())
+      .update(user, this::allocateIds, ids -> destroy(user, ids));
+  }
+
+  void updateBoxes(User user, MessageChannel channel, int stateId, Map<?, BoundingBox> boxes) {
+    wireframes.computeIfAbsent(channel, key -> new WireframeOverlay(key == DEBUG_COLLISIONS))
+      .update(user, stateId, boxes, this::allocateIds, ids -> destroy(user, ids));
+  }
+
+  boolean isEmpty() {
+    return ticking.isEmpty() && wireframes.isEmpty();
+  }
+
+  void clear(User user, MessageChannel channel) {
+    DebugOverlay overlay = ticking.remove(channel);
+    if (overlay == null) overlay = wireframes.remove(channel);
+    if (overlay != null) destroy(user, overlay.entityIds().toArray());
+  }
+
+  void clear(User user) {
+    destroy(user, Stream.concat(ticking.values().stream(), wireframes.values().stream())
+      .flatMapToInt(DebugOverlay::entityIds).toArray());
+    ticking.clear();
+    wireframes.clear();
+  }
+
+  private int allocateIds(int count) {
+    int first = nextEntityId;
+    nextEntityId += count;
+    return first;
+  }
+
+  private void destroy(User user, int[] ids) {
+    if (ids.length == 0) return;
+    MutableEntityDestroyPacket packet = WirePackets.createPlayPacket(ENTITY_DESTROY, user.protocolVersion());
+    packet.setEntityIds(ids);
+    PacketSender.sendSilently(user, packet);
+  }
+}

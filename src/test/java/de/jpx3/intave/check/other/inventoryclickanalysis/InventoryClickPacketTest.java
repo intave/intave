@@ -15,31 +15,40 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.other.InventoryClickAnalysis;
+import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.tracker.player.InventoryTracker;
+import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.WindowClickType;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Server;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.lang.reflect.Proxy;
+import java.util.*;
+import java.util.concurrent.Executor;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
+import static de.jpx3.intave.packet.contract.PacketType.Client.CLOSE_WINDOW;
 import static de.jpx3.intave.packet.contract.PacketType.Client.WINDOW_CLICK;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.share.WindowClickType.*;
@@ -87,23 +96,119 @@ final class InventoryClickPacketTest {
   }
 
   @Test
-  void samplesLegacyDropsAndHonorsServerAndClientVersionGates() {
+  void bulkQuickMovesDoNotContributeCursorTravel() throws Exception {
+    var analyzer = new RegrDelayAnalyzer(check);
+    linker.linkSubscriptionsIn(analyzer);
+    for (int protocol : new int[]{47, 755, 777}) {
+      User user = user(protocol);
+      var history = (List<?>) field(RegrDelayAnalyzer.ClickDelayMeta.class, "slotTime").get(analyzer.metaOf(user));
+      click(user, 1, 0, PICKUP, "stone");
+      for (int slot = 1; slot <= 40; slot++) {
+        click(user, 1, slot, QUICK_MOVE, "stone");
+      }
+      click(user, 1, 0, PICKUP, "apple");
+      assertTrue(history.isEmpty(), "bulk transfer on protocol " + protocol);
+
+      click(user, 1, 3, QUICK_MOVE, "stone");
+      var movement = user.meta().movement();
+      field(movement.getClass(), "currentTick").setLong(movement, movement.currentTick() + 1);
+      click(user, 1, 5, QUICK_MOVE, "stone");
+      click(user, 1, 6, PICKUP, "apple");
+      click(user, 1, 7, QUICK_MOVE, "stone");
+      var close = roundTrip(SERVERBOUND, CLOSE_WINDOW, protocol, out -> out.writeByte(1));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, close));
+      assertEquals(List.of(3, 5, 6, 7), history.stream().map(entry -> (int) ((double[]) entry)[0]).toList());
+    }
+  }
+
+  @Test
+  void samplesLegacyDropsUntilTheClientChangesItsClickFormat() {
     var analyzer = new DelayAnalyzer(check, true);
     linker.linkSubscriptionsIn(analyzer);
-    User legacy = user(47);
-    var history = analyzer.metaOf(legacy).clickDelayList;
-    click(legacy, 0, 1, PICKUP, "stone");
-    click(legacy, 0, 2, THROW, "stone");
-    assertTrue(history.isEmpty());
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
-    click(legacy, 0, 1, PICKUP, "stone");
-    click(legacy, 0, 2, PICKUP, "stone");
-    click(legacy, 0, 3, THROW, "stone");
-    assertEquals(1, history.size());
-    User newer = user(335);
-    click(newer, 0, 1, PICKUP, "stone");
-    click(newer, 0, 2, THROW, "stone");
-    assertTrue(analyzer.metaOf(newer).clickDelayList.isEmpty());
+    for (MinecraftVersion server : List.of(MinecraftVersions.VER1_8_0, MinecraftVersions.VER26_3)) {
+      MinecraftVersion.setCurrent(server);
+      for (int protocol : new int[]{47, 316, 335}) {
+        User user = user(protocol);
+        click(user, 0, 1, PICKUP, "stone");
+        click(user, 0, 2, PICKUP, "stone");
+        click(user, 0, 3, THROW, "stone");
+        assertEquals(protocol < 335 ? 1 : 0, analyzer.metaOf(user).clickDelayList.size(),
+          () -> "client " + protocol + ", server " + server);
+      }
+    }
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void checksWalkingOnClicksAndExcludesDragsAndStaleWindows() throws Exception {
+    User user = user(777);
+    linker.linkSubscriptionsIn(new OnMoveCheck(check));
+    var movement = user.meta().movement();
+    movement.keyForward = 1;
+    field(movement.getClass(), "motionX").setDouble(movement, 0.06);
+    var closes = new ArrayList<Runnable>();
+    var executor = field(Synchronizer.class, "synchronizationExecutor");
+    var server = field(Bukkit.class, "server");
+    var savedServer = server.get(null);
+    var savedExecutor = executor.get(null);
+    var pool = field(Modules.class, "pool").get(null);
+    var modules = (Map<Class<?>, Object>) field(pool.getClass(), "moduleClassMappings").get(pool);
+    var savedProcessor = modules.put(ViolationProcessor.class, new ViolationProcessor());
+    try {
+      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
+        (proxy, method, args) -> null)); // The violation processor skips offline players.
+      executor.set(null, (Executor) closes::add);
+      assertFalse(click(user, 0, 5, PICKUP, null).isCancelled());
+      movement.setSneaking(true);
+      assertFalse(click(user, 0, 5, QUICK_CRAFT, null).isCancelled());
+      assertFalse(click(user, 2, 5, PICKUP, null).isCancelled());
+      assertFalse(click(user, 0, 60, PICKUP, null).isCancelled());
+      assertTrue(click(user, 0, 5, PICKUP, null).isCancelled());
+      assertEquals(1, closes.size());
+    } finally {
+      if (savedProcessor == null) modules.remove(ViolationProcessor.class);
+      else modules.put(ViolationProcessor.class, savedProcessor);
+      executor.set(null, savedExecutor);
+      server.set(null, savedServer);
+    }
+  }
+
+  @Test
+  void skipsClickTimingWhileCreativeIsPendingOrConfirmed() throws Exception {
+    var delay = new DelayAnalyzer(check, true);
+    var regression = new RegrDelayAnalyzer(check);
+    linker.linkSubscriptionsIn(delay);
+    linker.linkSubscriptionsIn(regression);
+    for (int protocol : new int[]{47, 777}) {
+      User user = user(protocol);
+      var abilities = user.meta().abilities();
+      var lastClick = field(RegrDelayAnalyzer.ClickDelayMeta.class, "lastClickedTimestamp");
+      abilities.setPendingGameMode(GameMode.CREATIVE);
+      click(user, 0, 1, PICKUP, "stone");
+      abilities.setGameMode(GameMode.CREATIVE);
+      abilities.setPendingGameMode(GameMode.SURVIVAL);
+      click(user, 0, 2, PICKUP, "apple");
+      assertEquals(0, lastClick.getLong(regression.metaOf(user)));
+      assertTrue(delay.metaOf(user).clickDelayList.isEmpty());
+      abilities.setGameMode(GameMode.SURVIVAL);
+      click(user, 0, 3, PICKUP, "stone");
+      assertTrue(lastClick.getLong(regression.metaOf(user)) > 0);
+    }
+  }
+
+  @Test
+  void closingAWindowReenablesOpenDetectionForLegacyClientsOnANewerServer() {
+    linker.linkSubscriptionsIn(new InventoryTracker());
+    for (int protocol : new int[]{47, 316, 335}) {
+      User user = user(protocol);
+      var inventory = user.meta().inventory();
+      inventory.updateInventoryOpenState(true);
+      inventory.forceInventoryOnClickOpen = false;
+      var close = roundTrip(SERVERBOUND, CLOSE_WINDOW, protocol, out -> out.writeByte(0));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, close));
+      assertFalse(inventory.inventoryOpen());
+      assertEquals(protocol < 335, inventory.forceInventoryOnClickOpen, "client " + protocol);
+    }
   }
 
   @Test
@@ -113,7 +218,8 @@ final class InventoryClickPacketTest {
     linker.linkSubscriptionsIn(totem);
     linker.linkSubscriptionsIn(new NotOpenCheck(check));
     var inventory = user.meta().inventory();
-    inventory.setItems(List.of("AIR", "TOTEM_OF_UNDYING"));
+    inventory.playerInventory().update(user.protocolVersion(), 0, false,
+      Map.of(1, new ItemStack(MinecraftKey.withDefaultNamespace("totem_of_undying"), 1, user.protocolVersion())), false, null).run();
     var meta = totem.metaOf(user);
     var pickup = field(meta.getClass(), "pickupClick");
     click(user, 1, 1, PICKUP, "totem_of_undying");
@@ -129,7 +235,58 @@ final class InventoryClickPacketTest {
     assertTrue(inventory.inventoryOpen());
     assertTrue(pickup.getLong(meta) > 0);
     field(meta.getClass(), "locked").setBoolean(meta, true);
+    assertFalse(click(user, 1, 45, PICKUP, null).isCancelled());
     assertTrue(click(user, 0, 45, PICKUP, null).isCancelled());
+  }
+
+  @Test
+  void recognizesTheOriginalTotemRegistryName() throws Exception {
+    User user = user(315);
+    var checkPart = new AutoTotem(check);
+    linker.linkSubscriptionsIn(checkPart);
+    user.meta().inventory().playerInventory().restoreContents(Map.of(0,
+      new ItemStack(MinecraftKey.withDefaultNamespace("totem"), 1, 315)));
+    click(user, 0, 36, PICKUP, null);
+    var meta = checkPart.metaOf(user);
+    assertTrue(field(meta.getClass(), "pickupClick").getLong(meta) > 0);
+  }
+
+  @Test
+  void movesOnlyTheServerTotemAndRestoresItIfBothSlotsStillMatch() {
+    User user = user(777);
+    var part = new AutoTotem(check);
+    var meta = part.metaOf(user);
+    var tracked = user.meta().inventory().playerInventory();
+    var server = user.player().getInventory();
+    var totem = new org.bukkit.inventory.ItemStack(Material.TOTEM_OF_UNDYING);
+    var stone = new org.bukkit.inventory.ItemStack(Material.STONE);
+    tracked.restoreContents(Collections.singletonMap(5, null));
+    server.setItemInOffHand(stone);
+    part.moveTotem(user, meta);
+    assertNull(server.getItem(5));
+
+    server.setItemInOffHand(totem);
+    server.setItem(5, stone);
+    part.moveTotem(user, meta);
+    assertSame(stone, server.getItem(5));
+    server.setItem(5, null);
+    part.moveTotem(user, meta);
+    assertNull(server.getItemInOffHand());
+    assertSame(totem, server.getItem(5));
+    part.finishTotemMove(user, meta, 5, totem);
+    assertSame(totem, server.getItemInOffHand());
+    assertNull(server.getItem(5));
+
+    part.moveTotem(user, meta);
+    server.setItemInOffHand(stone);
+    part.finishTotemMove(user, meta, 5, totem);
+    assertSame(stone, server.getItemInOffHand());
+    assertSame(totem, server.getItem(5));
+    server.setItemInOffHand(null);
+    server.setItem(5, stone);
+    part.finishTotemMove(user, meta, 5, totem);
+    assertNull(server.getItemInOffHand());
+    assertSame(stone, server.getItem(5));
   }
 
   private User user(int protocol) {
@@ -164,7 +321,7 @@ final class InventoryClickPacketTest {
         HashedItemStack.codecFor(protocol).encode(out, item == null ? null : new HashedItemStack(item, 1, Map.of(), Set.of()));
       }
     });
-    var event = new PacketReceiveEvent(user, WINDOW_CLICK, packet, cancelled);
+    var event = new PacketReceiveEvent(user, packet, cancelled);
     PacketEventBus.dispatch(event);
     return event;
   }

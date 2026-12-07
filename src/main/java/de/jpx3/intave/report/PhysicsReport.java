@@ -322,8 +322,10 @@ public final class PhysicsReport implements Report {
     json.addProperty("applyModernCollider", protocol.applyModernCollider());
     json.addProperty("swimmingMechanics", protocol.swimmingMechanics());
     json.addProperty("canUseElytra", protocol.canUseElytra());
-    json.addProperty("clientsideElytra", protocol.clientsideElytra());
-    json.addProperty("serversideElytra", protocol.serversideElytra());
+    json.addProperty("predictsFallFlyingStart", protocol.predictsFallFlyingStart());
+    // Historical field names are part of the report format.
+    json.addProperty("clientsideElytra", protocol.canUseElytra() && !protocol.predictsFallFlyingStart());
+    json.addProperty("serversideElytra", protocol.predictsFallFlyingStart());
     json.addProperty("combatUpdate", protocol.combatUpdate());
     json.addProperty("roundEnvironmentNumbers", protocol.roundEnvironmentNumbers());
     json.addProperty("canSprintWhileSneaking", protocol.canSprintWhileSneaking());
@@ -353,8 +355,8 @@ public final class PhysicsReport implements Report {
     addNumber(json, "flySpeed", abilities.flySpeed());
     json.addProperty("ignoringMovementPackets", abilities.ignoringMovementPackets());
     json.addProperty("foodLevel", abilities.foodLevel);
-    addNumber(json, "movementSpeed", abilities.attributeValue("generic.movementSpeed"));
-    addNumber(json, "sneakingSpeed", abilities.attributeValue("player.sneaking_speed"));
+    addNumber(json, "movementSpeed", abilities.movementSpeed());
+    addNumber(json, "sneakingSpeed", abilities.sneakingSpeedAttribute());
     addNumber(json, "jumpStrength", abilities.jumpStrength());
     addNumber(json, "scale", abilities.scale());
     return json;

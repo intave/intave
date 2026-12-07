@@ -12,10 +12,14 @@
 package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.entity.type.EntityMetadataRegistry;
+import de.jpx3.intave.entity.type.EntityMetadataRegistry.ValueType;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
+import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.ChatComponent;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.DynamicTest;
@@ -24,6 +28,7 @@ import org.junit.jupiter.api.TestFactory;
 
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -34,6 +39,95 @@ import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class EntityMetadataWirePacketTest {
+	@Test
+	void loadsMetadataForEverySupportedProtocol() {
+		assertEquals(PacketTypeRegistries.clientbound().supportedProtocolVersions(), EntityMetadataRegistry.supportedProtocolVersions());
+		for (int protocol : EntityMetadataRegistry.supportedProtocolVersions()) {
+			var registry = EntityMetadataRegistry.forProtocol(protocol);
+			int index = registry.indexOf("creeper", "entity_flags");
+			assertEquals(0, index, "entity_flags in protocol " + protocol);
+			assertSame(registry.fieldAt("base_entity", index), registry.fieldAt("creeper", index));
+		}
+		assertSame(EntityMetadataRegistry.forProtocol(762), EntityMetadataRegistry.forProtocol(763));
+		var legacy = EntityMetadataRegistry.forProtocol(47);
+		assertEquals(6, legacy.indexOf("wolf", "health"));
+		assertEquals(18, legacy.indexOf("wolf", "wolf_health"));
+	}
+
+	@Test
+	void formatsAnInheritedEnumAndEntitySpecificFlagsFromTheRegistry() {
+		MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, 777, out -> {
+			VARINT.encode(out, 13);
+			header(out, 15, 0); out.writeByte(3);
+			header(out, 27, 0); out.writeByte(10);
+			out.writeByte(255);
+		});
+		var fields = new TreeMap<Integer, String>();
+		((EntityMetadataEntries) packet).collectMetadata(777, new EntityTypeData("TextDisplay", null, 0, false, 0),
+			(index, value) -> fields.put(index, value.get()));
+		assertEquals("billboard_render_constraints (byte) = 3 (center)", fields.get(15));
+		assertEquals("style_flags (byte) = 10 [see through, align left]", fields.get(27));
+	}
+
+	@Test
+	void resolvesEntitySpecificNamesUsingThePacketProtocolAndInheritedIndices() {
+		assertEquals("is_powered", EntityMetadataRegistry.forProtocol(47).fieldAt("Creeper", 17).name);
+		assertNull(EntityMetadataRegistry.forProtocol(47).fieldAt("Creeper", 10)); // A gap in the 1.8 watcher.
+		assertEquals("custom_display_tile", EntityMetadataRegistry.forProtocol(47).fieldAt("MinecartRideable", 22).name);
+		assertEquals("swell_dir", EntityMetadataRegistry.forProtocol(776).fieldAt("Creeper", 16).name);
+		assertEquals("baby", EntityMetadataRegistry.forProtocol(776).fieldAt("Wolf", 16).name);
+		assertEquals("collar_color", EntityMetadataRegistry.forProtocol(776).fieldAt("Wolf", 21).name);
+		assertEquals("block_state", EntityMetadataRegistry.forProtocol(763).fieldAt("BlockDisplay", 22).name);
+		assertEquals("block_state", EntityMetadataRegistry.forProtocol(764).fieldAt("block_display", 23).name);
+		assertEquals("color", EntityMetadataRegistry.forProtocol(777).fieldAt("Cushion", 8).name);
+		assertNull(EntityMetadataRegistry.forProtocol(776).fieldAt("Cushion", 8));
+		assertNull(EntityMetadataRegistry.forProtocol(777).fieldAt("UnknownMob", 16));
+	}
+
+	@Test
+	void reportsFieldsAddedWithinASharedWireLayout() {
+		for (int protocol : new int[]{759, 760}) {
+			MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, protocol, out -> {
+				VARINT.encode(out, 12);
+				header(out, 16, MetadataLayout.V1_19.serializerId(ValueType.BOOLEAN));
+				out.writeBoolean(true).writeByte(255);
+			});
+			var fields = new TreeMap<Integer, String>();
+			((EntityMetadataEntries) packet).collectMetadata(protocol, new EntityTypeData("Allay", null, 0, true, 0),
+				(index, value) -> fields.put(index, value.get()));
+			assertEquals(protocol == 759 ? "boolean = true" : "dancing (boolean) = true", fields.get(16));
+		}
+	}
+
+	@Test
+	void describesSparseEntitySpecificFieldsAndExplicitlyClearedValues() {
+		var layout = MetadataLayout.V26_3;
+		MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, 777, out -> {
+			VARINT.encode(out, 3);
+			header(out, 2, layout.serializerId(ValueType.OPTIONAL_COMPONENT));
+			out.writeBoolean(true);
+			ChatComponent.NBT_CODEC.encode(out, ChatComponent.legacy("Moon"));
+			header(out, 6, layout.serializerId(ValueType.POSE));
+			VARINT.encode(out, 5);
+			header(out, 14, layout.serializerId(ValueType.OPTIONAL_POSITION));
+			out.writeBoolean(false);
+			header(out, 25, layout.serializerId(ValueType.VECTOR));
+			out.writeFloat(1).writeFloat(-2).writeFloat(3.5f);
+			header(out, 26, layout.serializerId(ValueType.STRING));
+			VARINT_STRING.encode(out, "A".repeat(4096));
+			out.writeByte(255);
+		});
+		var fields = new TreeMap<Integer, String>();
+		((EntityMetadataEntries) packet).collectMetadata(777, new EntityTypeData("Zombie", null, 154, true, 0),
+			(index, value) -> fields.put(index, value.get()));
+		assertEquals(5, fields.size());
+		assertTrue(fields.get(2).contains("Moon"), fields.get(2));
+		assertEquals("pose = 5 (crouching)", fields.get(6));
+		assertEquals("bed (optional_block_pos) = empty", fields.get(14));
+		assertEquals("vector3 = 1.0, -2.0, 3.5", fields.get(25));
+		assertEquals("string = " + "A".repeat(64) + "…", fields.get(26));
+	}
+
 	@TestFactory
 	Stream<DynamicTest> sparseUpdatesKeepAbsentFieldsAbsentAndMutableFlagsRoundTrip() {
 		return Stream.of("47", "107", "210", "315", "316", "335", "393", "401", "404", "477", "573", "735", "751", "755", "756", "757", "758", "759", "760", "761", "762", "763", "764", "765", "766", "767", "768", "769", "770", "771", "772", "773", "774", "775", "776", "777").map(row -> DynamicTest.dynamicTest(row, () -> {

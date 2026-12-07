@@ -11,16 +11,7 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.Packet;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
-import static de.jpx3.intave.packet.contract.PacketType.Client.ARM_ANIMATION;
-
-public interface ArmAnimationPacket extends PacketContract, Handed {
-	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == ARM_ANIMATION;
-	}
+public interface ArmAnimationPacket extends Packet, Handed {
 }

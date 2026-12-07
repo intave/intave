@@ -11,15 +11,14 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-public interface BlockBreakAnimationPacket extends PacketContract, SingleEntityAddressed, BlockAddressed {
+public interface BlockBreakAnimationPacket extends Packet, SingleEntityAddressed, BlockAddressed {
 	int progress();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.BLOCK_BREAK_ANIMATION;
+	default PacketType type() {
+		return PacketType.Server.BLOCK_BREAK_ANIMATION;
 	}
 }

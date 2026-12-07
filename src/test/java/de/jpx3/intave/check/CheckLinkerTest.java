@@ -37,6 +37,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.keepAlive;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.keepAliveResponse;
 import static org.junit.jupiter.api.Assertions.*;
 
 public final class CheckLinkerTest {
@@ -198,8 +199,8 @@ public final class CheckLinkerTest {
   }
 
   private static void dispatch(User user) {
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, PacketType.Client.KEEP_ALIVE_IN, keepAlive(0)));
-    PacketEventBus.dispatch(new PacketSendEvent(user, PacketType.Server.KEEP_ALIVE_OUT, keepAlive(0)));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, keepAliveResponse(0)));
+    PacketEventBus.dispatch(new PacketSendEvent(user, keepAlive(0)));
   }
 
   private static User user() {

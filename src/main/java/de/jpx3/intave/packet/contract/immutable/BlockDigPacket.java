@@ -12,8 +12,7 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
@@ -21,10 +20,9 @@ import de.jpx3.intave.share.PlayerDigAction;
 
 import java.util.OptionalInt;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_DIG;
 
-public interface BlockDigPacket extends PacketContract, BlockAddressed, Sequenced {
+public interface BlockDigPacket extends Packet, BlockAddressed, Sequenced {
 	@Nullable
 	PlayerDigAction action();
 
@@ -49,7 +47,7 @@ public interface BlockDigPacket extends PacketContract, BlockAddressed, Sequence
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == BLOCK_DIG;
+	default PacketType type() {
+		return BLOCK_DIG;
 	}
 }

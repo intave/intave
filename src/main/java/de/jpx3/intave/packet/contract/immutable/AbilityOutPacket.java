@@ -11,21 +11,20 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ABILITIES_OUT;
 
-public interface AbilityOutPacket extends PacketContract {
+public interface AbilityOutPacket extends Packet {
 	float flyingSpeed();
 	float walkingSpeed();
 	boolean flying();
 	boolean flyingAllowed();
+	boolean instantBuild();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == ABILITIES_OUT;
+	default PacketType type() {
+		return ABILITIES_OUT;
 	}
 }

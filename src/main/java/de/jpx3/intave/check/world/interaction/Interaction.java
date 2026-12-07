@@ -12,8 +12,7 @@
 package de.jpx3.intave.check.world.interaction;
 
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.packet.contract.PacketContract;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockAddressed;
@@ -32,8 +31,6 @@ import org.bukkit.inventory.ItemStack;
 import java.util.function.BiConsumer;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
-import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_DIG;
-import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ITEM_ON;
 
 public final class Interaction {
   private final long interactionId;
@@ -91,21 +88,21 @@ public final class Interaction {
   }
 
   public void holdPlacement(Binding binding, BlockInteractionPacket packet) {
-    hold(binding, USE_ITEM_ON, packet, MutableBlockInteractionPacket::setDirection);
+    hold(binding, packet, MutableBlockInteractionPacket::setDirection);
   }
 
   public void holdBreak(Binding binding, BlockDigPacket packet) {
-    hold(binding, BLOCK_DIG, packet, MutableBlockDigPacket::setDirection);
+    hold(binding, packet, MutableBlockDigPacket::setDirection);
   }
 
-  private <T extends PacketContract & MutableBlockAddressed> void hold(
-    Binding binding, PacketType.Client type, PacketContract packet, BiConsumer<T, Direction> setDirection
+  private <T extends Packet & MutableBlockAddressed> void hold(
+    Binding binding, Packet packet, BiConsumer<T, Direction> setDirection
   ) {
     // Capture every field for the negotiated protocol before later subscribers can change the packet.
     ByteBuf buffer = Unpooled.buffer();
     T held;
     try {
-      WirePackets.encodePacket(PLAY, type, binding.protocolVersion(), packet, buffer);
+      WirePackets.encodePacket(PLAY, packet, binding.protocolVersion(), buffer);
       held = WirePackets.decodeServerboundPacket(PLAY, binding.protocolVersion(), buffer);
     } finally {
       buffer.release();
@@ -117,9 +114,9 @@ public final class Interaction {
         setDirection.accept(held, direction);
       }
       if (IntaveControl.DEBUG_INTERACTION_PACKET_ROUTING) {
-        System.out.println("[Intave/DIPR] ROUTED PACKET " + type + " " + held.getClass().getSimpleName());
+        System.out.println("[Intave/DIPR] ROUTED PACKET " + held.type() + " " + held.getClass().getSimpleName());
       }
-      binding.prepareReplay(type, held).run();
+      binding.prepareReplay(held).run();
     };
   }
 

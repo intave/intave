@@ -11,19 +11,17 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.PlayerAction;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.ENTITY_ACTION_IN;
 
-public interface PlayerActionPacket extends PacketContract {
+public interface PlayerActionPacket extends Packet {
 	PlayerAction playerAction();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == ENTITY_ACTION_IN;
+	default PacketType type() {
+		return ENTITY_ACTION_IN;
 	}
 }

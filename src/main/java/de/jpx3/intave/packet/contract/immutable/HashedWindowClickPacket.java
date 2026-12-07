@@ -16,7 +16,6 @@ import de.jpx3.intave.item.HashedItemStack;
 
 import java.util.Map;
 
-/** Full 1.21.5+ click payload; component values are not transmitted by these clients. */
 public interface HashedWindowClickPacket extends WindowClickHeaderPacket {
 	Map<Integer, HashedItemStack> hashedItemMap();
 

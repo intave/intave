@@ -15,7 +15,7 @@ import de.jpx3.intave.packet.contract.immutable.GameStateChangePacket;
 import de.jpx3.intave.share.GameStateChangeType;
 
 public interface MutableGameStateChangePacket extends GameStateChangePacket, Mutable {
-	void setType(GameStateChangeType type);
+	void setGameStateChangeType(GameStateChangeType type);
 
 	void setValue(float value);
 }

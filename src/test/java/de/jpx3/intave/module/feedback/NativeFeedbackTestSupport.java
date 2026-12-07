@@ -17,15 +17,15 @@ import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
 import de.jpx3.intave.packet.contract.immutable.TransactionPacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.connection.PongWirePacket;
-import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
+import de.jpx3.intave.packet.wire.window.TransactionAckWirePacket;
 import de.jpx3.intave.user.User;
 import sun.reflect.ReflectionFactory;
 
@@ -65,17 +65,17 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 		modules.put(FeedbackSender.class, sender);
 	}
 
-	public static PacketReceiveEvent acknowledgement(User user, TypedPacketContract packet) {
+	public static PacketReceiveEvent acknowledgement(User user, Packet packet) {
 		if (packet.type() == PacketType.Server.PING) {
-			return new PacketReceiveEvent(user, PacketType.Client.PONG, new PongWirePacket(((PingPacket) packet.contract()).id()));
+			return new PacketReceiveEvent(user, new PongWirePacket(((PingPacket) packet).id()));
 		}
 		assertEquals(PacketType.Server.TRANSACTION_OUT, packet.type());
-		return new PacketReceiveEvent(user, PacketType.Client.TRANSACTION_IN,
-			new TransactionWirePacket(0, ((TransactionPacket) packet.contract()).actionNumber(), true));
+		return new PacketReceiveEvent(user,
+			new TransactionAckWirePacket(0, ((TransactionPacket) packet).actionNumber(), true));
 	}
 
 	public static PacketReceiveEvent queueAcknowledgement(User user, Runnable acknowledged) {
-		var event = new PacketSendEvent(user, PacketType.Server.UPDATE_HEALTH,
+		var event = new PacketSendEvent(user,
 			WirePackets.createPlayPacket(PacketType.Server.UPDATE_HEALTH, user.protocolVersion()));
 		Modules.feedback().synchronize(user, event, acknowledged::run);
 		return acknowledgement(user, event.sendAfter().get(0));

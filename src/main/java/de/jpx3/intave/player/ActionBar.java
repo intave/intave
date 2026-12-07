@@ -12,8 +12,8 @@
 package de.jpx3.intave.player;
 
 import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.mutable.MutableChatOutPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.ChatComponent;
@@ -43,11 +43,11 @@ public final class ActionBar {
     }
   }
 
-  private static TypedPacketContract displayPacket(int protocol, String text) {
+  private static Packet displayPacket(int protocol, String text) {
     Server type = protocol >= VER_1_17 ? SET_ACTION_BAR_TEXT : CHAT_OUT;
     MutableChatOutPacket packet = WirePackets.createPlayPacket(type, protocol);
     packet.setChannel(ACTION_BAR);
     packet.setLineJson(ChatComponent.legacy(text).json());
-    return packet.typedTo(type);
+    return packet;
   }
 }

@@ -1,0 +1,195 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.module.debug;
+
+import com.google.common.collect.MapMaker;
+import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.block.collision.Collision;
+import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.module.Module;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.immutable.ConfigurationAckPacket;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.Position;
+import de.jpx3.intave.user.MessageChannel;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.world.Particles;
+import io.netty.channel.EventLoop;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentMap;
+
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.user.MessageChannel.*;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+
+public final class DebugBoxRenderer extends Module {
+  private static final DebugOverlay.Kind[] TICK_OVERLAYS = DebugOverlay.Kind.values();
+  private static final MinecraftKey SELF = MinecraftKey.withDefaultNamespace("lime_concrete");
+  private static final MinecraftKey ENTITY = MinecraftKey.withDefaultNamespace("light_blue_concrete");
+  private static final MinecraftKey COLLISION = MinecraftKey.withDefaultNamespace("orange_concrete");
+  private static final int MAX_ENTITY_WIREFRAMES = 8;
+  // Weak identity keys keep reconnects separate and release sessions that disconnect with debug enabled.
+  private final ConcurrentMap<User, ViewerDisplays> viewers = new MapMaker().weakKeys().makeMap();
+  private volatile boolean enabled;
+
+  @Override
+  public void enable() {
+    enabled = true;
+  }
+
+  @Override
+  public void disable() {
+    enabled = false;
+    viewers.forEach((user, displays) -> {
+      // Queue destroys on each viewer's event loop before module shutdown detaches the bindings.
+      if (!user.binding().isActivePlayConnection()) return;
+      EventLoop loop = user.binding().eventLoop();
+      if (loop.inEventLoop()) displays.clear(user);
+      else loop.submit(() -> displays.clear(user)).syncUninterruptibly();
+    });
+    viewers.clear();
+  }
+
+  public void updateMovement(User user, MovementMetadata movement) {
+    if (!enabled) return;
+    if (user.receives(DEBUG_HITBOX)) {
+      render(user, DEBUG_HITBOX, SELF, Collections.singletonMap(0, movement.boundingBox()));
+    } else {
+      clear(user, DEBUG_HITBOX);
+    }
+
+    if (IntaveControl.DEBUG_COLLISION_BOXES || user.receives(DEBUG_COLLISIONS)) {
+      renderCollisions(user, Collision.shape(user, movement, movement.boundingBox().grow(0.1)));
+    } else {
+      clear(user, DEBUG_COLLISIONS);
+    }
+  }
+
+  void renderCollisions(User user, BlockShape shape) {
+    Map<BoundingBox, BoundingBox> boxes = new LinkedHashMap<>();
+    for (BoundingBox box : BlockShapes.optimize(shape).elementaryBoxes()) {
+      boxes.put(box, box);
+    }
+    render(user, DEBUG_COLLISIONS, COLLISION, boxes);
+  }
+
+  @OnReceive(stage = AFTER)
+  public void onOverlayTick(User user, OncePerTick packet) {
+    if (!enabled || !user.meta().movement().countsAsClientTick(packet)) return;
+    ViewerDisplays displays = viewers.get(user);
+    for (DebugOverlay.Kind kind : TICK_OVERLAYS) {
+      if (user.receives(kind.channel) && kind.active(displays)) {
+        if (displays == null) displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
+        if (!enabled) return;
+        displays.tick(user, kind);
+      } else if (displays != null) {
+        displays.clear(user, kind.channel);
+      }
+    }
+    if (displays != null && displays.isEmpty()) viewers.remove(user, displays);
+  }
+
+  // EntityTracker advances interpolation at NORMAL in the same stage.
+  @OnReceive(stage = BEFORE, priority = LATER)
+  public void onEntityTick(User user, OncePerTick packet, PacketReceiveEvent event) {
+    if (!enabled || event.isCancelled() || !user.meta().movement().ticksTrackedEntities(packet)) return;
+    if (!user.receives(DEBUG_HITBOXES)) {
+      clear(user, DEBUG_HITBOXES);
+      return;
+    }
+    List<Entity> entities = new ArrayList<>();
+    for (Entity entity : user.meta().connection().entities()) {
+      if (!(entity instanceof Entity.Destroyed)) entities.add(entity);
+    }
+    if (user.protocolVersion() < VER_1_19_4) {
+      entities.forEach(entity -> particles(user, entity.boundingBox()));
+      return;
+    }
+    if (entities.size() > MAX_ENTITY_WIREFRAMES) {
+      Position viewer = user.meta().movement().position();
+      entities.sort(Comparator.comparingDouble((Entity e) -> viewer.distanceSquared(e.position.posX, e.position.posY, e.position.posZ))
+        .thenComparingInt(Entity::entityId));
+    }
+    Map<Integer, BoundingBox> boxes = new HashMap<>();
+    for (Entity entity : entities) {
+      if (boxes.size() < MAX_ENTITY_WIREFRAMES) boxes.put(entity.entityId(), entity.boundingBox());
+      else particles(user, entity.boundingBox());
+    }
+    render(user, DEBUG_HITBOXES, ENTITY, boxes);
+  }
+
+  private void render(User user, MessageChannel channel, MinecraftKey material, Map<?, BoundingBox> boxes) {
+    if (boxes.isEmpty()) {
+      clear(user, channel);
+      return;
+    }
+    int protocol = user.protocolVersion();
+    if (protocol < VER_1_19_4) {
+      boxes.values().forEach(box -> particles(user, box));
+      return;
+    }
+    ViewerDisplays displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
+    if (!enabled) return;
+    int stateId = BlockStates.stateOf(protocol, material, Collections.emptyMap()).id();
+    displays.updateBoxes(user, channel, stateId, boxes);
+  }
+
+  static void particles(User user, BoundingBox box) {
+    box.vertices().forEach(vertex -> Particles.spawnVillagerHappyParticleAt(user, vertex));
+  }
+
+  public void channelDisabled(User user, MessageChannel channel) {
+    if (viewers.containsKey(user)) user.binding().executeOnEventLoop(() -> clear(user, channel));
+  }
+
+  public void toggleInventory(User user) {
+    if (!enabled || user.protocolVersion() < VER_1_19_4) return;
+    ViewerDisplays displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
+    if (!enabled) return;
+    if (displays.isTicking(DEBUG_INVENTORY)) {
+      clear(user, DEBUG_INVENTORY);
+    } else {
+      displays.tick(user, DebugOverlay.Kind.INVENTORY);
+    }
+  }
+
+  private void clear(User user, MessageChannel channel) {
+    ViewerDisplays displays = viewers.get(user);
+    if (displays != null) {
+      displays.clear(user, channel);
+      if (displays.isEmpty()) viewers.remove(user, displays);
+    }
+  }
+
+  @OnSend
+  public void respawn(User user, RespawnPacket packet) {
+    ViewerDisplays displays = viewers.remove(user);
+    if (displays != null) displays.clear(user);
+  }
+
+  @OnReceive
+  public void leavePlay(User user, ConfigurationAckPacket packet) {
+    viewers.remove(user);
+  }
+}

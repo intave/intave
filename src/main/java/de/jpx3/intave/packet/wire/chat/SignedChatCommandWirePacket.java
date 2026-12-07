@@ -12,7 +12,6 @@
 package de.jpx3.intave.packet.wire.chat;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableChatCommandPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
@@ -45,8 +44,9 @@ public final class SignedChatCommandWirePacket {
 			signaturesAndAcknowledgement = new byte[emptyUpdateBytes];
 		}
 
-		@Override public boolean appliesTo(ConnectionState state, PacketType type) {
-			return state == ConnectionState.PLAY && this.type == type;
+		@Override
+		public PacketType type() {
+			return this.type;
 		}
 		@Override public String text() { return command; }
 		@Override public boolean hasSignedArguments() { return signatureCount > 0; }

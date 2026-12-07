@@ -14,10 +14,11 @@ package de.jpx3.intave.module.tracker.player;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityAttributesPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.player.attribute.PlayerAttributeType;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -36,6 +37,7 @@ import static de.jpx3.intave.module.feedback.NativeFeedbackTestSupport.acknowled
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Server.UPDATE_ATTRIBUTES;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.player.attribute.PlayerAttributeType.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class AttributeTrackerTest {
@@ -45,7 +47,7 @@ final class AttributeTrackerTest {
       feedback.linker.linkSubscriptionsIn(new AttributeTracker());
       for (MinecraftVersion server : List.of(MinecraftVersions.VER1_8_0, MinecraftVersions.VER1_16_0, MinecraftVersions.VER26_3)) {
         MinecraftVersion.setCurrent(server);
-        for (int protocol : new int[]{47, 755, 766, 767, 777}) {
+        for (int protocol : new int[]{47, 107, 108, 735, 755, 765, 766, 767, 776, 777}) {
           var world = FakeWorldFactory.createWorld((name, args) -> null);
           UUID id = UUID.randomUUID();
           var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
@@ -70,9 +72,23 @@ final class AttributeTrackerTest {
   private static void verifyUpdates(User user, int protocol) {
     var abilities = user.meta().abilities();
     var movement = user.meta().movement();
+    assertEquals(protocol >= 107, abilities.hasAttribute(ATTACK_SPEED));
+    assertEquals(protocol >= 107, abilities.hasAttribute(ARMOR));
+    assertEquals(protocol >= 108, abilities.hasAttribute(ARMOR_TOUGHNESS));
+    for (PlayerAttributeType type : List.of(SCALE, GRAVITY, STEP_HEIGHT, JUMP_STRENGTH, BLOCK_INTERACTION_RANGE, ENTITY_INTERACTION_RANGE)) {
+      assertEquals(protocol >= 766, abilities.hasAttribute(type), type.name());
+    }
+    for (PlayerAttributeType type : List.of(SNEAKING_SPEED, MOVEMENT_EFFICIENCY, WATER_MOVEMENT_EFFICIENCY)) {
+      assertEquals(protocol >= 767, abilities.hasAttribute(type), type.name());
+    }
+    for (PlayerAttributeType type : List.of(AIR_DRAG_MODIFIER, BOUNCINESS, FRICTION_MODIFIER)) {
+      assertEquals(protocol >= 776, abilities.hasAttribute(type), type.name());
+    }
     assertNull(abilities.findWireAttribute("plugin:movement_speed"));
-    String speed = "generic.movementSpeed";
-    double initialSpeed = abilities.attributeValue(speed);
+    assertEquals(protocol < 735, abilities.findWireAttribute("GENERIC.MOVEMENTSPEED") != null);
+    assertEquals(protocol >= 735 && protocol < 768, abilities.findWireAttribute("minecraft:generic.movement_speed") != null);
+    assertEquals(protocol >= 768, abilities.findWireAttribute("minecraft:movement_speed") != null);
+    double initialSpeed = abilities.attributeValue(MOVEMENT_SPEED);
     MutableEntityAttributesPacket boost = movementSpeed(protocol, true, 0.25);
     boost.setEntityId(15);
     assertEquals(1, dispatch(user, boost, false).size());
@@ -80,20 +96,20 @@ final class AttributeTrackerTest {
     assertTrue(dispatch(user, boost, true).isEmpty());
     assertEquals(0, user.meta().connection().feedbackQueue().size());
 
-    List<TypedPacketContract> first = dispatch(user, boost, false);
+    List<Packet> first = dispatch(user, boost, false);
     // A later packet edit cannot change what the tracker already queued.
     boost.setAttributes(Collections.emptyList());
-    List<TypedPacketContract> second = dispatch(user, movementSpeed(protocol, false, 0.4), false);
+    List<Packet> second = dispatch(user, movementSpeed(protocol, false, 0.4), false);
     assertEquals(2, first.size());
     assertEquals(2, second.size());
-    assertEquals(initialSpeed, abilities.attributeValue(speed));
+    assertEquals(initialSpeed, abilities.attributeValue(MOVEMENT_SPEED));
     assertFalse(movement.hasSprintSpeed);
 
     PacketEventBus.dispatch(acknowledgement(user, first.get(1)));
-    assertEquals(0.325, abilities.attributeValue(speed), 1e-12);
+    assertEquals(0.325, abilities.attributeValue(MOVEMENT_SPEED), 1e-12);
     assertTrue(movement.hasSprintSpeed);
     PacketEventBus.dispatch(acknowledgement(user, second.get(1)));
-    assertEquals(0.4, abilities.attributeValue(speed));
+    assertEquals(0.4, abilities.attributeValue(MOVEMENT_SPEED));
     assertFalse(movement.hasSprintSpeed);
     assertEquals(0, user.meta().connection().feedbackQueue().size());
 
@@ -110,12 +126,25 @@ final class AttributeTrackerTest {
       assertEquals(20, abilities.maxHealth());
       PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
       assertEquals(30, abilities.maxHealth());
-      assertEquals(0.4, abilities.attributeValue(speed));
+      assertEquals(0.4, abilities.attributeValue(MOVEMENT_SPEED));
+    }
+    if (protocol >= 766) {
+      MutableEntityAttributesPacket scale = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, protocol, out -> {
+        VARINT.encode(out, 12);
+        VARINT.encode(out, 1);
+        int scaleId = protocol == 766 ? 19 : protocol == 767 ? 24 : 30;
+        VARINT.encode(out, scaleId);
+        out.writeDouble(1.5).writeByte(0);
+      });
+      var sent = dispatch(user, scale, false);
+      assertEquals(1.0, abilities.scale());
+      PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+      assertEquals(1.5, abilities.scale());
     }
   }
 
-  private static List<TypedPacketContract> dispatch(User user, MutableEntityAttributesPacket packet, boolean cancelled) {
-    PacketSendEvent event = new PacketSendEvent(user, UPDATE_ATTRIBUTES, packet, cancelled);
+  private static List<Packet> dispatch(User user, MutableEntityAttributesPacket packet, boolean cancelled) {
+    PacketSendEvent event = new PacketSendEvent(user, packet, cancelled);
     return PacketEventBus.dispatch(event);
   }
 

@@ -12,14 +12,14 @@
 package de.jpx3.intave.packet.wire;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import io.netty.buffer.ByteBuf;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.Objects;
 
-final class WirePacketDefinition<T extends PacketContract> {
+final class WirePacketDefinition<T extends Packet> {
 	private final Class<T> packetClass;
 	private final Constructor<T> constructor;
 	private final StreamCodec<ByteBuf, ByteBuf, T> codec;
@@ -46,7 +46,7 @@ final class WirePacketDefinition<T extends PacketContract> {
 		return this.codec.decode(payload);
 	}
 
-	public void encode(ByteBuf payload, PacketContract packet) {
+	public void encode(ByteBuf payload, Packet packet) {
 		if (packet.getClass() != this.packetClass) {
 			throw new IllegalArgumentException(
 				String.format("Expected %s, got %s", this.packetClass.getName(), packet.getClass().getName())
@@ -59,7 +59,7 @@ final class WirePacketDefinition<T extends PacketContract> {
 		return packetClass;
 	}
 
-	public static <T extends PacketContract> WirePacketDefinition<T> from(Class<T> packetClass) {
+	public static <T extends Packet> WirePacketDefinition<T> from(Class<T> packetClass) {
 		try {
 			Constructor<T> constructor = packetClass.getDeclaredConstructor();
 			constructor.setAccessible(true);

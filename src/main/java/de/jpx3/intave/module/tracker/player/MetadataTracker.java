@@ -76,10 +76,8 @@ public final class MetadataTracker extends Module {
 			if (newPose != null) {
 				movement.setPose(newPose);
 			}
-			if (livingFlags != null) {
-				inventory.applyClientItemUseFlags(
-					itemUseSequence, (livingFlags & 1) != 0
-				);
+			if (livingFlags != null && inventory.applyClientItemUseFlags(itemUseSequence, (livingFlags & 1) != 0)) {
+				Modules.physicsTestRecorder().recordInactiveHandMetadata(user);
 			}
 		});
 	}

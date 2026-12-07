@@ -14,61 +14,454 @@ package de.jpx3.intave.module.dispatch;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.physics.update.Reduce;
+import de.jpx3.intave.command.TypeTranslators;
+import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.player.AttributeTracker;
+import de.jpx3.intave.module.tracker.player.EffectTracker;
+import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.immutable.EntityAttributesPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableArmAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityEffectPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.share.EntityUseAction;
-import de.jpx3.intave.share.PlayerDigAction;
-import de.jpx3.intave.share.PlayerHand;
+import de.jpx3.intave.packet.wire.chat.TitleWirePacket;
+import de.jpx3.intave.registry.PacketTypeRegistries;
+import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
+import net.md_5.bungee.api.chat.BaseComponent;
+import net.md_5.bungee.api.chat.HoverEvent;
+import net.md_5.bungee.api.chat.hover.content.Text;
 import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.ATTACK_REDUCE;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
+import static de.jpx3.intave.module.feedback.NativeFeedbackTestSupport.acknowledgement;
+import static de.jpx3.intave.packet.ConnectionState.PLAY;
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
+import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_EFFECT;
+import static de.jpx3.intave.packet.contract.PacketType.Server.UPDATE_ATTRIBUTES;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class AttackDispatcherTest {
+  @Test
+  void cooldownDebugTogglesPreAttackAndStabReportsAndCoalescesPossibleResets() throws Exception {
+    var wire = titleChannel();
+    try (var runtime = new NativeFeedbackTestSupport(); var binding = Binding.bind(wire)) {
+      setPlayProtocol(binding, 775);
+      runtime.register(new DebugBoxRenderer());
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      User base = sprintingAttacker(775);
+      var channels = EnumSet.noneOf(MessageChannel.class);
+      List<String> messages = new ArrayList<>();
+      List<BaseComponent> readings = new ArrayList<>();
+      User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+        (proxy, method, args) -> {
+          switch (method.getName()) {
+            case "binding": return binding;
+            case "receives": return channels.contains(args[0]);
+            case "toggleReceive":
+              var channel = (MessageChannel) args[0];
+              if (!channels.remove(channel)) channels.add(channel);
+              return null;
+            case "sendMessage": messages.add((String) args[0]); return null;
+            case "sendRichMessage": readings.add((BaseComponent) args[0]); return null;
+            default: return method.invoke(base, args);
+          }
+        });
+      MutableEntityUsePacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 775);
+      attack.setEntityId(99);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+      assertTrue(messages.isEmpty());
+      assertTrue(readings.isEmpty());
+      assertNull(wire.readOutbound());
+
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(user.player(), BaseStage.DebugType.class, "cooldown", "");
+      BaseStage.singletonInstance().debug(user, type);
+      assertTrue(user.receives(MessageChannel.DEBUG_COOLDOWN));
+      assertTrue(messages.get(0).contains("§d| certain  §6| possible  §8| §7empty. Hover for details."));
+      messages.clear();
+      dispatch(user, ARM_ANIMATION); // Paired with the attack in the same tick.
+      dispatch(user, LOOK);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 775), true));
+      assertNull(wire.readOutbound());
+      for (int tick = 0; tick < 5; tick++) {
+        dispatch(user, CLIENT_TICK_END);
+        if (tick == 0) assertSubtitleActivated(wire);
+        assertSubtitle(wire, user.meta().attack().attackCooldown().debugSummary(4.0, true));
+      }
+      assertTrue(readings.isEmpty());
+      dispatch(user, ARM_ANIMATION);
+      dispatch(user, ARM_ANIMATION);
+      assertEquals(1, readings.size());
+      assertEquals("||||||||||  ⚔ Swing", readings.get(0).toPlainText());
+      assertNull(wire.readOutbound());
+      dispatch(user, CLIENT_TICK_END);
+      assertSubtitle(wire, "§d|||§6|||||||");
+
+      MutableBlockDigPacket dig = WirePackets.createPlayPacket(BLOCK_DIG, 775);
+      dig.setAction(PlayerDigAction.ABORT_DESTROY_BLOCK);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, dig));
+      assertEquals("||||||||||  ⚔ Dig abort", readings.get(1).toPlainText());
+      dig.setAction(PlayerDigAction.STAB);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, dig));
+      assertEquals("||||||||||  ⚔ Stab", readings.get(2).toPlainText());
+      String details = hoverText(readings.get(2));
+      assertTrue(details.contains("Last confirmed reset  Attack"));
+      assertTrue(details.contains("Elapsed client ticks  0–6"));
+      assertTrue(details.contains("An air miss resets charge."));
+      assertTrue(details.contains("Stopping a dig can reset charge."));
+      for (int tick = 0; tick < 4; tick++) {
+        dispatch(user, CLIENT_TICK_END);
+        assertSubtitle(wire, user.meta().attack().attackCooldown().debugSummary(4.0, true));
+      }
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+      assertEquals("||||||||||  ⚔ Attack", readings.get(3).toPlainText());
+      assertTrue(hoverText(readings.get(3)).contains("Last confirmed reset  Stab"));
+
+      for (int tick = 0; tick < 5; tick++) {
+        dispatch(user, CLIENT_TICK_END);
+        assertSubtitle(wire, user.meta().attack().attackCooldown().debugSummary(4.0, true));
+      }
+      for (int tick = 1; tick < 20; tick++) {
+        dispatch(user, CLIENT_TICK_END);
+        assertSubtitle(wire, "§d||||||||||");
+      }
+      dispatch(user, CLIENT_TICK_END);
+      assertTitlePacket(wire, Server.CLEAR_TITLES, payload -> assertTrue(payload.readBoolean()));
+      dispatch(user, CLIENT_TICK_END);
+      assertNull(wire.readOutbound());
+      dispatch(user, ARM_ANIMATION);
+      dispatch(user, CLIENT_TICK_END);
+      assertSubtitleActivated(wire);
+      assertSubtitle(wire, "§d|||§6|||||||");
+
+      BaseStage.singletonInstance().debug(user, type);
+      messages.clear();
+      readings.clear();
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+      dispatch(user, CLIENT_TICK_END);
+      assertTitlePacket(wire, Server.CLEAR_TITLES, payload -> assertTrue(payload.readBoolean()));
+      dispatch(user, CLIENT_TICK_END);
+      assertNull(wire.readOutbound());
+      assertTrue(messages.isEmpty());
+      assertTrue(readings.isEmpty());
+    } finally {
+      wire.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  void cooldownDebugReportsExistingAndAcknowledgedGroupsInChat() throws Exception {
+    var wire = titleChannel();
+    try (var runtime = new NativeFeedbackTestSupport(); var binding = Binding.bind(wire)) {
+      int protocol = 775;
+      setPlayProtocol(binding, protocol);
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new PlayerHandTracker());
+      User base = sprintingAttacker(protocol);
+      AtomicBoolean enabled = new AtomicBoolean();
+      List<String> messages = new ArrayList<>();
+      User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+        (proxy, method, args) -> switch (method.getName()) {
+          case "binding" -> binding;
+          case "receives" -> enabled.get() && args[0] == MessageChannel.DEBUG_COOLDOWN;
+          case "toggleReceive" -> { enabled.set(!enabled.get()); yield null; }
+          case "sendMessage" -> { messages.add((String) args[0]); yield null; }
+          default -> method.invoke(base, args);
+        });
+
+      PacketEventBus.dispatch(acknowledgement(user, sendCooldown(user, "test:guard", 2).get(1)));
+      assertTrue(messages.isEmpty());
+      user.meta().inventory().tickComplete();
+      BaseStage.singletonInstance().debug(user, BaseStage.DebugType.COOLDOWN);
+      assertEquals("§7Cooldown group  §btest:guard  §f1t", messages.get(1));
+      messages.clear();
+      var sent = sendCooldown(user, "minecraft:shield", 100);
+      assertTrue(messages.isEmpty());
+      PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+      assertEquals(List.of("§7Cooldown group  §bminecraft:shield  §f100t"), messages);
+      dispatch(user, CLIENT_TICK_END);
+      assertSubtitleActivated(wire);
+      var attack = user.meta().attack().attackCooldown();
+      assertSubtitle(wire, attack.debugSummary(4.0, true));
+
+      user.meta().inventory().tickComplete();
+      dispatch(user, CLIENT_TICK_END);
+      assertSubtitle(wire, attack.debugSummary(4.0, true));
+      PacketEventBus.dispatch(acknowledgement(user, sendCooldown(user, "minecraft:shield", 0).get(1)));
+      assertEquals(List.of("§7Cooldown group  §bminecraft:shield  §f100t", "§7Cooldown group  §bminecraft:shield  §fcleared"), messages);
+      user.meta().inventory().tickComplete();
+      dispatch(user, CLIENT_TICK_END);
+      assertSubtitle(wire, attack.debugSummary(4.0, true));
+    } finally {
+      wire.finishAndReleaseAll();
+    }
+  }
+
+  private static List<Packet> sendCooldown(User user, String group, int ticks) {
+    var packet = roundTrip(CLIENTBOUND, Server.SET_COOLDOWN, user.protocolVersion(), out -> {
+      VARINT_STRING.encode(out, group);
+      VARINT.encode(out, ticks);
+    });
+    return PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+  }
+
+  @Test
+  void olderClientsSeeThePossibleRangeOnMovementWhenItChanges() throws Exception {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      for (int protocol : new int[]{47, 107, 315, 754, 755, 764, 765, 767}) {
+        var wire = titleChannel();
+        try (var binding = Binding.bind(wire)) {
+          setPlayProtocol(binding, protocol);
+          User base = sprintingAttacker(protocol);
+          AtomicBoolean enabled = new AtomicBoolean(true);
+          User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+            (proxy, method, args) -> switch (method.getName()) {
+              case "binding" -> binding;
+              case "receives" -> enabled.get() && args[0] == MessageChannel.DEBUG_COOLDOWN;
+              default -> method.invoke(base, args);
+            });
+          dispatch(user, LOOK);
+          if (protocol == 47) {
+            assertNull(wire.readOutbound()); // This client has titles but no attack cooldown.
+            continue;
+          }
+          assertSent(wire, protocol, TitleWirePacket.animation(protocol, 0, 20, 0));
+          assertSent(wire, protocol, TitleWirePacket.title(protocol, ChatComponent.legacy("")));
+          assertSent(wire, protocol, TitleWirePacket.subtitle(protocol, ChatComponent.legacy("§d|||§6|||||||")));
+          for (int tick = 2; tick <= 5; tick++) {
+            dispatch(user, LOOK);
+            assertSent(wire, protocol, TitleWirePacket.title(protocol, ChatComponent.legacy("")));
+            var range = user.meta().attack().attackCooldown().debugSummary(4.0, false);
+            assertSent(wire, protocol, TitleWirePacket.subtitle(protocol, ChatComponent.legacy(range)));
+          }
+          dispatch(user, LOOK);
+          assertNull(wire.readOutbound());
+          enabled.set(false);
+          dispatch(user, LOOK);
+          assertSent(wire, protocol, TitleWirePacket.clear(protocol, true));
+          assertNull(wire.readOutbound());
+        } finally {
+          wire.finishAndReleaseAll();
+        }
+      }
+    }
+  }
+
+  private static EmbeddedChannel titleChannel() {
+    var wire = new EmbeddedChannel();
+    wire.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
+    wire.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
+    return wire;
+  }
+
+  private static void setPlayProtocol(Binding binding, int version) throws ReflectiveOperationException {
+    var state = Binding.class.getDeclaredField("connectionState");
+    state.setAccessible(true);
+    state.set(binding, PLAY);
+    var protocol = Binding.class.getDeclaredField("protocolVersion");
+    protocol.setAccessible(true);
+    protocol.setInt(binding, version);
+  }
+
+  private static void assertSent(EmbeddedChannel wire, int protocol, Packet packet) {
+    ByteBuf actual = wire.readOutbound();
+    assertNotNull(actual, packet.type() + " on " + protocol);
+    ByteBuf expected = Unpooled.buffer();
+    try {
+      WirePackets.encodePacket(PLAY, packet, protocol, expected);
+      assertEquals(expected, actual);
+    } finally {
+      actual.release();
+      expected.release();
+    }
+  }
+
+  private static void assertSubtitleActivated(EmbeddedChannel wire) {
+    assertTitlePacket(wire, Server.SET_TITLES_ANIMATION, payload -> {
+      assertEquals(0, payload.readInt());
+      assertTrue(payload.readInt() >= 20);
+      assertEquals(0, payload.readInt());
+    });
+    assertTitlePacket(wire, Server.SET_TITLE_TEXT, payload -> assertEquals("\"\"", ChatComponent.NBT_CODEC.decode(payload).json()));
+  }
+
+  private static void assertSubtitle(EmbeddedChannel wire, String range) {
+    assertTitlePacket(wire, Server.SET_SUBTITLE_TEXT, payload ->
+      assertEquals(ChatComponent.legacy(range).json(), ChatComponent.NBT_CODEC.decode(payload).json()));
+    assertNull(wire.readOutbound());
+  }
+
+  private static void assertTitlePacket(EmbeddedChannel wire, Server type, Consumer<ByteBuf> check) {
+    ByteBuf payload = wire.readOutbound();
+    assertNotNull(payload, type.name());
+    try {
+      assertEquals(PacketTypeRegistries.clientbound().idOf(PLAY, type, 775), VARINT.decode(payload));
+      check.accept(payload);
+      assertFalse(payload.isReadable());
+    } finally {
+      payload.release();
+    }
+  }
+
+  private static String hoverText(BaseComponent reading) {
+    var hover = reading.getHoverEvent();
+    assertEquals(HoverEvent.Action.SHOW_TEXT, hover.getAction());
+    Text text = (Text) hover.getContents().get(0);
+    return BaseComponent.toPlainText((BaseComponent[]) text.getValue());
+  }
+
+  @Test
+  void onlyTheNextMainHandSwingCanPairWithADigStartOrStop() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      for (int protocol : new int[]{107, 775, 777}) {
+        var wire = titleChannel();
+        User user = sprintingAttacker(protocol);
+        try (Binding binding = Binding.bind(wire)) {
+          setPlayProtocol(binding, protocol);
+          var boundUser = Binding.class.getDeclaredField("user");
+          boundUser.setAccessible(true);
+          boundUser.set(binding, user);
+          assertDigSwingPairing(user, new IncomingPackets(wire, protocol));
+        } finally {
+          wire.finishAndReleaseAll();
+        }
+      }
+    }
+  }
+
+  private static void assertDigSwingPairing(User user, IncomingPackets packets) {
+    int protocol = user.protocolVersion();
+    var cooldown = user.meta().attack().attackCooldown();
+    Client tick = protocol >= 768 ? CLIENT_TICK_END : LOOK;
+    Client swing = protocol >= 777 ? PUNCH : ARM_ANIMATION;
+    for (int i = 0; i < 5; i++) packets.send(tick);
+
+    for (var action : List.of(PlayerDigAction.START_DESTROY_BLOCK, PlayerDigAction.STOP_DESTROY_BLOCK)) {
+      int beforeDig = cooldown.minimumTicksSinceLastAttack();
+      packets.dig(action);
+      packets.send(swing);
+      assertEquals(beforeDig, cooldown.minimumTicksSinceLastAttack());
+
+      packets.send(swing);
+      assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+      assertTrue(cooldown.possiblyCharged(4.0));
+      packets.send(tick);
+    }
+
+    packets.dig(PlayerDigAction.START_DESTROY_BLOCK);
+    packets.send(tick);
+    packets.send(swing);
+    assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+
+    packets.send(tick);
+    packets.dig(PlayerDigAction.STOP_DESTROY_BLOCK);
+    packets.send(HELD_ITEM_SLOT_IN);
+    packets.send(swing);
+    assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+
+    packets.send(tick);
+    packets.dig(PlayerDigAction.START_DESTROY_BLOCK);
+    int spectateId = PacketTypeRegistries.serverbound().idOf(PLAY, SPECTATE, protocol);
+    assertTrue(spectateId >= 0);
+    assertFalse(WirePackets.packetIdKnown(SERVERBOUND, PLAY, spectateId, protocol));
+    ByteBuf spectate = Unpooled.buffer();
+    VARINT.encode(spectate, spectateId);
+    packets.send(spectate.writeLong(0L).writeLong(1L));
+    packets.send(swing);
+    assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+    assertTrue(cooldown.possiblyCharged(4.0));
+
+    if (swing == ARM_ANIMATION) {
+      packets.send(tick);
+      packets.dig(PlayerDigAction.START_DESTROY_BLOCK);
+      MutableArmAnimationPacket offHand = WirePackets.createPlayPacket(swing, protocol);
+      offHand.setHand(PlayerHand.OFF_HAND);
+      packets.send(swing, offHand);
+      assertEquals(1, cooldown.minimumTicksSinceLastAttack());
+      packets.send(swing);
+      assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+    }
+  }
+
+  private record IncomingPackets(EmbeddedChannel wire, int protocol) {
+    void dig(PlayerDigAction action) {
+      MutableBlockDigPacket dig = WirePackets.createPlayPacket(BLOCK_DIG, protocol);
+      dig.setAction(action);
+      send(BLOCK_DIG, dig);
+    }
+
+    void send(Client type) {
+      send(type, WirePackets.createPlayPacket(type, protocol));
+    }
+
+    void send(Client type, Packet packet) {
+      assertSame(type, packet.type());
+      ByteBuf frame = wire.alloc().buffer();
+      WirePackets.encodePacket(PLAY, packet, protocol, frame);
+      send(frame);
+    }
+
+    void send(ByteBuf frame) {
+      assertTrue(wire.writeInbound(frame));
+      wire.<ByteBuf>readInbound().release();
+    }
+  }
+
   @Test
   void sprintHitsRespectPossibleMissesAndConfirmedCooldownResets() throws ReflectiveOperationException {
     try (var runtime = new NativeFeedbackTestSupport()) {
       MinecraftVersion.setCurrent(new MinecraftVersion("26.1.2"));
       runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
-      var world = FakeWorldFactory.createWorld((name, args) -> null);
-      var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
-        case "getWorld" -> world;
-        case "getLocation" -> new Location(world, 0, 64, 0);
-        case "isDead" -> false;
-        default -> null;
-      });
-      User user = UserFactory.createTestUserFor(player, 775);
-      UserRepository.manuallyRegisterUser(player, user);
+      User user = sprintingAttacker(775);
+      UserRepository.manuallyRegisterUser(user.player(), user);
       try {
         var movement = user.meta().movement();
-        movement.setSprinting(true);
-        user.meta().connection().enterEntity(new Entity(42,
-          new EntityTypeData("Player", HitboxSize.playerDefault(), 0, true, 11), true));
         MutableEntityUsePacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 775);
         attack.setEntityId(42);
         for (int tick = 0; tick < 5; tick++) dispatch(user, CLIENT_TICK_END);
         dispatch(user, ARM_ANIMATION);
         for (int tick = 0; tick < 4; tick++) dispatch(user, CLIENT_TICK_END);
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, ATTACK_ENTITY, attack));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
         assertEquals(1, movement.allTickAmbiguousUpdates().size());
         assertFalse(((Reduce) movement.allTickAmbiguousUpdates().get(0)).mandatory());
         movement.recordTickMovement(false, true);
@@ -78,30 +471,162 @@ final class AttackDispatcherTest {
 
         dispatch(user, ARM_ANIMATION); // The swing paired with the hit.
         for (int tick = 0; tick < 4; tick++) dispatch(user, CLIENT_TICK_END);
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, ATTACK_ENTITY, attack));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
         assertTrue(movement.allTickAmbiguousUpdates().isEmpty());
 
         for (int tick = 0; tick < 5; tick++) dispatch(user, CLIENT_TICK_END);
         MutableArmAnimationPacket swing = WirePackets.createPlayPacket(ARM_ANIMATION, 775);
         swing.setHand(PlayerHand.OFF_HAND);
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, ARM_ANIMATION, swing));
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, ATTACK_ENTITY, attack));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, swing));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
         assertTrue(((Reduce) movement.allTickAmbiguousUpdates().get(0)).mandatory());
 
         for (int tick = 0; tick < 5; tick++) dispatch(user, CLIENT_TICK_END);
         MutableBlockDigPacket dig = WirePackets.createPlayPacket(BLOCK_DIG, 775);
         dig.setAction(PlayerDigAction.ABORT_DESTROY_BLOCK);
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, BLOCK_DIG, dig));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, dig));
         var cooldown = user.meta().attack().attackCooldown();
         assertFalse(cooldown.definitelyCharged(4.0));
         assertTrue(cooldown.possiblyCharged(4.0));
         dig.setAction(PlayerDigAction.STAB);
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, BLOCK_DIG, dig));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, dig));
         assertFalse(cooldown.possiblyCharged(4.0));
       } finally {
-        UserRepository.unregisterUser(player);
+        UserRepository.unregisterUser(user.player());
       }
     }
+  }
+
+  @Test
+  void modernClientOn18ServerUsesAttackSpeedAfterAcknowledgement() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new AttributeTracker());
+      User user = sprintingAttacker(775);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        EntityAttributesPacket attributes = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, 775, out -> {
+          VARINT.encode(out, user.player().getEntityId());
+          VARINT.encode(out, 1);
+          VARINT.encode(out, 4); // minecraft:attack_speed
+          out.writeDouble(4.0);
+          VARINT.encode(out, 1);
+          VARINT_STRING.encode(out, "plugin:attack_speed_bonus");
+          out.writeDouble(11.9).writeByte(0);
+        });
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, attributes));
+        MutableEntityUsePacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 775);
+        attack.setEntityId(42);
+        assertEquals(4.0, user.meta().abilities().attackSpeed());
+        dispatch(user, CLIENT_TICK_END);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+        assertTrue(user.meta().movement().allTickAmbiguousUpdates().isEmpty());
+
+        PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+        assertEquals(15.9, user.meta().abilities().attackSpeed());
+        dispatch(user, CLIENT_TICK_END);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+        assertTrue(((Reduce) user.meta().movement().allTickAmbiguousUpdates().get(0)).mandatory());
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  @Test
+  void hasteIn263ChangesSprintHitChargeThroughTheAttackSpeedSnapshot() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new AttributeTracker());
+      runtime.linker.linkSubscriptionsIn(new EffectTracker());
+      User user = sprintingAttacker(777);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        MutableEntityEffectPacket haste = WirePackets.createPlayPacket(ENTITY_EFFECT, 777);
+        haste.setEntityId(user.player().getEntityId());
+        haste.setEffectType(MinecraftKey.withDefaultNamespace("haste"));
+        haste.setEffectAmplifier(0);
+        haste.setEffectDuration(200);
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, haste));
+        PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+        assertEquals(4.0, user.meta().abilities().attackSpeed());
+
+        var movement = user.meta().movement();
+        MutableEntityUsePacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 777);
+        attack.setEntityId(42);
+        attackAfterFourTicks(user, attack);
+        assertTrue(movement.allTickAmbiguousUpdates().isEmpty());
+
+        acknowledgeHasteAttribute(user, true);
+        assertEquals(4.0 * (1.0 + 0.1F), user.meta().abilities().attackSpeed());
+        attackAfterFourTicks(user, attack);
+        assertEquals(1, movement.allTickAmbiguousUpdates().size());
+        assertTrue(((Reduce) movement.allTickAmbiguousUpdates().get(0)).mandatory());
+
+        acknowledgeHasteAttribute(user, false);
+        assertEquals(4.0, user.meta().abilities().attackSpeed());
+        attackAfterFourTicks(user, attack);
+        assertEquals(1, movement.allTickAmbiguousUpdates().size());
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  private static void acknowledgeHasteAttribute(User user, boolean hasHaste) {
+    EntityAttributesPacket attributes = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, 777, out -> {
+      VARINT.encode(out, user.player().getEntityId());
+      VARINT.encode(out, 1);
+      VARINT.encode(out, 5); // minecraft:attack_speed in protocol 777
+      out.writeDouble(4.0);
+      VARINT.encode(out, hasHaste ? 1 : 0);
+      if (hasHaste) {
+        VARINT_STRING.encode(out, "minecraft:effect.haste");
+        out.writeDouble(0.1F).writeByte(2); // ADD_MULTIPLIED_TOTAL
+      }
+    });
+    var sent = PacketEventBus.dispatch(new PacketSendEvent(user, attributes));
+    PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+  }
+
+  private static void attackAfterFourTicks(User user, MutableEntityUsePacket attack) {
+    for (int tick = 0; tick < 4; tick++) dispatch(user, CLIENT_TICK_END);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+  }
+
+  @Test
+  void legacyClientOnModernServerCanSprintHitImmediately() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      User user = sprintingAttacker(47);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, 47);
+        attack.setAction(EntityUseAction.ATTACK);
+        attack.setEntityId(42);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+        assertTrue(((Reduce) user.meta().movement().allTickAmbiguousUpdates().get(0)).mandatory());
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  private static User sprintingAttacker(int protocol) {
+    var world = FakeWorldFactory.createWorld((name, args) -> null);
+    var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+      case "getWorld" -> world;
+      case "getLocation" -> new Location(world, 0, 64, 0);
+      case "isDead" -> false;
+      default -> null;
+    });
+    User user = UserFactory.createTestUserFor(player, protocol);
+    setHotbarItem(user, 0, null);
+    user.meta().movement().setSprinting(true);
+    user.meta().connection().enterEntity(new Entity(42,
+      new EntityTypeData("Player", HitboxSize.playerDefault(), 0, true, 11), true));
+    return user;
   }
 
   @Test
@@ -123,6 +648,7 @@ final class AttackDispatcherTest {
           default -> null;
         });
         User user = UserFactory.createTestUserFor(player, protocol);
+        setHotbarItem(user, 0, null);
         var cooldown = user.meta().attack().attackCooldown();
         user.meta().movement().activeTick(ATTACK_REDUCE);
         dispatch(user, LOOK);
@@ -137,19 +663,19 @@ final class AttackDispatcherTest {
         assertEquals(1, cooldown.minimumTicksSinceLastAttack());
         MutableEntityUsePacket interact = WirePackets.createPlayPacket(USE_ENTITY, protocol);
         interact.setAction(protocol >= 775 ? EntityUseAction.INTERACT_AT : EntityUseAction.INTERACT);
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ENTITY, interact));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, interact));
         assertEquals(1, cooldown.minimumTicksSinceLastAttack());
 
         Client type = protocol >= 775 ? ATTACK_ENTITY : USE_ENTITY;
         MutableEntityUsePacket attack = WirePackets.createPlayPacket(type, protocol);
         attack.setAction(EntityUseAction.ATTACK);
         dead.set(true);
-        var cancelled = new PacketReceiveEvent(user, type, attack);
+        var cancelled = new PacketReceiveEvent(user, attack);
         PacketEventBus.dispatch(cancelled);
         assertTrue(cancelled.isCancelled());
         assertEquals(1, cooldown.minimumTicksSinceLastAttack());
         dead.set(false);
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, type, attack));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
         assertEquals(0, cooldown.minimumTicksSinceLastAttack());
         dispatch(user, protocol >= 768 ? CLIENT_TICK_END : LOOK);
         dispatch(user, protocol >= 777 ? PUNCH : ARM_ANIMATION);
@@ -162,6 +688,6 @@ final class AttackDispatcherTest {
   }
 
   private static void dispatch(User user, Client type) {
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, type, WirePackets.createPlayPacket(type, user.protocolVersion())));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(type, user.protocolVersion())));
   }
 }

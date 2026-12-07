@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 
-public interface CombatEventPacket extends PacketContract, EntityAddressed {
+public interface CombatEventPacket extends Packet, EntityAddressed {
 	int firstEntityId();
 
 	int secondEntityId();

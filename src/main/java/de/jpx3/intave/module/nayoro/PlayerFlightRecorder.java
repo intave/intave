@@ -68,7 +68,7 @@ public final class PlayerFlightRecorder implements PacketEventSubscriber, Bukkit
 
   @OnSend
   public void gameMode(User user, GameStateChangePacket packet) {
-    if (packet.type() != CHANGE_GAME_MODE) {
+    if (packet.gameStateChangeType() != CHANGE_GAME_MODE) {
       return;
     }
     GameMode gameMode = GameMode.getByValue((int) (packet.value() + 0.5F));

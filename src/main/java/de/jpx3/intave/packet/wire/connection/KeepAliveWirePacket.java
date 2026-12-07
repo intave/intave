@@ -13,6 +13,7 @@ package de.jpx3.intave.packet.wire.connection;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableKeepAlivePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
@@ -34,10 +35,6 @@ public final class KeepAliveWirePacket {
 
 	static abstract class Base extends AbstractMutable implements MutableKeepAlivePacket {
 		protected long id;
-
-		protected Base() {
-			this(0);
-		}
 
 		protected Base(long id) {
 			this.id = id;
@@ -63,11 +60,16 @@ public final class KeepAliveWirePacket {
 			);
 
 		public Protocol47() {
-			super();
+			this(0);
 		}
 
 		public Protocol47(long id) {
 			super(id);
+		}
+
+		@Override
+		public PacketType type() {
+			return PacketType.Server.KEEP_ALIVE_OUT;
 		}
 
 		@Override
@@ -84,11 +86,16 @@ public final class KeepAliveWirePacket {
 			);
 
 		public Protocol340() {
-			super();
+			this(0);
 		}
 
 		public Protocol340(long id) {
 			super(id);
+		}
+
+		@Override
+		public PacketType type() {
+			return PacketType.Server.KEEP_ALIVE_OUT;
 		}
 
 		@Override

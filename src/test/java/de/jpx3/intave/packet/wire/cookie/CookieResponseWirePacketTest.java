@@ -21,7 +21,6 @@ import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.packet.ConnectionState.*;
-import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class CookieResponseWirePacketTest {
@@ -99,7 +98,7 @@ final class CookieResponseWirePacketTest {
 			packet.setPayload(new byte[5121]);
 			input.clear().writeByte(0x55);
 			assertThrows(IllegalArgumentException.class,
-				() -> WirePackets.encodePacket(SERVERBOUND, PLAY, PacketType.Client.COOKIE_RESPONSE, 766, packet, input));
+				() -> WirePackets.encodePacket(PLAY, packet, 766, input));
 			assertEquals(1, input.writerIndex());
 			assertEquals(0x55, input.getUnsignedByte(0));
 		} finally {

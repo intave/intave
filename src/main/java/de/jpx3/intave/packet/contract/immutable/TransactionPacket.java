@@ -11,22 +11,10 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.Packet;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
-import static de.jpx3.intave.packet.contract.PacketType.Client.TRANSACTION_IN;
-import static de.jpx3.intave.packet.contract.PacketType.Server.TRANSACTION_OUT;
-
-public interface TransactionPacket extends PacketContract, WindowAddressed {
+public interface TransactionPacket extends Packet, WindowAddressed {
 	short actionNumber();
 
 	boolean accepted();
-
-	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY
-			&& (packetType == TRANSACTION_IN || packetType == TRANSACTION_OUT);
-	}
 }

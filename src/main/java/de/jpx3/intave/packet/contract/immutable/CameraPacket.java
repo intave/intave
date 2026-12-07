@@ -11,16 +11,14 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.CAMERA;
 
-public interface CameraPacket extends PacketContract, SingleEntityAddressed {
+public interface CameraPacket extends Packet, SingleEntityAddressed {
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == CAMERA;
+	default PacketType type() {
+		return CAMERA;
 	}
 }

@@ -11,23 +11,21 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import java.util.List;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.TAB_COMPLETE_OUT;
 
-public interface TabCompleteResponsePacket extends PacketContract {
+public interface TabCompleteResponsePacket extends Packet {
 	List<String> suggestions();
 
 	/** Start of the Brigadier replacement range, or -1 for legacy string arrays. */
 	default int replacementStart() { return -1; }
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == TAB_COMPLETE_OUT;
+	default PacketType type() {
+		return TAB_COMPLETE_OUT;
 	}
 }

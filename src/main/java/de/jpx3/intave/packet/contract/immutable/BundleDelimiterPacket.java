@@ -11,13 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-public interface BundleDelimiterPacket extends PacketContract {
+public interface BundleDelimiterPacket extends Packet {
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.BUNDLE_DELIMITER;
+	default PacketType type() {
+		return PacketType.Server.BUNDLE_DELIMITER;
 	}
 }

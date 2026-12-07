@@ -16,11 +16,14 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket;
 import de.jpx3.intave.packet.contract.immutable.PayloadInPacket;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 
 public final class SettingsTracker extends Module {
   @OnReceive
   public void receiveClientOptions(User user, ClientSettingsPacket packet) {
-    user.meta().protocol().setLocale(packet.locale());
+    ProtocolMetadata protocol = user.meta().protocol();
+    protocol.setLocale(packet.locale());
+    protocol.setMainHand(packet.mainHand());
   }
 
   @OnReceive

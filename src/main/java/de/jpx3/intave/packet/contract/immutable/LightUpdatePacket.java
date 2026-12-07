@@ -11,21 +11,18 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.ChunkLightData;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
-
-public interface LightUpdatePacket extends PacketContract, ChunkAddressed {
+public interface LightUpdatePacket extends Packet, ChunkAddressed {
 	ChunkLightData lightData();
 
 	@Override
 	default int chunkCount() { return 1; }
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == PLAY && type == PacketType.Server.LIGHT_UPDATE;
+	default PacketType type() {
+		return PacketType.Server.LIGHT_UPDATE;
 	}
 }

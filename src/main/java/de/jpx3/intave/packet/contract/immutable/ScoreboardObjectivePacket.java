@@ -12,16 +12,14 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.share.ScoreboardObjectiveAction;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.SCOREBOARD_OBJECTIVE;
 
-public interface ScoreboardObjectivePacket extends PacketContract, ObjectiveAddressed {
+public interface ScoreboardObjectivePacket extends Packet, ObjectiveAddressed {
 	ScoreboardObjectiveAction action();
 
 	@Nullable
@@ -37,7 +35,7 @@ public interface ScoreboardObjectivePacket extends PacketContract, ObjectiveAddr
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == SCOREBOARD_OBJECTIVE;
+	default PacketType type() {
+		return SCOREBOARD_OBJECTIVE;
 	}
 }

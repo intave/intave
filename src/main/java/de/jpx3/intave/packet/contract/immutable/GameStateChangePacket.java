@@ -12,26 +12,24 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.GameStateChangeType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.GAME_STATE_CHANGE;
 
-public interface GameStateChangePacket extends PacketContract {
+public interface GameStateChangePacket extends Packet {
 	@Nullable
-	GameStateChangeType type();
+	GameStateChangeType gameStateChangeType();
 
 	float value();
 
-	default boolean hasType() {
-		return type() != null;
+	default boolean hasGameStateChangeType() {
+		return gameStateChangeType() != null;
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == GAME_STATE_CHANGE;
+	default PacketType type() {
+		return GAME_STATE_CHANGE;
 	}
 }

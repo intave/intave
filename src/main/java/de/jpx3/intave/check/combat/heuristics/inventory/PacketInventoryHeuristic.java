@@ -58,7 +58,7 @@ public final class PacketInventoryHeuristic extends ClassicHeuristic<PacketInven
       return;
     }
 
-    if (clientData.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() && meta.inventoryTicks == 0 && meta.performedInventoryOpenOperation) {
+    if (clientData.emptyFlyingPacketsAreExplicitlySent() && meta.inventoryTicks == 0 && meta.performedInventoryOpenOperation) {
       flag(user, "closed inventory too quickly", meta.inventoryTicks + " ticks");
       user.nerf(BURN_LONGER, nerfId);
       user.nerf(DMG_HIGH, nerfId);
@@ -69,9 +69,9 @@ public final class PacketInventoryHeuristic extends ClassicHeuristic<PacketInven
   public void receiveMovement(User user, PlayerRotation packet) {
     if (user.meta().movement().ignoresMovement(packet) || user.meta().movement().isRiderLook(packet)) return;
     MovementMetadata movementData = user.meta().movement();
-    if (!user.meta().protocol().emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() || movementData.isInVehicle()) return;
+    if (!user.meta().protocol().emptyFlyingPacketsAreExplicitlySent() || movementData.isInVehicle()) return;
     PacketInventoryMeta meta = metaOf(user);
-    if (user.meta().inventory().inventoryOpen() && movementData.ticksPast(TELEPORT) > 20 && !user.player().isInsideVehicle()) {
+    if (user.meta().inventory().inventoryOpen() && movementData.ticksPast(TELEPORT) > 20) {
       if (meta.rotationsInInventory++ > 1) {
         flag(user, "sent rotations while an inventory was open", meta.rotationsInInventory + " rotations");
         user.nerf(AttackNerfStrategy.HT_LIGHT, nerfId);
@@ -88,7 +88,7 @@ public final class PacketInventoryHeuristic extends ClassicHeuristic<PacketInven
     SimulationEnvironment movementData = user.meta().movement();
     ProtocolMetadata clientData = user.meta().protocol();
 
-    if (!clientData.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() || movementData.isInVehicle()) {
+    if (!clientData.emptyFlyingPacketsAreExplicitlySent() || movementData.isInVehicle()) {
       return;
     }
 
@@ -99,7 +99,7 @@ public final class PacketInventoryHeuristic extends ClassicHeuristic<PacketInven
     }
 
     if (!inventoryOpen) {
-      meta.reset();
+      meta.rotationsInInventory = 0;
     }
 
     if (meta.performedInventoryOpenOperation) {
@@ -113,9 +113,5 @@ public final class PacketInventoryHeuristic extends ClassicHeuristic<PacketInven
     private int rotationsInInventory;
     private int inventoryTicks;
     private boolean performedInventoryOpenOperation;
-
-    private void reset() {
-      rotationsInInventory = 0;
-    }
   }
 }

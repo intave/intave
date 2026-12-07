@@ -12,7 +12,6 @@
 package de.jpx3.intave.packet.wire.chat;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.ChatOutPacket;
 import de.jpx3.intave.share.ChatComponent;
@@ -44,8 +43,9 @@ public final class SystemChatWirePacket {
 		}
 		@Override public List<String> linesJson() { return Collections.singletonList(message.json()); }
 		@Override public Channel channel() { return overlay ? Channel.ACTION_BAR : Channel.SYSTEM; }
-		@Override public boolean appliesTo(ConnectionState state, PacketType type) {
-			return state == ConnectionState.PLAY && type == PacketType.Server.SYSTEM_CHAT;
+		@Override
+		public PacketType type() {
+			return PacketType.Server.SYSTEM_CHAT;
 		}
 	}
 

@@ -40,6 +40,7 @@ import de.jpx3.intave.module.test.record.TickRange;
 import de.jpx3.intave.module.test.record.action.*;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.attribute.Attribute;
+import de.jpx3.intave.player.attribute.PlayerAttributeType;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
@@ -53,6 +54,7 @@ import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import io.netty.buffer.Unpooled;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -74,6 +76,7 @@ import java.util.stream.Stream;
 import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.*;
 import static de.jpx3.intave.check.movement.physics.search.PostTickMotionType.SENT_OFFSET_MOTION;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
 import static org.junit.jupiter.api.Assertions.*;
@@ -212,24 +215,42 @@ final class MovementRecordingPhysicsTests {
 	}
 
 	@Test
-	void replayOnlyUsesFullInputsWhenTheRecorderCapturedThem() {
-		Input input = new Input(true, false, true, false, true, true, true);
+	void clientWireReplayUsesFullInputsFromSupportedClientsOnAnyBackend() {
 		for (MinecraftVersion server : new MinecraftVersion[]{
 			new MinecraftVersion("1.8.8"), MinecraftVersions.VER1_21_2, MinecraftVersions.VER1_21_3
 		}) {
-			MinecraftVersion.setCurrent(server);
 			for (int client : new int[]{ProtocolMetadata.VER_1_21, VER_1_21_2, ProtocolMetadata.VER_26_3}) {
-				MovementRecording recording = MovementRecording.create(client, server);
-				World world = createReplayWorld();
-				User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
-					new AtomicReference<>(new Location(world, 0, 64, 0)));
-				boolean fullInputs = client >= VER_1_21_2 && server.isAtLeast(MinecraftVersions.VER1_21_3);
-				assertEquals(fullInputs, user.meta().protocol().sendsInputs(), "Client " + client + " on " + server);
-				applyInputsForTick(user, input);
-				assertEquals(fullInputs ? input : Input.none(), user.meta().movement().input);
-				assertTrue(user.meta().movement().sprinting);
-				assertTrue(user.meta().movement().sneaking);
+				assertReplayInputs(MovementRecording.create(client, server), client >= VER_1_21_2);
 			}
+		}
+	}
+
+	@Test
+	void olderCapturesUseTheRecordedBackendToDetermineAvailableKeys() {
+		MovementRecording legacyBackend = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(
+			"physics_test_runs/use/eat_then_sword_26.3_on_1.8.ptr"));
+		MovementRecording modernBackend = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(
+			"physics_test_runs/pose/elytra/elytra_jump.ptr"));
+		assertFalse(legacyBackend.clientWireMovement());
+		assertFalse(modernBackend.clientWireMovement());
+		assertReplayInputs(legacyBackend, false);
+		assertReplayInputs(modernBackend, true);
+	}
+
+	private static void assertReplayInputs(MovementRecording recording, boolean fullInputs) {
+		MinecraftVersion.setCurrent(recording.serverVersion());
+		World world = createReplayWorld();
+		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+			new AtomicReference<>(new Location(world, 0, 64, 0)));
+		try {
+			Input input = new Input(true, false, true, false, true, true, true);
+			applyInputsForTick(user, input);
+			assertEquals(fullInputs ? input : Input.none(), user.meta().movement().input,
+				"Client " + recording.clientProtocolVersion() + " on " + recording.serverVersion());
+			assertTrue(user.meta().movement().sprinting);
+			assertTrue(user.meta().movement().sneaking);
+		} finally {
+			UserRepository.unregisterUser(user.player());
 		}
 	}
 
@@ -268,7 +289,7 @@ final class MovementRecordingPhysicsTests {
 			),
 			List.of(new MovementFrameState.EntityState(
 				43, true, "Zombie", 54, true, 9,
-				0.6F, 1.95F, false, true, 0.1, 64.0, 0.1
+				0.6F, 1.95F, false, true, 0.1, 64.0, 0.1, false
 			)),
 			"IN_WATER", "IN_AIR", 0.8F, 64.7D,
 			2, 0, 4
@@ -280,9 +301,10 @@ final class MovementRecordingPhysicsTests {
 
 		assertSame(Simulators.BOAT, Simulators.selectFor(user.meta().movement()));
 		assertTrue(user.meta().abilities().flying());
-		assertTrue(user.meta().movement().hasElytraEquipped());
+		assertTrue(user.meta().inventory().hasUsableGlider());
 		assertEquals(2, user.meta().movement().activeFireworkRockets());
 		assertEquals(1, user.meta().connection().tracedEntities().size());
+		assertFalse(user.meta().connection().tracedEntities().get(0).teamAllowsPush(user));
 		assertEquals(2, user.meta().potions().potionEffectSpeedAmplifier());
 		assertTrue(user.meta().inventory().handActive());
 		assertEquals(PlayerHand.MAIN_HAND, user.meta().inventory().activeHand());
@@ -473,7 +495,7 @@ final class MovementRecordingPhysicsTests {
 		);
 		user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
 		user.player().getInventory().setItem(1, new ItemStack(Material.SHIELD));
-		user.player().getInventory().setItem(2, new ItemStack(Material.ARROW));
+		setHotbarItem(user, 2, "arrow");
 		user.meta().inventory().setHeldItemSlot(0);
 		List<Action> actions = List.of(
 			ItemUsePacketAction.useItem(PlayerHand.MAIN_HAND, 0),
@@ -506,7 +528,7 @@ final class MovementRecordingPhysicsTests {
 		);
 		user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
 		user.player().getInventory().setItem(1, new ItemStack(Material.BOW));
-		user.player().getInventory().setItem(2, new ItemStack(Material.ARROW));
+		setHotbarItem(user, 2, "arrow");
 		user.player().getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
 		user.meta().inventory().setHeldItemSlot(0);
 		List<Action> actions = List.of(
@@ -522,6 +544,62 @@ final class MovementRecordingPhysicsTests {
 		assertTrue(user.meta().inventory().handActive());
 		assertEquals(PlayerHand.OFF_HAND, user.meta().inventory().activeHand());
 		assertEquals(1, user.meta().inventory().handSlot());
+	}
+
+	@Test
+	void recordedShieldDisableKeepsUseAttemptsInPacketOrder() {
+		MovementRecording recording = MovementRecording.create(VER_1_21_2, MinecraftVersions.VER1_21_4);
+		preparePhysicsTestRuntime(recording);
+		World world = createReplayWorld();
+		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+			new AtomicReference<>(new Location(world, 0, 64, 0)));
+		user.player().getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+		MinecraftKey shield = MinecraftKey.withDefaultNamespace("shield");
+		List<Action> actions = List.of(
+			ItemUsePacketAction.useItem(PlayerHand.OFF_HAND, 0),
+			new ItemCooldownAction(shield, 100, 1),
+			ItemUsePacketAction.inactiveHandMetadata(1),
+			ItemUsePacketAction.useItem(PlayerHand.OFF_HAND, 1),
+			ItemUsePacketAction.useItem(PlayerHand.OFF_HAND, 2),
+			new ItemCooldownAction(shield, 0, 2),
+			ItemUsePacketAction.useItem(PlayerHand.OFF_HAND, 3)
+		);
+		var buffer = Unpooled.buffer();
+		try {
+			Action.LIST_STREAM_CODEC.encode(buffer, actions);
+			actions = Action.LIST_STREAM_CODEC.decode(buffer);
+		} finally {
+			buffer.release();
+		}
+		for (int tick = 0; tick <= 3; tick++) {
+			applyActionsForTick(actions, user, tick);
+			assertEquals(tick == 0 || tick == 3, user.meta().inventory().handActive(), "frame " + tick);
+		}
+	}
+
+	@Test
+	void recordingStartingDuringShieldCooldownRestoresRemainingTicks() {
+		MovementRecording recording = MovementRecording.create(VER_1_21_2, MinecraftVersions.VER1_21_4);
+		preparePhysicsTestRuntime(recording);
+		World world = createReplayWorld();
+		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+			new AtomicReference<>(new Location(world, 0, 64, 0)));
+		var inventory = user.meta().inventory();
+		var shield = MinecraftKey.withDefaultNamespace("shield");
+		inventory.playerInventory().setCooldown(shield, 2);
+		inventory.tickComplete();
+		var buffer = Unpooled.buffer();
+		try {
+			MovementFrameState.STREAM_CODEC.encode(buffer, MovementFrameState.capture(user));
+			inventory.playerInventory().setCooldown(shield, 0);
+			MovementFrameState.STREAM_CODEC.decode(buffer).applyTo(user, user.player().getInventory());
+		} finally {
+			buffer.release();
+		}
+		user.player().getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+		assertFalse(inventory.activateHandIfUsable(PlayerHand.OFF_HAND));
+		inventory.tickComplete();
+		assertTrue(inventory.activateHandIfUsable(PlayerHand.OFF_HAND));
 	}
 
 	@Test
@@ -1183,10 +1261,9 @@ final class MovementRecordingPhysicsTests {
 			case "protocolVersion" -> protocolVersion;
 			default -> null;
 		});
-		// The recorder only captured full keys on these server versions. Older recordings
-		// contain sprint/sneak state, even when their clients support native input packets.
+		// Before client-wire capture, the recorder could read full keys only on 1.21.3+ backends.
 		user.meta().protocol().setInputPacketsAvailable(
-			recording.serverVersion().isAtLeast(MinecraftVersions.VER1_21_3)
+			recording.clientWireMovement() || recording.serverVersion().isAtLeast(MinecraftVersions.VER1_21_3)
 		);
 		UserRepository.manuallyRegisterUser(player, user);
 		return user;
@@ -1627,6 +1704,8 @@ final class MovementRecordingPhysicsTests {
 					metadata.activeTick(ATTACK_REDUCE);
 					recordedAttackReductions++;
 				}
+			} else if (action instanceof ItemCooldownAction cooldown && cooldown.frameIndex == tick) {
+				user.meta().inventory().playerInventory().setCooldown(cooldown.group, cooldown.duration);
 			} else if (action instanceof ClientTickEndAction end && end.frameIndex() == tick) {
 				metadata.inactiveTick(ATTACK_REDUCE);
 				user.meta().completeClientTick();
@@ -1639,7 +1718,7 @@ final class MovementRecordingPhysicsTests {
 				&& replacement.tickRange().start() == tick) {
 				InventoryMetadata inventory = user.meta().inventory();
 				inventory.applyClientActiveItemReplacement(
-					inventory.activeItemUseSequence(), replacement.replacementType()
+					inventory.activeItemUseSequence(), replacement.replacementType(), replacement.replacementKey()
 				);
 			}
 		}
@@ -1700,6 +1779,9 @@ final class MovementRecordingPhysicsTests {
 				break;
 			case RELEASE_USE_ITEM:
 				inventory.deactivateHand();
+				break;
+			case INACTIVE_HAND_METADATA:
+				inventory.deactivateHandFromServer();
 				break;
 			case HELD_ITEM_SLOT:
 				int slot = action.slot();
@@ -1786,7 +1868,7 @@ final class MovementRecordingPhysicsTests {
 		if (!attributes.isEmpty()) {
 			var abilities = user.meta().abilities();
 			abilities.replaceAttributeSnapshot(attributes);
-			var movementSpeed = abilities.findAttribute("generic.movementSpeed");
+			var movementSpeed = abilities.findAttribute(PlayerAttributeType.MOVEMENT_SPEED);
 			user.meta().movement().hasSprintSpeed = movementSpeed != null
 				&& AbilityMetadata.hasSprintModifier(abilities.modifiersOf(movementSpeed));
 		}

@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.WindowSingleItemPacket;
 import io.netty.buffer.ByteBuf;
@@ -24,7 +23,8 @@ import java.util.function.Supplier;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 
 public final class SetPlayerInventoryWirePacket {
-	private SetPlayerInventoryWirePacket() {}
+	private SetPlayerInventoryWirePacket() {
+	}
 
 	public static List<Class<?>> registeredClasses() {
 		return Arrays.asList(Protocol768.class, Protocol769.class, Protocol770.class, Protocol771.class, Protocol772.class,
@@ -34,11 +34,30 @@ public final class SetPlayerInventoryWirePacket {
 	static abstract class Base extends SlotItemWirePacket implements WindowSingleItemPacket {
 		protected int slot;
 
-		@Override public int containerId() { return -2; }
-		@Override public OptionalInt revision() { return OptionalInt.empty(); }
-		@Override public Map<Integer, ItemStack> itemMap() { return Collections.singletonMap(slot, item()); }
-		@Override public boolean hasCarriedItem() { return false; }
-		@Override public ItemStack carriedItem() { return null; }
+		@Override
+		public int containerId() {
+			return -2;
+		}
+
+		@Override
+		public OptionalInt revision() {
+			return OptionalInt.empty();
+		}
+
+		@Override
+		public Map<Integer, ItemStack> itemMap() {
+			return Collections.singletonMap(slot, item());
+		}
+
+		@Override
+		public boolean hasCarriedItem() {
+			return false;
+		}
+
+		@Override
+		public ItemStack carriedItem() {
+			return null;
+		}
 
 		@Override
 		public int slot() {
@@ -46,8 +65,8 @@ public final class SetPlayerInventoryWirePacket {
 		}
 
 		@Override
-		public boolean appliesTo(ConnectionState state, PacketType type) {
-			return state == ConnectionState.PLAY && type == PacketType.Server.SET_PLAYER_INVENTORY;
+		public PacketType type() {
+			return PacketType.Server.SET_PLAYER_INVENTORY;
 		}
 
 		static <P extends Base> StreamCodec<ByteBuf, ByteBuf, P> codec(int protocol, Supplier<P> factory) {

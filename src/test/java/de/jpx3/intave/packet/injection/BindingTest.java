@@ -17,14 +17,15 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
 import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableHandshakePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -61,6 +62,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.zip.Deflater;
 
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.entityVelocity;
@@ -70,12 +72,38 @@ import static org.junit.jupiter.api.Assertions.*;
 final class BindingTest {
   private static final String RECEIVER = "intave-decoder";
   private static final String SENDER = "intave-encoder";
-  private static final TypedPacketContract DELIMITER = new BundleDelimiterWirePacket().typedTo(PacketType.Server.BUNDLE_DELIMITER);
+  private static final Packet DELIMITER = new BundleDelimiterWirePacket();
   private final ByteArrayOutputStream errors = new ByteArrayOutputStream();
   private PrintStream originalError;
   private PrintStream capturedError;
   private AtomicReference<Map<PacketType.Client, PacketSubscription[]>> clientSubscriptions;
   private Map<PacketType.Client, PacketSubscription[]> savedClientSubscriptions;
+
+  @Test
+  void numbersIncomingPacketsPerConnectionIncludingCancelledFrames() {
+    EmbeddedChannel first = channelWithViaCodecs();
+    EmbeddedChannel second = channelWithViaCodecs();
+    PacketType.Client type = PacketType.Client.HELD_ITEM_SLOT_IN;
+    List<Long> numbers = new ArrayList<>();
+    PacketSubscription listener = PacketSubscription.mutable((event, cancellation) -> {
+      numbers.add(((PacketReceiveEvent) event).incomingPacketNumber());
+      cancellation.setCancelled(((MutableHeldItemSlotPacket) event.packet()).slot() == 1);
+    });
+    try (Binding firstBinding = bindAndPlay(first, 47); Binding secondBinding = bindAndPlay(second, 47)) {
+      PacketEventBus.addListener(listener, type);
+      // Each connection has already received its handshake.
+      assertFalse(first.writeInbound(heldSlot(47, 1)));
+      receive(second, heldSlot(47, 2));
+      firstBinding.prepareReplay(new HeldItemSlotWirePacket(3)).run();
+      assertHeldSlot(first, 47, 3);
+      receive(first, heldSlot(47, 4));
+      assertEquals(List.of(2L, 2L, 3L), numbers);
+    } finally {
+      PacketEventBus.removeListener(listener);
+      first.finishAndReleaseAll();
+      second.finishAndReleaseAll();
+    }
+  }
 
   @Test
   void inboundReplaySnapshotsThePacketAndResumesAtTheDecoderOnlyOnce() {
@@ -84,7 +112,7 @@ final class BindingTest {
       PacketType.Client type = PacketType.Client.HELD_ITEM_SLOT_IN;
       MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(type, 769);
       slot.setSlot(3);
-      Runnable replay = binding.prepareReplay(type, slot);
+      Runnable replay = binding.prepareReplay(slot);
       slot.setSlot(6);
       channel.pipeline().addBefore("via-decoder", "decompress", decompressor());
       List<Integer> observed = new ArrayList<>();
@@ -103,7 +131,7 @@ final class BindingTest {
         PacketEventBus.removeListener(listener);
       }
 
-      Runnable stale = binding.prepareReplay(type, slot);
+      Runnable stale = binding.prepareReplay(slot);
       receive(channel, compressionEnvelope(packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY,
         PacketType.Client.CONFIGURATION_ACK, 769)));
       assertEquals(ConnectionState.CONFIGURATION, binding.connectionState());
@@ -215,7 +243,8 @@ final class BindingTest {
       PacketSendEvent send = (PacketSendEvent) event;
       send.requireInBundle();
       if (((PingPacket) send.packet()).id() == 1) {
-        send.addSendAfter(new PingWirePacket().typedTo(PacketType.Server.ENTITY_VELOCITY));
+        // Use a velocity layout from before the protocol 773 format change.
+        send.addSendAfter(WirePackets.createPlayPacket(PacketType.Server.ENTITY_VELOCITY, 47));
       }
     }, PacketType.Server.PING);
     EmbeddedChannel channel = channelWithViaCodecs();
@@ -232,19 +261,19 @@ final class BindingTest {
     }
   }
 
-  private static TypedPacketContract ping(int id) {
-    return new PingWirePacket(id).typedTo(PacketType.Server.PING);
+  private static Packet ping(int id) {
+    return new PingWirePacket(id);
   }
 
-  private static void assertBundleOutput(EmbeddedChannel channel, Binding binding, TypedPacketContract... expected) {
-    for (TypedPacketContract packet : expected) {
+  private static void assertBundleOutput(EmbeddedChannel channel, Binding binding, Packet... expected) {
+    for (Packet packet : expected) {
       ByteBuf bytes = channel.readOutbound();
       assertNotNull(bytes, () -> "Missing " + packet);
       try {
         assertEquals(PacketTypeRegistries.clientbound().idOf(binding.connectionState(), packet.type(), binding.protocolVersion()),
           ByteBufStreamCodecs.VARINT.decode(bytes));
         if (packet.type() == PacketType.Server.PING) {
-          assertEquals(((PingPacket) packet.contract()).id(), bytes.readInt());
+          assertEquals(((PingPacket) packet).id(), bytes.readInt());
         }
         assertFalse(bytes.isReadable());
       } finally {
@@ -262,7 +291,7 @@ final class BindingTest {
     try (Binding binding = bindAndPlay(channel, 773)) {
       channel.pipeline().addBefore("via-encoder", "compress", compressor(true));
       ChannelFuture sent = binding.sendSilently(entityVelocity(1, new Motion(0.125, 0.25, 0.5))
-        .typedTo(PacketType.Server.ENTITY_VELOCITY));
+        );
       assertTrue(sent.isSuccess(), () -> String.valueOf(sent.cause()));
       ByteBuf envelope = channel.readOutbound();
       ByteBuf packet = CompressionRescue.copyPacket(envelope);
@@ -327,7 +356,7 @@ final class BindingTest {
         });
         channel.pipeline().addBefore("via-encoder", "compress", compressor(compressed));
         ChannelFuture sent = binding.send(entityVelocity(123, new Motion(8, 0.4, -8))
-          .typedTo(PacketType.Server.ENTITY_VELOCITY));
+          );
         assertTrue(sent.isSuccess(), () -> String.valueOf(sent.cause()));
         assertEquals(1, calls.get());
         ByteBuf envelope = channel.readOutbound();
@@ -356,8 +385,8 @@ final class BindingTest {
       PacketSubscription motion = PacketSubscription.mutable((event, cancellation) -> {
         PacketSendEvent send = (PacketSendEvent) event;
         cancellation.setCancelled(cancel);
-        send.addSendBefore(new PingWirePacket(11).typedTo(PacketType.Server.PING));
-        send.addSendAfter(new PingWirePacket(22).typedTo(PacketType.Server.PING));
+        send.addSendBefore(new PingWirePacket(11));
+        send.addSendAfter(new PingWirePacket(22));
       });
       PacketEventBus.addListener(motion, PacketType.Server.EXPLOSION);
       PacketSubscription feedback = PacketEventBus.addListener(event -> feedbackCalls.incrementAndGet(), PacketType.Server.PING);
@@ -365,7 +394,7 @@ final class BindingTest {
       try (Binding binding = bindAndPlay(channel, 777)) {
 			MutableExplosionPacket explosion = WirePackets.createPlayPacket(PacketType.Server.EXPLOSION, 777);
         explosion.setDefaultEffects(777);
-        ChannelFuture sent = binding.send(explosion.typedTo(PacketType.Server.EXPLOSION));
+        ChannelFuture sent = binding.send(explosion);
         assertTrue(sent.isSuccess(), () -> String.valueOf(sent.cause()));
         assertEquals(2, feedbackCalls.get());
         for (PacketType.Server type : cancel ? List.of(PacketType.Server.PING, PacketType.Server.PING)
@@ -396,10 +425,10 @@ final class BindingTest {
     try {
       assertSendsSkipped(channel, user);
       send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.LOGIN, PacketType.Server.SUCCESS, 47));
-      ChannelFuture invalid = PacketSender.send(user, new HeldItemSlotWirePacket(1).typedTo(PacketType.Client.HELD_ITEM_SLOT_IN));
+      ChannelFuture invalid = PacketSender.send(user, new HeldItemSlotWirePacket(1));
       assertInstanceOf(IllegalArgumentException.class, invalid.cause());
       assertSame(invalid.cause(), assertThrows(IllegalArgumentException.class, channel::checkException));
-      assertFalse(binding.send(entityVelocity(1, new Motion()).typedTo(PacketType.Server.ENTITY_VELOCITY)).isSuccess());
+      assertFalse(binding.send(entityVelocity(1, new Motion())).isSuccess());
       binding.close();
       assertThrows(IllegalStateException.class, () -> Binding.of(channel));
       assertSendsSkipped(channel, user);
@@ -412,7 +441,7 @@ final class BindingTest {
   private static void assertSendsSkipped(EmbeddedChannel channel, User user) {
     assertTrue(PacketSender.send(user, ping(1)).isCancelled());
     assertTrue(PacketSender.sendSilently(user, ping(2)).isCancelled());
-    assertTrue(PacketSender.sendSilently(user, () -> fail("Skipped send invoked its packet factory")).isCancelled());
+    assertTrue(PacketSender.sendSilently(user, (Supplier<Packet>) () -> fail("Skipped send invoked its packet factory")).isCancelled());
     channel.runPendingTasks();
     channel.checkException();
     assertNull(channel.readOutbound());
@@ -442,7 +471,7 @@ final class BindingTest {
           assertTrue(binding.isActivePlayConnection());
           var queued = CompletableFuture.supplyAsync(() -> List.of(
             PacketSender.send(user, ping(1)),
-            PacketSender.sendSilently(user, () -> fail("Skipped send invoked its packet factory"))
+            PacketSender.sendSilently(user, (Supplier<Packet>) () -> fail("Skipped send invoked its packet factory"))
           )).get(5, SECONDS);
           assertFalse(queued.get(0).isDone());
           assertFalse(queued.get(1).isDone());
@@ -559,18 +588,35 @@ final class BindingTest {
   }
 
   @Test
-  void closesUnsupportedProtocolConnections() {
+  void explainsUnsupportedProtocolsOnLogin() {
+    for (int protocol : new int[]{5, Integer.MAX_VALUE}) {
+      EmbeddedChannel channel = channelWithViaCodecs();
+      try (Binding binding = Binding.bind(channel)) {
+        ByteBuf handshake = handshake(protocol);
+
+        assertFalse(channel.writeInbound(handshake));
+        assertFalse(channel.isOpen());
+        assertEquals(0, handshake.refCnt());
+        assertEquals(ConnectionState.HANDSHAKING, binding.connectionState());
+        assertUnsupportedProtocolDisconnect(channel, protocol);
+      } finally {
+        channel.finishAndReleaseAll();
+      }
+    }
+  }
+
+  @Test
+  void closesUnsupportedStatusRequestsSilently() {
     EmbeddedChannel channel = channelWithViaCodecs();
-    Binding binding = Binding.bind(channel);
-    ByteBuf handshake = handshake(Integer.MAX_VALUE);
-
-    assertFalse(channel.writeInbound(handshake));
-    assertFalse(channel.isOpen());
-    assertEquals(0, handshake.refCnt());
-    assertEquals(ConnectionState.HANDSHAKING, binding.connectionState());
-
-    binding.close();
-    assertFalse(channel.finishAndReleaseAll());
+    try (Binding binding = Binding.bind(channel)) {
+      ByteBuf handshake = handshake(-1, ConnectionState.STATUS);
+      assertFalse(channel.writeInbound(handshake));
+      assertFalse(channel.isOpen());
+      assertEquals(0, handshake.refCnt());
+      assertNull(channel.readOutbound());
+    } finally {
+      channel.finishAndReleaseAll();
+    }
   }
 
   @Test
@@ -628,6 +674,7 @@ final class BindingTest {
         assertEquals(0, envelope.refCnt());
         assertEquals(ConnectionState.HANDSHAKING, binding.connectionState());
         assertNull(channel.readInbound());
+        assertUnsupportedProtocolDisconnect(channel, Integer.MAX_VALUE);
       } finally {
         channel.finishAndReleaseAll();
       }
@@ -846,7 +893,7 @@ final class BindingTest {
     PacketEventBus.addListener(PacketSubscription.mutable((event, cancellation) -> {
       if (((MutableHeldItemSlotPacket) event.packet()).slot() == 3) {
         // Cancellation must win even over a replacement that cannot be encoded.
-        event.setPacket(new PingWirePacket());
+        event.setPacket(() -> PacketType.Client.HELD_ITEM_SLOT_IN);
         cancellation.setCancelled(true);
       }
     }), PacketType.Client.HELD_ITEM_SLOT_IN);
@@ -952,7 +999,7 @@ final class BindingTest {
 
   @Test
   void releasesIncomingAndAllocatedPacketsWhenEncodingFails() {
-    PacketEventBus.addListener(event -> event.setPacket(new PingWirePacket()), PacketType.Client.HELD_ITEM_SLOT_IN);
+    PacketEventBus.addListener(event -> event.setPacket(() -> PacketType.Client.HELD_ITEM_SLOT_IN), PacketType.Client.HELD_ITEM_SLOT_IN);
     EmbeddedChannel channel = channelWithViaCodecs();
     List<ByteBuf> allocated = new ArrayList<>();
     try (Binding binding = bindAndPlay(channel, 47)) {
@@ -1094,8 +1141,7 @@ final class BindingTest {
     try (Binding binding = bindAndHandshake(channel, 47)) {
       send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.LOGIN, PacketType.Server.SUCCESS, 47));
       ByteBuf original = Unpooled.buffer();
-      WirePackets.encodePacket(PacketDirection.CLIENTBOUND, ConnectionState.PLAY, PacketType.Server.TRANSACTION_OUT,
-        47, new TransactionWirePacket(3, (short) 7, true), original);
+      WirePackets.encodePacket(ConnectionState.PLAY, new TransactionWirePacket(3, (short) 7, true), 47, original);
 
       ChannelFuture write = channel.writeAndFlush(original);
 
@@ -1123,8 +1169,7 @@ final class BindingTest {
       try (Binding binding = bindAndHandshake(channel, 47)) {
         send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.LOGIN, PacketType.Server.SUCCESS, 47));
         ByteBuf original = Unpooled.buffer();
-        WirePackets.encodePacket(PacketDirection.CLIENTBOUND, ConnectionState.PLAY, PacketType.Server.TRANSACTION_OUT,
-          47, new TransactionWirePacket(), original);
+        WirePackets.encodePacket(ConnectionState.PLAY, new TransactionWirePacket(), 47, original);
 
         ChannelFuture write = channel.writeAndFlush(original);
 
@@ -1155,10 +1200,10 @@ final class BindingTest {
           PacketSendEvent sendEvent = (PacketSendEvent) event;
           cancellation.setCancelled(true);
           if (queuedPackets >= 1) {
-            sendEvent.addSendBefore(new TransactionWirePacket(3, (short) 1, true).typedTo(PacketType.Server.TRANSACTION_OUT));
+            sendEvent.addSendBefore(new TransactionWirePacket(3, (short) 1, true));
           }
           if (queuedPackets >= 2) {
-            sendEvent.addSendAfter(new TransactionWirePacket(3, (short) 2, true).typedTo(PacketType.Server.TRANSACTION_OUT));
+            sendEvent.addSendAfter(new TransactionWirePacket(3, (short) 2, true));
           }
         }), PacketType.Server.KEEP_ALIVE_OUT);
 
@@ -1214,10 +1259,10 @@ final class BindingTest {
           PacketSendEvent sendEvent = (PacketSendEvent) event;
           cancellation.setCancelled(true);
           for (int index = 0; index < precedingPackets; index++) {
-            sendEvent.addSendAfter(new TransactionWirePacket().typedTo(PacketType.Server.TRANSACTION_OUT));
+            sendEvent.addSendAfter(new TransactionWirePacket());
           }
-          // The final packet has the wrong contract, so its encoder rejects it.
-          sendEvent.addSendAfter(new PingWirePacket().typedTo(PacketType.Server.TRANSACTION_OUT));
+          // Ping is unavailable on protocol 47.
+          sendEvent.addSendAfter(new PingWirePacket());
         }), PacketType.Server.KEEP_ALIVE_OUT);
 
         EmbeddedChannel channel = channelWithViaCodecs();
@@ -1437,6 +1482,21 @@ final class BindingTest {
     return wrapChannel(channel, false);
   }
 
+  private static void assertUnsupportedProtocolDisconnect(EmbeddedChannel channel, int protocol) {
+    ByteBuf frame = channel.readOutbound();
+    assertNotNull(frame);
+    try {
+      assertEquals(0, ByteBufStreamCodecs.VARINT.decode(frame));
+      String reason = new JsonParser().parse(ByteBufStreamCodecs.VARINT_STRING.decode(frame)).getAsString();
+      assertEquals("Your client uses Minecraft protocol " + protocol + ", which this version of Intave does not support."
+        + "\nSelect the server's Minecraft version in your launcher and reconnect, or ask server staff to update Intave.", reason);
+      assertFalse(frame.isReadable());
+    } finally {
+      frame.release();
+    }
+    assertNull(channel.readOutbound());
+  }
+
   private static void assertDisconnect(EmbeddedChannel channel, Binding binding, PacketDirection failedDirection, String packetDescription) {
     ByteBuf frame = channel.readOutbound();
     assertNotNull(frame);
@@ -1552,14 +1612,18 @@ final class BindingTest {
   }
 
   private static ByteBuf handshake(int protocolVersion) {
+    return handshake(protocolVersion, ConnectionState.LOGIN);
+  }
+
+  private static ByteBuf handshake(int protocolVersion, ConnectionState nextState) {
     // Use a supported registry version even when testing an unknown advertised protocol.
     MutableHandshakePacket packet = WirePackets.createPacket(ConnectionState.HANDSHAKING, PacketType.Client.SET_PROTOCOL, 764);
     packet.setProtocolVersion(protocolVersion);
     packet.setServerAddress("localhost");
     packet.setServerPort(25565);
-    packet.setNextConnectionState(ConnectionState.LOGIN);
+    packet.setNextConnectionState(nextState);
     ByteBuf handshake = Unpooled.buffer();
-    WirePackets.encodePacket(PacketDirection.SERVERBOUND, ConnectionState.HANDSHAKING, PacketType.Client.SET_PROTOCOL, 764, packet, handshake);
+    WirePackets.encodePacket(ConnectionState.HANDSHAKING, packet, 764, handshake);
     return handshake;
   }
 

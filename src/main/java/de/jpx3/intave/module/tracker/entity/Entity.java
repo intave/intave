@@ -19,6 +19,7 @@ import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.feedback.FeedbackObserver;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
+import de.jpx3.intave.packet.wire.entity.EntityMetadataEntries;
 import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
@@ -26,12 +27,10 @@ import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
-import java.util.List;
+import java.util.*;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
@@ -49,8 +48,16 @@ public class Entity {
   private SteppedEntityInterpolation interpolation;
   private boolean blockAlignedShulker;
   private volatile long metadataSizeRevision;
+  private SortedMap<Integer, Supplier<String>> metadataFields;
+  private Map<Integer, String> metadataSnapshot;
+  private String metadataDescription;
 
   private final int entityId;
+  private final String scoreboardEntry;
+
+  public boolean teamAllowsPush(User observer) {
+    return observer.meta().connection().clientScoreboard().permitsEntityPush(observer.name(), scoreboardEntry);
+  }
 
   /**
    * Indicates if the entity position is synchronized with the client
@@ -108,6 +115,11 @@ public class Entity {
     @NotNull EntityTypeData typeData,
     boolean isPlayer
   ) {
+    this(entityId, typeData, isPlayer, null);
+  }
+
+  Entity(int entityId, EntityTypeData typeData, boolean isPlayer, String scoreboardEntry) {
+    this.scoreboardEntry = scoreboardEntry;
     this.isPlayer = isPlayer;
     this.entityId = entityId;
     this.spawnTypeData = typeData;
@@ -121,6 +133,36 @@ public class Entity {
 
   public boolean hasTypeData() {
     return typeData != null;
+  }
+
+  void applyMetadataEntries(EntityMetadataEntries update, int protocol) {
+    update.collectMetadata(protocol, typeData, (index, field) -> {
+      if (metadataFields == null) metadataFields = new TreeMap<>();
+      metadataFields.put(index, field);
+      metadataSnapshot = null;
+      metadataDescription = null;
+    });
+  }
+
+  /** Latest outbound value of each metadata index for this particular viewer and spawn. */
+  public Map<Integer, String> metadataSnapshot() {
+    if (metadataFields == null) return Collections.emptyMap();
+    if (metadataSnapshot == null) {
+      Map<Integer, String> values = new LinkedHashMap<>();
+      metadataFields.forEach((index, field) -> values.put(index, field.get()));
+      metadataSnapshot = Collections.unmodifiableMap(values);
+    }
+    return metadataSnapshot;
+  }
+
+  public String describeMetadata() {
+    if (metadataFields == null) return "No metadata entries received";
+    if (metadataDescription == null) {
+      StringBuilder text = new StringBuilder("Metadata (").append(metadataFields.size()).append(')');
+      metadataSnapshot().forEach((index, value) -> text.append("\n#").append(index).append(' ').append(value));
+      metadataDescription = text.toString();
+    }
+    return metadataDescription;
   }
 
   public EntityTypeData typeData() {

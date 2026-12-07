@@ -11,18 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.Position;
 
 import java.util.function.UnaryOperator;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
-import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_POSITION_SYNC;
-import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_TELEPORT;
-
-public interface EntityPositionPacket extends PacketContract, SingleEntityAddressed, Positioned {
+public interface EntityPositionPacket extends Packet, SingleEntityAddressed, Positioned {
 	default Position absolutePosition(Position base) {
 		return position().immutable();
 	}
@@ -36,11 +30,5 @@ public interface EntityPositionPacket extends PacketContract, SingleEntityAddres
 	@Override
 	default boolean hasPosition() {
 		return true;
-	}
-
-	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY
-			&& (packetType == ENTITY_POSITION_SYNC || packetType == ENTITY_TELEPORT);
 	}
 }

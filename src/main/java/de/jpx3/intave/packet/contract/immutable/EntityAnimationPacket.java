@@ -12,15 +12,13 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.EntityAnimation;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ANIMATION;
 
-public interface EntityAnimationPacket extends PacketContract, SingleEntityAddressed {
+public interface EntityAnimationPacket extends Packet, SingleEntityAddressed {
 	@Nullable
 	EntityAnimation animation();
 
@@ -29,7 +27,7 @@ public interface EntityAnimationPacket extends PacketContract, SingleEntityAddre
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == ANIMATION;
+	default PacketType type() {
+		return ANIMATION;
 	}
 }

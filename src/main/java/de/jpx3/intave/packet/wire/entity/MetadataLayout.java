@@ -11,12 +11,19 @@
 
 package de.jpx3.intave.packet.wire.entity;
 
+import de.jpx3.intave.entity.type.EntityMetadataRegistry;
+import de.jpx3.intave.entity.type.EntityMetadataRegistry.ValueType;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.share.BlockPosition;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
 
-import java.util.*;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.StringJoiner;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.*;
 
@@ -57,15 +64,15 @@ enum MetadataLayout {
 	V26_2(776, 776),
 	V26_3(777, Integer.MAX_VALUE);
 
+	static final int MAX_INSPECTION_BYTES = 1024;
 	private final int protocol;
 	private final int lastProtocol;
-	private final List<Serializer> serializers;
 	private final MetadataParticleCodec particles;
+	private volatile EntityMetadataRegistry fields;
 
 	MetadataLayout(int protocol, int lastProtocol) {
 		this.protocol = protocol;
 		this.lastProtocol = lastProtocol;
-		this.serializers = Serializer.forProtocol(protocol);
 		this.particles = new MetadataParticleCodec(protocol);
 	}
 
@@ -102,42 +109,39 @@ enum MetadataLayout {
 		}
 	}
 
+	// Load the table only when a packet for this layout needs a field.
+	EntityMetadataRegistry fields() {
+		EntityMetadataRegistry result = fields;
+		if (result == null) fields = result = EntityMetadataRegistry.forProtocol(protocol);
+		return result;
+	}
+
+	int entityFlagsIndex() {
+		return fields().indexOf("base_entity", "entity_flags");
+	}
+
 	int livingFlagsIndex() {
-		if (protocol < 107) return -1;
-		if (protocol < 210) return 5;
-		if (protocol < 477) return 6;
-		if (protocol < 755) return 7;
-		return 8;
+		return fields().indexOf("living_entity", "living_flags");
 	}
 
 	int healthIndex() {
-		return usesPackedHeaders() ? 6 : livingFlagsIndex() + 1;
+		return fields().indexOf("living_entity", "health");
 	}
 
 	int shulkerPeekIndex() {
-		if (protocol < 107) return -1;
-		if (protocol < 210) return 13;
-		if (protocol < 477) return 14;
-		if (protocol < 573) return 16;
-		return 17;
+		return fields().indexOf("shulker", "peek");
 	}
 
 	int poseIndex() {
-		return protocol < 477 ? -1 : 6;
+		return fields().indexOf("base_entity", "pose");
 	}
 
 	int bedIndex() {
-		if (protocol < 477) return -1;
-		if (protocol < 573) return 12;
-		if (protocol < 755) return 13;
-		return 14;
+		return fields().indexOf("living_entity", "bed");
 	}
 
 	int attachmentIndex() {
-		if (protocol < 316) return -1;
-		if (protocol < 477) return 7;
-		if (protocol < 755) return 8;
-		return 9;
+		return fields().indexOf("firework_rocket", "attached_entity");
 	}
 
 	ValueType attachmentType() {
@@ -162,59 +166,103 @@ enum MetadataLayout {
 		return type.isArmorStand() || protocol < 107 ? ValueType.BYTE : ValueType.BOOLEAN;
 	}
 
-	// Ageable mobs, zombies and piglins share a baby field. Other mobs reuse its slot.
-	private static final Set<String> BABY_TYPES = new HashSet<>(Arrays.asList(
-		"armadillo", "axolotl", "bee", "camel", "camelhusk", "cat", "chicken", "cow",
-		"donkey", "drowned", "entityhorse", "fox", "frog", "goat", "happyghast", "hoglin",
-		"horse", "husk", "llama", "mooshroom", "mule", "mushroomcow", "nautilus", "ocelot",
-		"ozelot", "panda", "parrot", "pig", "piglin", "pigzombie", "polarbear", "rabbit",
-		"sheep", "skeletonhorse", "sniffer", "strider", "traderllama", "turtle", "villager",
-		"wanderingtrader", "wolf", "zoglin", "zombie", "zombiehorse", "zombienautilus",
-		"zombiepigman", "zombievillager", "zombifiedpiglin"
-	));
-
 	int babyIndex(EntityTypeData type) {
-		if (!type.isLivingEntity()) return -1;
-		// AbstractPiglin inserted its immunity flag before Piglin's baby flag in 1.16.2.
-		if (type.name().equalsIgnoreCase("Piglin") && protocol >= 751) {
-			return protocol < 755 ? 16 : 17;
-		}
-		if (type.isArmorStand()) {
-			if (protocol < 210) return 10;
-			if (protocol < 477) return 11;
-			if (protocol < 573) return 13;
-			if (protocol < 755) return 14;
-			return 15;
-		}
-		String name = type.name().toLowerCase(Locale.ROOT);
-		if (name.equals("squid") || name.equals("glowsquid") || name.equals("dolphin")) {
-			if (protocol < 768) return -1;
-		} else if (!BABY_TYPES.contains(name)) {
-			return -1;
-		}
-		if (protocol < 107) return 12;
-		if (protocol < 210) return 11;
-		if (protocol < 477) return 12;
-		if (protocol < 573) return 14;
-		if (protocol < 755) return 15;
-		return 16;
+		return type.isLivingEntity() ? fields().indexOf(type.name(), "baby") : -1;
 	}
 
 	ValueType valueType(int serializer) {
-		if (serializer < 0 || serializer >= serializers.size()) {
-			throw new IllegalArgumentException("Unknown metadata serializer " + serializer + " in " + protocol);
-		}
-		Serializer entry = serializers.get(serializer);
-		// 1.21 added inline painting variants alongside registry references.
-		if (entry == Serializer.PAINTING_VARIANT && protocol >= 767) return ValueType.PAINTING;
-		return entry.type;
+		return fields().serializer(serializer).type;
 	}
 
 	int serializerId(ValueType type) {
-		for (int id = 0; id < serializers.size(); id++) {
-			if (valueType(id) == type) return id;
+		return fields().serializerId(type);
+	}
+
+	String describe(int inspectionProtocol, EntityTypeData entity, int index, int serializer, Object value, byte[] bytes) {
+		EntityMetadataRegistry.Serializer wire = fields().serializer(serializer);
+		String name = wire.name;
+		EntityMetadataRegistry.Field field = EntityMetadataRegistry.forProtocol(inspectionProtocol).fieldAt(entity, index);
+		if (field != null && field.serializer != null && !name.equals(field.serializer)) field = null;
+		String label = field == null || field.label.equals(name) ? name : field.label + " (" + name + ")";
+		String text = describeValue(field, wire.type, value, bytes);
+		if (text.length() > 64) text = text.substring(0, Character.isHighSurrogate(text.charAt(63)) ? 63 : 64) + "…";
+		return label + " = " + text.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').replace('§', '¶');
+	}
+
+	private String describeValue(EntityMetadataRegistry.Field field, ValueType type, Object value, byte[] bytes) {
+		if (field != null && (value instanceof Integer || value instanceof Byte)) {
+			int number = ((Number) value).intValue();
+			if (!field.flags.isEmpty()) {
+				int bits = type == ValueType.BYTE ? Byte.toUnsignedInt((byte) value) : number;
+				StringJoiner active = new StringJoiner(", ");
+				field.flags.forEach((mask, label) -> {
+					if ((bits & mask) == mask) active.add(label);
+				});
+				return bits + (active.length() == 0 ? "" : " [" + active + "]");
+			}
+			String meaning = field.values.get(number);
+			if (meaning != null) return number + " (" + meaning + ")";
 		}
-		return -1;
+		if (type == ValueType.OPTIONAL_INT) {
+			int id = (int) value;
+			return id == 0 ? "empty" : Integer.toString(id - 1);
+		}
+		if (type == ValueType.OPTIONAL_POSITION) return ((Optional<?>) value).map(Object::toString).orElse("empty");
+		if (value != null) return String.valueOf(value);
+		ByteBuf in = Unpooled.wrappedBuffer(bytes);
+		try {
+			if (type == ValueType.PROFILE) return profileIdentity(in) + " (" + bytes.length + " bytes)";
+			if (bytes.length > MAX_INSPECTION_BYTES) {
+				if (type == ValueType.STRING) {
+					int length = VARINT.decode(in);
+					return in.toString(in.readerIndex(), Math.min(256, length), StandardCharsets.UTF_8);
+				}
+				return bytes.length + " bytes, 0x" + ByteBufUtil.hexDump(in, 0, 16) + "…";
+			}
+			return inspectionValue(in, type);
+		} finally {
+			in.release();
+		}
+	}
+
+	private String inspectionValue(ByteBuf in, ValueType type) {
+		switch (type) {
+			case SHORT: return Short.toString(in.readShort());
+			case INT: return Integer.toString(in.readInt());
+			case VAR_LONG: return VARLONG.decode(in).toString();
+			case STRING: return VARINT_STRING.decode(in);
+			case LEGACY_POSITION: return new BlockPosition(in.readInt(), in.readInt(), in.readInt()).toString();
+			case POSITION: return (protocol < 477 ? BlockPosition.LEGACY_STREAM_CODEC : BlockPosition.WIRE_STREAM_CODEC).decode(in).toString();
+			case ROTATIONS:
+			case VECTOR: return in.readFloat() + ", " + in.readFloat() + ", " + in.readFloat();
+			case QUATERNION: return in.readFloat() + ", " + in.readFloat() + ", " + in.readFloat() + ", " + in.readFloat();
+			case OPTIONAL_UUID: return in.readBoolean() ? UUID.decode(in).toString() : "empty";
+			case COMPONENT: return String.valueOf(readComponent(in));
+			case OPTIONAL_COMPONENT: return in.readBoolean() ? String.valueOf(readComponent(in)) : "empty";
+			case NBT: return String.valueOf((protocol < 764 ? NAMED_COMPOUND_TAG : COMPOUND_TAG).decode(in));
+			case ITEM:
+				ItemStack item = ItemStack.codecFor(protocol).decode(in);
+				return item == null ? "empty" : item.describeForInventoryDebug();
+			case VILLAGER: return "type " + VARINT.decode(in) + ", profession " + VARINT.decode(in) + ", level " + VARINT.decode(in);
+			case GLOBAL_POSITION: return in.readBoolean() ? VARINT_STRING.decode(in) + " " + BlockPosition.WIRE_STREAM_CODEC.decode(in) : "empty";
+			case PAINTING:
+				int holder = VARINT.decode(in);
+				return holder == 0 ? VARINT.decode(in) + " × " + VARINT.decode(in) + " " + VARINT_STRING.decode(in) : "registry #" + (holder - 1);
+			case PARTICLE:
+			case PARTICLES:
+				int count = type == ValueType.PARTICLE ? 1 : readCount(in);
+				StringJoiner values = new StringJoiner(", ", "[", "]");
+				for (int i = 0; i < count; i++) {
+					int start = in.readerIndex();
+					int id = VARINT.decode(in);
+					int payload = in.readerIndex();
+					in.readerIndex(start);
+					particles.read(in);
+					values.add("#" + id + (payload == in.readerIndex() ? "" : " 0x" + ByteBufUtil.hexDump(in, payload, in.readerIndex() - payload)));
+				}
+				return values.toString();
+			default: throw new IllegalStateException("Missing metadata display for " + type);
+		}
 	}
 
 	/**
@@ -227,6 +275,7 @@ enum MetadataLayout {
 			case FLOAT: return in.readFloat();
 			case BOOLEAN: return in.readBoolean();
 			case VAR_INT:
+			case BLOCK_STATE:
 			case OPTIONAL_INT:
 			case POSE: return VARINT.decode(in);
 			case OPTIONAL_POSITION: return readOptionalPosition(in);
@@ -269,9 +318,8 @@ enum MetadataLayout {
 			: BlockPosition.WIRE_STREAM_CODEC).decode(in));
 	}
 
-	private void readComponent(ByteBuf in) {
-		if (protocol < 765) stringCodec(262144).decode(in);
-		else TRUSTED_TAG.decode(in);
+	private Object readComponent(ByteBuf in) {
+		return protocol < 765 ? stringCodec(262144).decode(in) : TRUSTED_TAG.decode(in);
 	}
 
 	private void readOptionalComponent(ByteBuf in) {
@@ -310,16 +358,19 @@ enum MetadataLayout {
 	}
 
 	private void readProfile(ByteBuf in) {
-		boolean complete = in.readBoolean();
-		if (complete) {
-			in.skipBytes(16); // UUID.
-			stringCodec(16).decode(in); // Player name.
-		} else {
-			if (in.readBoolean()) stringCodec(16).decode(in);
-			if (in.readBoolean()) in.skipBytes(16);
-		}
+		profileIdentity(in);
 		readProfileProperties(in);
 		readSkinPatch(in);
+	}
+
+	private String profileIdentity(ByteBuf in) {
+		boolean complete = in.readBoolean();
+		if (complete) {
+			java.util.UUID uuid = UUID.decode(in);
+			return stringCodec(16).decode(in) + " " + uuid;
+		}
+		String name = in.readBoolean() ? stringCodec(16).decode(in) : "unnamed";
+		return in.readBoolean() ? name + " " + UUID.decode(in) : name;
 	}
 
 	private void readProfileProperties(ByteBuf in) {
@@ -339,124 +390,4 @@ enum MetadataLayout {
 		if (in.readBoolean()) in.skipBytes(1);
 	}
 
-	enum ValueType {
-		BYTE, SHORT, INT, FLOAT, STRING, ITEM, LEGACY_POSITION, ROTATIONS,
-		VAR_INT, VAR_LONG, COMPONENT, OPTIONAL_COMPONENT, BOOLEAN, POSITION,
-		OPTIONAL_POSITION, OPTIONAL_UUID, NBT, PARTICLE, PARTICLES, VILLAGER,
-		OPTIONAL_INT, POSE, GLOBAL_POSITION, VECTOR, QUATERNION, PROFILE, PAINTING
-	}
-
-	/** Names mirror EntityDataSerializers; distinct registry entries may share a wire value type. */
-	private enum Serializer {
-		BYTE(ValueType.BYTE),
-		SHORT(ValueType.SHORT),
-		FIXED_INT(ValueType.INT),
-		INT(ValueType.VAR_INT),
-		LONG(ValueType.VAR_LONG),
-		FLOAT(ValueType.FLOAT),
-		STRING(ValueType.STRING),
-		COMPONENT(ValueType.COMPONENT),
-		OPTIONAL_COMPONENT(ValueType.OPTIONAL_COMPONENT),
-		ITEM_STACK(ValueType.ITEM),
-		BOOLEAN(ValueType.BOOLEAN),
-		ROTATIONS(ValueType.ROTATIONS),
-		LEGACY_BLOCK_POS(ValueType.LEGACY_POSITION),
-		BLOCK_POS(ValueType.POSITION),
-		OPTIONAL_BLOCK_POS(ValueType.OPTIONAL_POSITION),
-		DIRECTION(ValueType.VAR_INT),
-		OPTIONAL_UUID(ValueType.OPTIONAL_UUID),
-		BLOCK_STATE(ValueType.VAR_INT),
-		OPTIONAL_BLOCK_STATE(ValueType.VAR_INT),
-		COMPOUND_TAG(ValueType.NBT),
-		PARTICLE(ValueType.PARTICLE),
-		PARTICLES(ValueType.PARTICLES),
-		VILLAGER_DATA(ValueType.VILLAGER),
-		OPTIONAL_UNSIGNED_INT(ValueType.OPTIONAL_INT),
-		POSE(ValueType.POSE),
-		CAT_VARIANT(ValueType.VAR_INT),
-		CAT_SOUND_VARIANT(ValueType.VAR_INT),
-		COW_VARIANT(ValueType.VAR_INT),
-		COW_SOUND_VARIANT(ValueType.VAR_INT),
-		WOLF_VARIANT(ValueType.VAR_INT),
-		WOLF_SOUND_VARIANT(ValueType.VAR_INT),
-		FROG_VARIANT(ValueType.VAR_INT),
-		PIG_VARIANT(ValueType.VAR_INT),
-		PIG_SOUND_VARIANT(ValueType.VAR_INT),
-		CHICKEN_VARIANT(ValueType.VAR_INT),
-		CHICKEN_SOUND_VARIANT(ValueType.VAR_INT),
-		ZOMBIE_NAUTILUS_VARIANT(ValueType.VAR_INT),
-		OPTIONAL_GLOBAL_POS(ValueType.GLOBAL_POSITION),
-		PAINTING_VARIANT(ValueType.VAR_INT),
-		SNIFFER_STATE(ValueType.VAR_INT),
-		ARMADILLO_STATE(ValueType.VAR_INT),
-		COPPER_GOLEM_STATE(ValueType.VAR_INT),
-		WEATHERING_COPPER_STATE(ValueType.VAR_INT),
-		VECTOR3(ValueType.VECTOR),
-		QUATERNION(ValueType.QUATERNION),
-		RESOLVABLE_PROFILE(ValueType.PROFILE),
-		HUMANOID_ARM(ValueType.VAR_INT),
-		DYE_COLOR(ValueType.VAR_INT);
-
-		final ValueType type;
-
-		Serializer(ValueType type) {
-			this.type = type;
-		}
-
-		static List<Serializer> forProtocol(int protocol) {
-			if (protocol < 107) {
-				return Arrays.asList(BYTE, SHORT, FIXED_INT, FLOAT, STRING, ITEM_STACK, LEGACY_BLOCK_POS, ROTATIONS);
-			}
-			List<Serializer> types = new ArrayList<>(Arrays.asList(
-				BYTE, INT, FLOAT, STRING, COMPONENT, ITEM_STACK, BOOLEAN, ROTATIONS,
-				BLOCK_POS, OPTIONAL_BLOCK_POS, DIRECTION, OPTIONAL_UUID, BLOCK_STATE
-			));
-			if (protocol >= 335) types.add(COMPOUND_TAG);
-			if (protocol >= 393) {
-				insertBefore(types, ITEM_STACK, OPTIONAL_COMPONENT);
-				types.add(PARTICLE);
-			}
-			if (protocol >= 477) types.addAll(Arrays.asList(VILLAGER_DATA, OPTIONAL_UNSIGNED_INT, POSE));
-			if (protocol >= 759) {
-				types.addAll(Arrays.asList(CAT_VARIANT, FROG_VARIANT, OPTIONAL_GLOBAL_POS, PAINTING_VARIANT));
-			}
-			if (protocol >= 761) insertBefore(types, FLOAT, LONG);
-			if (protocol >= 762) {
-				insertBefore(types, COMPOUND_TAG, OPTIONAL_BLOCK_STATE);
-				types.addAll(Arrays.asList(SNIFFER_STATE, VECTOR3, QUATERNION));
-			}
-			if (protocol >= 766) {
-				insertBefore(types, VILLAGER_DATA, PARTICLES);
-				insertBefore(types, FROG_VARIANT, WOLF_VARIANT);
-				insertBefore(types, VECTOR3, ARMADILLO_STATE);
-			}
-			if (protocol >= 770) {
-				insertBefore(types, WOLF_VARIANT, COW_VARIANT);
-				insertBefore(types, FROG_VARIANT, WOLF_SOUND_VARIANT);
-				insertBefore(types, OPTIONAL_GLOBAL_POS, PIG_VARIANT, CHICKEN_VARIANT);
-			}
-			if (protocol >= 773) {
-				types.remove(COMPOUND_TAG);
-				insertBefore(types, VECTOR3, COPPER_GOLEM_STATE, WEATHERING_COPPER_STATE);
-				types.add(RESOLVABLE_PROFILE);
-			}
-			if (protocol >= 774) {
-				insertBefore(types, OPTIONAL_GLOBAL_POS, ZOMBIE_NAUTILUS_VARIANT);
-				types.add(HUMANOID_ARM);
-			}
-			if (protocol >= 775) {
-				insertBefore(types, COW_VARIANT, CAT_SOUND_VARIANT);
-				insertBefore(types, WOLF_VARIANT, COW_SOUND_VARIANT);
-				insertBefore(types, CHICKEN_VARIANT, PIG_SOUND_VARIANT);
-				insertBefore(types, ZOMBIE_NAUTILUS_VARIANT, CHICKEN_SOUND_VARIANT);
-			}
-			if (protocol >= 777) types.add(DYE_COLOR);
-			return Collections.unmodifiableList(types);
-		}
-
-		private static void insertBefore(List<Serializer> types, Serializer next, Serializer... added) {
-			types.addAll(types.indexOf(next), Arrays.asList(added));
-		}
-	}
 }
-

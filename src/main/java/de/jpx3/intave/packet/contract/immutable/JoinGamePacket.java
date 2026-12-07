@@ -11,15 +11,14 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-public interface JoinGamePacket extends PacketContract {
+public interface JoinGamePacket extends Packet {
 	int entityId();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.LOGIN;
+	default PacketType type() {
+		return PacketType.Server.LOGIN;
 	}
 }

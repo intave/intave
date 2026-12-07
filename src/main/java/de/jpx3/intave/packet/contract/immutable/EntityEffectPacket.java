@@ -11,17 +11,15 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_EFFECT;
 
-public interface EntityEffectPacket extends PacketContract, EffectAddressed {
+public interface EntityEffectPacket extends Packet, EffectAddressed {
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == ENTITY_EFFECT;
+	default PacketType type() {
+		return ENTITY_EFFECT;
 	}
 
 	int effectAmplifier();

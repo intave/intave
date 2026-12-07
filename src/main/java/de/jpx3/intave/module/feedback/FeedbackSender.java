@@ -13,13 +13,12 @@ package de.jpx3.intave.module.feedback;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.PacketSender;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
 import de.jpx3.intave.packet.contract.immutable.TransactionPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -47,8 +46,6 @@ import java.util.function.Consumer;
 import static de.jpx3.intave.module.feedback.FeedbackOptions.*;
 import static de.jpx3.intave.packet.ListenerPriority.FIRST;
 import static de.jpx3.intave.packet.PacketSender.sendSilently;
-import static de.jpx3.intave.packet.contract.PacketType.Server.PING;
-import static de.jpx3.intave.packet.contract.PacketType.Server.TRANSACTION_OUT;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
 
 public final class FeedbackSender extends Module {
@@ -59,22 +56,15 @@ public final class FeedbackSender extends Module {
   private static final long OPTIONAL_SENT_LIMIT = 150;
 
   private static final long bootTime = System.currentTimeMillis();
-  public static IdGeneratorMode activeGenerator = IdGeneratorMode.highestCompatibility();
-
+  private @Nullable IdGeneratorMode obfuscatedTransactionIds;
   private boolean dumpFeedback;
 
   @Override
   public void enable() {
     dumpFeedback = plugin.settings().getBoolean("logging.feedback-dump", false);
     boolean disabledTransactionObfuscation = plugin.settings().getBoolean("compatibility.no-transaction-obfuscation", false);
-    if (!disabledTransactionObfuscation && !shouldRefrainFromObfuscation()) {
-      if (MinecraftVersions.VER1_17_1.atOrAbove()) {
-        activeGenerator = IdGeneratorMode.FULL_RANDOM;
-      } else {
-        activeGenerator = IdGeneratorMode.modeOfTheDay();
-//        activeGenerator = IdGeneratorMode.RANDOM;
-      }
-    }
+    obfuscatedTransactionIds = disabledTransactionObfuscation || shouldRefrainFromObfuscation()
+      ? null : IdGeneratorMode.modeOfTheDay();
   }
 
   private final List<String> compatibilityModePlugins = Arrays.asList("Vulcan", "Grim", "Verus", "Karhu", "Polar");
@@ -170,22 +160,19 @@ public final class FeedbackSender extends Module {
     }
   }
 
-  private TypedPacketContract createRequestWithPacket(
+  private Packet createRequestWithPacket(
     User user, EmptyFeedbackCallback callback, @Nullable FeedbackObserver observer, int options
   ) {
     return createRequestWithPacket(user, null, callback, observer, options, captureDebugSource());
   }
 
-  private <T> TypedPacketContract createRequestWithPacket(
+  private <T> Packet createRequestWithPacket(
     User user, T target, FeedbackCallback<T> callback, @Nullable FeedbackObserver observer, int options,
     @Nullable String debugSource
   ) {
     countTransactionPacket(user);
     FeedbackRequest<T> request = createRequest(user, target, callback, observer, options);
     request.setDebugSource(debugSource);
-    if (user.protocolVersion() == VER_1_17 && user.meta().protocol().noPingMask()) {
-      request.useUnmaskedPing();
-    }
     if (dumpFeedback) {
       Thread.dumpStack();
     }
@@ -195,12 +182,12 @@ public final class FeedbackSender extends Module {
 //      System.out.println("Received " + transactionIdentifier + "/" +transactionResponse.num() + " from " + player.getName());
       System.out.println("Sent " + request.userKey() + "/"+request.num() + " to " + user.name() + " on " + Thread.currentThread().getName() + " " + request.debugContext());
     }
-    if (user.protocolVersion() >= VER_1_17) {
-      return new PingWirePacket(request.pingId()).typedTo(PING);
+    if (usesPing(user.protocolVersion())) {
+      return new PingWirePacket(request.pingId());
     }
     return new TransactionWirePacket(
       0, request.userKey(), false
-    ).typedTo(TRANSACTION_OUT);
+    );
   }
 
   public void synchronize(Player player, Consumer<Void> callback) {
@@ -307,6 +294,15 @@ public final class FeedbackSender extends Module {
     return feedbackEntry;
   }
 
+  private static boolean usesPing(int clientProtocol) {
+    return clientProtocol >= VER_1_17;
+  }
+
+  static IdGeneratorMode idGeneratorFor(int clientProtocol, @Nullable IdGeneratorMode obfuscatedTransactionIds) {
+    if (obfuscatedTransactionIds == null) return IdGeneratorMode.highestCompatibility();
+    return usesPing(clientProtocol) ? IdGeneratorMode.FULL_RANDOM : obfuscatedTransactionIds;
+  }
+
   private short findUserKey(User user) {
     ConnectionMetadata connection = user.meta().connection();
     FeedbackQueue feedbackQueue = connection.feedbackQueue();
@@ -319,8 +315,8 @@ public final class FeedbackSender extends Module {
     // predicted transactions could be a security issue, at least theoretically
     selectedRandom.setSeed(System.currentTimeMillis() ^ System.nanoTime() ^ pending ^ user.id().hashCode());
     connection.generatorRunningNum = 0;
-    boolean recentlyBooted = System.currentTimeMillis() - bootTime < 120_000 ;
-    IdGeneratorMode selectedGenerator = recentlyBooted ? IdGeneratorMode.highestCompatibility() : activeGenerator;
+    boolean recentlyBooted = System.currentTimeMillis() - bootTime < 120_000;
+    IdGeneratorMode selectedGenerator = idGeneratorFor(user.protocolVersion(), recentlyBooted ? null : obfuscatedTransactionIds);
 
     int lastGeneration;
     do {

@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.connection;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.ChatComponent;
 import io.netty.buffer.ByteBuf;
 
@@ -28,8 +27,8 @@ public final class LoginDisconnectWirePacket extends DisconnectWirePacket.Base {
 	}
 
 	@Override
-	public boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.LOGIN && type == PacketType.Server.DISCONNECT;
+	public boolean appliesTo(ConnectionState state) {
+		return state == ConnectionState.LOGIN;
 	}
 
 	@Override

@@ -119,7 +119,7 @@ final class AttackRaytracePacketTest {
         VARINT.encode(out, 159); // Player
         out.writeDouble(-1).writeDouble(64).writeDouble(3.25).writeZero(5);
       });
-      PacketEventBus.dispatch(new PacketSendEvent(user, SPAWN_ENTITY, spawn));
+      PacketEventBus.dispatch(new PacketSendEvent(user, spawn));
       Entity target = user.meta().connection().entityBy(42);
       target.health = 20;
       var move = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 777, out -> {
@@ -128,7 +128,7 @@ final class AttackRaytracePacketTest {
         out.writeByte(1).writeShort(4096).writeZero(4);
         out.writeByte(1).writeZero(4).writeShort(8192);
       });
-      PacketEventBus.dispatch(new PacketSendEvent(user, REL_ENTITY_MOVE, move));
+      PacketEventBus.dispatch(new PacketSendEvent(user, move));
       user.meta().movement().setPast(TELEPORT, 5);
       assertTrue(channel.writeInbound(packet(CLIENT_TICK_END)));
       ((ByteBuf) channel.readInbound()).release();
@@ -256,12 +256,12 @@ final class AttackRaytracePacketTest {
       connection.simulatedBlockAckNum = 14;
       MutableBlockInteractionPacket use = WirePackets.createPlayPacket(USE_ITEM, protocol);
       if (protocol >= 759) use.setSequenceNumber(83);
-      PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ITEM, use));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
       assertEquals(protocol >= 759 ? 83 : 14, inventory.lastBlockSequenceNumber);
       assertEquals(protocol >= 759 ? 14 : 15, connection.simulatedBlockAckNum);
 
       inventory.lastBlockSequenceNumber = -1;
-      PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ITEM, use, true));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, use, true));
       assertEquals(-1, inventory.lastBlockSequenceNumber);
     }
 
@@ -269,7 +269,7 @@ final class AttackRaytracePacketTest {
     legacy.meta().protocol().setProtocolVersion(315);
     MutableBlockInteractionPacket place = WirePackets.createPlayPacket(USE_ITEM_ON, 315);
     place.setHitPosition(new RawVector3d(0.5, Float.NaN, 0));
-    var invalid = new PacketReceiveEvent(legacy, USE_ITEM_ON, place);
+    var invalid = new PacketReceiveEvent(legacy, place);
     PacketEventBus.dispatch(invalid);
     assertTrue(invalid.isCancelled());
     assertNull(channel.readOutbound());

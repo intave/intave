@@ -12,20 +12,11 @@
 package de.jpx3.intave.check.movement.physics.recording.action;
 
 
-import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
+import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.module.test.record.TickRange;
-import de.jpx3.intave.module.test.record.action.Action;
-import de.jpx3.intave.module.test.record.action.ActiveItemReplacementAction;
-import de.jpx3.intave.module.test.record.action.AttackReduction;
-import de.jpx3.intave.module.test.record.action.ItemUsePacketAction;
-import de.jpx3.intave.module.test.record.action.PistonSlimeAction;
-import de.jpx3.intave.module.test.record.action.ReceiveVelocity;
-import de.jpx3.intave.module.test.record.action.ShulkerBoxAction;
-import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.Direction;
-import de.jpx3.intave.share.Motion;
-import de.jpx3.intave.share.PlayerHand;
+import de.jpx3.intave.module.test.record.action.*;
+import de.jpx3.intave.share.*;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.bukkit.Material;
@@ -33,10 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ActionCodecTest {
 	@Test
@@ -134,7 +122,10 @@ class ActionCodecTest {
 		ByteBuf buffer = Unpooled.buffer();
 		try {
 			Action.STREAM_CODEC.encode(buffer, action);
+			ActiveItemReplacementAction translated = ActiveItemReplacementAction.at(Material.AIR, MinecraftKey.withDefaultNamespace("shield"), 9);
+			Action.STREAM_CODEC.encode(buffer, translated);
 			assertEquals(action, Action.STREAM_CODEC.decode(buffer));
+			assertEquals(translated, Action.STREAM_CODEC.decode(buffer));
 			assertEquals(0, buffer.readableBytes());
 		} finally {
 			buffer.release();

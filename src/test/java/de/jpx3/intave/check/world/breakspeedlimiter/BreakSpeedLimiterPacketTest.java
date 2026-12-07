@@ -352,7 +352,7 @@ final class BreakSpeedLimiterPacketTest {
         out.writeByte(Direction.UP.getIndex());
         if (protocol >= 759) out.writeByte(83);
       });
-      var event = new PacketReceiveEvent(user, BLOCK_DIG, start);
+      var event = new PacketReceiveEvent(user, start);
       PacketEventBus.dispatch(event);
       assertTrue(event.isCancelled());
       assertTrue(meta.isBreakingBlock);
@@ -474,13 +474,13 @@ final class BreakSpeedLimiterPacketTest {
     MutableBlockDigPacket packet = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
     packet.setAction(action);
     packet.setBlockPosition(action == DROP_ITEM ? BlockPosition.ORIGIN : TARGET);
-    var event = new PacketReceiveEvent(user, BLOCK_DIG, packet, cancelled);
+    var event = new PacketReceiveEvent(user, packet, cancelled);
     PacketEventBus.dispatch(event);
     return event;
   }
 
   private static void movement(User user, Client type, boolean cancelled) {
-    var event = new PacketReceiveEvent(user, type, WirePackets.createPlayPacket(type, user.protocolVersion()), cancelled);
+    var event = new PacketReceiveEvent(user, WirePackets.createPlayPacket(type, user.protocolVersion()), cancelled);
     PacketEventBus.dispatch(event);
   }
 

@@ -64,7 +64,7 @@ final class MapChunkWirePacketCodecsTest {
 
 			ByteBuf output = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(CLIENTBOUND, PLAY, PacketType.Server.MAP_CHUNK, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				MapChunkWirePacket.Base decoded = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, output);
 				if (protocol >= 477 && protocol < 770) {
 					assertEquals(42, decoded.heightmapTag().getLongArrayTag("H").getValue()[0]);
@@ -165,7 +165,7 @@ final class MapChunkWirePacketCodecsTest {
 			if (protocol >= 757 && protocol < 763) packet.setTrustEdges(true);
 			ByteBuf output = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(CLIENTBOUND, PLAY, PacketType.Server.MAP_CHUNK, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				MapChunkWirePacket.Base decoded = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, output);
 				assertEquals(-30, decoded.chunkX(0));
 				assertEquals(40, decoded.chunkZ(0));

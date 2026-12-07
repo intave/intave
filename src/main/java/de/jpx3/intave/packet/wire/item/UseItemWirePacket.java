@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.item;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
@@ -50,8 +49,8 @@ public final class UseItemWirePacket {
 		}
 
 		@Override
-		public boolean appliesTo(ConnectionState state, PacketType type) {
-			return state == ConnectionState.PLAY && type == PacketType.Client.USE_ITEM;
+		public PacketType type() {
+			return PacketType.Client.USE_ITEM;
 		}
 
 		@Override

@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 
 public interface ClientTickEndPacket extends OncePerTick {
@@ -23,7 +22,7 @@ public interface ClientTickEndPacket extends OncePerTick {
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Client.CLIENT_TICK_END;
+	default PacketType type() {
+		return PacketType.Client.CLIENT_TICK_END;
 	}
 }

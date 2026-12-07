@@ -22,10 +22,10 @@ import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
 
 import java.util.*;
 
+import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
@@ -57,7 +57,7 @@ public final class ClickFeeder implements PacketEventSubscriber {
   @OnReceive(priority = LATER)
   public void clientDigUpdate(User user, BlockDigPacket packet) {
     if (!packet.hasAction()) return;
-    if (packet.action() == DROP_ITEM && user.meta().inventory().heldItemType() == Material.AIR) {
+    if (packet.action() == DROP_ITEM && user.meta().inventory().isKnownEmpty(MAIN_HAND)) {
       UUID actionTarget = user.actionTarget();
       if (actionTarget != null) {
         User actionTargetUser = UserRepository.userOf(actionTarget);

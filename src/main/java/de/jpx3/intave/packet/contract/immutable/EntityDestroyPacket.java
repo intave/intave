@@ -11,14 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_DESTROY;
 
-public interface EntityDestroyPacket extends PacketContract, EntityAddressed {
+public interface EntityDestroyPacket extends Packet, EntityAddressed {
 	int[] entityIds();
 
 	@Override
@@ -32,7 +30,7 @@ public interface EntityDestroyPacket extends PacketContract, EntityAddressed {
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == ENTITY_DESTROY;
+	default PacketType type() {
+		return ENTITY_DESTROY;
 	}
 }

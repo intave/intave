@@ -14,11 +14,15 @@ package de.jpx3.intave.block.physics;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
+import de.jpx3.intave.block.collision.modifier.PowderSnowCollisionModifier;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.check.movement.physics.environment.MockSimulationEnvironment;
+import de.jpx3.intave.item.EquipmentSlot;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.test.record.MaterialVariantStore;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -48,6 +52,22 @@ final class PowderSnowPhysicsTest {
   void setUp() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
     physics.setupFor(MinecraftVersion.current());
+  }
+
+  @Test
+  void onlyBootsEquippedOnTheFeetAllowWalkingOnPowderSnow() {
+    User user = userWithPowderSnow(VER_1_21_4);
+    var inventory = user.meta().inventory();
+    var boots = new ItemStack(MinecraftKey.withDefaultNamespace("leather_boots"), 1, VER_1_21_4);
+    inventory.setHeldItemSlot(3);
+    inventory.playerInventory().restoreContents(Map.of(3, boots));
+    assertTrue(inventory.hasEquipped(EquipmentSlot.MAIN_HAND, boots.type()));
+    Runnable equip = inventory.playerInventory().update(VER_1_21_4, 0, false, Map.of(8, boots), false, null);
+    assertFalse(PowderSnowCollisionModifier.canWalkOnPowderSnow(user));
+    equip.run();
+    inventory.setHeldItemSlot(0);
+    assertFalse(inventory.hasEquipped(EquipmentSlot.MAIN_HAND, boots.type()));
+    assertTrue(PowderSnowCollisionModifier.canWalkOnPowderSnow(user));
   }
 
   @Test

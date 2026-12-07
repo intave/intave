@@ -13,47 +13,34 @@ package de.jpx3.intave.packet.event;
 
 import de.jpx3.intave.annotate.Immutable;
 import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.user.User;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 
 public final class PacketSendEvent extends PacketEvent {
-	private final PacketType.Server type;
-	private List<TypedPacketContract> sendBefore;
-	private List<TypedPacketContract> sendAfter;
+	private List<Packet> sendBefore;
+	private List<Packet> sendAfter;
 	private boolean bundleRequired;
 
-	public PacketSendEvent(
-		User user, TypedPacketContract tpc
-	) {
-		this(user, (PacketType.Server) Objects.requireNonNull(tpc.type()), tpc.contract());
+	public PacketSendEvent(User user, Packet packet) {
+		this(user, packet, false);
 	}
 
-	public PacketSendEvent(
-		User user, PacketType.Server type, PacketContract contract
-	) {
-		this(user, type, contract, false);
-	}
-
-	public PacketSendEvent(User user, PacketType.Server type, PacketContract contract, boolean cancelled) {
-		super(user, contract, cancelled);
-		this.type = type;
+	public PacketSendEvent(User user, Packet packet, boolean cancelled) {
+		super(user, packet, cancelled);
+		if (!(packet.type() instanceof PacketType.Server)) {
+			throw new IllegalArgumentException("Expected a clientbound packet, got " + packet.type());
+		}
 	}
 
 	public PacketType.Server packetType() {
-		return type;
-	}
-
-	public TypedPacketContract typedPacket() {
-		return super.packet().typedTo(type);
+		return (PacketType.Server) packet().type();
 	}
 
 	public void requireInBundle() {
@@ -64,22 +51,22 @@ public final class PacketSendEvent extends PacketEvent {
 		return bundleRequired;
 	}
 
-	public @Immutable List<TypedPacketContract> sendBefore() {
+	public @Immutable List<Packet> sendBefore() {
 		return sendBefore == null ? Collections.emptyList() : sendBefore;
 	}
 
-	public void addSendBefore(TypedPacketContract packet) {
+	public void addSendBefore(Packet packet) {
 		if (sendBefore == null) {
 			sendBefore = new ArrayList<>(1);
 		}
 		sendBefore.add(packet);
 	}
 
-	public @Immutable List<TypedPacketContract> sendAfter() {
+	public @Immutable List<Packet> sendAfter() {
 		return sendAfter == null ? Collections.emptyList() : sendAfter;
 	}
 
-	public void addSendAfter(TypedPacketContract packet) {
+	public void addSendAfter(Packet packet) {
 		if (sendAfter == null) {
 			sendAfter = new ArrayList<>(1);
 		}

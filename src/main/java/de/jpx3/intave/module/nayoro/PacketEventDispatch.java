@@ -17,6 +17,7 @@ import ac.intave.samples.share.Position;
 import ac.intave.samples.share.Rotation;
 import ac.intave.samples.share.SlotUpdate;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
@@ -25,6 +26,7 @@ import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.ClientCommand;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -32,10 +34,7 @@ import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 
 import java.lang.reflect.Method;
 import java.util.Collections;
@@ -100,7 +99,7 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     eventEmitter.accept(user, new ItemActionEvent(
       ItemActionEvent.Action.USE,
       SampleTypes.hand(hand),
-      SampleTypes.item(itemInHand(inventory, hand))
+      itemInHand(inventory, hand)
     ));
   }
 
@@ -112,7 +111,7 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
       eventEmitter.accept(user, new ItemActionEvent(
         ItemActionEvent.Action.STAB,
         SampleTypes.hand(hand),
-        SampleTypes.item(itemInHand(inventory, hand)),
+        itemInHand(inventory, hand),
         attackStrength(user.player())
       ));
       return;
@@ -124,16 +123,23 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     eventEmitter.accept(user, new ItemActionEvent(
       ItemActionEvent.Action.RELEASE_USE,
       SampleTypes.hand(hand),
-      SampleTypes.item(itemInHand(inventory, hand))
+      itemInHand(inventory, hand)
     ));
   }
 
-  private static ItemStack itemInHand(
-    InventoryMetadata inventory, PlayerHand hand
-  ) {
-    return hand == PlayerHand.OFF_HAND
-      ? inventory.offhandItem()
-      : inventory.heldItem();
+  private static Item itemInHand(InventoryMetadata inventory, PlayerHand hand) {
+    PlayerInventory items = inventory.playerInventory();
+    EquipmentSlot slot = hand.equipmentSlot();
+    synchronized (items) {
+      return items.isKnownEmpty(slot) ? Item.air() : SampleTypes.wireItem(items.equipped(slot));
+    }
+  }
+
+  private static Item sampledItem(PlayerInventory items, int slot) {
+    synchronized (items) {
+      if (items.isKnownEmpty(slot)) return Item.air();
+      return SampleTypes.wireItem(items.item(slot));
+    }
   }
 
   private static Float attackStrength(Player player) {
@@ -226,20 +232,10 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   @OnReceive
   public void receiveHeldItemSlot(User user, HeldItemSlotPacket packet) {
     int slot = packet.slot();
-    PlayerInventory inventory = user.player().getInventory();
-    if (slot < 0 || slot >= inventory.getSize()) return;
-    ItemStack item = inventory.getItem(slot);
-    Material type;
-    int amount;
-    if (item != null) {
-      type = item.getType();
-      amount = item.getAmount();
-    } else {
-      type = Material.AIR;
-      amount = 0;
-    }
+    if (slot < 0 || slot >= 9) return;
+    Item item = sampledItem(user.meta().inventory().playerInventory(), slot);
     SlotSwitchEvent slotSwitchEvent = SlotSwitchEvent.create(
-      slot, type.name(), amount
+      slot, item == null ? null : item.type(), item == null ? 0 : item.amount()
     );
     eventEmitter.accept(user, slotSwitchEvent);
     eventEmitter.accept(user, InventoryActionEvent.simple(

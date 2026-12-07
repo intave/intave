@@ -42,24 +42,22 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
 import de.jpx3.intave.player.Effects;
-import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.PlayerAttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.share.opt.ElasticRingDeque;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.world.border.WorldBorder;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
@@ -100,7 +98,6 @@ public final class MovementMetadata implements SimulationEnvironment {
   private volatile boolean legacyItemUseForcedReleaseApplied;
   public volatile @Nullable BlockPosition sleepingBedPosition;
   public int fireworkRocketsPower = 1;
-  private volatile long fireworkPowerRevision;
   public boolean onGround, lastOnGround, step, onGroundWithRiptide;
   public boolean collidedHorizontally, collidedVertically;
   public float artificialFallDistance;
@@ -283,8 +280,8 @@ public final class MovementMetadata implements SimulationEnvironment {
     if (player != null) {
       if (player.hasMetadata("intave.testplayer.gliding")) {
         this.gliding = player.getMetadata("intave.testplayer.gliding").get(0).asBoolean();
-      } else {
-        Synchronizer.synchronize(user, () -> this.gliding = flyingWithElytra(player));
+      } else if (MinecraftVersions.VER1_9_0.atOrAbove() && user.meta().protocol().canUseElytra()) {
+        Synchronizer.synchronize(user, () -> this.gliding = player.isGliding());
       }
     }
     applyPlayerStats();
@@ -457,12 +454,6 @@ public final class MovementMetadata implements SimulationEnvironment {
     return new Vector(f3 * f4, -f5, (double) (f2 * f4));
   }
 
-  public boolean hasElytraEquipped() {
-    ItemStack plate = player.getInventory().getChestplate();
-    //TODO: Check durability
-    return plate != null && plate.getType() == Material.ELYTRA;
-  }
-
   @Override
   public boolean areEyesInWater() {
     return this.eyesInWater;
@@ -476,17 +467,6 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public void setInteractingFluid(Fluid interactingFluid) {
     this.interactingFluid = interactingFluid;
-  }
-
-  private boolean flyingWithElytra(Player player) {
-    return MinecraftVersions.VER1_9_0.atOrAbove() && canUseElytra(player) && player.isGliding();
-  }
-
-  private boolean canUseElytra(Player player) {
-    User user = UserRepository.userOf(player);
-    MetadataBundle meta = user.meta();
-    ProtocolMetadata clientData = meta.protocol();
-    return clientData.canUseElytra();
   }
 
   @Override
@@ -586,7 +566,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     MetadataBundle meta = user.meta();
     AbilityMetadata abilityData = meta.abilities();
     rawJumpMovementFactor = 0.02f;
-    aiMoveSpeed = (float) abilityData.attributeValue("generic.movementSpeed", AbilityMetadata.EXCLUDE_SPRINT_MODIFIER);
+    aiMoveSpeed = (float) abilityData.movementSpeedWithoutSprinting();
   }
 
   public boolean blockOnPositionSoulSpeedAffected() {
@@ -708,7 +688,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     if (!protocol.flyingPacketsCausePositionUncertainty()) {
       return false;
     }
-    if (protocol.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE()) {
+    if (protocol.emptyFlyingPacketsAreExplicitlySent()) {
       return ticksPast(FLYING_PACKET_CLIENT) <= ticks && ticksPast(FLYING_PACKET_ACCURATE) <= ticks;
     } else {
       return ticksPast(FLYING_PACKET_ACCURATE) <= ticks;
@@ -750,18 +730,10 @@ public final class MovementMetadata implements SimulationEnvironment {
   public void setSprinting(boolean sprinting) {
     this.sprinting = sprinting;
     activeTick(SPRINT_CHANGE);
-//    this.sprinting = false;
     AbilityMetadata abilities = user.meta().abilities();
-    Attribute movementSpeed = abilities.findAttribute("generic.movementSpeed");
-
-    List<AttributeModifier> movementSpeedModifiers = abilities.modifiersOf(movementSpeed);
-    if (sprinting) {
-      if (!movementSpeedModifiers.contains(SPRINTING_MODIFIER)) {
-        movementSpeedModifiers.add(SPRINTING_MODIFIER);
-      }
-    } else {
-      movementSpeedModifiers.remove(SPRINTING_MODIFIER);
-    }
+    abilities.setModifierEnabled(
+      PlayerAttributeType.MOVEMENT_SPEED, SPRINTING_MODIFIER, sprinting
+    );
   }
 
   @Override
@@ -1289,14 +1261,6 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public int activeFireworkRockets() {
     return clientAttachedFireworkRockets.size();
-  }
-
-  public long nextFireworkPowerRevision() {
-    return ++fireworkPowerRevision;
-  }
-
-  public boolean isCurrentFireworkPowerRevision(long revision) {
-    return fireworkPowerRevision == revision;
   }
 
   public boolean beginFireworkRocketAttachment(int entityId) {
@@ -1973,7 +1937,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     ignoredMovement = reason;
   }
 
-  public boolean ignoresMovement(PacketContract packet) {
+  public boolean ignoresMovement(Packet packet) {
     return ignoredMove == packet;
   }
 
@@ -1981,7 +1945,11 @@ public final class MovementMetadata implements SimulationEnvironment {
     return !ignoresMovement(packet) && packet.countsAsClientTick(user.protocolVersion());
   }
 
-  public boolean isRiderLook(PacketContract packet) {
+  public boolean ticksTrackedEntities(OncePerTick packet) {
+    return countsAsClientTick(packet) && (user.protocolVersion() >= ProtocolMetadata.VER_26_3 || ticksPast(TELEPORT) != 0);
+  }
+
+  public boolean isRiderLook(Packet packet) {
     if (!(packet instanceof PlayerMovePacket) || !isInVehicle()) return false;
     PlayerMovePacket move = (PlayerMovePacket) packet;
     return !move.isVehicleMove() && move.hasRotation() && !move.hasPosition();

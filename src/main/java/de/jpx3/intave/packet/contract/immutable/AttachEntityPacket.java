@@ -11,14 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ATTACH_ENTITY;
 
-public interface AttachEntityPacket extends PacketContract, PrimaryEntityAddressed {
+public interface AttachEntityPacket extends Packet, PrimaryEntityAddressed {
 	int vehicleId();
 
 	boolean isMount();
@@ -44,7 +42,7 @@ public interface AttachEntityPacket extends PacketContract, PrimaryEntityAddress
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == ATTACH_ENTITY;
+	default PacketType type() {
+		return ATTACH_ENTITY;
 	}
 }

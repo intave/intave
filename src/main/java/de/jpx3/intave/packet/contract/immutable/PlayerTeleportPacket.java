@@ -11,8 +11,7 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Relative;
@@ -21,10 +20,9 @@ import de.jpx3.intave.share.Teleport;
 import java.util.OptionalInt;
 import java.util.Set;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.POSITION;
 
-public interface PlayerTeleportPacket extends PacketContract, Positioned, Rotated, MotionUpdate {
+public interface PlayerTeleportPacket extends Packet, Positioned, Rotated, MotionUpdate {
 	OptionalInt teleportId();
 
 	Set<Relative> flags();
@@ -50,7 +48,7 @@ public interface PlayerTeleportPacket extends PacketContract, Positioned, Rotate
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == POSITION;
+	default PacketType type() {
+		return POSITION;
 	}
 }

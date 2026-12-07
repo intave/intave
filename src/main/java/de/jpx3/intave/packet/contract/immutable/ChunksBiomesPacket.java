@@ -11,20 +11,17 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.ChunkBiomeData;
 
 import java.util.List;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
-
-public interface ChunksBiomesPacket extends PacketContract, ChunkAddressed {
+public interface ChunksBiomesPacket extends Packet, ChunkAddressed {
 	List<ChunkBiomeData> chunks();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == PLAY && type == PacketType.Server.CHUNKS_BIOMES;
+	default PacketType type() {
+		return PacketType.Server.CHUNKS_BIOMES;
 	}
 }

@@ -124,7 +124,7 @@ final class InteractionRaytraceBreakAnimationTest {
         MutableBlockBreakAnimationPacket packet = WirePackets.createPlayPacket(BLOCK_BREAK_ANIMATION, 777);
         packet.setEntityId(source);
         packet.setProgress(4);
-        PacketEventBus.dispatch(new PacketSendEvent(user, BLOCK_BREAK_ANIMATION, packet));
+        PacketEventBus.dispatch(new PacketSendEvent(user, packet));
         return packet.progress();
       }).join();
     }

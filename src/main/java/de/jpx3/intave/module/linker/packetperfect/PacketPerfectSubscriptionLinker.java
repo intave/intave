@@ -92,25 +92,25 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 	) {
 		if (method.isAnnotationPresent(OnReceive.class)) {
 			OnReceive annotation = method.getAnnotation(OnReceive.class);
-			registered.add(linkReceiveSubscription(provider, method, annotation.priority(), annotation.stage(), annotation.cancellationPolicy()));
+			registered.add(linkReceiveSubscription(provider, method, annotation));
 		}
 		if (method.isAnnotationPresent(OnSend.class)) {
 			OnSend annotation = method.getAnnotation(OnSend.class);
-			registered.add(linkSendSubscription(provider, method, annotation.priority(), annotation.stage(), annotation.cancellationPolicy()));
+			registered.add(linkSendSubscription(provider, method, annotation));
 		}
 	}
 
 	private PacketSubscription linkReceiveSubscription(
 		SubscriptionInstanceProvider<User, ?, PacketEventSubscriber> provider,
-		Method method, ListenerPriority priority, ListenerStage stage, CancellationPolicy cancellationPolicy
+		Method method, OnReceive annotation
 	) {
-		MethodHandleSubscriptionExecutor executor = new MethodHandleSubscriptionExecutor(method);
+		MethodHandleSubscriptionExecutor executor = new MethodHandleSubscriptionExecutor(method, annotation.state());
 		for (Class<?> parameterType : method.getParameterTypes()) {
 			if (parameterType == PacketSendEvent.class) {
 				throw new IllegalStateException("Subscription method " + method + " has a parameter of type PacketSendEvent, but it is annotated with @OnReceive");
 			}
 		}
-		PacketSubscription subscription = createSubscription(provider, executor, priority, stage, cancellationPolicy);
+		PacketSubscription subscription = createSubscription(provider, executor, annotation.priority(), annotation.stage(), annotation.cancellationPolicy());
 		Set<PacketType.Client> applicableTypes = matchingTypes(executor.nativeTargetType(), WirePackets.registeredClientPackets());
 		if (applicableTypes.isEmpty()) {
 			IntaveLogger.logger().warning("No registered client packets match @OnReceive subscription method " + method
@@ -122,15 +122,15 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 
 	private PacketSubscription linkSendSubscription(
 		SubscriptionInstanceProvider<User, ?, PacketEventSubscriber> provider,
-		Method method, ListenerPriority priority, ListenerStage stage, CancellationPolicy cancellationPolicy
+		Method method, OnSend annotation
 	) {
-		MethodHandleSubscriptionExecutor executor = new MethodHandleSubscriptionExecutor(method);
+		MethodHandleSubscriptionExecutor executor = new MethodHandleSubscriptionExecutor(method, annotation.state());
 		for (Class<?> parameterType : method.getParameterTypes()) {
 			if (parameterType == PacketReceiveEvent.class) {
 				throw new IllegalStateException("Subscription method " + method + " has a parameter of type PacketReceiveEvent, but it is annotated with @OnSend");
 			}
 		}
-		PacketSubscription subscription = createSubscription(provider, executor, priority, stage, cancellationPolicy);
+		PacketSubscription subscription = createSubscription(provider, executor, annotation.priority(), annotation.stage(), annotation.cancellationPolicy());
 		Set<PacketType.Server> applicableTypes = matchingTypes(executor.nativeTargetType(), WirePackets.registeredServerPackets());
 		if (applicableTypes.isEmpty()) {
 			IntaveLogger.logger().warning("No registered server packets match @OnSend subscription method " + method

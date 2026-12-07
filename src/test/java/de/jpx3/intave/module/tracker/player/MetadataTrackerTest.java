@@ -15,7 +15,7 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.check.movement.physics.environment.Pose;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -123,7 +123,7 @@ final class MetadataTrackerTest {
 			packet.setEntityFlags((byte) 0x80);
 			if (protocol >= 107) packet.setLivingFlags((byte) 1);
 			if (protocol >= 477) packet.setPose(Pose.CROUCHING);
-			TypedPacketContract ack = send(user, packet, false).get(1);
+			Packet ack = send(user, packet, false).get(1);
 			assertFalse(movement.gliding);
 			assertEquals(Pose.STANDING, movement.pose());
 
@@ -276,12 +276,12 @@ final class MetadataTrackerTest {
 		return packet;
 	}
 
-	private List<TypedPacketContract> send(User user, MutableEntityMetadataPacket packet, boolean cancelled) {
-		var event = new PacketSendEvent(user, ENTITY_METADATA, packet, cancelled);
+	private List<Packet> send(User user, MutableEntityMetadataPacket packet, boolean cancelled) {
+		var event = new PacketSendEvent(user, packet, cancelled);
 		return PacketEventBus.dispatch(event);
 	}
 
-	private void acknowledge(User user, TypedPacketContract packet) {
+	private void acknowledge(User user, Packet packet) {
 		var reply = NativeFeedbackTestSupport.acknowledgement(user, packet);
 		PacketEventBus.dispatch(reply);
 		assertTrue(reply.isCancelled());

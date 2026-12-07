@@ -11,8 +11,7 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
@@ -22,7 +21,7 @@ import java.util.Collections;
 import java.util.List;
 
 /** The 1.14.4–1.18.2 digging acknowledgement, including the server's block state. */
-public interface BlockBreakAckPacket extends PacketContract, BlockUpdates, BlockAddressed {
+public interface BlockBreakAckPacket extends Packet, BlockUpdates, BlockAddressed {
   BlockUpdate blockUpdate();
 
   PlayerDigAction action();
@@ -40,7 +39,7 @@ public interface BlockBreakAckPacket extends PacketContract, BlockUpdates, Block
   }
 
   @Override
-  default boolean appliesTo(ConnectionState state, PacketType packetType) {
-    return state == ConnectionState.PLAY && packetType == PacketType.Server.BLOCK_BREAK_ACK;
+  default PacketType type() {
+    return PacketType.Server.BLOCK_BREAK_ACK;
   }
 }

@@ -76,8 +76,7 @@ final class TimeUpdateWirePacketCodecsTest {
 			packet.setTicking(false);
 			ByteBuf output = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(
-						CLIENTBOUND, PLAY, PacketType.Server.UPDATE_TIME, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				ByteBufStreamCodecs.VARINT.decode(output);
 				assertEquals(42, output.readLong());
 				assertEquals(protocol < 768 ? -6000 : 6000, output.readLong());
@@ -96,7 +95,7 @@ final class TimeUpdateWirePacketCodecsTest {
 		packet.setTicking(false);
 		ByteBuf output = Unpooled.buffer();
 		try {
-			WirePackets.encodePacket(CLIENTBOUND, PLAY, PacketType.Server.UPDATE_TIME, 767, packet, output);
+			WirePackets.encodePacket(PLAY, packet, 767, output);
 			ByteBuf payload = output.duplicate();
 			ByteBufStreamCodecs.VARINT.decode(payload);
 			payload.readLong();

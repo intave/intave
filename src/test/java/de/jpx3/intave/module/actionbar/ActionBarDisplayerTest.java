@@ -47,7 +47,6 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
-import static de.jpx3.intave.packet.wire.WirePacketTestSupport.assertUnsupported;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.*;
@@ -86,14 +85,14 @@ final class ActionBarDisplayerTest {
 
   @Test
   void titleActionsOnlySuppressTheActionBarVariant() {
-    assertUnsupported(CLIENTBOUND, TITLE, 210); // Action 2 was TIMES before 1.11.
-    for (int protocol : new int[]{315, 754}) {
-      for (int action = 0; action < 6; action++) {
+    for (int protocol : new int[]{47, 210, 315, 754}) {
+      int times = protocol < 315 ? 2 : 3;
+      for (int action = 0; action <= times + 2; action++) {
         int id = action;
-        assertDelivery(protocol, TITLE, id == 2, out -> {
+        assertDelivery(protocol, TITLE, protocol >= 315 && id == 2, out -> {
           VARINT.encode(out, id);
-          if (id <= 2) VARINT_STRING.encode(out, JSON);
-          if (id == 3) out.writeInt(10).writeInt(70).writeInt(20);
+          if (id < times) VARINT_STRING.encode(out, JSON);
+          if (id == times) out.writeInt(10).writeInt(70).writeInt(20);
         });
       }
     }
@@ -107,7 +106,7 @@ final class ActionBarDisplayerTest {
       var signedChat = WirePackets.createPlayPacket(CHAT_OUT, protocol);
       assertFalse(signedChat instanceof ActionBarPacket);
       target = TARGET;
-      assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(receiver, CHAT_OUT, signedChat)).size());
+      assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(receiver, signedChat)).size());
       for (boolean overlay : new boolean[]{false, true}) {
         assertDelivery(protocol, SYSTEM_CHAT, overlay, out -> {
           component(out, protocol);
@@ -133,9 +132,9 @@ final class ActionBarDisplayerTest {
     ActionBarPacket packet = roundTrip(CLIENTBOUND, type, protocol, payload);
     assertEquals(overlay, packet.isActionBar());
     target = TARGET;
-    assertEquals(overlay, PacketEventBus.dispatch(new PacketSendEvent(receiver, type, packet)).isEmpty(), type + " " + protocol);
+    assertEquals(overlay, PacketEventBus.dispatch(new PacketSendEvent(receiver, packet)).isEmpty(), type + " " + protocol);
     target = null;
-    assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(receiver, type, packet)).size());
+    assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(receiver, packet)).size());
   }
 
   @Test

@@ -58,7 +58,7 @@ public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristi
   @OnReceive(priority = LATER)
   public void receiveSlotSwitch(User user, HeldItemSlotPacket packet) {
     int slot = packet.slot();
-    if (slot >= 0 && slot < 9 && user.player().getInventory().getItem(slot) != null) {
+    if (slot >= 0 && slot < 9 && !user.meta().inventory().playerInventory().isKnownEmpty(slot)) {
       metaOf(user).ticksSinceFishingRodItemSwitch = 0;
     }
   }
@@ -74,7 +74,7 @@ public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristi
     if (entity == null || !entity.clientSynchronized || movementData.ticksPast(TELEPORT) < 5) {
       return;
     }
-    if (clientData.outdatedClient() || !clientData.sendsAttackSwingPackets()) {
+    if (!clientData.sendsAttackSwingPackets()) {
       return;
     }
     boolean dead = entity.fakeDead || entity.dead;

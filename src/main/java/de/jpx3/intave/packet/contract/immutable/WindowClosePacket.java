@@ -11,16 +11,7 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.Packet;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
-
-public interface WindowClosePacket extends PacketContract, WindowAddressed {
-	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY
-			&& (packetType == PacketType.Client.CLOSE_WINDOW || packetType == PacketType.Server.CLOSE_WINDOW);
-	}
+public interface WindowClosePacket extends Packet, WindowAddressed {
 }

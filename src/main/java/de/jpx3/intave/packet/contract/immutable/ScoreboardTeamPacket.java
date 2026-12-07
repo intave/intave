@@ -12,15 +12,15 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.share.ScoreboardTeamAction;
+import de.jpx3.intave.share.TeamCollisionRule;
 
 import java.util.List;
 
-public interface ScoreboardTeamPacket extends PacketContract {
+public interface ScoreboardTeamPacket extends Packet {
 	String name();
 
 	ScoreboardTeamAction action();
@@ -36,6 +36,8 @@ public interface ScoreboardTeamPacket extends PacketContract {
 
 	List<String> entries();
 
+	default TeamCollisionRule collisionRule() { return TeamCollisionRule.ALWAYS; }
+
 	default String prefixText() {
 		String json = prefixJson();
 		return json == null ? null : ChatComponent.json(json).legacyText();
@@ -47,8 +49,8 @@ public interface ScoreboardTeamPacket extends PacketContract {
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == ConnectionState.PLAY && packetType == PacketType.Server.SCOREBOARD_TEAM;
+	default PacketType type() {
+		return PacketType.Server.SCOREBOARD_TEAM;
 	}
 
 	default boolean hasPrefixJson() {

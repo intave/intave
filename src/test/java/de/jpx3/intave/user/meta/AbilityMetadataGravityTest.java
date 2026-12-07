@@ -16,6 +16,7 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.PlayerAttributeType;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -30,10 +31,7 @@ import org.junit.jupiter.api.Test;
 import java.util.UUID;
 
 import static de.jpx3.intave.player.attribute.AttributeModifier.Operation.ADD_NUMBER;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.*;
 
 final class AbilityMetadataGravityTest {
   @BeforeEach
@@ -48,41 +46,35 @@ final class AbilityMetadataGravityTest {
 
   @Test
   void doesNotRegisterGravityBefore1205() {
-    MinecraftVersion.setCurrent(new MinecraftVersion("1.20.4"));
+    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_20_3);
 
-    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null));
-
-    assertNull(abilities.findAttribute("generic.gravity"));
+    assertNull(abilities.findAttribute(PlayerAttributeType.GRAVITY));
   }
 
   @Test
   void registersGravityUnderIts1205Key() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_20_5);
-
-    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null));
-    Attribute gravity = abilities.findAttribute("generic.gravity");
+    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_20_5);
+    Attribute gravity = abilities.findAttribute(PlayerAttributeType.GRAVITY);
 
     assertNotNull(gravity);
     assertEquals("generic.gravity", gravity.attributeKey());
-    assertEquals(0.08D, abilities.attributeValue("generic.gravity"));
+    assertEquals(0.08D, abilities.attributeValue(PlayerAttributeType.GRAVITY));
   }
 
   @Test
   void remapsGravityToIts1212Key() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_2);
-
-    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null));
-    Attribute gravity = abilities.findAttribute("generic.gravity");
+    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_2);
+    Attribute gravity = abilities.findAttribute(PlayerAttributeType.GRAVITY);
 
     assertNotNull(gravity);
     assertEquals("gravity", gravity.attributeKey());
-    assertSame(gravity, abilities.findAttribute("gravity"));
+    assertSame(gravity, abilities.findWireAttribute("gravity"));
   }
 
   @Test
   void computesTrackedGravityBaseAndModifiers() {
-    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null));
-    Attribute gravity = abilities.findAttribute("gravity");
+    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4);
+    Attribute gravity = abilities.findAttribute(PlayerAttributeType.GRAVITY);
     AttributeModifier modifier = AttributeModifier.newBuilder(
         UUID.fromString("8d87bbaa-35e1-4f37-99ed-396c91d8ed4b")
       )
@@ -91,30 +83,30 @@ final class AbilityMetadataGravityTest {
       .withAmount(-0.02D)
       .build();
 
-    abilities.modifyBaseValue("gravity", 0.06D);
+    abilities.modifyBaseValue(PlayerAttributeType.GRAVITY, 0.06D);
     abilities.modifiersOf(gravity).add(modifier);
 
-    assertEquals(0.04D, abilities.attributeValue("gravity"), 1.0E-12D);
+    assertEquals(0.04D, abilities.attributeValue(PlayerAttributeType.GRAVITY), 1.0E-12D);
   }
 
   @Test
   void exposesGravityWithTheClientAttributeBounds() {
-    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null));
+    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4);
 
-    abilities.modifyBaseValue("gravity", -2.0D);
+    abilities.modifyBaseValue(PlayerAttributeType.GRAVITY, -2.0D);
     assertEquals(-1.0D, abilities.gravity());
 
-    abilities.modifyBaseValue("gravity", 2.0D);
+    abilities.modifyBaseValue(PlayerAttributeType.GRAVITY, 2.0D);
     assertEquals(1.0D, abilities.gravity());
 
-    abilities.modifyBaseValue("gravity", Double.NaN);
+    abilities.modifyBaseValue(PlayerAttributeType.GRAVITY, Double.NaN);
     assertEquals(-1.0D, abilities.gravity());
   }
 
   @Test
   void modernClientMovementUsesTrackedGravity() {
     User user = user(ProtocolMetadata.VER_1_21_4);
-    user.meta().abilities().modifyBaseValue("gravity", 0.04D);
+    user.meta().abilities().modifyBaseValue(PlayerAttributeType.GRAVITY, 0.04D);
 
     user.meta().movement().updateMovement(0.0D, 1.0D, 0.0D, 0.0F, 0.0F, true, false);
 
@@ -124,7 +116,7 @@ final class AbilityMetadataGravityTest {
   @Test
   void legacyClientMovementKeepsFixedGravity() {
     User user = user(ProtocolMetadata.VER_1_20_3);
-    user.meta().abilities().modifyBaseValue("gravity", 0.04D);
+    user.meta().abilities().modifyBaseValue(PlayerAttributeType.GRAVITY, 0.04D);
 
     user.meta().movement().updateMovement(0.0D, 1.0D, 0.0D, 0.0F, 0.0F, true, false);
 

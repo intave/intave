@@ -34,18 +34,18 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
+import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
 import static de.jpx3.intave.share.PlayerDigAction.DROP_ITEM;
 
 public final class QPressDebugTracker extends Module {
 	@OnReceive(priority = ListenerPriority.LATER)
 	public void clientClickUpdate(User user, BlockDigPacket packet) {
 		Player player = user.player();
-		if (packet.hasAction() && packet.action() == DROP_ITEM && user.meta().inventory().heldItemType() == Material.AIR) {
+		if (packet.hasAction() && packet.action() == DROP_ITEM && user.meta().inventory().isKnownEmpty(MAIN_HAND)) {
 			if (IntaveControl.TELEPORT_FAR_AWAY_ON_Q_PRESS) {
 				Synchronizer.synchronize(user, () -> {
 					Location from = player.getLocation().clone();
@@ -106,7 +106,7 @@ public final class QPressDebugTracker extends Module {
 	private static void sendVelocityPacket(User user, Vector velocity) {
 		int protocol = PacketSender.bindingOf(user).protocolVersion();
 		EntityVelocityPacket packet = velocityPacket(protocol, user.player().getEntityId(), velocity);
-		PacketSender.send(user, packet.typedTo(PacketType.Server.ENTITY_VELOCITY));
+		PacketSender.send(user, packet);
 	}
 
 	static EntityVelocityPacket velocityPacket(int protocol, int entityId, Vector velocity) {
@@ -126,6 +126,6 @@ public final class QPressDebugTracker extends Module {
 		packet.setPower(radius);
 		packet.setMotion(motion);
 		packet.setDefaultEffects(protocol);
-		PacketSender.send(user, packet.typedTo(PacketType.Server.EXPLOSION));
+		PacketSender.send(user, packet);
 	}
 }

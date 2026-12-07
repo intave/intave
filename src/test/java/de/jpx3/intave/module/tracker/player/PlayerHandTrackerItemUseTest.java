@@ -14,14 +14,17 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.item.ItemComponentPatch;
+import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.player.ItemProperties;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.event.Cancellable;
@@ -29,10 +32,11 @@ import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.Collections;
+import java.util.Map;
+
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
+import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerHandTrackerItemUseTest {
   @BeforeAll
@@ -201,10 +205,73 @@ final class PlayerHandTrackerItemUseTest {
   }
 
   @Test
+  void translatedOffhandShieldUsesTheClientSlotOnALegacyBackend() {
+    MinecraftVersion previous = MinecraftVersion.current();
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+    try {
+      User user = user(ProtocolMetadata.VER_1_21_4);
+      InventoryMetadata inventory = user.meta().inventory();
+      var shieldKey = MinecraftKey.withDefaultNamespace("shield");
+      var shield = new de.jpx3.intave.item.ItemStack(shieldKey, 1, user.protocolVersion());
+      var items = inventory.playerInventory();
+      items.update(user.protocolVersion(), 0, false, Collections.singletonMap(45, shield), false, null).run();
+      items.setCooldown(shieldKey, 2);
+      PlayerHandTracker tracker = new PlayerHandTracker();
+      tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.OFF_HAND);
+      assertFalse(inventory.handActive());
+      items.tickCooldowns();
+      items.tickCooldowns();
+      tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.OFF_HAND);
+      assertTrue(inventory.handActive());
+      assertEquals(PlayerHand.OFF_HAND, inventory.activeHand());
+      assertTrue(inventory.applyClientActiveItemReplacement(inventory.activeItemUseSequence(), Material.AIR, shieldKey));
+      assertTrue(inventory.handActive());
+      assertTrue(inventory.applyClientItemUseFlags(inventory.activeItemUseSequence(), false));
+      assertFalse(inventory.handActive());
+      tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.OFF_HAND);
+      assertTrue(inventory.applyClientActiveItemReplacement(inventory.activeItemUseSequence(), Material.AIR, MinecraftKey.withDefaultNamespace("brush")));
+      assertFalse(inventory.handActive());
+    } finally {
+      MinecraftVersion.setCurrent(previous);
+    }
+  }
+
+  @Test
+  void knownEmptyOffhandAndRemovedBlockingComponentOverrideBukkitShield() {
+    User user = user(ProtocolMetadata.VER_26_2);
+    InventoryMetadata inventory = user.meta().inventory();
+    user.player().getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+    var items = inventory.playerInventory();
+    items.update(user.protocolVersion(), 0, false, Collections.singletonMap(45, null), false, null).run();
+    assertFalse(inventory.activateHandIfUsable(PlayerHand.OFF_HAND));
+    var shield = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("shield"), 1, user.protocolVersion());
+    shield.setComponents(ItemComponentPatch.EMPTY.without(MinecraftKey.withDefaultNamespace("blocks_attacks")));
+    items.update(user.protocolVersion(), 0, false, Collections.singletonMap(45, shield), false, null).run();
+    assertFalse(inventory.activateHandIfUsable(PlayerHand.OFF_HAND));
+  }
+
+  @Test
+  void offhandCustomConsumableUsesClientDurationAndMovementEffects() {
+    User user = user(ProtocolMetadata.VER_26_2);
+    InventoryMetadata inventory = user.meta().inventory();
+    var stack = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("stick"), 1, user.protocolVersion());
+    var consumable = MinecraftKey.withDefaultNamespace("consumable");
+    var effects = ItemComponentPatch.EMPTY.with(MinecraftKey.withDefaultNamespace("use_effects"), ItemComponentValue.fields(Map.of(
+      "can_sprint", ItemComponentValue.of(true), "speed_multiplier", ItemComponentValue.of(0.65F))));
+    for (float seconds : new float[]{0.025F, 1.0F}) {
+      stack.setComponents(effects.with(consumable, ItemComponentValue.fields(Map.of("consume_seconds", ItemComponentValue.of(seconds)))));
+      inventory.playerInventory().update(user.protocolVersion(), 0, false, Map.of(45, stack), false, null).run();
+      assertEquals(seconds == 1.0F, inventory.activateHandIfUsable(PlayerHand.OFF_HAND));
+    }
+    assertTrue(inventory.activeItemAllowsSprinting());
+    assertEquals(0.65F, inventory.activeItemUseSpeedMultiplier());
+  }
+
+  @Test
   void minecraft19SecondUsePacketCannotReplaceTheActiveHand() {
     User user = user(ProtocolMetadata.VER_1_9);
     user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(1, new ItemStack(Material.ARROW));
+    setHotbarItem(user, 1, "arrow");
     user.player().getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
     user.meta().inventory().setHeldItemSlot(0);
     PlayerHandTracker tracker = new PlayerHandTracker();
@@ -319,7 +386,7 @@ final class PlayerHandTrackerItemUseTest {
     User user = user(ProtocolMetadata.VER_1_9);
     user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
     user.player().getInventory().setItem(1, new ItemStack(Material.SHIELD));
-    user.player().getInventory().setItem(2, new ItemStack(Material.ARROW));
+    setHotbarItem(user, 2, "arrow");
     user.meta().inventory().setHeldItemSlot(0);
     PlayerHandTracker tracker = new PlayerHandTracker();
     tracker.receiveItemUseRequest(
@@ -339,7 +406,7 @@ final class PlayerHandTrackerItemUseTest {
     User user = user(ProtocolMetadata.VER_1_9);
     user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
     user.player().getInventory().setItem(1, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(2, new ItemStack(Material.ARROW));
+    setHotbarItem(user, 2, "arrow");
     user.player().getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
     user.meta().inventory().setHeldItemSlot(0);
     PlayerHandTracker tracker = new PlayerHandTracker();
@@ -411,7 +478,7 @@ final class PlayerHandTrackerItemUseTest {
   void minecraft19ClientboundReplacementStopsUseEvenForTheSameItemType() {
     User user = user(ProtocolMetadata.VER_1_9);
     user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(1, new ItemStack(Material.ARROW));
+    setHotbarItem(user, 1, "arrow");
     user.meta().inventory().setHeldItemSlot(0);
     user.meta().inventory().activateHand(PlayerHand.MAIN_HAND);
     long useSequence = user.meta().inventory().activeItemUseSequence();
@@ -444,7 +511,7 @@ final class PlayerHandTrackerItemUseTest {
   void minecraft114ClientboundReplacementKeepsUseForTheSameItemType() {
     User user = user(ProtocolMetadata.VER_1_14);
     user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(1, new ItemStack(Material.ARROW));
+    setHotbarItem(user, 1, "arrow");
     user.meta().inventory().setHeldItemSlot(0);
     user.meta().inventory().activateHand(PlayerHand.MAIN_HAND);
     long useSequence = user.meta().inventory().activeItemUseSequence();
@@ -476,7 +543,7 @@ final class PlayerHandTrackerItemUseTest {
   void staleClientboundReplacementCannotStopANewerUse() {
     User user = user(ProtocolMetadata.VER_1_14);
     user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(1, new ItemStack(Material.ARROW));
+    setHotbarItem(user, 1, "arrow");
     user.meta().inventory().setHeldItemSlot(0);
     user.meta().inventory().activateHand(PlayerHand.MAIN_HAND);
     long oldUseSequence = user.meta().inventory().activeItemUseSequence();
@@ -494,7 +561,7 @@ final class PlayerHandTrackerItemUseTest {
   void modernInactiveMetadataOnlyEndsAConfirmedUse() {
     User user = user(ProtocolMetadata.VER_1_14);
     user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(1, new ItemStack(Material.ARROW));
+    setHotbarItem(user, 1, "arrow");
     user.meta().inventory().setHeldItemSlot(0);
     user.meta().inventory().activateHand(PlayerHand.MAIN_HAND);
     long useSequence = user.meta().inventory().activeItemUseSequence();
@@ -528,7 +595,7 @@ final class PlayerHandTrackerItemUseTest {
   void onlyBrushStartsContinuousUseFromUseOnBlock() {
     User user = user(ProtocolMetadata.VER_1_19_4);
     user.player().getInventory().setItem(0, new ItemStack(Material.BOW));
-    user.player().getInventory().setItem(1, new ItemStack(Material.ARROW));
+    setHotbarItem(user, 1, "arrow");
     user.meta().inventory().setHeldItemSlot(0);
     PlayerHandTracker tracker = new PlayerHandTracker();
 

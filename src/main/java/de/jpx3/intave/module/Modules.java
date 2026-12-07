@@ -13,6 +13,7 @@ package de.jpx3.intave.module;
 
 import de.jpx3.intave.cleanup.ShutdownTasks;
 import de.jpx3.intave.module.actionbar.ActionBarDisplayer;
+import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.event.CustomEvents;
 import de.jpx3.intave.module.feedback.FeedbackAnalysis;
 import de.jpx3.intave.module.feedback.FeedbackReceiver;
@@ -78,6 +79,10 @@ public final class Modules {
 
   public static ActionBarDisplayer actionBar() {
     return find(ActionBarDisplayer.class);
+  }
+
+  public static DebugBoxRenderer debugBoxes() {
+    return find(DebugBoxRenderer.class);
   }
 
   public static PhysicsTestRecorder physicsTestRecorder() {

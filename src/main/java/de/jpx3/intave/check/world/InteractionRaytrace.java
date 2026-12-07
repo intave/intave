@@ -46,13 +46,15 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.*;
-import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.world.raytrace.Raytracing;
-import org.bukkit.*;
+import org.bukkit.ChatColor;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
@@ -65,7 +67,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.check.world.interaction.InteractionType.*;
-import static de.jpx3.intave.module.tracker.player.AbilityTracker.GameMode.CREATIVE;
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
@@ -73,6 +74,7 @@ import static de.jpx3.intave.packet.ListenerStage.MUTABLE;
 import static de.jpx3.intave.packet.PacketSender.send;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_CHANGED_ACK;
+import static de.jpx3.intave.share.GameMode.CREATIVE;
 import static de.jpx3.intave.share.PlayerDigAction.*;
 
 public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.InteractionMeta> {
@@ -267,7 +269,7 @@ public final class InteractionRaytrace extends MetaCheck<InteractionRaytrace.Int
   private void acknowledgeBlockChange(User user, int sequence) {
     MutableBlockChangedAckPacket ack = WirePackets.createPlayPacket(BLOCK_CHANGED_ACK, user.protocolVersion());
     ack.setSequenceNumber(sequence);
-    send(user, ack.typedTo(BLOCK_CHANGED_ACK));
+    send(user, ack);
   }
 
   @OnReceive(priority = LAST, cancellationPolicy = RECEIVE_CANCELLED)

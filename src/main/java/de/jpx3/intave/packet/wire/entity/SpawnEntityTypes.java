@@ -30,6 +30,7 @@ final class SpawnEntityTypes {
   private static final Map<String, SpawnEntityTypes> TABLES = new ConcurrentHashMap<>();
   static final Type PLAYER = new Type("player", HitboxSize.playerDefault(), 105, true);
   private final Map<Integer, Type> objects = new HashMap<>();
+  private final Map<MinecraftKey, Integer> objectIds = new HashMap<>();
   private final Map<Integer, Type> mobs = new HashMap<>();
 
   static SpawnEntityTypes forVersion(String version) {
@@ -63,6 +64,13 @@ final class SpawnEntityTypes {
         }
       }
     }
+    objects.forEach((id, type) -> objectIds.put(type.key, id));
+  }
+
+  int objectId(MinecraftKey key) {
+    Integer id = objectIds.get(key);
+    if (id == null) throw new IllegalArgumentException("Unknown spawn entity type " + key);
+    return id;
   }
 
   private static boolean hasHealth(JsonObject row) {

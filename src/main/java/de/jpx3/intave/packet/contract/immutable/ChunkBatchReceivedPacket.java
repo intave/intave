@@ -11,17 +11,14 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
-
-public interface ChunkBatchReceivedPacket extends PacketContract {
+public interface ChunkBatchReceivedPacket extends Packet {
 	float desiredChunksPerTick();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == PLAY && type == PacketType.Client.CHUNK_BATCH_RECEIVED;
+	default PacketType type() {
+		return PacketType.Client.CHUNK_BATCH_RECEIVED;
 	}
 }

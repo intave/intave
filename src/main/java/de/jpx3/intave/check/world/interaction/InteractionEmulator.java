@@ -33,7 +33,6 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.module.nayoro.SampleTypes;
-import de.jpx3.intave.module.tracker.player.AbilityTracker;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -291,13 +290,6 @@ public final class InteractionEmulator implements EventProcessor {
           world, blockX, blockY, blockZ, presentType, presentVariant, sequenceNumber
         );
       }
-//      if (protocol.selfAcknowledgePlacements()) {
-//        Synchronizer.synchronize(user, () -> {
-//          user.tickFeedback(() ->
-//            user.blockCache().moveClientSpeculationsToOverride(player.getWorld(), sequenceNumber)
-//          );
-//        });
-//      }
 
       if (presentType != placedBlockType) {
         interaction.markPlacementEmulated();
@@ -574,7 +566,7 @@ public final class InteractionEmulator implements EventProcessor {
       case WATER_BUCKET:
       case LAVA_BUCKET: {
         Material placementType = VolatileBlockAccess.typeAccess(user, placementLocation);
-        boolean adventureMode = user.meta().abilities().inGameMode(AbilityTracker.GameMode.ADVENTURE);
+        boolean adventureMode = user.meta().abilities().inGameMode(GameMode.ADVENTURE);
 //        Synchronizer.synchronize(() -> {
 //          player.sendMessage(ChatColor.DARK_PURPLE + "Emulating bucket place");
 //        });

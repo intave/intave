@@ -1,0 +1,104 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.player.attribute;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+
+public enum PlayerAttributeType {
+  MOVEMENT_SPEED(VER_1_8, 0.1F, "generic.movement_speed", "generic.movementSpeed"),
+  MAX_HEALTH(VER_1_8, 20.0, "generic.max_health", "generic.maxHealth"),
+  KNOCKBACK_RESISTANCE(VER_1_8, 0.0, "generic.knockback_resistance", "generic.knockbackResistance"),
+  ATTACK_DAMAGE(VER_1_8, 1.0, "generic.attack_damage", "generic.attackDamage"),
+  ATTACK_SPEED(VER_1_9, 4.0, "generic.attack_speed", "generic.attackSpeed"),
+  ARMOR(VER_1_9, 0.0, "generic.armor"),
+  ARMOR_TOUGHNESS(VER_1_9_1, 0.0, "generic.armor_toughness", "generic.armorToughness"),
+  BLOCK_INTERACTION_RANGE(VER_1_20_5, 4.5, "player.block_interaction_range"),
+  ENTITY_INTERACTION_RANGE(VER_1_20_5, 3.0, "player.entity_interaction_range"),
+  GRAVITY(VER_1_20_5, 0.08, "generic.gravity"),
+  JUMP_STRENGTH(VER_1_20_5, 0.42F, "generic.jump_strength"),
+  STEP_HEIGHT(VER_1_20_5, 0.6, "generic.step_height"),
+  SCALE(VER_1_20_5, 1.0, "generic.scale"),
+  SNEAKING_SPEED(VER_1_21, 0.3, "player.sneaking_speed"),
+  MOVEMENT_EFFICIENCY(VER_1_21, 0.0, "generic.movement_efficiency"),
+  WATER_MOVEMENT_EFFICIENCY(VER_1_21, 0.0, "generic.water_movement_efficiency"),
+  AIR_DRAG_MODIFIER(VER_26_2, 1.0, "generic.air_drag_modifier"),
+  BOUNCINESS(VER_26_2, 0.0, "generic.bounciness"),
+  FRICTION_MODIFIER(VER_26_2, 1.0, "generic.friction_modifier");
+
+  private static final Map<String, PlayerAttributeType> BY_KEY = new HashMap<>();
+  private static final Map<String, PlayerAttributeType> BY_LEGACY_WIRE_KEY = new HashMap<>();
+  static {
+    for (PlayerAttributeType attribute : values()) {
+      BY_KEY.put(attribute.legacyKey, attribute);
+      BY_KEY.put(attribute.prefixedKey, attribute);
+      BY_KEY.put(attribute.modernKey, attribute);
+      BY_KEY.put(attribute.legacyKey.substring(attribute.legacyKey.indexOf('.') + 1), attribute);
+      BY_LEGACY_WIRE_KEY.put(attribute.legacyKey.toLowerCase(Locale.ROOT), attribute);
+    }
+    BY_KEY.put("horse.jumpStrength", JUMP_STRENGTH);
+    BY_KEY.put("horse.jump_strength", JUMP_STRENGTH);
+  }
+
+  private final double defaultValue;
+  private final int firstProtocol;
+  private final String legacyKey;
+  private final String prefixedKey;
+  private final String modernKey;
+
+  PlayerAttributeType(int firstProtocol, double defaultValue, String prefixedKey) {
+    this(firstProtocol, defaultValue, prefixedKey, prefixedKey);
+  }
+
+  PlayerAttributeType(int firstProtocol, double defaultValue, String prefixedKey, String legacyKey) {
+    this.firstProtocol = firstProtocol;
+    this.defaultValue = defaultValue;
+    this.legacyKey = legacyKey;
+    this.prefixedKey = prefixedKey;
+    this.modernKey = prefixedKey.substring(prefixedKey.indexOf('.') + 1);
+  }
+
+  public double defaultValue() {
+    return defaultValue;
+  }
+
+  public boolean supportedBy(int protocol) {
+    return protocol >= firstProtocol;
+  }
+
+  public String keyFor(int protocol) {
+    if (protocol < VER_1_16) {
+	    return legacyKey;
+    }
+    return protocol < VER_1_21_2 ? prefixedKey : modernKey;
+  }
+
+  public static PlayerAttributeType byKey(String key) {
+    return BY_KEY.get(vanillaPath(key));
+  }
+
+  public static PlayerAttributeType byWireKey(String key, int protocol) {
+    if (protocol < VER_1_16) {
+	    return BY_LEGACY_WIRE_KEY.get(key.toLowerCase(Locale.ROOT));
+    }
+    String path = vanillaPath(key);
+    PlayerAttributeType type = BY_KEY.get(path);
+    return type != null && type.keyFor(protocol).equals(path) ? type : null;
+  }
+
+  private static String vanillaPath(String key) {
+    return key.startsWith("minecraft:") ? key.substring("minecraft:".length()) : key;
+  }
+}

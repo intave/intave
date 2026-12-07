@@ -14,7 +14,6 @@ package de.jpx3.intave.packet.wire.block;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.CarriedItem;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
@@ -67,8 +66,8 @@ public final class BlockInteractionWirePacket {
 		}
 
 		@Override
-		public boolean appliesTo(ConnectionState state, PacketType type) {
-			return state == ConnectionState.PLAY && type == PacketType.Client.USE_ITEM_ON;
+		public PacketType type() {
+			return PacketType.Client.USE_ITEM_ON;
 		}
 
 		@Override

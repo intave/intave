@@ -50,7 +50,7 @@ final class WirePacketsTestWrap {
 		packet.setId(300);
 		ByteBuf output = Unpooled.buffer();
 		try {
-			WirePackets.encodePacket(PLAY, PacketType.Server.KEEP_ALIVE_OUT, 107, packet, output);
+			WirePackets.encodePacket(PLAY, packet, 107, output);
 			assertEquals(0x1f, output.getUnsignedByte(0));
 			KeepAlivePacket decoded = WirePackets.decodePacket(PacketDirection.CLIENTBOUND, PLAY, 107, output);
 			assertEquals(300, decoded.id());

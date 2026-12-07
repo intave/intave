@@ -13,6 +13,7 @@ package de.jpx3.intave.check.combat.heuristics;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.combat.Heuristics;
 import de.jpx3.intave.check.combat.heuristics.combatpatterns.AttackRequiredHeuristic;
@@ -28,7 +29,7 @@ import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinke
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.mutable.*;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -39,6 +40,7 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.user.UserRepository;
 import io.netty.buffer.Unpooled;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -62,6 +64,7 @@ import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class HeuristicsPacketTest {
@@ -131,6 +134,113 @@ final class HeuristicsPacketTest {
       assertEquals(0, counts.attacksThisTick);
       assertEquals(0, counts.swingsThisTick);
       assertEquals(2, field(snap.metaOf(user).getClass(), "rotationPacketCounter").getInt(snap.metaOf(user)));
+    }
+  }
+
+  @Test
+  void checksAnOlderClientsAttackForASwingOnANewerServer() throws Exception {
+    linker.linkSubscriptionsIn(new NoSwingHeuristic(check));
+    User user = user(47);
+    MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, 47);
+    attack.setAction(EntityUseAction.ATTACK);
+    withReportCounter(reports -> {
+      receive(user, ARM_ANIMATION);
+      receive(user, USE_ENTITY, attack, false);
+      receive(user, FLYING);
+      assertEquals(0, reports.get());
+      receive(user, USE_ENTITY, attack, false);
+      receive(user, FLYING);
+      assertEquals(1, reports.get());
+    });
+  }
+
+  @Test
+  void attackRequiredUsesLegacyMovementOrExplicitClientTickEnd() throws Exception {
+    var pre = new PreAttackHeuristic(check);
+    var required = new AttackRequiredHeuristic(check);
+    linker.linkSubscriptionsIn(pre);
+    linker.linkSubscriptionsIn(required);
+    for (int protocol : new int[]{47, 316, 767, 768, 774, 776, 777}) {
+      User user = user(protocol);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        var target = trackTarget(user, 3);
+        target.ticksAlive = 200;
+        target.clientSynchronized = true;
+        double y = user.meta().movement().lastPositionY;
+        target.setShiftedPositionY(y);
+        target.setPosition(5, y, 2);
+        var attack = user.meta().attack();
+        field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+        attack.setLastReach(2);
+        var preMeta = pre.metaOf(user);
+        var requiredMeta = required.metaOf(user);
+        preMeta.ticksSinceFishingRodItemSwitch = requiredMeta.ticksSinceFishingRodItemSwitch = 5;
+        setHotbarItem(user, 0, "stone");
+        Client swing = protocol < 777 ? ARM_ANIMATION : PUNCH;
+        Client tick = protocol < 768 ? FLYING : CLIENT_TICK_END;
+
+        receive(user, swing);
+        receive(user, tick);
+        assertEquals(0, preMeta.preAttacks);
+        assertEquals(0, requiredMeta.lastFlag);
+
+        target.setPosition(0, y, 2);
+        receive(user, swing);
+        if (protocol >= 768) {
+          receive(user, LOOK);
+          receive(user, POSITION);
+          assertEquals(0, requiredMeta.lastFlag);
+          assertTrue(requiredMeta.didSwing);
+        }
+        receive(user, tick);
+        assertEquals(1, preMeta.preAttacks);
+        assertEquals(protocol == 47 || protocol >= 768, requiredMeta.lastFlag > 0, "client " + protocol);
+        if (protocol >= 768) {
+          requiredMeta.lastFlag = 0;
+          receive(user, tick);
+          assertEquals(0, requiredMeta.lastFlag, "Idle tick must not repeat a swing");
+
+          Client attackType = protocol < 775 ? USE_ENTITY : ATTACK_ENTITY;
+          MutableEntityUsePacket hit = WirePackets.createPlayPacket(attackType, protocol);
+          hit.setAction(EntityUseAction.ATTACK);
+          hit.setEntityId(target.entityId());
+          receive(user, attackType, hit, false);
+          receive(user, swing);
+          receive(user, tick);
+          assertEquals(0, requiredMeta.lastFlag, "Attack and swing in the same tick");
+
+          receive(user, USE_ITEM);
+          receive(user, swing);
+          receive(user, tick);
+          assertEquals(0, requiredMeta.lastFlag, "Item use swing");
+          if (protocol < 777) {
+            MutableArmAnimationPacket offhand = WirePackets.createPlayPacket(ARM_ANIMATION, protocol);
+            offhand.setHand(PlayerHand.OFF_HAND);
+            receive(user, ARM_ANIMATION, offhand, false);
+            receive(user, tick);
+            assertEquals(0, requiredMeta.lastFlag, "Off-hand swing");
+          }
+          if (protocol >= 774) {
+            dig(user, PlayerDigAction.STAB, false);
+            receive(user, swing);
+            receive(user, tick);
+            assertEquals(0, requiredMeta.lastFlag, "Spear stab");
+            setHotbarItem(user, 0, "iron_spear");
+            receive(user, swing);
+            setHotbarItem(user, 0, "stone");
+            receive(user, tick);
+            assertEquals(0, requiredMeta.lastFlag, "Item range at the time of the swing");
+          }
+          target.setPosition(5, y, 2);
+          receive(user, swing);
+          target.setPosition(0, y, 2);
+          receive(user, tick);
+          assertEquals(0, requiredMeta.lastFlag, "Target moved under the cursor after the swing");
+        }
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
     }
   }
 
@@ -345,16 +455,15 @@ final class HeuristicsPacketTest {
   }
 
   @Test
-  void attackHeuristicsResetTheirSwitchTimersOnlyForAnAcceptedOccupiedHotbarSlot() {
+  void attackHeuristicsIgnoreRejectedSwitchesAndKnownEmptySlots() {
     var pre = new PreAttackHeuristic(check);
     var required = new AttackRequiredHeuristic(check);
     linker.linkSubscriptionsIn(pre);
     linker.linkSubscriptionsIn(required);
     for (int protocol : new int[]{47, 776}) {
       User user = user(protocol);
-      var inventory = user.player().getInventory();
-      inventory.setItem(8, new ItemStack(Material.STONE));
-      inventory.setItem(9, new ItemStack(Material.STONE));
+      setHotbarItem(user, 0, null);
+      setHotbarItem(user, 8, "stone");
       var preMeta = pre.metaOf(user);
       var requiredMeta = required.metaOf(user);
       preMeta.ticksSinceFishingRodItemSwitch = requiredMeta.ticksSinceFishingRodItemSwitch = 7;
@@ -367,6 +476,11 @@ final class HeuristicsPacketTest {
       PacketEventBus.dispatch(decodedEvent(user, HELD_ITEM_SLOT_IN, slot, true));
       assertEquals(7, preMeta.ticksSinceFishingRodItemSwitch);
       assertEquals(7, requiredMeta.ticksSinceFishingRodItemSwitch);
+      PacketEventBus.dispatch(decodedEvent(user, HELD_ITEM_SLOT_IN, slot, false));
+      assertEquals(0, preMeta.ticksSinceFishingRodItemSwitch);
+      assertEquals(0, requiredMeta.ticksSinceFishingRodItemSwitch);
+      preMeta.ticksSinceFishingRodItemSwitch = requiredMeta.ticksSinceFishingRodItemSwitch = 7;
+      slot.setSlot(1);
       PacketEventBus.dispatch(decodedEvent(user, HELD_ITEM_SLOT_IN, slot, false));
       assertEquals(0, preMeta.ticksSinceFishingRodItemSwitch);
       assertEquals(0, requiredMeta.ticksSinceFishingRodItemSwitch);
@@ -400,6 +514,22 @@ final class HeuristicsPacketTest {
     var event = decodedEvent(user, BLOCK_DIG, packet, cancelled);
     PacketEventBus.dispatch(event);
     return event;
+  }
+
+  @Test
+  void legacyBlockingFollowsTheClientProtocolAcrossServerVersions() {
+    var blocking = new BlockingHeuristic(check);
+    linker.linkSubscriptionsIn(blocking);
+    for (MinecraftVersion server : List.of(MinecraftVersions.VER1_8_0, MinecraftVersions.VER26_3)) {
+      MinecraftVersion.setCurrent(server);
+      for (int protocol : new int[]{47, 107}) {
+        User user = user(protocol);
+        receive(user, FLYING);
+        dig(user, PlayerDigAction.RELEASE_USE_ITEM, false);
+        assertEquals(protocol == 47, blocking.metaOf(user).releasedItemAfterClientTick,
+          () -> "client " + protocol + ", server " + server);
+      }
+    }
   }
 
   @Test
@@ -493,7 +623,7 @@ final class HeuristicsPacketTest {
     receive(user, HELD_ITEM_SLOT_IN, slot, false);
   }
 
-  private static PacketContract legacyPlacement(int face, int itemId) {
+  private static Packet legacyPlacement(int face, int itemId) {
     return roundTrip(SERVERBOUND, USE_ITEM_ON, 47, out -> {
       out.writeLong(-1L).writeByte(face).writeShort(itemId);
       if (itemId >= 0) out.writeByte(1).writeShort(0).writeByte(0);
@@ -567,7 +697,12 @@ final class HeuristicsPacketTest {
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;
     });
-    User user = UserFactory.createTestUserFor(player, protocol);
+    var blocks = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63);
+    User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
+      case "protocolVersion" -> protocol;
+      case "blockCache" -> blocks;
+      default -> null;
+    });
     user.meta().movement().setPast(TELEPORT, 100);
     return user;
   }
@@ -576,11 +711,12 @@ final class HeuristicsPacketTest {
     receive(user, type, WirePackets.createPlayPacket(type, user.protocolVersion()), false);
   }
 
-  private static PacketReceiveEvent decodedEvent(User user, Client type, PacketContract packet, boolean cancelled) {
+  private static PacketReceiveEvent decodedEvent(User user, Client type, Packet packet, boolean cancelled) {
+    assertSame(type, packet.type());
     var bytes = Unpooled.buffer();
     try {
-      WirePackets.encodePacket(PLAY, type, user.protocolVersion(), packet, bytes);
-      var event = new PacketReceiveEvent(user, type, WirePackets.decodeServerboundPacket(PLAY, user.protocolVersion(), bytes), cancelled);
+      WirePackets.encodePacket(PLAY, packet, user.protocolVersion(), bytes);
+      var event = new PacketReceiveEvent(user, WirePackets.decodeServerboundPacket(PLAY, user.protocolVersion(), bytes), cancelled);
       assertFalse(event.dirty());
       return event;
     } finally {
@@ -588,8 +724,9 @@ final class HeuristicsPacketTest {
     }
   }
 
-  private static void receive(User user, Client type, PacketContract packet, boolean cancelled) {
-    var event = new PacketReceiveEvent(user, type, packet, cancelled);
+  private static void receive(User user, Client type, Packet packet, boolean cancelled) {
+    assertSame(type, packet.type());
+    var event = new PacketReceiveEvent(user, packet, cancelled);
     PacketEventBus.dispatch(event);
   }
 

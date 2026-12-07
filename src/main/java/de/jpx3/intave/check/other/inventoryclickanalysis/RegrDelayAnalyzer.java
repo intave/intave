@@ -26,11 +26,11 @@ import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.WindowClickType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
-import org.bukkit.GameMode;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +51,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, Reg
   public void openWindowPacket(User user, OpenScreenPacket packet, PacketSendEvent event) {
     ClickDelayMeta meta = metaOf(user);
     Modules.feedback().synchronize(user, event, () -> {
+      finishQuickMove(meta);
       meta.lastWindowOpenTimestamp = System.currentTimeMillis();
       meta.lastClickedTimestamp = System.currentTimeMillis();
       meta.firstClickTimestamp = 0;
@@ -74,16 +75,39 @@ public class RegrDelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, Reg
   }
 
   private void recordClick(User user, WindowClickHeaderPacket packet, MinecraftKey itemType) {
-    if (user.player().getGameMode() == GameMode.CREATIVE) {
+    if (user.meta().abilities().inGameModeIncludePending(GameMode.CREATIVE)) {
       return;
     }
     ClickDelayMeta meta = metaOf(user);
     int slot = packet.slot();
     WindowClickType click = packet.clickType();
+    boolean primaryQuickMove = click == WindowClickType.QUICK_MOVE && packet.button() == 0 && slot >= 0;
+    long tick = user.meta().movement().currentTick();
+    // Shift-double-click visits matching slots in one client tick without moving the cursor.
+    if (primaryQuickMove && meta.quickMoveTick == tick && meta.quickMoveContainerId == packet.containerId()
+      && (itemType.equals(meta.lastClickedItemType) || AIR.equals(itemType) || AIR.equals(meta.lastClickedItemType))) {
+      meta.pendingQuickMove = null;
+      meta.lastClickedTimestamp = 0;
+      if (!AIR.equals(itemType)) {
+        meta.lastClickedItemType = itemType;
+      }
+      return;
+    }
+    finishQuickMove(meta);
+    if (primaryQuickMove) {
+      meta.quickMoveTick = tick;
+      meta.quickMoveContainerId = packet.containerId();
+    }
     if (slot != -999 && meta.lastSlot != -999 && meta.lastClickedTimestamp != 0
       && !AIR.equals(itemType) && click != WindowClickType.SWAP && click != WindowClickType.QUICK_CRAFT
       && (!itemType.equals(meta.lastClickedItemType) || click == WindowClickType.THROW || click == WindowClickType.QUICK_MOVE)) {
-      checkWindowClick(meta, slot);
+      double[] sample = clickSample(meta, slot);
+      if (primaryQuickMove) {
+        // Even the first slot in the batch can be selected by the client's loop.
+        meta.pendingQuickMove = sample;
+      } else {
+        addSample(meta, slot, sample);
+      }
     }
     meta.lastSlot = slot;
     meta.lastClickedItemType = itemType;
@@ -97,6 +121,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, Reg
   public void closeWindowPacket(User user, WindowClosePacket packet) {
     ClickDelayMeta meta = metaOf(user);
 
+    finishQuickMove(meta);
     meta.windowOpen = false;
 //    player.sendMessage("Click history: " + meta.clickHistory.size() + " entries");
 
@@ -402,7 +427,20 @@ public class RegrDelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, Reg
     return chi2;
   }
 
-  private void checkWindowClick(ClickDelayMeta meta, int slot) {
+  private void finishQuickMove(ClickDelayMeta meta) {
+    if (meta.pendingQuickMove != null) {
+      addSample(meta, meta.lastSlot, meta.pendingQuickMove);
+      meta.pendingQuickMove = null;
+    }
+    meta.quickMoveTick = -1;
+  }
+
+  private void addSample(ClickDelayMeta meta, int slot, double[] sample) {
+    meta.distanceTime.add(sample);
+    meta.slotTime.add(new double[]{slot, sample[1]});
+  }
+
+  private double[] clickSample(ClickDelayMeta meta, int slot) {
     double distance = distanceBetween(slot, meta.lastSlot);
     double time = (System.currentTimeMillis() - meta.lastClickedTimestamp) / 1000d;
     if (time > 2) {
@@ -415,8 +453,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, Reg
       distance = 11;
     }
 //    player.sendMessage(formatDouble(distance, 2) + " slots in " + formatDouble(time, 2) + "s");
-    meta.distanceTime.add(new double[]{distance, time});
-    meta.slotTime.add(new double[]{slot, time});
+    return new double[]{distance, time};
   }
 
   private double distanceBetween(int slot1, int slot2) {
@@ -440,7 +477,9 @@ public class RegrDelayAnalyzer extends MetaCheckPart<InventoryClickAnalysis, Reg
   public static final class ClickDelayMeta extends CheckCustomMetadata {
     private int lastSlot = -1;
     private MinecraftKey lastClickedItemType = AIR;
-    private int lastContainerId = -1;
+    private int quickMoveContainerId = -1;
+    private long quickMoveTick = -1;
+    private double[] pendingQuickMove;
     private long lastClickedTimestamp = 0;
     private long firstClickTimestamp = 0;
     private boolean windowOpen = false;

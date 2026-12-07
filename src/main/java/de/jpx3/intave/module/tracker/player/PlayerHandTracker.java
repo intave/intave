@@ -22,6 +22,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.player.ItemProperties;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.MessageChannel;
@@ -44,6 +45,7 @@ import static de.jpx3.intave.packet.ListenerPriority.*;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public class PlayerHandTracker extends Module {
+  private static final MinecraftKey AIR = MinecraftKey.withDefaultNamespace("air");
 //  @BukkitEventSubscription
 //  public void itemConsume(FoodLevelChangeEvent event) {
 //    if (!(event.getEntity() instanceof Player)) {
@@ -70,9 +72,7 @@ public class PlayerHandTracker extends Module {
     int foodLevel = event.getFoodLevel();
 
     if (foodLevel >= 20 && inventoryData.handActive() && inventoryData.foodItem()) {
-      ItemStack activeItem = inventoryData.activeHand() == PlayerHand.OFF_HAND
-        ? inventoryData.offhandItem() : inventoryData.heldItem();
-      if (!ItemProperties.foodConsumable(user, activeItem)) {
+      if (!inventoryData.activeFoodConsumable()) {
         if (user.meta().protocol().combatUpdate()) {
           inventoryData.markServerItemUseCompleted();
         } else {
@@ -109,9 +109,6 @@ public class PlayerHandTracker extends Module {
     }
 
     ItemStack item = user.player().getInventory().getItem(slot);
-    if (slot != inventoryData.handSlot()) {
-      user.meta().attack().attackCooldown().observeHeldItem(item);
-    }
     inventoryData.receiveHeldItemSlot(slot, item);
     if (inventoryData.handActive() && !inventoryData.offhandItemPrimary()) {
       if (!ItemProperties.canItemBeUsed(user, inventoryData.heldItem())) {
@@ -141,16 +138,32 @@ public class PlayerHandTracker extends Module {
     }
 
     Modules.feedback().synchronize(user, event, () -> {
-      if (slot != user.meta().inventory().handSlot()) {
-        user.meta().attack().attackCooldown().reset();
-      }
       user.meta().inventory().setHeldItemSlot(slot);
       user.meta().inventory().clearPreviousSpearThisTick();
     });
   }
 
   private boolean isInvalidSlot(int slot) {
-    return slot >= 36 || slot < 0;
+    return slot >= 9 || slot < 0;
+  }
+
+  @OnSend(priority = LAST)
+  public void sentItemCooldown(User user, ItemCooldownPacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) return;
+    MinecraftKey group = packet.cooldownGroup(user.protocolVersion());
+    if (group == null) return;
+    int ticks = packet.duration();
+    Modules.feedback().synchronize(user, event, () -> {
+      user.meta().inventory().playerInventory().setCooldown(group, ticks);
+      Modules.physicsTestRecorder().recordItemCooldown(user, group, ticks);
+      if (user.receives(MessageChannel.DEBUG_COOLDOWN)) {
+        sendCooldownDebug(user, group, ticks);
+      }
+    });
+  }
+
+  public static void sendCooldownDebug(User user, MinecraftKey group, int ticks) {
+    user.sendMessage("§7Cooldown group  §b" + group + "  §f" + (ticks > 0 ? ticks + "t" : "cleared"));
   }
 
   @OnReceive(priority = FIRST)
@@ -185,13 +198,15 @@ public class PlayerHandTracker extends Module {
     }
     de.jpx3.intave.item.ItemStack replacement = items.get(activeSlot);
     Material replacementType = replacement == null ? Material.AIR : replacement.bukkitMaterial().orElse(Material.AIR);
+    MinecraftKey replacementKey = replacement == null ? AIR : replacement.type();
+    boolean offhand = inventory.activeHand() == PlayerHand.OFF_HAND;
     long useSequence = inventory.activeItemUseSequence();
     Modules.feedback().synchronize(
       user, event,
       () -> {
-        if (inventory.applyClientActiveItemReplacement(useSequence, replacementType)) {
+        if (inventory.applyClientActiveItemReplacement(useSequence, replacementType, replacementKey)) {
           Modules.physicsTestRecorder().recordActiveItemReplacement(
-            user, replacementType
+            user, replacementType, offhand ? replacementKey : null
           );
         }
       }

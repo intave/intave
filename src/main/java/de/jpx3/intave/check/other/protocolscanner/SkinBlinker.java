@@ -11,12 +11,11 @@
 
 package de.jpx3.intave.check.other.protocolscanner;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.other.ProtocolScanner;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
-import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
+import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.event.Cancellable;
@@ -28,16 +27,10 @@ public final class SkinBlinker extends CheckPart<ProtocolScanner> {
     super(parentCheck);
   }
 
-  @OnReceive
-  public void receiveClientOptions(User user, Cancellable cancellable, MutableClientSettingsPacket packet) {
-    if (MinecraftVersions.VER1_20_2.atOrAbove()
-      || user.binding().connectionState() != PLAY) {
+  @OnReceive(state = PLAY)
+  public void receiveClientOptions(User user, Cancellable cancellable, ClientSettingsPacket packet) {
+    if (packet.hasMainHand() && packet.mainHand() != user.meta().protocol().mainHand()) {
       return;
-    }
-    if (MinecraftVersions.VER1_9_0.atOrAbove() && user.meta().protocol().combatUpdate()) {
-      if (!packet.hasMainHand() || !packet.mainHand().name().equals(user.player().getMainHand().name())) {
-        return;
-      }
     }
     MovementMetadata movementData = user.meta().movement();
     int keyForward = movementData.keyForward;

@@ -15,9 +15,8 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.registry.PacketTypeRegistry;
 import io.netty.buffer.ByteBuf;
@@ -33,11 +32,10 @@ public final class WirePackets {
 	private final Int2ObjectMap<Map<ConnectionState, WirePacketDefinition<?>[]>> packets = new Int2ObjectOpenHashMap<>();
 
 	static {
-		for (Class<? extends PacketContract> packetClass : WirePacketCatalog.packetClasses()) {
+		for (Class<? extends Packet> packetClass : WirePacketCatalog.packetClasses()) {
 			WirePacketDefinition<?> definition = WirePacketDefinition.from(packetClass);
-			PacketContract prototype = definition.createEmpty();
-			SERVERBOUND.registerPacket(definition, prototype);
-			CLIENTBOUND.registerPacket(definition, prototype);
+			Packet prototype = definition.createEmpty();
+			wirePacketsOf(prototype.type().direction()).registerPacket(definition, prototype);
 		}
 	}
 
@@ -48,72 +46,63 @@ public final class WirePackets {
 		}
 	}
 
-	public static <T extends PacketContract> T createPlayPacket(PacketType type, int protocolVersion) {
+	public static <T extends Packet> T createPlayPacket(PacketType type, int protocolVersion) {
 		return wirePacketsOf(type.direction()).createPlayPacket0(type, protocolVersion);
 	}
 
-	public static <T extends PacketContract> T createPlayPacket(PacketDirection direction, PacketType packetType, int protocolVersion) {
+	public static <T extends Packet> T createPlayPacket(PacketDirection direction, PacketType packetType, int protocolVersion) {
 		return wirePacketsOf(direction).createPlayPacket0(packetType, protocolVersion);
 	}
 
-	public static <T extends PacketContract> T createLoginPacket(PacketType type, int protocolVersion) {
+	public static <T extends Packet> T createLoginPacket(PacketType type, int protocolVersion) {
 		return wirePacketsOf(type.direction()).createLoginPacket0(type, protocolVersion);
 	}
 
-	public static <T extends PacketContract> T createLoginPacket(PacketDirection direction, PacketType type, int protocolVersion) {
+	public static <T extends Packet> T createLoginPacket(PacketDirection direction, PacketType type, int protocolVersion) {
 		return wirePacketsOf(direction).createLoginPacket0(type, protocolVersion);
 	}
 
-	public static <T extends PacketContract> T createStatusPacket(PacketType type, int protocolVersion) {
+	public static <T extends Packet> T createStatusPacket(PacketType type, int protocolVersion) {
 		PacketDirection direction = type.direction();
 		return wirePacketsOf(direction).createStatusPacket0(type, protocolVersion);
 	}
 
-	public static <T extends PacketContract> T createStatusPacket(PacketDirection direction, PacketType type, int protocolVersion) {
+	public static <T extends Packet> T createStatusPacket(PacketDirection direction, PacketType type, int protocolVersion) {
 		return wirePacketsOf(direction).createStatusPacket0(type, protocolVersion);
 	}
 
-	public static <T extends PacketContract> T createPacket(ConnectionState state, PacketType type, int protocolVersion) {
+	public static <T extends Packet> T createPacket(ConnectionState state, PacketType type, int protocolVersion) {
 		PacketDirection direction = type.direction();
 		return wirePacketsOf(direction).createPacket0(state, type, protocolVersion);
 	}
 
-	public static <T extends PacketContract> T createPacket(PacketDirection direction, ConnectionState state, PacketType packetType, int protocolVersion) {
+	public static <T extends Packet> T createPacket(PacketDirection direction, ConnectionState state, PacketType packetType, int protocolVersion) {
 		return wirePacketsOf(direction).createPacket0(state, packetType, protocolVersion);
 	}
 
-	public static <T extends PacketContract> T createServerboundPacket(ConnectionState state, int packetId, int protocolVersion) {
+	public static <T extends Packet> T createServerboundPacket(ConnectionState state, int packetId, int protocolVersion) {
 		return SERVERBOUND.createPacket0(state, packetId, protocolVersion);
 	}
 
-	public static <T extends PacketContract> T createPacket(PacketDirection direction, ConnectionState state, int packetId, int protocolVersion) {
+	public static <T extends Packet> T createPacket(PacketDirection direction, ConnectionState state, int packetId, int protocolVersion) {
 		return wirePacketsOf(direction).createPacket0(state, packetId, protocolVersion);
 	}
 
-	public static <T extends PacketContract> @Nullable T createPacket(PacketDirection direction, ConnectionState state, ByteBuf packet) {
+	public static <T extends Packet> @Nullable T createPacket(PacketDirection direction, ConnectionState state, ByteBuf packet) {
 		return wirePacketsOf(direction).createPacket0(state, packet);
 	}
 
-	public static <T extends PacketContract> @Nullable T decodeServerboundPacket(ConnectionState state, int protocolVersion, ByteBuf packet) {
+	public static <T extends Packet> @Nullable T decodeServerboundPacket(ConnectionState state, int protocolVersion, ByteBuf packet) {
 		return SERVERBOUND.decodePacket0(state, protocolVersion, packet);
 	}
 
-	public static <T extends PacketContract> @Nullable T decodePacket(PacketDirection direction, ConnectionState state, int protocolVersion, ByteBuf packet) {
+	public static <T extends Packet> @Nullable T decodePacket(PacketDirection direction, ConnectionState state, int protocolVersion, ByteBuf packet) {
 		return wirePacketsOf(direction).decodePacket0(state, protocolVersion, packet);
 	}
 
-	public static void encodePacket(ConnectionState state, PacketType type, int protocolVersion, PacketContract packet, ByteBuf output) {
-		encodePacket(type.direction(), state, type, protocolVersion, packet, output);
-	}
-
-	public static void encodePacket(ConnectionState connectionState, TypedPacketContract tpc, int protocolVersion, ByteBuf newMessage) {
-		PacketType type = tpc.type();
-		PacketContract contract = tpc.contract();
-		encodePacket(type.direction(), connectionState, type, protocolVersion, contract, newMessage);
-	}
-
-	public static void encodePacket(PacketDirection direction, ConnectionState state, PacketType type, int protocolVersion, PacketContract packet, ByteBuf output) {
-		WirePackets packets = wirePacketsOf(direction);
+	public static void encodePacket(ConnectionState state, Packet packet, int protocolVersion, ByteBuf output) {
+		PacketType type = packet.type();
+		WirePackets packets = wirePacketsOf(type.direction());
 		int id = packets.registry.idOf(state, type, protocolVersion);
 		WirePacketDefinition<?> definition = packets.find(state, id, protocolVersion);
 		int start = output.writerIndex();
@@ -138,16 +127,17 @@ public final class WirePackets {
 		return CLIENTBOUND.registeredPackets(PacketType.Server.class);
 	}
 
-	private void registerPacket(WirePacketDefinition<?> definition, PacketContract prototype) {
+	private void registerPacket(WirePacketDefinition<?> definition, Packet prototype) {
+		PacketType type = prototype.type();
 		for (int protocolVersion : registry.supportedProtocolVersions()) {
 			if (!prototype.appliesTo(protocolVersion)) {
 				continue;
 			}
 			for (ConnectionState state : ConnectionState.values()) {
-				for (Map.Entry<? extends PacketType, Integer> packet : registry.packetIds(state, protocolVersion).entrySet()) {
-					PacketType packetType = packet.getKey();
-					if (prototype.appliesTo(state, packetType)) {
-						register(protocolVersion, state, packetType, packet.getValue(), definition);
+				if (prototype.appliesTo(state)) {
+					int id = registry.idOf(state, type, protocolVersion);
+					if (id >= 0) {
+						register(protocolVersion, state, type, id, definition);
 					}
 				}
 			}
@@ -174,19 +164,19 @@ public final class WirePackets {
 		return Objects.requireNonNull(direction, "direction") == PacketDirection.SERVERBOUND ? SERVERBOUND : CLIENTBOUND;
 	}
 
-	private <T extends PacketContract> T createPlayPacket0(PacketType type, int protocolVersion) {
+	private <T extends Packet> T createPlayPacket0(PacketType type, int protocolVersion) {
 		return createPacket0(ConnectionState.PLAY, type, protocolVersion);
 	}
 
-	private <T extends PacketContract> T createLoginPacket0(PacketType type, int protocolVersion) {
+	private <T extends Packet> T createLoginPacket0(PacketType type, int protocolVersion) {
 		return createPacket0(ConnectionState.LOGIN, type, protocolVersion);
 	}
 
-	private <T extends PacketContract> T createStatusPacket0(PacketType type, int protocolVersion) {
+	private <T extends Packet> T createStatusPacket0(PacketType type, int protocolVersion) {
 		return createPacket0(ConnectionState.STATUS, type, protocolVersion);
 	}
 
-	private <T extends PacketContract> T createPacket0(ConnectionState state, PacketType type, int protocolVersion) {
+	private <T extends Packet> T createPacket0(ConnectionState state, PacketType type, int protocolVersion) {
 		int packetId = registry.idOf(state, type, protocolVersion);
 		if (packetId < 0) {
 			throw new IllegalArgumentException("No packet with type " + type + " found in state " + state + " for protocol version " + protocolVersion);
@@ -194,13 +184,13 @@ public final class WirePackets {
 		return createPacket0(state, packetId, protocolVersion);
 	}
 
-	private <T extends PacketContract> T createPacket0(ConnectionState state, int packetId, int protocolVersion) {
+	private <T extends Packet> T createPacket0(ConnectionState state, int packetId, int protocolVersion) {
 		//noinspection unchecked
 		return (T) find(state, packetId, protocolVersion).createEmpty();
 	}
 
 	@SuppressWarnings("unchecked")
-	private <T extends PacketContract> @Nullable T createPacket0(ConnectionState state, ByteBuf packet) {
+	private <T extends Packet> @Nullable T createPacket0(ConnectionState state, ByteBuf packet) {
 		ByteBuf input = packet.duplicate();
 		int packetId = ByteBufStreamCodecs.VARINT.decode(input);
 		WirePacketDefinition<?> packetType = findVersionIndependentPacketType(state, packetId);
@@ -208,7 +198,7 @@ public final class WirePackets {
 	}
 
 	@SuppressWarnings("unchecked")
-	private <T extends PacketContract> @Nullable T decodePacket0(ConnectionState state, int protocolVersion, ByteBuf packet) {
+	private <T extends Packet> @Nullable T decodePacket0(ConnectionState state, int protocolVersion, ByteBuf packet) {
 		ByteBuf input = packet.duplicate();
 		int packetId = ByteBufStreamCodecs.VARINT.decode(input);
 		if (!packetIdKnown0(state, packetId, protocolVersion)) {
@@ -217,7 +207,7 @@ public final class WirePackets {
 		return (T) decodePayload(state, packetId, protocolVersion, input);
 	}
 
-	private PacketContract decodePayload(ConnectionState state, int packetId, int protocolVersion, ByteBuf payload) {
+	private Packet decodePayload(ConnectionState state, int packetId, int protocolVersion, ByteBuf payload) {
 		return find(state, packetId, protocolVersion).decode(payload);
 	}
 

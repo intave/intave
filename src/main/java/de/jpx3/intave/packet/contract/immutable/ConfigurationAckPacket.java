@@ -11,13 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-public interface ConfigurationAckPacket extends PacketContract {
+public interface ConfigurationAckPacket extends Packet {
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Client.CONFIGURATION_ACK;
+	default PacketType type() {
+		return PacketType.Client.CONFIGURATION_ACK;
 	}
 }

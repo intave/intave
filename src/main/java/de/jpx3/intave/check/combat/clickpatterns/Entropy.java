@@ -18,13 +18,13 @@ import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
-import org.bukkit.Material;
-import org.bukkit.inventory.ItemStack;
 
 import java.util.*;
 
+import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.player.ItemProperties.FISHING_ROD;
 
 public final class Entropy extends MetaCheckPart<ClickPatterns, Entropy.EntropyMeta> {
     private static final int BUFFER_TIMEOUT = 4000;
@@ -113,11 +113,10 @@ public final class Entropy extends MetaCheckPart<ClickPatterns, Entropy.EntropyM
             long swingDifference
     ) {
         AttackMetadata attack = user.meta().attack();
-        ItemStack heldItem = user.meta().inventory().heldItem();
         return swingDifference > BUFFER_TIMEOUT ||
                 attack.inBreakProcess ||
                 System.currentTimeMillis() - attack.lastBreak < 3000 ||
-                (heldItem != null && heldItem.getType() == Material.FISHING_ROD);
+                user.meta().inventory().hasEquipped(MAIN_HAND, FISHING_ROD);
     }
 
     private double standardDeviation(Collection<? extends Number> sd) {

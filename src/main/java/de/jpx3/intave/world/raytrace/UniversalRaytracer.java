@@ -12,11 +12,13 @@
 package de.jpx3.intave.world.raytrace;
 
 import de.jpx3.intave.block.access.VolatileBlockAccess;
+import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.BlockRaytrace;
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.UserRepository;
-import org.bukkit.Material;
+import de.jpx3.intave.world.WorldHeight;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
@@ -31,11 +33,28 @@ public class UniversalRaytracer implements Raytracer {
     }
     Position eyePosition = eyeVector.toPosition();
     Position targetPosition = targetVector.toPosition();
-    return performRaytrace(player, eyePosition, targetPosition);
+    return blockHit(performRaytrace(UserRepository.userOf(player).blockCache(), null, eyePosition, targetPosition, 50));
   }
 
-  private MovingObjectPosition performRaytrace(Player player, Position eyePosition, Position targetPosition) {
-    BlockShape eyeShape = shapeAt(player, eyePosition);
+  /** Stops at an unloaded chunk so inspecting a block cannot load terrain. */
+  public MovingObjectPosition raytraceLoaded(BlockCache cache, World world, Position eyes, Position target) {
+    return blockHit(traceLoadedPath(cache, world, eyes, target));
+  }
+
+  public boolean hasClearLoadedPath(BlockCache cache, World world, Position eyes, Position target) {
+    return traceLoadedPath(cache, world, eyes, target) == null;
+  }
+
+  private MovingObjectPosition traceLoadedPath(BlockCache cache, World world, Position eyes, Position target) {
+    if (includesInvalidCoordinate(eyes) || includesInvalidCoordinate(target)) return stoppedAt(eyes);
+    int hops = Math.abs(target.getBlockX() - eyes.getBlockX()) + Math.abs(target.getBlockY() - eyes.getBlockY())
+      + Math.abs(target.getBlockZ() - eyes.getBlockZ());
+    return performRaytrace(cache, world, eyes, target, hops);
+  }
+
+  private MovingObjectPosition performRaytrace(BlockCache cache, World loadedWorld, Position eyePosition, Position targetPosition, int hops) {
+    BlockShape eyeShape = shapeAt(cache, loadedWorld, eyePosition.getBlockX(), eyePosition.getBlockY(), eyePosition.getBlockZ());
+    if (eyeShape == null) return stoppedAt(eyePosition);
     if (!eyeShape.isEmpty()) {
       BlockRaytrace raytrace = eyeShape.raytrace(eyePosition, targetPosition);
       if (raytrace != null) {
@@ -51,7 +70,6 @@ public class UniversalRaytracer implements Raytracer {
     int contextY = floor(contextPosition.getY());
     int contextZ = floor(contextPosition.getZ());
 
-    int hops = 50;
     while (hops-- >= 0) {
       if (includesInvalidCoordinate(contextPosition)) {
         return MovingObjectPosition.none();
@@ -128,7 +146,8 @@ public class UniversalRaytracer implements Raytracer {
       contextY = floor(contextPosition.getY() - (direction == Direction.UP ? 1 : 0));
       contextZ = floor(contextPosition.getZ() - (direction == Direction.SOUTH ? 1 : 0));
 
-      BlockShape shape = shapeAt(player, contextX, contextY, contextZ);
+      BlockShape shape = shapeAt(cache, loadedWorld, contextX, contextY, contextZ);
+      if (shape == null) return stoppedAt(contextPosition);
       if (!shape.isEmpty()) {
         BlockRaytrace raytrace = innerRaytrace(shape, contextPosition, targetPosition);
         if (raytrace != null) {
@@ -144,20 +163,25 @@ public class UniversalRaytracer implements Raytracer {
 	  return ClientMath.floor(var0);
   }
 
+  // Distinguish an incomplete trace from a clear path through loaded cells.
+  private MovingObjectPosition stoppedAt(Position position) {
+    return new MovingObjectPosition(MovingObjectPosition.MovingObjectType.MISS, position.toNativeVec(), null, null);
+  }
+
+  private MovingObjectPosition blockHit(MovingObjectPosition hit) {
+    return hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK ? hit : null;
+  }
+
   private BlockRaytrace innerRaytrace(BlockShape shape, Position eyePosition, Position targetPosition) {
     return shape.raytrace(eyePosition, targetPosition);
   }
 
-  private Material typeAt(Player player, int x, int y, int z) {
-    return VolatileBlockAccess.typeAccess(UserRepository.userOf(player), x, y, z);
-  }
-
-  private BlockShape shapeAt(Player player, int x, int y, int z) {
-    return UserRepository.userOf(player).blockCache().outlineShapeAt(x, y, z);
-  }
-
-  private BlockShape shapeAt(Player player, Position position) {
-    return shapeAt(player, position.getBlockX(), position.getBlockY(), position.getBlockZ());
+  private BlockShape shapeAt(BlockCache cache, World loadedWorld, int x, int y, int z) {
+    if (loadedWorld != null) {
+      if (!WorldHeight.contains(loadedWorld, y)) return BlockShapes.emptyShape();
+      if (!VolatileBlockAccess.isInLoadedChunk(loadedWorld, x, z)) return null;
+    }
+    return cache.outlineShapeAt(x, y, z);
   }
 
   private boolean includesInvalidCoordinate(RawVector3d rawVector3D) {

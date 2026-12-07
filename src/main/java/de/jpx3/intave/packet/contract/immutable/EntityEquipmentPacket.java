@@ -13,11 +13,11 @@ package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 
 import java.util.List;
 
-public interface EntityEquipmentPacket extends PacketContract, SingleEntityAddressed {
+public interface EntityEquipmentPacket extends Packet, SingleEntityAddressed {
 	List<Entry> equipment();
 
 	interface Entry {

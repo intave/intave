@@ -17,7 +17,7 @@ import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.check.movement.physics.update.PistonActionUpdate;
 import de.jpx3.intave.check.movement.physics.update.ShulkerBoxActionUpdate;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockActionPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -67,7 +67,7 @@ final class BlockActionFeedbackTest {
         assertEquals(0, movement.pistonMotionToleranceRemaining);
         if (protocol >= 107) {
           assertEquals(4, sent.size());
-          assertSame(event.packet(), sent.get(1).contract());
+          assertSame(event.packet(), sent.get(1));
           acknowledge(user, sent.get(0));
           var update = assertInstanceOf(PistonActionUpdate.class, movement.tickAmbiguousUpdates.get(0));
           assertTrue(update.constraint().isOpenBounded());
@@ -80,7 +80,7 @@ final class BlockActionFeedbackTest {
           assertEquals(0, movement.pistonMotionToleranceRemaining);
         } else {
           assertEquals(2, sent.size());
-          assertSame(event.packet(), sent.get(0).contract());
+          assertSame(event.packet(), sent.get(0));
         }
         acknowledge(user, sent.get(sent.size() - 1));
         assertEquals(10, movement.pistonMotionToleranceRemaining);
@@ -113,7 +113,7 @@ final class BlockActionFeedbackTest {
             var event = action(user, "purple_shulker_box", 1, openCount);
             var sent = PacketEventBus.dispatch(event);
             assertEquals(3, sent.size());
-            assertSame(event.packet(), sent.get(1).contract());
+            assertSame(event.packet(), sent.get(1));
             assertTrue(movement.tickAmbiguousUpdates.isEmpty());
             acknowledge(user, sent.get(0));
             var update = assertInstanceOf(ShulkerBoxActionUpdate.class, movement.tickAmbiguousUpdates.get(0));
@@ -139,13 +139,13 @@ final class BlockActionFeedbackTest {
     try (var feedback = new NativeFeedbackTestSupport()) {
       feedback.linker.linkSubscriptionsIn(new MovementDispatcher());
       User user = client(777, null);
-      var cancelled = new PacketSendEvent(user, BLOCK_ACTION, action(user, "piston", 0, 5).packet(), true);
+      var cancelled = new PacketSendEvent(user, action(user, "piston", 0, 5).packet(), true);
       assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
       for (var event : List.of(action(user, "piston", 2, 5), action(user, "piston", 0, 7),
         action(user, "purple_shulker_box", 1, 2), action(user, "note_block", 0, 0))) {
         var sent = PacketEventBus.dispatch(event);
         assertEquals(1, sent.size());
-        assertSame(event.packet(), sent.get(0).contract());
+        assertSame(event.packet(), sent.get(0));
         assertEquals(0, event.user().meta().connection().feedbackQueue().size());
       }
     }
@@ -157,10 +157,10 @@ final class BlockActionFeedbackTest {
     packet.setBlockPosition(POSITION);
     packet.setAction(action);
     packet.setData(data);
-    return new PacketSendEvent(user, BLOCK_ACTION, packet);
+    return new PacketSendEvent(user, packet);
   }
 
-  private static void acknowledge(User user, TypedPacketContract marker) {
+  private static void acknowledge(User user, Packet marker) {
     var response = NativeFeedbackTestSupport.acknowledgement(user, marker);
     PacketEventBus.dispatch(response);
     assertTrue(response.isCancelled());

@@ -24,7 +24,7 @@ final class AbilityMetadataFlightTest {
   void reportsOnlyAcknowledgedFlightTransitions() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
     AbilityMetadata abilities = new AbilityMetadata(
-      FakePlayerFactory.createPlayer((ignored, arguments) -> null)
+      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4
     );
 
     assertFalse(abilities.acknowledgedFlying());

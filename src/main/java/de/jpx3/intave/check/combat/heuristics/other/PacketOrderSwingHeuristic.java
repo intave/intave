@@ -56,7 +56,7 @@ public final class PacketOrderSwingHeuristic extends ClassicHeuristic<PacketOrde
     if (user.meta().abilities().ignoringMovementPackets()) {
       return;
     }
-    if (packet.action() == ATTACK && protocol.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() && !heuristicMeta.swingTick) {
+    if (packet.action() == ATTACK && protocol.emptyFlyingPacketsAreExplicitlySent() && !heuristicMeta.swingTick) {
       flag(user, "swing not correlated with attack", "version: " + protocol.versionString());
       //dmc11
       user.nerf(AttackNerfStrategy.DMG_LIGHT, "11");

@@ -11,15 +11,13 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.BlockUpdate;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_CHANGE;
 
-public interface SingleBlockChangePacket extends PacketContract, BlockUpdates, BlockAddressed {
+public interface SingleBlockChangePacket extends Packet, BlockUpdates, BlockAddressed {
 	default BlockUpdate blockUpdate() {
 		return blockUpdates().get(0);
 	}
@@ -30,7 +28,7 @@ public interface SingleBlockChangePacket extends PacketContract, BlockUpdates, B
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == BLOCK_CHANGE;
+	default PacketType type() {
+		return BLOCK_CHANGE;
 	}
 }

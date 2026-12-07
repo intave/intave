@@ -232,7 +232,7 @@ public final class HorseWindowOpenWirePacket {
 
 		@Override
 		public int slots() {
-			return count * 3 + (0);
+			return count * 3;
 		}
 
 		@Override

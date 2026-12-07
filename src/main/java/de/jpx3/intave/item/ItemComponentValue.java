@@ -68,6 +68,24 @@ public final class ItemComponentValue {
 		return value instanceof Map && ((Map<?, ?>) value).isEmpty();
 	}
 
+	@Override public boolean equals(Object other) {
+		if (this == other) return true;
+		if (!(other instanceof ItemComponentValue)) return false;
+		Object that = ((ItemComponentValue) other).value;
+		if (value instanceof ItemStack && that instanceof ItemStack) {
+			return ItemStack.matches((ItemStack) value, (ItemStack) that);
+		}
+		return value.equals(that);
+	}
+
+	@Override public int hashCode() {
+		if (value instanceof ItemStack) {
+			ItemStack stack = (ItemStack) value;
+			return 31 * stack.itemAndComponentsHash() + stack.amount();
+		}
+		return value.hashCode();
+	}
+
 	@SuppressWarnings("unchecked")
 	public List<ItemComponentValue> elements() {
 		return (List<ItemComponentValue>) value;

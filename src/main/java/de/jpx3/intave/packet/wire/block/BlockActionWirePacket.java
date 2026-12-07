@@ -354,7 +354,7 @@ public final class BlockActionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 761 && protocol < 762;
+			return protocol == 761;
 		}
 	}
 
@@ -373,7 +373,7 @@ public final class BlockActionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 762 && protocol < 763;
+			return protocol == 762;
 		}
 	}
 
@@ -411,7 +411,7 @@ public final class BlockActionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 765 && protocol < 766;
+			return protocol == 765;
 		}
 	}
 
@@ -449,7 +449,7 @@ public final class BlockActionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 768 && protocol < 769;
+			return protocol == 768;
 		}
 	}
 
@@ -468,7 +468,7 @@ public final class BlockActionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 769 && protocol < 770;
+			return protocol == 769;
 		}
 	}
 
@@ -487,7 +487,7 @@ public final class BlockActionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 770 && protocol < 771;
+			return protocol == 770;
 		}
 	}
 
@@ -544,7 +544,7 @@ public final class BlockActionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 775 && protocol < 776;
+			return protocol == 775;
 		}
 	}
 
@@ -563,7 +563,7 @@ public final class BlockActionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 776 && protocol < 777;
+			return protocol == 776;
 		}
 	}
 

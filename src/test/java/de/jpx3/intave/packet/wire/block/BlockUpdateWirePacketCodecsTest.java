@@ -56,7 +56,7 @@ final class BlockUpdateWirePacketCodecsTest {
 			assertTrue(packet.couldHaveBeenMutated());
 			ByteBuf output = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(CLIENTBOUND, PLAY, PacketType.Server.BLOCK_CHANGE, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				SingleBlockChangeWirePacket.Base decoded = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, output);
 				assertUpdate(decoded.blockUpdate(), -33554432, -2048, 33554431, Integer.MAX_VALUE);
 				assertFalse(decoded.couldHaveBeenMutated());

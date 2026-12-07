@@ -13,16 +13,24 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.check.movement.physics.environment.Pose;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.entity.type.EntityMetadataRegistry;
+import de.jpx3.intave.entity.type.EntityMetadataRegistry.ValueType;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
-import de.jpx3.intave.packet.wire.entity.MetadataLayout.ValueType;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.ChatComponent;
+import de.jpx3.intave.share.RawVector3d;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
 import java.nio.ByteBuffer;
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -30,6 +38,115 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 
 public final class EntityMetadataWirePacket {
 	private EntityMetadataWirePacket() {}
+
+	private static Base billboard(int protocol, int id, float x, float y, float z, float sx, float sy, float sz) {
+		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+		packet.setEntityId(id);
+		packet.setDisplayVector("translation", x, y, z);
+		packet.setDisplayVector("scale", sx, sy, sz);
+		packet.set("display", "billboard_render_constraints", out -> out.writeByte(3));
+		packet.set("display", "brightness_override", out -> VARINT.encode(out, 15 << 4 | 15 << 20));
+		return packet;
+	}
+
+	public static Packet billboardBlock(int protocol, int id, int stateId, float x, float y, float z, float width, float height, float depth) {
+		Base packet = billboard(protocol, id, x, y, z, width, height, depth);
+		packet.set("block_display", "block_state", out -> VARINT.encode(out, stateId));
+		return packet;
+	}
+
+	public static Packet billboardItem(int protocol, int id, ItemStack stack, float x, float y, float z, float scale) {
+		Base packet = billboard(protocol, id, x, y, z, scale, scale, scale);
+		// ItemDisplayRenderer turns the model 180 degrees around Y before drawing it.
+		packet.set("display", "right_rotation", out -> out.writeFloat(0).writeFloat(1).writeFloat(0).writeFloat(0));
+		packet.set("item_display", "item_stack", out -> ItemStack.codecFor(protocol).encode(out, stack));
+		packet.set("item_display", "item_display", out -> out.writeByte(6)); // GUI item transform
+		return packet;
+	}
+
+	public static Packet billboardLabel(int protocol, int id, String text, float x, float y, float z, float scale) {
+		return billboardLabel(protocol, id, ChatComponent.legacy(text), x, y, z, scale, true);
+	}
+
+	public static Packet billboardLabel(int protocol, int id, ChatComponent text, float x, float y, float z, float scale, boolean shadow) {
+		Base packet = billboard(protocol, id, x, y, z, scale, scale, scale);
+		packet.setDisplayText(text);
+		packet.set("text_display", "background_color", out -> VARINT.encode(out, 0)); // Transparent background
+		packet.set("text_display", "style_flags", out -> out.writeByte(shadow ? 1 : 0));
+		return packet;
+	}
+
+	/** Flat GUI rectangle, positioned by its lower left corner in billboard space. */
+	public static Packet billboardRectangle(int protocol, int id, int argb, float left, float bottom, float z, float width, float height) {
+		// In TextDisplayRenderer one space is four font pixels plus one background pixel.
+		// Its quad starts two pixels left of the origin. 1.21.2 removed the last line's extra pixel.
+		float pixel = width / 5f;
+		int lineHeight = protocol >= 768 ? 10 : 11;
+		Base packet = billboard(protocol, id, left + 2 * pixel, bottom, z, pixel / 0.025f, height / (lineHeight * 0.025f), 1f);
+		packet.setDisplayText(" ");
+		packet.set("text_display", "background_color", out -> VARINT.encode(out, argb));
+		return packet;
+	}
+
+	public static Packet textDisplay(int protocol, int entityId, String text) {
+		return textDisplay(protocol, entityId, ChatComponent.legacy(text));
+	}
+
+	public static Packet textDisplay(int protocol, int entityId, ChatComponent text) {
+		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+		packet.setEntityId(entityId);
+		packet.setDisplayVector("scale", 0.55f, 0.55f, 0.55f);
+		packet.set("display", "billboard_render_constraints", out -> out.writeByte(3)); // Center billboard
+		packet.set("display", "brightness_override", out -> VARINT.encode(out, 15 << 4 | 15 << 20));
+		packet.setDisplayText(text);
+		packet.set("text_display", "line_width", out -> VARINT.encode(out, 240));
+		packet.set("text_display", "style_flags", out -> out.writeByte(0x0A)); // See through, left aligned
+		return packet;
+	}
+
+	public static Packet textDisplayContent(int protocol, int entityId, String text) {
+		return textDisplayContent(protocol, entityId, ChatComponent.legacy(text));
+	}
+
+	public static Packet textDisplayContent(int protocol, int entityId, ChatComponent text) {
+		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+		packet.setEntityId(entityId);
+		packet.setDisplayText(text);
+		return packet;
+	}
+
+	public static Packet blockDisplay(int protocol, int entityId, int blockStateId,
+	                                              float scaleX, float scaleY, float scaleZ) {
+		return scaledBlockDisplay(protocol, entityId, blockStateId, scaleX, scaleY, scaleZ);
+	}
+
+	public static Packet orientedBlockDisplay(int protocol, int entityId, int blockStateId, RawVector3d translation,
+	                                                      float scaleX, float scaleY, float scaleZ,
+	                                                      float qx, float qy, float qz, float qw) {
+		Base packet = scaledBlockDisplay(protocol, entityId, blockStateId, scaleX, scaleY, scaleZ);
+		packet.setDisplayVector("translation", (float) translation.x(), (float) translation.y(), (float) translation.z());
+		packet.set("display", "left_rotation",
+			out -> out.writeFloat(qx).writeFloat(qy).writeFloat(qz).writeFloat(qw));
+		return packet;
+	}
+
+	private static Base scaledBlockDisplay(int protocol, int entityId, int blockStateId, float scaleX, float scaleY, float scaleZ) {
+		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+		packet.setEntityId(entityId);
+		packet.setDisplayVector("scale", scaleX, scaleY, scaleZ);
+		packet.set("display", "brightness_override", out -> VARINT.encode(out, 15 << 4 | 15 << 20));
+		packet.set("block_display", "block_state", out -> VARINT.encode(out, blockStateId));
+		return packet;
+	}
+
+	public static Packet blockDisplayTransform(int protocol, int entityId,
+	                                                       float x, float y, float z, float scaleX, float scaleY, float scaleZ) {
+		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+		packet.setEntityId(entityId);
+		packet.setDisplayVector("translation", x, y, z);
+		packet.setDisplayVector("scale", scaleX, scaleY, scaleZ);
+		return packet;
+	}
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
@@ -45,7 +162,7 @@ public final class EntityMetadataWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableEntityMetadataPacket {
+	static abstract class Base extends AbstractMutable implements MutableEntityMetadataPacket, EntityMetadataEntries {
 		private int entityId;
 		private final MetadataLayout layout;
 		// The client applies a list, including repeated indexes, in wire order.
@@ -54,6 +171,24 @@ public final class EntityMetadataWirePacket {
 
 		Base(MetadataLayout layout) {
 			this.layout = layout;
+		}
+
+		@Override
+		public void collectMetadata(int protocol, EntityTypeData type, BiConsumer<Integer, Supplier<String>> fields) {
+			for (Entry entry : entries) fields.accept(entry.index, entry.inspectionValue(layout, protocol, type));
+		}
+
+		private void setDisplayVector(String field, float x, float y, float z) {
+			set("display", field, out -> out.writeFloat(x).writeFloat(y).writeFloat(z));
+		}
+
+		private void setDisplayText(String text) {
+			setDisplayText(ChatComponent.legacy(text));
+		}
+
+		private void setDisplayText(ChatComponent text) {
+			set("text_display", "text", out ->
+				(layout.protocol() < 765 ? ChatComponent.JSON_CODEC : ChatComponent.NBT_CODEC).encode(out, text));
 		}
 
 		@Override
@@ -93,7 +228,7 @@ public final class EntityMetadataWirePacket {
 
 		@Override
 		public Byte entityFlags() {
-			return (Byte) value(0, ValueType.BYTE);
+			return (Byte) value(layout.entityFlagsIndex(), ValueType.BYTE);
 		}
 
 		@Override
@@ -151,7 +286,7 @@ public final class EntityMetadataWirePacket {
 
 		@Override
 		public void setEntityFlags(byte flags) {
-			set(0, ValueType.BYTE, out -> out.writeByte(flags));
+			set(layout.entityFlagsIndex(), ValueType.BYTE, out -> out.writeByte(flags));
 		}
 
 		@Override
@@ -226,15 +361,26 @@ public final class EntityMetadataWirePacket {
 			return entityType.name().toLowerCase(Locale.ROOT).contains("zombie");
 		}
 
+		private void set(String entity, String field, Consumer<ByteBuf> write) {
+			EntityMetadataRegistry registry = layout.fields();
+			int index = registry.indexOf(entity, field);
+			int serializer = registry.serializerId(entity, index);
+			if (serializer < 0) throw new UnsupportedOperationException("Missing " + entity + "." + field + " serializer in protocol " + layout.protocol());
+			set(index, serializer, write);
+		}
+
 		private void set(int index, ValueType type, Consumer<ByteBuf> write) {
-			int serializer = layout.serializerId(type);
+			set(index, layout.serializerId(type), write);
+		}
+
+		private void set(int index, int serializer, Consumer<ByteBuf> write) {
 			if (index < 0 || serializer < 0) {
 				throw new UnsupportedOperationException("Metadata field unavailable in protocol " + layout.protocol());
 			}
 			ByteBuf buffer = Unpooled.buffer();
 			try {
 				write.accept(buffer);
-				Object value = layout.readValue(buffer, type);
+				Object value = layout.readValue(buffer, layout.valueType(serializer));
 				byte[] bytes = new byte[buffer.writerIndex()];
 				buffer.getBytes(0, bytes);
 				Entry replacement = new Entry(index, serializer, value, bytes);
@@ -294,6 +440,15 @@ public final class EntityMetadataWirePacket {
 			this.serializer = serializer;
 			this.value = value;
 			this.bytes = bytes;
+		}
+
+		Supplier<String> inspectionValue(MetadataLayout layout, int protocol, EntityTypeData type) {
+			// A tracked entity can outlive the packet by hours. Keep large payloads out of its snapshot.
+			if (bytes.length > MetadataLayout.MAX_INSPECTION_BYTES) {
+				String preview = layout.describe(protocol, type, index, serializer, value, bytes);
+				return () -> preview;
+			}
+			return () -> layout.describe(protocol, type, index, serializer, value, bytes);
 		}
 
 		static Entry read(ByteBuf in, MetadataLayout layout, int index, int serializer) {

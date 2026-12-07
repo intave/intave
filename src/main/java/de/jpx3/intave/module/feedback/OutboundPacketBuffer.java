@@ -12,8 +12,7 @@
 package de.jpx3.intave.module.feedback;
 
 import com.google.common.collect.MapMaker;
-import de.jpx3.intave.packet.contract.PacketContract;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import io.netty.buffer.ByteBuf;
@@ -30,7 +29,7 @@ import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 public final class OutboundPacketBuffer {
   private final Deque<Entry> pending = new ArrayDeque<>();
   // Weak identity keys also expire if another listener aborts the enclosing send plan.
-  private final Map<PacketContract, Boolean> replays = new MapMaker().weakKeys().concurrencyLevel(1).makeMap();
+  private final Map<Packet, Boolean> replays = new MapMaker().weakKeys().concurrencyLevel(1).makeMap();
   private boolean blinking;
 
   public boolean isBlinking() {
@@ -41,7 +40,7 @@ public final class OutboundPacketBuffer {
     return pending.size();
   }
 
-  boolean isReplay(PacketContract packet) {
+  boolean isReplay(Packet packet) {
     return replays.remove(packet) != null;
   }
 
@@ -65,7 +64,7 @@ public final class OutboundPacketBuffer {
         break;
       }
       pending.removeFirst();
-      replays.put(first.packet.contract(), Boolean.TRUE);
+      replays.put(first.packet, Boolean.TRUE);
       event.addSendBefore(first.packet);
     }
     blinking = blinking && !pending.isEmpty();
@@ -77,22 +76,21 @@ public final class OutboundPacketBuffer {
     blinking = false;
   }
 
-  private static TypedPacketContract snapshot(PacketSendEvent event, int protocol) {
+  private static Packet snapshot(PacketSendEvent event, int protocol) {
     ByteBuf frame = Unpooled.buffer();
     try {
-      WirePackets.encodePacket(PLAY, event.typedPacket(), protocol, frame);
-      PacketContract copy = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, frame);
-      return copy.typedTo(event.packetType());
+      WirePackets.encodePacket(PLAY, event.packet(), protocol, frame);
+      return WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, frame);
     } finally {
       frame.release();
     }
   }
 
   private static final class Entry {
-    private final TypedPacketContract packet;
+    private final Packet packet;
     private final long due;
 
-    private Entry(TypedPacketContract packet, long due) {
+    private Entry(Packet packet, long due) {
       this.packet = packet;
       this.due = due;
     }

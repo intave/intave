@@ -63,11 +63,11 @@ final class ClickSpeedLimiterTest {
       User user = user(ProtocolMetadata.VER_1_8);
       MutableEntityUsePacket use = WirePackets.createPlayPacket(USE_ENTITY, user.protocolVersion());
       use.setAction(EntityUseAction.INTERACT);
-      PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ENTITY, use));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
       assertEquals(0, meta.attackCountArray[0]);
 
       use.setAction(EntityUseAction.ATTACK);
-      PacketEventBus.dispatch(new PacketReceiveEvent(user, USE_ENTITY, use, true));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, use, true));
       assertEquals(1, meta.attackCountArray[0]);
       assertTrue(meta.attacksDuringFlyingPackets.isEmpty());
     }
@@ -103,7 +103,7 @@ final class ClickSpeedLimiterTest {
     }
 
     private PacketReceiveEvent receive(User user, Client type) {
-      var event = new PacketReceiveEvent(user, type, WirePackets.createPlayPacket(type, user.protocolVersion()));
+      var event = new PacketReceiveEvent(user, WirePackets.createPlayPacket(type, user.protocolVersion()));
       PacketEventBus.dispatch(event);
       return event;
     }

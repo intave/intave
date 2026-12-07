@@ -49,6 +49,7 @@ import de.jpx3.intave.diagnostic.message.DebugBroadcast;
 import de.jpx3.intave.diagnostic.message.MessageSeverity;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
@@ -85,6 +86,7 @@ import static de.jpx3.intave.math.MathHelper.*;
 import static de.jpx3.intave.share.ClientMath.floor;
 
 public final class Physics extends Check {
+  private static final MinecraftKey BOW = MinecraftKey.withDefaultNamespace("bow");
   private static final double VL_DECREMENT_PER_VALID_MOVE = 0.08;
   private static final double VELOCITY_VL_THRESHOLD = 6;
 
@@ -1269,8 +1271,9 @@ public final class Physics extends Check {
       double horizontalSpeed = Hypot.fast(movementData.offsetMotionX(), movementData.offsetMotionZ());
       int ticksSinceTeleport = movementData.ticksPast(TELEPORT);
       boolean releaseHandConditions = horizontalSpeed > 0.3 || ticksSinceTeleport >= 2;
-      boolean itemIsBow = ItemProperties.isBow(meta.inventory().activeItemType()) || ItemProperties.isBow(meta.inventory().offhandItemType());
-      boolean viaVersionBlockReplacement = meta.protocol().viaVersionShieldBlockReplacement();
+      boolean offhand = inventoryData.activeHand() == PlayerHand.OFF_HAND;
+      boolean itemIsBow = ItemProperties.isBow(inventoryData.activeItemType()) || (offhand && inventoryData.hasEquipped(EquipmentSlot.OFF_HAND, BOW));
+      boolean viaVersionBlockReplacement = !offhand && meta.protocol().viaVersionShieldBlockReplacement();
       boolean ignoredSlowdown = releaseHandConditions && (!itemIsBow || (inventoryData.handActiveTicks > 3 && !viaVersionBlockReplacement));
       boolean noSlowdownFlag = shouldFlagNoSlowdown(
         suspiciousPacketPattern, ignoredSlowdown, movementData.handItemSimulationFails

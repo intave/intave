@@ -20,7 +20,7 @@ import java.util.*;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.count;
 
-public final class HashedItemStack {
+public final class HashedItemStack implements Itemlike {
 	private final MinecraftKey type;
 	private final int amount;
 	private final Map<MinecraftKey, Integer> componentHashes;

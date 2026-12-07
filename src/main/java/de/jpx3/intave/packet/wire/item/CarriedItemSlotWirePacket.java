@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.item;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
@@ -48,8 +47,8 @@ public class CarriedItemSlotWirePacket extends AbstractMutable implements Mutabl
 	}
 
 	@Override
-	public boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Server.HELD_ITEM_SLOT_OUT;
+	public PacketType type() {
+		return PacketType.Server.HELD_ITEM_SLOT_OUT;
 	}
 
 	@Override

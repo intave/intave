@@ -27,6 +27,7 @@ import de.jpx3.intave.module.test.record.action.PistonSlimeAction;
 import de.jpx3.intave.module.test.record.action.ShulkerBoxAction;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.PlayerAttributeType;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
@@ -197,7 +198,7 @@ final class MovementRecordingSerializerTest {
 			),
 			List.of(new MovementFrameState.EntityState(
 				43, true, "Zombie", 54, true, 9,
-				0.6F, 1.95F, false, true, 4.2, 64.0, 8.1
+				0.6F, 1.95F, false, true, 4.2, 64.0, 8.1, false
 			)),
 			"IN_WATER", "IN_AIR", 0.8F, 64.7D,
 			2, 0, 4
@@ -321,11 +322,11 @@ final class MovementRecordingSerializerTest {
 	void serializes262MovementAttributesForReplay() {
 		MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
 		AbilityMetadata recordedAbilities = new AbilityMetadata(
-			FakePlayerFactory.createPlayer((ignored, arguments) -> null)
+			FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_26_2
 		);
-		recordedAbilities.modifyBaseValue("air_drag_modifier", 0.875D);
-		recordedAbilities.modifyBaseValue("bounciness", 0.625D);
-		recordedAbilities.modifyBaseValue("friction_modifier", 1.25D);
+		recordedAbilities.modifyBaseValue(PlayerAttributeType.AIR_DRAG_MODIFIER, 0.875D);
+		recordedAbilities.modifyBaseValue(PlayerAttributeType.BOUNCINESS, 0.625D);
+		recordedAbilities.modifyBaseValue(PlayerAttributeType.FRICTION_MODIFIER, 1.25D);
 
 		MovementRecording recording = MovementRecording.create(
 			ProtocolMetadata.VER_26_2,
@@ -347,7 +348,7 @@ final class MovementRecordingSerializerTest {
 			assertEquals(1.25D, decodedAttributes.get("friction_modifier").baseValue());
 
 			AbilityMetadata replayAbilities = new AbilityMetadata(
-				FakePlayerFactory.createPlayer((ignored, arguments) -> null)
+				FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_26_2
 			);
 			replayAbilities.replaceAttributeSnapshot(decodedAttributes);
 			assertEquals(0.875D, replayAbilities.airDragModifier());
@@ -410,7 +411,7 @@ final class MovementRecordingSerializerTest {
 			assertTrue(decoded.attributesForFrame(0).isEmpty());
 			MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
 			AbilityMetadata replayAbilities = new AbilityMetadata(
-				FakePlayerFactory.createPlayer((ignored, arguments) -> null)
+				FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_26_2
 			);
 			replayAbilities.replaceAttributeSnapshot(decoded.attributesForFrame(0));
 			assertEquals(1.0D, replayAbilities.airDragModifier());

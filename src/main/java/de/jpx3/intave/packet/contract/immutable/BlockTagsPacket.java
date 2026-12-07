@@ -11,12 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.MinecraftKey;
 
 import java.util.List;
 import java.util.Map;
 
-public interface BlockTagsPacket extends PacketContract {
+public interface BlockTagsPacket extends Packet {
 	Map<MinecraftKey, List<MinecraftKey>> blockTags();
 }

@@ -17,7 +17,7 @@ import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinke
 import de.jpx3.intave.packet.CancellationPolicy;
 import de.jpx3.intave.packet.ListenerPriority;
 import de.jpx3.intave.packet.ListenerStage;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableScoreboardObjectivePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -38,7 +38,7 @@ import java.util.UUID;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.scoreboard.ScoreboardWirePacketTestSupport.*;
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerScoreboardRecorderPacketTest {
   @Test
@@ -83,12 +83,17 @@ final class PlayerScoreboardRecorderPacketTest {
     assertEquals(Collections.singletonList("entry"), board.snapshot("Player").lines());
 
     dispatch(user, SCOREBOARD_TEAM, team(protocol, 0, 12, "[", "]", "entry", "Player"), true);
+    assertTrue(board.permitsEntityPush("Player", "entry"));
     assertEquals(Collections.singletonList("entry"), board.snapshot("Player").lines());
     dispatch(user, SCOREBOARD_TEAM, team(protocol, 0, 12, "[", "]", "entry", "Player"), false);
+    // The fixture encodes pushOwnTeam as a string before 770 and as ID 3 afterwards.
+    assertEquals(protocol < 107, board.permitsEntityPush("Player", "entry"));
+    assertTrue(board.permitsEntityPush("Player", "outsider"));
     assertEquals(Collections.singletonList("\u00a7c" + text(protocol, "[") + "\u00a7centry" + text(protocol, "]")), board.snapshot("Player").lines());
     dispatch(user, SCOREBOARD_TEAM, team(protocol, 2, -1, "(", ")"), false);
     assertEquals(Collections.singletonList(text(protocol, "(") + "entry" + text(protocol, ")")), board.snapshot("Player").lines());
     dispatch(user, SCOREBOARD_TEAM, team(protocol, 4, -1, "", "", "entry"), false);
+    assertTrue(board.permitsEntityPush("Player", "entry"));
     assertEquals(Collections.singletonList("entry"), board.snapshot("Player").lines());
     dispatch(user, SCOREBOARD_TEAM, team(protocol, 3, -1, "", "", "entry"), false);
     assertEquals(Collections.singletonList(text(protocol, "(") + "entry" + text(protocol, ")")), board.snapshot("Player").lines());
@@ -142,8 +147,9 @@ final class PlayerScoreboardRecorderPacketTest {
     return protocol < 393 ? value : "\u00a7f" + value;
   }
 
-  private static void dispatch(User user, PacketType.Server type, PacketContract packet, boolean cancelled) {
-    PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
+  private static void dispatch(User user, PacketType.Server type, Packet packet, boolean cancelled) {
+    assertSame(type, packet.type());
+    PacketSendEvent event = new PacketSendEvent(user, packet, cancelled);
     assertEquals(cancelled ? 0 : 1, PacketEventBus.dispatch(event).size());
   }
 }

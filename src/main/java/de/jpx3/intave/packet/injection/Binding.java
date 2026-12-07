@@ -15,9 +15,8 @@ import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.immutable.BundleDelimiterPacket;
 import de.jpx3.intave.packet.contract.immutable.HandshakePacket;
 import de.jpx3.intave.packet.contract.mutable.Mutable;
@@ -53,6 +52,8 @@ import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 public final class Binding implements AutoCloseable {
 	private static final String RECEIVE_HANDLER_NAME = "intave-decoder";
 	private static final String SEND_HANDLER_NAME = "intave-encoder";
+	// Login disconnects use the same packet ID and JSON format as protocol 47.
+	private static final int LOGIN_DISCONNECT_PROTOCOL = 47;
 
 	private User user;
 	private final Channel channel;
@@ -61,6 +62,7 @@ public final class Binding implements AutoCloseable {
 	private final Registries registries = new Registries(this);
 	private final AtomicBoolean closed = new AtomicBoolean();
 	private volatile ConnectionState connectionState = ConnectionState.HANDSHAKING;
+	private long incomingPacketCount;
 	private int playSession;
 	private volatile int protocolVersion = -1;
 	private int bundleDelimiterId = -1;
@@ -124,14 +126,17 @@ public final class Binding implements AutoCloseable {
 		return registries;
 	}
 
-	public Runnable prepareReplay(PacketType.Client type, PacketContract packet) {
+	public Runnable prepareReplay(Packet packet) {
 		if (!eventLoop().inEventLoop() || connectionState != ConnectionState.PLAY) {
 			throw new IllegalStateException("Capture inbound packets on the PLAY connection's event loop");
+		}
+		if (!(packet.type() instanceof PacketType.Client)) {
+			throw new IllegalArgumentException("Expected a serverbound packet, got " + packet.type());
 		}
 		ByteBuf encoded = channel.alloc().buffer();
 		byte[] snapshot;
 		try {
-			WirePackets.encodePacket(ConnectionState.PLAY, type, protocolVersion, packet, encoded);
+			WirePackets.encodePacket(ConnectionState.PLAY, packet, protocolVersion, encoded);
 			snapshot = new byte[encoded.readableBytes()];
 			encoded.readBytes(snapshot);
 		} finally {
@@ -158,29 +163,29 @@ public final class Binding implements AutoCloseable {
 	}
 
 	/** The returned future is cancelled if the connection is outside active PLAY at dispatch. */
-	public ChannelFuture send(TypedPacketContract packet) {
+	public ChannelFuture send(Packet packet) {
 		Objects.requireNonNull(packet, "packet");
 		return send(() -> packet, true);
 	}
 
-	/** Sends with the same PLAY requirement as {@link #send(TypedPacketContract)}, bypassing subscriptions. */
-	public ChannelFuture sendSilently(TypedPacketContract packet) {
+	/** Sends with the same PLAY requirement as {@link #send(Packet)}, bypassing subscriptions. */
+	public ChannelFuture sendSilently(Packet packet) {
 		Objects.requireNonNull(packet, "packet");
 		return sendSilently(() -> packet);
 	}
 
 	/** Builds and writes on the event loop. Outside active PLAY, skips the factory and cancels the future. */
-	public ChannelFuture sendSilently(Supplier<TypedPacketContract> packetFactory) {
+	public ChannelFuture sendSilently(Supplier<Packet> packetFactory) {
 		return send(packetFactory, false);
 	}
 
 	/** @deprecated Use {@link #sendSilently(Supplier)}. */
 	@Deprecated
-	public ChannelFuture sendSilentlyOnEventLoop(Supplier<TypedPacketContract> packetFactory) {
+	public ChannelFuture sendSilentlyOnEventLoop(Supplier<Packet> packetFactory) {
 		return sendSilently(packetFactory);
 	}
 
-	private ChannelFuture send(Supplier<TypedPacketContract> packetFactory, boolean withEvent) {
+	private ChannelFuture send(Supplier<Packet> packetFactory, boolean withEvent) {
 		Objects.requireNonNull(packetFactory, "packetFactory");
 		ChannelPromise promise = channel.newPromise();
 		Runnable send = () -> {
@@ -192,11 +197,11 @@ public final class Binding implements AutoCloseable {
 				if (!promise.setUncancellable()) {
 					return;
 				}
-				TypedPacketContract packet = packetFactory.get();
+				Packet packet = packetFactory.get();
 				if (!(packet.type() instanceof PacketType.Server)) {
 					throw new IllegalArgumentException("Expected a clientbound play packet on a play connection");
 				}
-				writePacket(packet, promise, withEvent);
+				writePacket(connectionState, protocolVersion, packet, promise, withEvent);
 			} catch (RuntimeException | Error failure) {
 				promise.tryFailure(failure);
 			}
@@ -213,10 +218,10 @@ public final class Binding implements AutoCloseable {
 		return promise;
 	}
 
-	private void writePacket(TypedPacketContract packet, ChannelPromise promise, boolean withEvent) {
+	private void writePacket(ConnectionState state, int encodingProtocol, Packet packet, ChannelPromise promise, boolean withEvent) {
 		ByteBuf encoded = channel.alloc().buffer();
 		try {
-			WirePackets.encodePacket(connectionState, packet, protocolVersion, encoded);
+			WirePackets.encodePacket(state, packet, encodingProtocol, encoded);
 		} catch (RuntimeException | Error failure) {
 			encoded.release();
 			throw failure;
@@ -224,7 +229,12 @@ public final class Binding implements AutoCloseable {
 		sender.send(channel.pipeline(), encoded, promise, withEvent);
 	}
 
+	long nextIncomingPacketNumber() {
+		return ++incomingPacketCount;
+	}
+
 	List<ByteBuf> onPacketReceive(ByteBuf message) {
+		long packetNumber = nextIncomingPacketNumber();
 		try {
 			if (this.connectionState == ConnectionState.HANDSHAKING) {
 				HandshakePacket handshake;
@@ -239,7 +249,9 @@ public final class Binding implements AutoCloseable {
 					return Collections.singletonList(message);
 				}
 				if (!supports(handshake.protocolVersion())) {
-					channel.close();
+					disconnect(handshake.nextConnectionState(), LOGIN_DISCONNECT_PROTOCOL,
+						"Your client uses Minecraft protocol " + handshake.protocolVersion() + ", which this version of Intave does not support."
+							+ "\nSelect the server's Minecraft version in your launcher and reconnect, or ask server staff to update Intave.");
 					return Collections.emptyList();
 				}
 				this.protocolVersion = handshake.protocolVersion();
@@ -251,14 +263,13 @@ public final class Binding implements AutoCloseable {
 				return Collections.singletonList(message);
 			}
 
-			PacketContract packet = decodePacket(SERVERBOUND, message);
+			Packet packet = decodePacket(SERVERBOUND, message);
 			int packetId = packetIdFromHeader(message);
 			ConnectionState nextState = nextStateAfterReceiving(packetId);
 			try {
 				if (packet != null) {
-					PacketType.Client packetType = PacketTypeRegistries.serverbound().typeOf(this.connectionState, packetId, this.protocolVersion);
 					User nullableUser = tryGetUser();
-					PacketReceiveEvent event = new PacketReceiveEvent(nullableUser, packetType, packet);
+					PacketReceiveEvent event = new PacketReceiveEvent(nullableUser, packet, false, packetNumber);
 					PacketEventBus.dispatch(event);
 					if (event.isCancelled()) {
 						return Collections.emptyList();
@@ -266,7 +277,7 @@ public final class Binding implements AutoCloseable {
 					if (event.dirty()) {
 						ByteBuf newMessage = channel.alloc().buffer();
 						try {
-							WirePackets.encodePacket(this.connectionState, packetType, this.protocolVersion, event.packet(), newMessage);
+							WirePackets.encodePacket(this.connectionState, event.packet(), this.protocolVersion, newMessage);
 						} catch (RuntimeException | Error failure) {
 							newMessage.release();
 							throw failure;
@@ -307,35 +318,32 @@ public final class Binding implements AutoCloseable {
 	}
 
 	private List<ByteBuf> processPacketSend(ByteBuf message) {
-		PacketContract packet = decodePacket(CLIENTBOUND, message);
+		Packet packet = decodePacket(CLIENTBOUND, message);
 		int packetId = packetIdFromHeader(message);
 		ConnectionState nextState = nextStateAfterSentPacket(packetId);
 		try {
-			PacketType.Server packetType = PacketTypeRegistries.clientbound().typeOf(this.connectionState, packetId, this.protocolVersion);
-			if (packetType == PacketType.Server.LOGIN && connectionState == ConnectionState.PLAY && user == null) {
+			if (user == null && connectionState == ConnectionState.PLAY
+				&& PacketTypeRegistries.clientbound().typeOf(connectionState, packetId, protocolVersion) == PacketType.Server.LOGIN) {
 				registerJoiningUser();
 			}
 
 			if (packet != null) {
-				PacketSendEvent sendEvent = new PacketSendEvent(tryGetUser(), packetType, packet);
+				PacketSendEvent sendEvent = new PacketSendEvent(tryGetUser(), packet);
 				PacketSendPlan plan = PacketEventBus.dispatchSendPlan(sendEvent);
 				BundleDelimiterPacket delimiterPacket = connectionState == ConnectionState.PLAY ? bundleDelimiter : null;
-				List<TypedPacketContract> outgoingPackets = plan.outgoingPackets(delimiterPacket, bundleOpen);
+				List<Packet> outgoingPackets = plan.outgoingPackets(delimiterPacket, bundleOpen);
 				// Dispatch already omits cancelled packets while preserving queued packets.
 				if (outgoingPackets.isEmpty()) {
 					return Collections.emptyList();
 				}
 				boolean originalUnchanged = packet instanceof Mutable && !((Mutable) packet).couldHaveBeenMutated();
-				if (originalUnchanged && outgoingPackets.size() == 1) {
-					TypedPacketContract only = outgoingPackets.get(0);
-					if (only.type() == packetType && only.contract() == packet) {
-						return Collections.singletonList(message);
-					}
+				if (originalUnchanged && outgoingPackets.size() == 1 && outgoingPackets.get(0) == packet) {
+					return Collections.singletonList(message);
 				}
 				List<ByteBuf> newMessages = new ArrayList<>(outgoingPackets.size());
 				try {
-					for (TypedPacketContract outgoingPacket : outgoingPackets) {
-						if (originalUnchanged && outgoingPacket.type() == packetType && outgoingPacket.contract() == packet) {
+					for (Packet outgoingPacket : outgoingPackets) {
+						if (originalUnchanged && outgoingPacket == packet) {
 							newMessages.add(message.duplicate().retain());
 							continue;
 						}
@@ -357,7 +365,7 @@ public final class Binding implements AutoCloseable {
 		}
 	}
 
-	private PacketContract decodePacket(PacketDirection direction, ByteBuf message) {
+	private Packet decodePacket(PacketDirection direction, ByteBuf message) {
 		try {
 			return WirePackets.decodePacket(direction, connectionState, protocolVersion, message);
 		} catch (RuntimeException | Error failure) {
@@ -387,28 +395,32 @@ public final class Binding implements AutoCloseable {
 	}
 
 	void disconnectAfterDecodeFailure(PacketDirection direction, String packetDescription) {
+		String summary = direction == SERVERBOUND
+			? "The server could not read a packet from your Minecraft client."
+			: "The server could not process an outgoing packet.";
+		disconnect(connectionState, protocolVersion, summary + "\n" + packetDescription + " | Phase " + connectionState + " | Protocol " + protocolVersion
+			+ "\nPlease reconnect. If this happens again, share this message with server staff.");
+	}
+
+	private void disconnect(ConnectionState state, int encodingProtocol, String reason) {
 		if (disconnecting) {
 			return;
 		}
 		disconnecting = true;
-		if (!channel.isActive() || connectionState == ConnectionState.HANDSHAKING || connectionState == ConnectionState.STATUS) {
+		if (!channel.isActive() || state == ConnectionState.HANDSHAKING || state == ConnectionState.STATUS) {
 			channel.close();
 			return;
 		}
 		try {
 			channel.config().setAutoRead(false);
-			MutableDisconnectPacket disconnect = WirePackets.createPacket(connectionState, PacketType.Server.DISCONNECT, protocolVersion);
-			String summary = direction == SERVERBOUND
-				? "The server could not read a packet from your Minecraft client."
-				: "The server could not process an outgoing packet.";
-			disconnect.setReasonText(summary + "\n" + packetDescription + " | Phase " + connectionState + " | Protocol " + protocolVersion
-				+ "\nPlease reconnect. If this happens again, share this message with server staff.");
+			MutableDisconnectPacket disconnect = WirePackets.createPacket(state, PacketType.Server.DISCONNECT, encodingProtocol);
+			disconnect.setReasonText(reason);
 			if (bundleOpen) {
 				// The client buffers packets until the closing delimiter arrives.
-				writePacket(bundleDelimiter.typedTo(PacketType.Server.BUNDLE_DELIMITER), channel.newPromise(), false);
+				writePacket(state, encodingProtocol, bundleDelimiter, channel.newPromise(), false);
 			}
 			ChannelPromise sent = channel.newPromise();
-			writePacket(disconnect.typedTo(PacketType.Server.DISCONNECT), sent, false);
+			writePacket(state, encodingProtocol, disconnect, sent, false);
 			sent.addListener(ChannelFutureListener.CLOSE);
 			if (!sent.isDone()) {
 				ScheduledFuture<?> timeout = eventLoop().schedule((Runnable) channel::close, 5, TimeUnit.SECONDS);

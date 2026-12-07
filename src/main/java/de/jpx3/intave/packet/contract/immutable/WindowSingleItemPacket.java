@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 
-public interface WindowSingleItemPacket extends PacketContract, WindowItemsPacket, SlotAddressed {
+public interface WindowSingleItemPacket extends Packet, WindowItemsPacket, SlotAddressed {
 	@Override
 	default boolean full() {
 		return false;

@@ -12,17 +12,11 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.RawVector3d;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
-import static de.jpx3.intave.packet.contract.PacketType.Client.ATTACK_ENTITY;
-import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ENTITY;
-
-public interface EntityUsePacket extends PacketContract, SingleEntityAddressed, Handed {
+public interface EntityUsePacket extends Packet, SingleEntityAddressed, Handed {
 	EntityUseAction action();
 
 	@Nullable
@@ -30,11 +24,5 @@ public interface EntityUsePacket extends PacketContract, SingleEntityAddressed, 
 
 	default boolean hasHitPosition() {
 		return hitPosition() != null;
-	}
-
-	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY
-			&& (packetType == ATTACK_ENTITY || packetType == USE_ENTITY);
 	}
 }

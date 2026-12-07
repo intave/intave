@@ -11,20 +11,19 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import java.util.List;
 
-public interface SignUpdatePacket extends PacketContract, BlockAddressed {
+public interface SignUpdatePacket extends Packet, BlockAddressed {
 	/** Four wire strings: JSON components in 1.8, plain text since 1.9. */
 	List<String> lines();
 
 	boolean frontText();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType type) {
-		return state == ConnectionState.PLAY && type == PacketType.Client.UPDATE_SIGN;
+	default PacketType type() {
+		return PacketType.Client.UPDATE_SIGN;
 	}
 }

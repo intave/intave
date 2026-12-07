@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.packet.wire.scoreboard;
 
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.MutableScoreboardScorePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableScoreboardTeamPacket;
 import io.netty.buffer.ByteBuf;
@@ -116,7 +116,7 @@ final class ScoreboardWirePacketCodecsTest {
 		assertEquals("\u00a7f\u00a7oNamed", edited.displayNameText());
 	}
 
-	private static void assertSamePayload(PacketContract expected, PacketContract actual) {
+	private static void assertSamePayload(Packet expected, Packet actual) {
 		ByteBuf first = Unpooled.buffer(), second = Unpooled.buffer();
 		try {
 			encodePayload(expected, first);

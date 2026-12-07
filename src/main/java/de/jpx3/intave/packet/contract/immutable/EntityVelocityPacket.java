@@ -11,15 +11,13 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.Motion;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_VELOCITY;
 
-public interface EntityVelocityPacket extends PacketContract, SingleEntityAddressed, MotionUpdate {
+public interface EntityVelocityPacket extends Packet, SingleEntityAddressed, MotionUpdate {
 	/** An independent copy for listeners observing the final velocity. */
 	default Motion motionSnapshot() { return motion().copy(); }
 
@@ -34,7 +32,7 @@ public interface EntityVelocityPacket extends PacketContract, SingleEntityAddres
 	}
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == ENTITY_VELOCITY;
+	default PacketType type() {
+		return ENTITY_VELOCITY;
 	}
 }

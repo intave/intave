@@ -22,6 +22,7 @@ import de.jpx3.intave.share.PlayerProfile;
 import io.netty.buffer.ByteBuf;
 
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -44,6 +45,7 @@ public final class PlayerInfoWirePacket {
 		final UUID id;
 		// Keep the name, signed profile properties and public keys exactly as sent.
 		byte[] rawProfile = {0, 0};
+		String name = "";
 		PlayerProfile addedProfile;
 		byte[] key = {0};
 		int gameMode, latency, listOrder;
@@ -56,7 +58,7 @@ public final class PlayerInfoWirePacket {
 
 		void readProfile(ByteBuf in) {
 			int start = in.readerIndex();
-			skipLengthPrefixed(in); // name
+			name = VARINT_STRING.decode(in);
 			int properties = count(in, in.readableBytes() / 3);
 			for (int i = 0; i < properties; i++) {
 				skipLengthPrefixed(in); // property name
@@ -154,9 +156,17 @@ public final class PlayerInfoWirePacket {
 		}
 
 		@Override
+		public void forEachAddedProfile(BiConsumer<UUID, String> consumer) {
+			if (actions.contains(ADD_PLAYER)) {
+				for (Entry entry : entries) consumer.accept(entry.id, entry.name);
+			}
+		}
+
+		@Override
 		public void appendPlayer(PlayerProfile profile, int latency, int gameModeId, boolean listed, ChatComponent displayName) {
 			Entry entry = new Entry(profile.id);
 			entry.addedProfile = profile;
+			entry.name = profile.name;
 			entry.latency = latency;
 			entry.gameMode = gameModeId;
 			entry.listed = listed;

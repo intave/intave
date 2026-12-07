@@ -18,6 +18,7 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.check.movement.physics.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.physics.environment.Pose;
 import de.jpx3.intave.check.movement.physics.simulator.Simulators;
+import de.jpx3.intave.player.attribute.PlayerAttributeType;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -347,7 +348,7 @@ final class BaseSimulatorPoseInputTest {
 		});
 		UserRepository.manuallyRegisterUser(player, user);
 		user.meta().abilities().modifyBaseValue(
-			"generic.water_movement_efficiency", waterMovementEfficiency
+			PlayerAttributeType.WATER_MOVEMENT_EFFICIENCY, waterMovementEfficiency
 		);
 
 		MovementMetadata environment = user.meta().movement();

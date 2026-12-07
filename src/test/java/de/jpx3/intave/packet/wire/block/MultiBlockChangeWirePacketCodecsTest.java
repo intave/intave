@@ -119,7 +119,7 @@ final class MultiBlockChangeWirePacketCodecsTest {
 			}
 			ByteBuf output = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(CLIENTBOUND, PLAY, PacketType.Server.MULTI_BLOCK_CHANGE, protocol, packet, output);
+				WirePackets.encodePacket(PLAY, packet, protocol, output);
 				MutableMultiBlockChangePacket decoded = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, output);
 				assertUpdate(decoded.blockUpdates().get(0), -17, 63, 47, 1234567);
 				assertFalse(decoded.couldHaveBeenMutated());

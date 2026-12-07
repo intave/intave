@@ -25,8 +25,8 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
-import org.bukkit.Material;
 
+import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
@@ -59,7 +59,7 @@ public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> ext
     TickAlignedMeta meta = metaOf(user);
     capturePendingBreakState(user, meta);
     PlayerDigAction digType = packet.action();
-    if (digType == null || (digType == DROP_ITEM && user.meta().inventory().heldItemType() == Material.AIR)) {
+    if (digType == null || (digType == DROP_ITEM && user.meta().inventory().isKnownEmpty(MAIN_HAND))) {
       return;
     }
     meta.places++;

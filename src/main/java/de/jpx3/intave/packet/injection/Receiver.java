@@ -88,6 +88,8 @@ final class Receiver extends ChannelInboundHandlerAdapter {
 		} else if (this.placement.isSeparatedFromAnchorBy(context.pipeline(), "decompress")) {
 			this.placement.repair(context, this);
 		} else {
+			// This frame passes through before the receiver moves back to the decoder.
+			binding.nextIncomingPacketNumber();
 			repairAfterCurrentMessage(context);
 		}
 		context.fireChannelRead(message);

@@ -11,18 +11,7 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.Packet;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
-import static de.jpx3.intave.packet.contract.PacketType.Client.HELD_ITEM_SLOT_IN;
-import static de.jpx3.intave.packet.contract.PacketType.Server.HELD_ITEM_SLOT_OUT;
-
-public interface HeldItemSlotPacket extends PacketContract, SlotAddressed {
-	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY
-			&& (packetType == HELD_ITEM_SLOT_IN || packetType == HELD_ITEM_SLOT_OUT);
-	}
+public interface HeldItemSlotPacket extends Packet, SlotAddressed {
 }

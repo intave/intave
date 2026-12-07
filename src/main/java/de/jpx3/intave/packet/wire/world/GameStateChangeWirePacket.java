@@ -55,12 +55,12 @@ public class GameStateChangeWirePacket extends AbstractMutable implements Mutabl
 	}
 
 	@Override
-	public GameStateChangeType type() {
+	public GameStateChangeType gameStateChangeType() {
 		return GameStateChangeType.byId(typeId);
 	}
 
 	@Override
-	public void setType(GameStateChangeType type) {
+	public void setGameStateChangeType(GameStateChangeType type) {
 		markMutated();
 		typeId = type.id();
 	}

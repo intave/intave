@@ -11,18 +11,16 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.ENCHANT_ITEM;
 
-public interface MenuButtonPacket extends PacketContract, WindowAddressed {
+public interface MenuButtonPacket extends Packet, WindowAddressed {
 	int button();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return state == PLAY && packetType == ENCHANT_ITEM;
+	default PacketType type() {
+		return ENCHANT_ITEM;
 	}
 }

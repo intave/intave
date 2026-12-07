@@ -11,7 +11,13 @@
 
 package de.jpx3.intave.share;
 
+import de.jpx3.intave.item.EquipmentSlot;
+
 public enum PlayerHand {
   MAIN_HAND,
-  OFF_HAND
+  OFF_HAND;
+
+  public EquipmentSlot equipmentSlot() {
+    return this == MAIN_HAND ? EquipmentSlot.MAIN_HAND : EquipmentSlot.OFF_HAND;
+  }
 }

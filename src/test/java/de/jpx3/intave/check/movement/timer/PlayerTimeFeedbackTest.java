@@ -23,13 +23,13 @@ import de.jpx3.intave.check.world.interaction.InteractionType;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.connection.PongWirePacket;
-import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
+import de.jpx3.intave.packet.wire.window.TransactionAckWirePacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -299,9 +299,9 @@ final class PlayerTimeFeedbackTest {
       ByteBuf bytes = channel.readOutbound();
       assertNotNull(bytes);
       try {
-        PacketContract packet = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
+        Packet packet = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
         var type = protocol < 755 ? PacketType.Server.TRANSACTION_OUT : PacketType.Server.PING;
-        return NativeFeedbackTestSupport.acknowledgement(user, packet.typedTo(type));
+        return NativeFeedbackTestSupport.acknowledgement(user, packet);
       } finally {
         bytes.release();
       }
@@ -318,8 +318,8 @@ final class PlayerTimeFeedbackTest {
 
     PacketReceiveEvent unmatchedReply() {
       return protocol < 755
-        ? new PacketReceiveEvent(user, TRANSACTION_IN, new TransactionWirePacket(2, (short) 1, true))
-        : new PacketReceiveEvent(user, PONG, new PongWirePacket(1));
+        ? new PacketReceiveEvent(user, new TransactionAckWirePacket(2, (short) 1, true))
+        : new PacketReceiveEvent(user, new PongWirePacket(1));
     }
 
     void assertInteractionReply(PacketReceiveEvent reply, boolean forwarded, InteractionType expected) {
@@ -335,7 +335,7 @@ final class PlayerTimeFeedbackTest {
 
     boolean receive(PacketReceiveEvent reply) {
       ByteBuf bytes = channel.alloc().buffer();
-      WirePackets.encodePacket(PLAY, reply.packetId(), protocol, reply.packet(), bytes);
+      WirePackets.encodePacket(PLAY, reply.packet(), protocol, bytes);
       boolean forwarded = channel.writeInbound(bytes);
       if (forwarded) channel.<ByteBuf>readInbound().release();
       return forwarded;

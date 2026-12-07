@@ -422,7 +422,7 @@ public class TeleportController implements PacketEventSubscriber {
 			packet.setTeleport(teleport);
 			user.meta().movement().replacePendingTeleports(teleport);
 			Modules.feedback().synchronize(user, () -> beforeTeleportTransactionReceive(user, teleport));
-			return packet.typedTo(Server.POSITION);
+			return packet;
 		});
 		// Dispatch runs inline on this connection's event loop, so a skip is already observable.
 		if (sent.isCancelled()) {
@@ -444,13 +444,13 @@ public class TeleportController implements PacketEventSubscriber {
 				MutableEntityVelocityPacket velocity = WirePackets.createPlayPacket(Server.ENTITY_VELOCITY, user.protocolVersion());
 				velocity.setEntityId(user.player().getEntityId());
 				velocity.setMotion(teleport.change().motion().copy());
-				PacketSender.sendSilently(user, velocity.typedTo(Server.ENTITY_VELOCITY));
+				PacketSender.sendSilently(user, velocity);
 				return;
 			case EXPLOSION:
 				MutableExplosionPacket explosion = WirePackets.createPlayPacket(Server.EXPLOSION, user.protocolVersion());
 				explosion.setSilentDefaults(user.protocolVersion());
 				explosion.setMotion(teleport.change().motion().copy());
-				PacketSender.sendSilently(user, explosion.typedTo(Server.EXPLOSION));
+				PacketSender.sendSilently(user, explosion);
 		}
 	}
 

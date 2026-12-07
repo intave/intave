@@ -16,7 +16,6 @@ import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
-import de.jpx3.intave.module.tracker.player.AbilityTracker;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.packet.contract.PacketType.Client;
@@ -24,6 +23,7 @@ import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
@@ -83,7 +83,7 @@ public final class ClickSpeedLimiter extends MetaCheck<ClickSpeedLimiter.ClickSp
 
     AbilityMetadata abilities = user.meta().abilities();
 
-    if (abilities.inGameModeIncludePending(AbilityTracker.GameMode.SPECTATOR)) {
+    if (abilities.inGameModeIncludePending(GameMode.SPECTATOR)) {
       return;
     }
 

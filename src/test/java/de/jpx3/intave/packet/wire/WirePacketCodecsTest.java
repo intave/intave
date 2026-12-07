@@ -14,7 +14,7 @@ package de.jpx3.intave.packet.wire;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.contract.mutable.Mutable;
@@ -58,15 +58,15 @@ final class WirePacketCodecsTest {
 							registry.packetIds(state, protocol).entrySet()) {
 						if (!WirePackets.packetIdKnown(
 								direction, state, entry.getValue(), protocol)) continue;
-						PacketContract packet =
+						Packet packet =
 								WirePackets.createPacket(
 										direction, state, entry.getValue(), protocol);
 						assertTrue(
 								packet.getClass().getPackage().getName()
 										.startsWith("de.jpx3.intave.packet.wire."));
-						assertTrue(
-								packet.appliesTo(state, entry.getKey(), protocol),
-								entry.toString());
+						assertSame(entry.getKey(), packet.type());
+						assertTrue(packet.appliesTo(state));
+						assertTrue(packet.appliesTo(protocol));
 						if (packet instanceof Mutable) {
 							assertFalse(((Mutable) packet).couldHaveBeenMutated(), "Matching must not expose mutable packet fields");
 						}
@@ -78,7 +78,7 @@ final class WirePacketCodecsTest {
 
 	@Test
 	void protocolVariantsAreHiddenAndTheirHoldersAreNotPackets() throws ReflectiveOperationException {
-		List<Class<? extends PacketContract>> catalog = WirePacketCatalog.packetClasses();
+		List<Class<? extends Packet>> catalog = WirePacketCatalog.packetClasses();
 		assertEquals(catalog.size(), new HashSet<>(catalog).size(), "Each implementation is registered once");
 		Set<Class<?>> families = new HashSet<>();
 		Set<Integer> protocols = new HashSet<>();
@@ -91,10 +91,10 @@ final class WirePacketCodecsTest {
 		for (Class<?> family : families) {
 			assertTrue(Modifier.isPublic(family.getModifiers()), family.getName());
 			Set<Class<?>> declared = Arrays.stream(family.getDeclaredClasses())
-				.filter(PacketContract.class::isAssignableFrom)
+				.filter(Packet.class::isAssignableFrom)
 				.filter(type -> !Modifier.isAbstract(type.getModifiers())).collect(Collectors.toSet());
 			if (declared.isEmpty()) continue;
-			assertFalse(PacketContract.class.isAssignableFrom(family), family.getName());
+			assertFalse(Packet.class.isAssignableFrom(family), family.getName());
 			assertTrue(Modifier.isFinal(family.getModifiers()), family.getName());
 			assertTrue(Modifier.isPrivate(family.getDeclaredConstructor().getModifiers()), family.getName());
 			assertEquals(0, Arrays.stream(family.getDeclaredFields()).filter(field -> !field.isSynthetic()).count(),
@@ -108,7 +108,7 @@ final class WirePacketCodecsTest {
 				int modifiers = variant.getModifiers();
 				assertTrue(Modifier.isStatic(modifiers), variant.getName());
 				assertFalse(Modifier.isPublic(modifiers) || Modifier.isProtected(modifiers), variant.getName());
-				PacketContract packet = WirePacketDefinition.from(variant.asSubclass(PacketContract.class)).createEmpty();
+				Packet packet = WirePacketDefinition.from(variant.asSubclass(Packet.class)).createEmpty();
 				int firstProtocol = protocols.stream().mapToInt(Integer::intValue)
 					.filter(packet::appliesTo).min().orElseThrow(AssertionError::new);
 				assertEquals("Protocol" + firstProtocol, variant.getSimpleName());
@@ -117,20 +117,15 @@ final class WirePacketCodecsTest {
 	}
 
 	@Test
-	void contractsProvideMatchingWithoutAWireImplementation() {
-		KeepAlivePacket keepAlive = () -> {
-			throw new AssertionError("Matching must not read packet data");
-		};
-		for (ConnectionState state : ConnectionState.values()) {
-			boolean expected = state == PLAY || state == ConnectionState.CONFIGURATION;
-			assertEquals(expected, keepAlive.appliesTo(state, PacketType.Client.KEEP_ALIVE_IN));
-			assertEquals(expected, keepAlive.appliesTo(state, PacketType.Server.KEEP_ALIVE_OUT));
-			assertFalse(keepAlive.appliesTo(state, PacketType.Server.PING));
+	void keepAliveHasADistinctTypeInEachDirectionAcrossStates() {
+		for (PacketType type : Arrays.asList(PacketType.Client.KEEP_ALIVE_IN, PacketType.Server.KEEP_ALIVE_OUT)) {
+			for (ConnectionState state : Arrays.asList(ConnectionState.CONFIGURATION, PLAY)) {
+				KeepAlivePacket packet = WirePackets.createPacket(state, type, 768);
+				assertSame(type, packet.type());
+				assertTrue(packet.appliesTo(state));
+				assertFalse(packet.appliesTo(ConnectionState.LOGIN));
+			}
 		}
-		HeldItemSlotPacket heldSlot = () -> 7;
-		assertTrue(heldSlot.appliesTo(PLAY, PacketType.Client.HELD_ITEM_SLOT_IN));
-		assertTrue(heldSlot.appliesTo(PLAY, PacketType.Server.HELD_ITEM_SLOT_OUT));
-		assertFalse(heldSlot.appliesTo(ConnectionState.LOGIN, PacketType.Client.HELD_ITEM_SLOT_IN));
 	}
 
 	@Test
@@ -182,9 +177,9 @@ final class WirePacketCodecsTest {
 				roundTrip(CLIENTBOUND, PacketType.Server.HELD_ITEM_SLOT_OUT, 768, b -> b.writeByte(7));
 		assertEquals(7, received.slot());
 		assertEquals(7, sent.slot());
-		assertFalse(received.appliesTo(PLAY, PacketType.Server.HELD_ITEM_SLOT_OUT));
-		assertFalse(sent.appliesTo(PLAY, PacketType.Client.HELD_ITEM_SLOT_IN));
-		assertFalse(sent.appliesTo(ConnectionState.LOGIN, PacketType.Server.HELD_ITEM_SLOT_OUT));
+		assertSame(PacketType.Client.HELD_ITEM_SLOT_IN, received.type());
+		assertSame(PacketType.Server.HELD_ITEM_SLOT_OUT, sent.type());
+		assertFalse(sent.appliesTo(ConnectionState.LOGIN));
 	}
 
 	@Test

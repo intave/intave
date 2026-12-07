@@ -113,8 +113,7 @@ final class EntityRelativeMoveWirePacketCodecsTest {
 						assertThrows(
 								IllegalArgumentException.class,
 								() ->
-										WirePackets.encodePacket(
-												CLIENTBOUND, PLAY, packetType, protocol, packet, output));
+										WirePackets.encodePacket(PLAY, packet, protocol, output));
 						assertEquals(1, output.writerIndex());
 						assertEquals(0x55, output.getUnsignedByte(0));
 					} finally {

@@ -57,7 +57,7 @@ public final class NoSwingHeuristic extends ClassicHeuristic<NoSwingHeuristic.No
     meta.swingsThisTick = 0;
     meta.attacksThisTick = 0;
     if (missingSwing && movementData.ticksPast(TELEPORT) != 0
-      && user.meta().protocol().sendsAttackSwingPackets() && !user.meta().protocol().outdatedClient()) {
+      && user.meta().protocol().sendsAttackSwingPackets()) {
       String checkName = "swing:miss";
       flag(user, "missing swing packet on attack", "");
       user.nerf(AttackNerfStrategy.CANCEL, checkName);

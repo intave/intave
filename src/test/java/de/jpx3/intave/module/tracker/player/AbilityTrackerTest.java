@@ -12,9 +12,8 @@
 package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.TypedPacketContract;
 import de.jpx3.intave.packet.contract.immutable.CameraPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableAbilityInPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -37,11 +36,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.*;
 
-import static de.jpx3.intave.module.tracker.player.AbilityTracker.GameMode.CREATIVE;
-import static de.jpx3.intave.module.tracker.player.AbilityTracker.GameMode.SURVIVAL;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.share.GameMode.CREATIVE;
+import static de.jpx3.intave.share.GameMode.SURVIVAL;
 import static de.jpx3.intave.share.GameStateChangeType.CHANGE_GAME_MODE;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -166,7 +165,7 @@ final class AbilityTrackerTest {
     assertEquals(1, movement.criticalFlyingDisallowStacks);
     assertEquals(12.5, movement.criticalEnterPosX);
     assertTrue(data.allowFlying());
-    PacketContract teleport = WirePackets.createPlayPacket(POSITION, h.user.protocolVersion());
+    Packet teleport = WirePackets.createPlayPacket(POSITION, h.user.protocolVersion());
     h.send(POSITION, teleport, true);
     assertFalse(movement.criticalFlyingDisallowWasTeleported);
     h.send(POSITION, teleport, false);
@@ -215,7 +214,7 @@ final class AbilityTrackerTest {
 
   private static final class Harness {
     private final User user;
-    private final Queue<TypedPacketContract> pending = new ArrayDeque<>();
+    private final Queue<Packet> pending = new ArrayDeque<>();
 
     private Harness(User user) {
       this.user = user;
@@ -233,18 +232,19 @@ final class AbilityTrackerTest {
     private void requestFlight(boolean flying, boolean cancelled) {
       MutableAbilityInPacket packet = WirePackets.createPlayPacket(PacketType.Client.ABILITIES_IN, user.protocolVersion());
       packet.setRequestedFlying(flying);
-      PacketReceiveEvent event = new PacketReceiveEvent(user, PacketType.Client.ABILITIES_IN, packet, cancelled);
+      PacketReceiveEvent event = new PacketReceiveEvent(user, packet, cancelled);
       PacketEventBus.dispatch(event);
     }
 
-    private void send(PacketType.Server type, PacketContract packet, boolean cancelled) {
-      PacketSendEvent event = new PacketSendEvent(user, type, packet, cancelled);
-      List<TypedPacketContract> sent = PacketEventBus.dispatch(event);
+    private void send(PacketType.Server type, Packet packet, boolean cancelled) {
+      assertSame(type, packet.type());
+      PacketSendEvent event = new PacketSendEvent(user, packet, cancelled);
+      List<Packet> sent = PacketEventBus.dispatch(event);
       if (cancelled) {
         assertTrue(sent.isEmpty());
         return;
       }
-      assertSame(packet, sent.get(0).contract());
+      assertSame(packet, sent.get(0));
       pending.addAll(sent.subList(1, sent.size()));
     }
 

@@ -43,7 +43,7 @@ public final class RestartCheck extends MetaCheckPart<BreakSpeedLimiter, Restart
 	public void tickUpdate(User user, OncePerTick packet) {
 		if (!user.meta().movement().countsAsClientTick(packet)) return;
 		ProtocolMetadata clientData = user.meta().protocol();
-		if (clientData.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() || clientData.sendsClientTickEnd()) {
+		if (clientData.emptyFlyingPacketsAreExplicitlySent() || clientData.sendsClientTickEnd()) {
 			metaOf(user).ticks++;
 		}
 	}
@@ -59,7 +59,7 @@ public final class RestartCheck extends MetaCheckPart<BreakSpeedLimiter, Restart
 					return;
 				}
 
-				if (!clientData.emptyFlyingPacketsAreExplicitlySentCLIENTSIDE() && !clientData.sendsClientTickEnd()) {
+				if (!clientData.emptyFlyingPacketsAreExplicitlySent() && !clientData.sendsClientTickEnd()) {
 					meta.breakProcess = true;
 					meta.targetBlockPosition = blockPosition;
 					break;

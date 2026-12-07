@@ -12,19 +12,23 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.packet.ConnectionState;
-import de.jpx3.intave.packet.contract.PacketContract;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.PONG;
 
-public interface PongPacket extends PacketContract {
+public interface PongPacket extends Packet {
 	int id();
 
 	@Override
-	default boolean appliesTo(ConnectionState state, PacketType packetType) {
-		return (state == CONFIGURATION || state == PLAY)
-			&& packetType == PONG;
+	default PacketType type() {
+		return PONG;
+	}
+
+	@Override
+	default boolean appliesTo(ConnectionState state) {
+		return state == CONFIGURATION || state == PLAY;
 	}
 }
