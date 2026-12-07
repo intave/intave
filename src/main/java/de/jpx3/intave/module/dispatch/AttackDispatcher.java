@@ -11,10 +11,10 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.check.combat.Heuristics;
-import de.jpx3.intave.check.movement.physics.environment.AttackCooldown;
-import de.jpx3.intave.check.movement.physics.environment.AttackCooldown.ResetCause;
-import de.jpx3.intave.check.movement.physics.update.Reduce;
+import de.jpx3.intave.check.combat.Killaura;
+import de.jpx3.intave.check.movement.environment.AttackCooldown;
+import de.jpx3.intave.check.movement.environment.AttackCooldown.ResetCause;
+import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -38,8 +38,8 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.inventory.ItemStack;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.ATTACK_REDUCE;
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.ENTITY_USE;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.ATTACK_REDUCE;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.ENTITY_USE;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
@@ -53,7 +53,7 @@ public final class AttackDispatcher extends Module {
 
   @Override
   public void enable() {
-    COMBAT_SAMPLING = plugin.checks().searchCheck(Heuristics.class).configuration().settings().boolBy("combat-sampling", true);
+    COMBAT_SAMPLING = plugin.checks().searchCheck(Killaura.class).configuration().settings().boolBy("combat-sampling", true);
   }
 
   @OnReceive(stage = BEFORE, priority = NORMAL)

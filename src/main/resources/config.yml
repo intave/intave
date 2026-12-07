@@ -24,7 +24,7 @@ cloud-token: "ct_EXAMPLE-TOKEN"
 # Movement setback sensitivity
 #   Choose between AGGRESSIVE, CAREFUL, LENIENT, BARELY and SILENT
 #   FALSE POSITIVES? -> REPORT THEM
-physics-mm: BARELY
+movement-mm: BARELY
 
 # Rejoin delay after issued kick (in seconds)
 rejoin-delay: 3600

@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.config;
 
 import de.jpx3.intave.resource.BulkLineCollector;
@@ -31,6 +42,9 @@ public final class SimpleToAdvancedConfigConverter {
   public void convert() {
     // easy solution, but breaks comments
     YamlConfiguration simpleConfig = configFromStream(simpleConfigResource.read());
+    if (!simpleConfig.contains("movement-mm") && simpleConfig.contains("physics-mm")) {
+      simpleConfig.set("movement-mm", simpleConfig.get("physics-mm"));
+    }
 //    YamlConfiguration advancedConfig = configFromStream(advancedConfigResource.read());
 //
 //    for (Map.Entry<String, String> replacements : ctvs.variables().entrySet()) {

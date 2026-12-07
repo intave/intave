@@ -1,0 +1,58 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.check.combat.killaura.testing;
+
+import ac.intave.samples.event.ClickEvent;
+import ac.intave.samples.event.PlayerMoveEvent;
+import de.jpx3.intave.check.MetaCheckPart;
+import de.jpx3.intave.check.combat.Killaura;
+import de.jpx3.intave.module.linker.nayoro.NayoroRelay;
+import de.jpx3.intave.module.nayoro.PlayerContainer;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.CheckCustomMetadata;
+import org.bukkit.entity.Player;
+
+import java.util.UUID;
+
+public final class TestingHeuristic extends MetaCheckPart<Killaura, TestingHeuristic.ExampleMeta> {
+  public TestingHeuristic(Killaura parent) {
+    super(parent, ExampleMeta.class);
+  }
+
+  @NayoroRelay
+  public void on(PlayerContainer player, ClickEvent event) {
+    ExampleMeta meta = player.meta(ExampleMeta.class);
+
+//    player.debug("This is a test, " + meta.uniqueId);
+  }
+
+  @NayoroRelay
+  public void on(PlayerContainer player, PlayerMoveEvent event) {
+    ExampleMeta meta = player.meta(ExampleMeta.class);
+
+//    player.debug("This is a test, " + meta.uniqueId);
+  }
+
+//  @NayoroRelay
+//  public void on(PlayerContainer player, EntityMoveEvent event) {
+//    player.debug("Entity " + event.entityId() + " moved to " + event.x() + "," + event.y() + "," + event.z());
+//  }
+
+  public void receiveInteractionPacket(Player player) {
+    User user = userOf(player);
+    ExampleMeta exampleMeta = metaOf(user);
+  }
+
+  public static class ExampleMeta extends CheckCustomMetadata {
+    long uniqueId = UUID.randomUUID().getLeastSignificantBits();
+  }
+}

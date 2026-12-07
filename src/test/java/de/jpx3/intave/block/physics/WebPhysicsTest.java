@@ -1,21 +1,32 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.physics;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.check.movement.physics.config.MovementConfiguration;
-import de.jpx3.intave.check.movement.physics.environment.MockSimulationEnvironment;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
-import de.jpx3.intave.check.movement.physics.recording.ReplayPotionRegistry;
-import de.jpx3.intave.check.movement.physics.simulator.Simulators;
+import de.jpx3.intave.check.movement.config.MovementConfiguration;
+import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.recording.ReplayPotionRegistry;
+import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
-import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.test.record.MaterialVariantStore;
 import de.jpx3.intave.module.test.record.MovementRecording;
+import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;

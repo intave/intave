@@ -23,7 +23,7 @@ but the codebase remains consistent with 2-space indentation.
 
 ### Adding checks and sub-checks
 1. Do not create a completely new check (a class that extends the Check class) unless you consult with us beforehand.
-2. If you submit a heuristic sub-check (under ClickPatterns, Heuristics, PlacementAnalysis, etc.), describe in your PR why bypassing your check is difficult or tedious for cheat developers.
+2. If you submit a heuristic sub-check (under Autoclicker, Killaura, Scaffold, etc.), describe in your PR why bypassing your check is difficult or tedious for cheat developers.
 
 ## How to contribute
 

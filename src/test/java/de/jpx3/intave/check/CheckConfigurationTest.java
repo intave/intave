@@ -28,7 +28,7 @@ final class CheckConfigurationTest {
     configuration.set("classic.attack-accuracy", 7);
     configuration.set("classic.thresholds.20", "legacy-command");
 
-    CheckConfiguration.CheckSettings settings = settingsFor(configuration, "heuristics");
+    CheckConfiguration.CheckSettings settings = settingsFor(configuration, "killaura");
 
     assertEquals(7, settings.intBy("attack-accuracy"));
     assertEquals(
@@ -47,7 +47,7 @@ final class CheckConfigurationTest {
     configuration.set("classic.attack-accuracy", 7);
     configuration.set("classic.thresholds.20", "legacy-command");
 
-    CheckConfiguration.CheckSettings settings = settingsFor(configuration, "heuristics");
+    CheckConfiguration.CheckSettings settings = settingsFor(configuration, "killaura");
 
     assertEquals(4, settings.intBy("attack-accuracy"));
     assertEquals(
@@ -63,7 +63,7 @@ final class CheckConfigurationTest {
 
     CheckConfiguration.CheckSettings settings = settingsFor(
       configuration,
-      "placementanalysis"
+      "scaffold"
     );
 
     assertEquals(

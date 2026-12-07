@@ -1,9 +1,20 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.share;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.check.movement.physics.environment.MockSimulationEnvironment;
-import de.jpx3.intave.check.movement.physics.environment.PostTickSimulation;
+import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import org.junit.jupiter.api.Test;
@@ -12,7 +23,8 @@ import java.util.Collections;
 import java.util.OptionalInt;
 
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TeleportMotionStateTest {
   @Test

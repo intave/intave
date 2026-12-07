@@ -12,6 +12,7 @@
 package de.jpx3.intave.command.stages;
 
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.access.check.Check;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.Forward;
@@ -481,17 +482,9 @@ public final class BaseStage extends CommandStage {
       sender.sendMessage(IntavePlugin.prefix() + ChatColor.GREEN + "No violations found");
       return;
     }
-    printHistory(sender, "Reach", violations.fromCheck("attackraytrace"));
-    printHistory(sender, "KillAura", violations.fromCheck("heuristics"));
-    printHistory(sender, "Cloud analysis", violations.fromCheck("cloud"));
-    printHistory(sender, "Fly/Speed", violations.fromCheck("physics"));
-    printHistory(sender, "Timer", violations.fromCheck("timer"));
-    printHistory(sender, "AutoClicker", violations.fromCheck("clickpatterns"));
-    printHistory(sender, "AutoClicker (speed)", violations.fromCheck("clickspeedlimiter"));
-    printHistory(sender, "FastBreak", violations.fromCheck("breakspeedlimiter"));
-    printHistory(sender, "BadPackets", violations.fromCheck("protocolscanner"));
-    printHistory(sender, "Scaffold", violations.fromCheck("placementanalysis"));
-    printHistory(sender, "ChestStealer", violations.fromCheck("inventoryanalysis"));
+    for (Check check : Check.values()) {
+      printHistory(sender, check.typeName(), violations.fromCheck(check.typeName()));
+    }
   }
 
   private void printHistory(CommandSender sender, String cheat, StorageViolationEvents violations) {

@@ -12,7 +12,7 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;

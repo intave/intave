@@ -1,7 +1,19 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.user.storage;
 
 import com.google.common.io.ByteArrayDataInput;
 import com.google.common.io.ByteArrayDataOutput;
+import de.jpx3.intave.access.check.Check;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,7 +35,8 @@ public class ViolationBufferStorage implements Storage {
     for (int i = 0; i < size; i++) {
       // read check name
       String checkName = input.readUTF();
-      CheckBufferStorage buffer = new CheckBufferStorage(checkName);
+      Check check = Check.fromName(checkName);
+      CheckBufferStorage buffer = new CheckBufferStorage(check == null ? checkName : check.typeName());
       buffer.readFrom(input);
       buffers.add(buffer);
     }

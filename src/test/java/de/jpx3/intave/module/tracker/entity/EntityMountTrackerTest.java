@@ -42,7 +42,7 @@ import java.util.List;
 import java.util.Queue;
 import java.util.UUID;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;

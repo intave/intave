@@ -18,10 +18,10 @@ import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.type.MaterialSearch;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
-import de.jpx3.intave.check.world.InteractionRaytrace;
-import de.jpx3.intave.check.world.interaction.Interaction;
-import de.jpx3.intave.check.world.interaction.InteractionEmulator;
-import de.jpx3.intave.check.world.interaction.InteractionType;
+import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
+import de.jpx3.intave.check.interaction.raytrace.InteractionEmulator;
+import de.jpx3.intave.check.interaction.raytrace.InteractionType;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -419,8 +419,8 @@ public final class DoorInteractionTests extends IntegrationTests {
     severity = Severity.ERROR
   )
   public void breakingAnOpenedDoorDoesNotToggleItsCachedState() throws ReflectiveOperationException {
-    InteractionRaytrace check = IntavePlugin.singletonInstance().checks().searchCheck(InteractionRaytrace.class);
-    Field emulatorField = InteractionRaytrace.class.getDeclaredField("interactionEmulator");
+    Interaction check = IntavePlugin.singletonInstance().checks().searchCheck(Interaction.class);
+    Field emulatorField = Interaction.class.getDeclaredField("interactionEmulator");
     emulatorField.setAccessible(true);
     InteractionEmulator emulator = (InteractionEmulator) emulatorField.get(check);
     DoorPair pair = doorPair(DoorInteractionInteractionPatch::canOpenByHand);
@@ -455,7 +455,7 @@ public final class DoorInteractionTests extends IntegrationTests {
   private InteractionEmulator.EmulationResult emulate(
     InteractionEmulator emulator, Block block, InteractionType type, PlayerDigAction action
   ) {
-    return emulator.emulate(new Interaction(
+    return emulator.emulate(new BlockInteraction(
       0, null, world, player,
       new BlockPosition(block.getX(), block.getY(), block.getZ()), 1, type,
       Material.AIR, new ItemStack(Material.AIR), PlayerHand.MAIN_HAND, action,

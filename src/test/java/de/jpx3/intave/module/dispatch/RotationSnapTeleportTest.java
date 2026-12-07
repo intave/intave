@@ -22,9 +22,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;
 
-import static de.jpx3.intave.check.combat.heuristics.combatpatterns.rotation.RotationSnapHeuristic.computeYawMotion;
-import static de.jpx3.intave.check.combat.heuristics.combatpatterns.rotation.RotationSnapHeuristic.isRotationSnapDetected;
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.check.combat.killaura.rotation.RotationSnapHeuristic.computeYawMotion;
+import static de.jpx3.intave.check.combat.killaura.rotation.RotationSnapHeuristic.isRotationSnapDetected;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 

@@ -42,7 +42,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;

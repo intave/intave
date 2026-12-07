@@ -41,7 +41,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.BiConsumer;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerStage.*;

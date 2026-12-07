@@ -27,7 +27,7 @@ import de.jpx3.intave.block.inside.BlockInsideCheck;
 import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.MetaCheckPart;
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.module.actionbar.DisplayType;

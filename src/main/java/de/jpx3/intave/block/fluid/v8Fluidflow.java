@@ -13,14 +13,14 @@ package de.jpx3.intave.block.fluid;
 
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.physics.MaterialMagic;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.WATERFLOW_PUSH;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.WATERFLOW_PUSH;
 
 final class v8Fluidflow implements FluidFlow {
   @Override

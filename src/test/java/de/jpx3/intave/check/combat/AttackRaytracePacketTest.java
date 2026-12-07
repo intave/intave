@@ -17,9 +17,9 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.MetaCheck;
-import de.jpx3.intave.check.world.InteractionRaytrace;
-import de.jpx3.intave.check.world.interaction.Interaction;
-import de.jpx3.intave.check.world.interaction.InteractionType;
+import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
+import de.jpx3.intave.check.interaction.raytrace.InteractionType;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -61,7 +61,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
@@ -87,7 +87,7 @@ final class AttackRaytracePacketTest {
     binding = Binding.bind(channel);
     field(Binding.class, "connectionState").set(binding, PLAY);
 
-    linkCheck(AttackRaytrace.class, AttackRaytrace.AttackRaytraceMeta.class);
+    linkCheck(Hitbox.class, Hitbox.HitboxMeta.class);
   }
 
   private void linkCheck(Class<? extends MetaCheck<?>> type, Class<?> meta) throws ReflectiveOperationException {
@@ -136,8 +136,8 @@ final class AttackRaytracePacketTest {
 
       user.meta().movement().activeTick(TELEPORT); // Force the held-attack path.
       assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
-      var meta = (AttackRaytrace.AttackRaytraceMeta) user.checkMetadata(AttackRaytrace.AttackRaytraceMeta.class);
-      var attack = (AttackRaytrace.Attack) meta.queuedActions.remove(0);
+      var meta = (Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class);
+      var attack = (Hitbox.Attack) meta.queuedActions.remove(0);
       assertTrue(channel.writeInbound(packet(CLIENT_TICK_END)));
       ((ByteBuf) channel.readInbound()).release();
       assertEquals(new Position(0, 64, 5.25), target.position.toPosition());
@@ -160,8 +160,8 @@ final class AttackRaytracePacketTest {
         target.setPositionAndRotationEntityLiving(0, 64, 4, 3);
         if (protocol == 47) assertFalse(channel.writeInbound(packet(USE_ENTITY).writeByte(42).writeByte(1)));
         else assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
-        var meta = (AttackRaytrace.AttackRaytraceMeta) user.checkMetadata(AttackRaytrace.AttackRaytraceMeta.class);
-        var attack = (AttackRaytrace.Attack) meta.queuedActions.remove(0);
+        var meta = (Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class);
+        var attack = (Hitbox.Attack) meta.queuedActions.remove(0);
         user.meta().movement().setPast(TELEPORT, 5);
         ByteBuf tick = protocol >= 768 ? packet(CLIENT_TICK_END) : packet(FLYING).writeByte(1);
         assertTrue(channel.writeInbound(tick));
@@ -201,8 +201,8 @@ final class AttackRaytracePacketTest {
       user.meta().movement().inactiveTick(TELEPORT);
       user.meta().movement().inactiveTick(TELEPORT);
       // A hit that already passed the preliminary trace stays queued for validation only.
-      var meta = (AttackRaytrace.AttackRaytraceMeta) user.checkMetadata(AttackRaytrace.AttackRaytraceMeta.class);
-      meta.queuedActions.add(new AttackRaytrace.Attack(42, 0, user.meta().movement().pose(), user));
+      var meta = (Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class);
+      meta.queuedActions.add(new Hitbox.Attack(42, 0, user.meta().movement().pose(), user));
       if (protocol >= 768) {
         ByteBuf move = packet(FLYING).writeByte(1);
         byte[] expectedMove = ByteBufUtil.getBytes(move);
@@ -225,13 +225,13 @@ final class AttackRaytracePacketTest {
   @Test
   void notifiesPlacementPredictionAndTheAttackRecorderBeforeHoldingPackets() throws ReflectiveOperationException {
     User user = user(769);
-    linkCheck(InteractionRaytrace.class, InteractionRaytrace.InteractionMeta.class);
+    linkCheck(Interaction.class, Interaction.InteractionMeta.class);
     var attacks = new ArrayList<AttackEvent>();
     linker.linkSubscriptionsIn(new PacketEventDispatch((ignored, event) -> {
       if (event instanceof AttackEvent attack) attacks.add(attack);
     }));
-    var meta = (InteractionRaytrace.InteractionMeta) user.checkMetadata(InteractionRaytrace.InteractionMeta.class);
-    var placement = new Interaction(1, null, null, user.player(), null, 0, InteractionType.PLACE,
+    var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
+    var placement = new BlockInteraction(1, null, null, user.player(), null, 0, InteractionType.PLACE,
       null, null, null, null, 0, 0, 0, 0);
     meta.speculativeInteraction = placement;
     assertFalse(channel.writeInbound(packet(USE_ENTITY).writeByte(42).writeByte(1).writeBoolean(false)));
@@ -248,7 +248,7 @@ final class AttackRaytracePacketTest {
 
   @Test
   void placementBookkeepingUsesTheClientSequenceEvenWithoutABlockTarget() throws ReflectiveOperationException {
-    linkCheck(InteractionRaytrace.class, InteractionRaytrace.InteractionMeta.class);
+    linkCheck(Interaction.class, Interaction.InteractionMeta.class);
     for (int protocol : new int[]{107, 759, 769}) {
       User user = user(protocol);
       var inventory = user.meta().inventory();
@@ -277,13 +277,13 @@ final class AttackRaytracePacketTest {
 
   @Test
   void replaysTheCapturedPlacementOnceWithOnlyTheRequestedTargetChanges() throws ReflectiveOperationException {
-    linkCheck(InteractionRaytrace.class, InteractionRaytrace.InteractionMeta.class);
+    linkCheck(Interaction.class, Interaction.InteractionMeta.class);
     BlockPosition original = new BlockPosition(-3, 64, 5);
     BlockPosition corrected = new BlockPosition(-4, 65, 6);
     for (int protocol : new int[]{47, 769}) {
       User user = user(protocol);
       for (boolean retarget : new boolean[]{false, true}) {
-        var interaction = new Interaction(1, null, null, user.player(), original, 1, InteractionType.PLACE,
+        var interaction = new BlockInteraction(1, null, null, user.player(), original, 1, InteractionType.PLACE,
           null, null, null, null, 0, 0, 0, 0);
         ByteBuf input = placementBytes(protocol, original, Direction.UP);
         ByteBuf expected = placementBytes(protocol, retarget ? corrected : original, retarget ? Direction.WEST : Direction.UP);
@@ -321,11 +321,11 @@ final class AttackRaytracePacketTest {
   @SuppressWarnings("unchecked")
   void discardsHeldPlacementsWhenTheClientLeavesPlay() throws ReflectiveOperationException {
     User user = user(769);
-    linkCheck(InteractionRaytrace.class, InteractionRaytrace.InteractionMeta.class);
-    var meta = (InteractionRaytrace.InteractionMeta) user.checkMetadata(InteractionRaytrace.InteractionMeta.class);
-    var held = new Interaction(1, (position, direction) -> fail("Replayed a placement from the previous session"),
+    linkCheck(Interaction.class, Interaction.InteractionMeta.class);
+    var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
+    var held = new BlockInteraction(1, (position, direction) -> fail("Replayed a placement from the previous session"),
       null, user.player(), null, 0, InteractionType.PLACE, null, null, null, null, 0, 0, 0, 0);
-    var pending = (List<Interaction>) field(meta.getClass(), "interactionList").get(meta);
+    var pending = (List<BlockInteraction>) field(meta.getClass(), "interactionList").get(meta);
     pending.add(held);
     meta.speculativeInteraction = held;
     meta.remainingBlockStart = 1;
@@ -355,7 +355,7 @@ final class AttackRaytracePacketTest {
     } finally {
       PacketEventBus.removeListener(cancel);
     }
-    var meta = (AttackRaytrace.AttackRaytraceMeta) user.checkMetadata(AttackRaytrace.AttackRaytraceMeta.class);
+    var meta = (Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class);
     assertTrue(meta.queuedActions.isEmpty());
     assertFalse(channel.writeInbound(Unpooled.wrappedBuffer(expected)));
     assertFalse(channel.writeInbound(packet(ARM_ANIMATION).writeByte(0)));

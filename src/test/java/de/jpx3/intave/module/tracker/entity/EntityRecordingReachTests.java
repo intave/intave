@@ -179,7 +179,7 @@ class EntityRecordingReachTests {
 
     /**
      * Intave doesn't know exactly which tick a given attack packet was sent on relative to the entity's movement
-     * packets, so (like {@code AttackRaytrace}'s own iterative reach search) it has to accept a hit if any recent
+     * packets, so (like {@code Hitbox}'s own iterative reach search) it has to accept a hit if any recent
      * candidate position of the entity places it within reach. Mirrors {@link #closestSimulatedDistance} by scanning
      * the entity's current position plus its whole {@code positionHistory} and keeping the smallest deviation from
      * the client's recorded reach.

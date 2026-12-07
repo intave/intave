@@ -13,7 +13,7 @@ package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.check.movement.physics.update.Reduce;
+import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.command.TypeTranslators;
 import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.entity.size.HitboxSize;
@@ -65,7 +65,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.ATTACK_REDUCE;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.ATTACK_REDUCE;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
 import static de.jpx3.intave.module.feedback.NativeFeedbackTestSupport.acknowledgement;

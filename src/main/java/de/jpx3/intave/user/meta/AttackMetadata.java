@@ -12,7 +12,7 @@
 package de.jpx3.intave.user.meta;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.check.movement.physics.environment.AttackCooldown;
+import de.jpx3.intave.check.movement.environment.AttackCooldown;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.Entity.EntityPositionContext;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;

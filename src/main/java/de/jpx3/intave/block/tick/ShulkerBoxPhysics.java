@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.tick;
 
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.player.collider.simple.SimpleColliderResult;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;

@@ -12,7 +12,7 @@
 package de.jpx3.intave.module.actionbar;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.check.combat.clickpatterns.Kurtosis;
+import de.jpx3.intave.check.combat.autoclicker.Kurtosis;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.immutable.*;

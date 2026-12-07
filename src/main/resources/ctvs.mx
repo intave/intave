@@ -1,7 +1,7 @@
 # Config Transfer Variables
 
 +Variables
-physics-mm -> check.physics.mitigation
+movement-mm -> check.movement.mitigation
 timer-tolerance -> check.timer.tolerance
 rejoin-delay -> rejoin.delay
 prefix -> layout.prefix

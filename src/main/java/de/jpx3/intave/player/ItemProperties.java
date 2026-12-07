@@ -13,7 +13,7 @@ package de.jpx3.intave.player;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.share.GameMode;

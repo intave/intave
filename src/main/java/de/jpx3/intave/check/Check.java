@@ -15,9 +15,9 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.access.check.MitigationStrategy;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.check.movement.Physics;
-import de.jpx3.intave.check.movement.Timer;
-import de.jpx3.intave.check.world.InteractionRaytrace;
+import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.movement.Movement;
+import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
@@ -224,7 +224,7 @@ public abstract class Check implements EventProcessor {
 
   /**
    * Retrieve whether the check is enabled.
-   * The {@link Physics} and {@link Timer} checks override this method to always return {@code true},
+   * The {@link Movement} and {@link Timer} checks override this method to always return {@code true},
    * as they must be enabled and therefore can't be disabled.
    *
    * @return whether the check is enabled
@@ -246,7 +246,7 @@ public abstract class Check implements EventProcessor {
    * Returns whether the {@link CheckLinker} in the {@link CheckService}
    * should link the underlying {@link EventProcessor} and therefore whether all methods annotated with
    * {@link OnReceive}, {@link OnSend}, and {@link BukkitEventSubscription} should subscribe their corresponding frameworks.
-   * The {@link InteractionRaytrace}, {@link Timer} and {@link Physics} check override this method to always return
+   * The {@link Interaction}, {@link Timer} and {@link Movement} check override this method to always return
    * {@code true}, as they are intrinsically required to be linked.
    *
    * @return whether internal subscriptions should be linked

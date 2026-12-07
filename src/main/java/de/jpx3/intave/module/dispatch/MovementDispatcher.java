@@ -20,12 +20,12 @@ import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.special.BedWakeupPositionSearch;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.check.CheckService;
-import de.jpx3.intave.check.movement.Physics;
-import de.jpx3.intave.check.movement.Timer;
-import de.jpx3.intave.check.movement.physics.update.MotionUpdate;
-import de.jpx3.intave.check.movement.physics.update.PistonActionUpdate;
-import de.jpx3.intave.check.movement.physics.update.ShulkerBoxActionUpdate;
-import de.jpx3.intave.check.world.InteractionRaytrace;
+import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.movement.Movement;
+import de.jpx3.intave.check.movement.update.MotionUpdate;
+import de.jpx3.intave.check.movement.update.PistonActionUpdate;
+import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
+import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.math.MathHelper;
@@ -84,7 +84,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.IntaveControl.DEBUG_MOVEMENT_IGNORE;
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.*;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.*;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerPriority.*;
@@ -97,9 +97,9 @@ public final class MovementDispatcher extends Module {
   private static final double PISTON_SLIME_SYNC_DISTANCE = 8;
   private final PistonSnapshotCache pistonSnapshots = new PistonSnapshotCache();
 
-	private Physics physicsCheck;
+	private Movement physicsCheck;
   private TeleportController teleportController;
-  private InteractionRaytrace interactionRaytraceCheck;
+  private Interaction interactionRaytraceCheck;
   private Timer timerCheck;
 
   @BukkitEventSubscription(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -115,8 +115,8 @@ public final class MovementDispatcher extends Module {
   @Override
   public void enable() {
     CheckService checks = plugin.checks();
-    this.physicsCheck = checks.searchCheck(Physics.class);
-    this.interactionRaytraceCheck = checks.searchCheck(InteractionRaytrace.class);
+    this.physicsCheck = checks.searchCheck(Movement.class);
+    this.interactionRaytraceCheck = checks.searchCheck(Interaction.class);
     this.timerCheck = checks.searchCheck(Timer.class);
     this.teleportController = new TeleportController();
     this.teleportController.setup();
@@ -285,7 +285,7 @@ public final class MovementDispatcher extends Module {
       granulars.put("FROM_ORIGIN", movement.verifiedPositionOrigin);
       granulars.put("TO", position.getX() + " " + position.getY() + " " + position.getZ());
       granulars.put("MOTION", movement.baseMotionX + " " + movement.baseMotionY + " " + movement.baseMotionZ);
-      Violation violation = Violation.builderFor(Physics.class)
+      Violation violation = Violation.builderFor(Movement.class)
         .forPlayer(player).withMessage(message).withDetails(details)
         .withGranulars(granulars).withVL(25).build();
       Modules.violationProcessor().processViolation(violation);
@@ -545,7 +545,7 @@ public final class MovementDispatcher extends Module {
           requiredFallDistance = Math.max(requiredFallDistance, 3);
         }
         if (movement.artificialFallDistance > requiredFallDistance && !movement.onGround && claimsToBeOnGround) {
-          Violation violation = Violation.builderFor(Physics.class)
+          Violation violation = Violation.builderFor(Movement.class)
             .forUser(user)
             .withMessage("claimed to be on ground midair")
             .withDetails("falling " + formatDouble(movement.artificialFallDistance, 2) + " blocks")
@@ -690,7 +690,7 @@ public final class MovementDispatcher extends Module {
        */
       int pendingVelocityPackets = movementData.pendingVelocityPackets.get();
       if (pendingVelocityPackets > 1 && user.meta().attack().wasRecentlyAttackedByEntity()) {
-        Violation violation = Violation.builderFor(Physics.class)
+        Violation violation = Violation.builderFor(Movement.class)
           .forPlayer(player)
           .withMessage("is queuing up velocity packets")
           .withDetails("pending: " + pendingVelocityPackets)

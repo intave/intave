@@ -12,7 +12,7 @@
 package de.jpx3.intave.block.tick;
 
 import de.jpx3.intave.block.tick.piston.PistonSlimePhysics;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;

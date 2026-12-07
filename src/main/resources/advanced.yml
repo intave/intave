@@ -5,13 +5,13 @@
 # When you experience false positives, report them to us, and we will fix them.
 # Before changing anything, please check the Intave console output for any warnings or instructions.
 # You can ban the following checks:
-#   - AttackRaytrace.reach at VL 200
-#   - Heuristics at VL 100
+#   - Hitbox.reach at VL 200
+#   - Killaura at VL 100
 # If you have any questions, contact us on discord.
 
 check:
-  physics:
-    # Severely nerfs the physics check
+  movement:
+    # Severely nerfs the Movement check
     #   This option should not be necessary, and will allow players to cheat
     #   FALSE POSITIVES -> REPORT THEM
     high-tolerance: false
@@ -56,7 +56,7 @@ check:
       100:
         - $ban$
 
-  heuristics:
+  killaura:
     enabled: true
 
     # Sets the violation level increases for each heuristic type.
@@ -95,7 +95,7 @@ check:
         - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been kicked for acting computer-like (on-premise classic heuristics)"
         - $kick$
 
-  attackraytrace:
+  hitbox:
     enabled: true
     applicable-thresholds:
       # BAN at high VL
@@ -116,15 +116,25 @@ check:
         50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is attacking suspiciously (backtrack?)"
         100: "intave internals sendnotify &c{player}&7/{trust-color}&7 is attacking suspiciously #2 (backtrack?)"
 
-  interactionraytrace:
+  interaction:
     enabled: true
+    raytrace:
+      enabled: true
     # BAN NOT NECESSARY
     thresholds:
       50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is interacting suspiciously"
       100: "intave internals sendnotify &c{player}&7/{trust-color}&7 is interacting suspiciously #2"
 
-  clickpatterns:
+    break-speed:
+      enabled: true
+      # BAN NOT NECESSARY
+      thresholds:
+        100: "intave internals sendnotify &c{player}&7/{trust-color}&7 is breaking blocks too quickly"
+
+  autoclicker:
     enabled: true
+    patterns:
+      enabled: true
     # DO NOT BAN
     thresholds:
       50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is clicking statistically anomalously (auto-clicker)"
@@ -132,22 +142,16 @@ check:
         - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for clicking statistically anomalously (auto-clicker)"
         - $kick$
 
-  clickspeedlimiter:
-    enabled: true
-    max-cps: 20
-    thresholds:
-      50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is attacking too quickly"
-      100:
-        - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for attacking too quickly"
-        - $kick$
+    speed-limit:
+      enabled: true
+      max-cps: 20
+      thresholds:
+        50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is attacking too quickly"
+        100:
+          - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for attacking too quickly"
+          - $kick$
 
-  breakspeedlimiter:
-    enabled: true
-    # BAN NOT NECESSARY
-    thresholds:
-      100: "intave internals sendnotify &c{player}&7/{trust-color}&7 is breaking blocks too quickly"
-
-  protocolscanner:
+  protocol:
     enabled: true
     sst-vl: 100
     packet-order-vl: 5
@@ -157,7 +161,7 @@ check:
         - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for sending invalid packets"
         - $ban$
 
-  placementanalysis:
+  scaffold:
     enabled: true
     check-timings: false
 
@@ -173,7 +177,7 @@ check:
         - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for placing blocks suspiciously (scaffold)"
         - $ban$
 
-  inventoryclickanalysis:
+  inventory:
     enabled: true
     high-tolerance: true
     # DO NOT BAN

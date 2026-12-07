@@ -1,8 +1,20 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.user.storage;
 
 import com.google.common.io.ByteArrayDataInput;
 import com.google.common.io.ByteArrayDataOutput;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.access.check.Check;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 
@@ -28,12 +40,13 @@ public final class LongTermViolationStorage implements Storage {
     if (USE_AUTO_STORAGE) {
       return;
     }
-    Optional<StorageViolationEvent> lastViolationEvent = lastViolationOfCheck(violation);
+    String checkName = Check.canonicalKey(violation);
+    Optional<StorageViolationEvent> lastViolationEvent = lastViolationOfCheck(checkName);
     long lastViolationOfCheck = lastViolationEvent.map(StorageViolationEvent::timePassedSince).orElseGet(System::currentTimeMillis);
     if (lastViolationOfCheck > VIOLATION_INSERT_CHECK_COOLDOWN) {
       if (interestingViolations.size() < VIOLATION_OVERALL_LIMIT) {
         StorageViolationEvent event = new StorageViolationEvent(
-          violation.toLowerCase(Locale.ROOT),
+          checkName,
           IntavePlugin.fullVersion().toLowerCase(Locale.ROOT),
           vl, System.currentTimeMillis()
         );
@@ -82,14 +95,14 @@ public final class LongTermViolationStorage implements Storage {
 
   public boolean interestingViolation(String checkName, String description, int vl) {
     switch (checkName.toLowerCase(Locale.ROOT)) {
-      case "attackraytrace":
+      case "hitbox":
         return vl > 100;
       case "cloud":
         return true;
-      case "heuristics":
+      case "killaura":
         return description.contains("!");
-      case "physics":
-      case "placementanalysis":
+      case "movement":
+      case "scaffold":
         return vl > 500;
       default:
         return false;

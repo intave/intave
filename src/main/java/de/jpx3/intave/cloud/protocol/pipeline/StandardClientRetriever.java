@@ -62,6 +62,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
+import static de.jpx3.intave.access.check.Check.canonicalThreshold;
 import static de.jpx3.intave.module.nayoro.OperationalMode.CLOUD_TRANSMISSION;
 
 public final class StandardClientRetriever extends ChannelInboundHandlerAdapter implements Clientbound {
@@ -447,7 +448,9 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 			IntavePlugin intave = IntavePlugin.singletonInstance();
 			CheckService checks = intave.checks();
 			Check check = checks.searchCheck(packet.check());
-			Violation violation = Violation.builderFor(check.getClass()).forPlayer(player).withCustomThreshold(packet.threshold()).withMessage(packet.message()).withDetails(packet.details()).withVL(packet.vl()).build();
+			String threshold = canonicalThreshold(packet.check(), packet.threshold());
+			Violation violation = Violation.builderFor(check.getClass()).forPlayer(player)
+				.withCustomThreshold(threshold).withMessage(packet.message()).withDetails(packet.details()).withVL(packet.vl()).build();
 			ViolationProcessor violationProcessor = Modules.violationProcessor();
 			violationProcessor.processViolation(violation);
 		} catch (Exception exception) {

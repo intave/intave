@@ -35,8 +35,8 @@ import org.junit.jupiter.api.Test;
 import java.util.EnumSet;
 import java.util.OptionalInt;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.LONG_TELEPORT;
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.LONG_TELEPORT;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
 import static org.junit.jupiter.api.Assertions.*;
 

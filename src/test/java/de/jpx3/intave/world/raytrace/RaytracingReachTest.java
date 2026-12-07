@@ -14,7 +14,7 @@ package de.jpx3.intave.world.raytrace;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
-import de.jpx3.intave.check.combat.AttackRaytrace;
+import de.jpx3.intave.check.combat.Hitbox;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.PlayerAttributeType;
@@ -160,9 +160,9 @@ class RaytracingReachTest {
     Raytrace miss = new Raytrace(new Position(), null, Raytrace.MISS_DISTANCE);
 
     assertFalse(hit.missed());
-    assertEquals(AttackRaytrace.RaytraceResult.VALID, AttackRaytrace.RaytraceResult.of(hit, 12.0D));
+    assertEquals(Hitbox.RaytraceResult.VALID, Hitbox.RaytraceResult.of(hit, 12.0D));
     assertTrue(miss.missed());
-    assertEquals(AttackRaytrace.RaytraceResult.MISS, AttackRaytrace.RaytraceResult.of(miss, 12.0D));
+    assertEquals(Hitbox.RaytraceResult.MISS, Hitbox.RaytraceResult.of(miss, 12.0D));
   }
 
   @Test

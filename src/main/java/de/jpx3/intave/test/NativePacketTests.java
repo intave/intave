@@ -16,9 +16,9 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
-import de.jpx3.intave.check.world.InteractionRaytrace;
-import de.jpx3.intave.check.world.interaction.Interaction;
-import de.jpx3.intave.check.world.interaction.InteractionType;
+import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
+import de.jpx3.intave.check.interaction.raytrace.InteractionType;
 import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockChangedAckPacket;
@@ -109,16 +109,16 @@ public final class NativePacketTests extends IntegrationTests {
     UserRepository.manuallyRegisterUser(player, user);
     try {
       cache.setClientSpeculationValue(world, 0, 64, 0, Material.AIR, 0, 37);
-      Interaction placement = new Interaction(0, null, world, player, null, 1,
+      BlockInteraction placement = new BlockInteraction(0, null, world, player, null, 1,
         InteractionType.PLACE, Material.STONE, new ItemStack(Material.STONE),
         PlayerHand.MAIN_HAND, null, 0.5F, 1F, 0.5F, 37);
       placement.setEmulated();
       placement.markPlacementEmulated();
       placement.setEmulationPosition(new BlockPosition(0, 64, 0));
-      InteractionRaytrace.InteractionMeta interactionMeta =
-        (InteractionRaytrace.InteractionMeta) user.checkMetadata(InteractionRaytrace.InteractionMeta.class);
+      Interaction.InteractionMeta interactionMeta =
+        (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
       interactionMeta.speculativeInteraction = placement;
-      InteractionRaytrace check = IntavePlugin.singletonInstance().checks().searchCheck(InteractionRaytrace.class);
+      Interaction check = IntavePlugin.singletonInstance().checks().searchCheck(Interaction.class);
       // 26.2 sends a swing after successful placement. 26.3 proceeds without one.
       if (MinecraftVersions.VER26_3.below()) {
         ArmAnimationPacket swing = WirePackets.createPlayPacket(ARM_ANIMATION, user.protocolVersion());
@@ -147,7 +147,7 @@ public final class NativePacketTests extends IntegrationTests {
       check.receivePong(user, new PongWirePacket(0));
       assertEquals(MinecraftVersions.VER26_3.atOrAbove(), cache.isClientSpeculatingAt(0, 64, 0));
 
-      Interaction deferredPlacement = new Interaction(1, null, world, player, null, 1,
+      BlockInteraction deferredPlacement = new BlockInteraction(1, null, world, player, null, 1,
         InteractionType.PLACE, Material.STONE, new ItemStack(Material.STONE),
         PlayerHand.MAIN_HAND, null, 0.5F, 1F, 0.5F, 39);
       interactionMeta.speculativeInteraction = deferredPlacement;

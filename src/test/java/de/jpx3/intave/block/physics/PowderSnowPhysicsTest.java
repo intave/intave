@@ -16,7 +16,7 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.collision.modifier.PowderSnowCollisionModifier;
 import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.check.movement.physics.environment.MockSimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.test.record.MaterialVariantStore;

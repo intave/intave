@@ -209,10 +209,10 @@ public final class CheckConfiguration {
     }
 
     private String legacyKeyFor(String key) {
-      if ("heuristics".equals(configurationKey)) {
+      if ("killaura".equals(configurationKey)) {
         return "classic." + key;
       }
-      if ("placementanalysis".equals(configurationKey) && "thresholds".equals(key)) {
+      if ("scaffold".equals(configurationKey) && "thresholds".equals(key)) {
         return "cloud-thresholds.on-premise";
       }
       return null;

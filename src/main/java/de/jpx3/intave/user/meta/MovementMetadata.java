@@ -24,17 +24,17 @@ import de.jpx3.intave.block.physics.BlockProperties;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
 import de.jpx3.intave.block.type.BlockTypeAccess;
-import de.jpx3.intave.check.movement.physics.config.MovementConfiguration;
-import de.jpx3.intave.check.movement.physics.environment.*;
-import de.jpx3.intave.check.movement.physics.evaluation.MaskedMotionTolerance;
-import de.jpx3.intave.check.movement.physics.simulator.BoatSimulator;
-import de.jpx3.intave.check.movement.physics.simulator.Simulation;
-import de.jpx3.intave.check.movement.physics.simulator.Simulator;
-import de.jpx3.intave.check.movement.physics.simulator.Simulators;
-import de.jpx3.intave.check.movement.physics.update.MotionUpdate;
-import de.jpx3.intave.check.movement.physics.update.Reduce;
-import de.jpx3.intave.check.movement.physics.update.TickAmbiguousUpdate;
-import de.jpx3.intave.check.world.interaction.BlockTrustChain;
+import de.jpx3.intave.check.interaction.raytrace.BlockTrustChain;
+import de.jpx3.intave.check.movement.config.MovementConfiguration;
+import de.jpx3.intave.check.movement.environment.*;
+import de.jpx3.intave.check.movement.evaluation.MaskedMotionTolerance;
+import de.jpx3.intave.check.movement.simulator.BoatSimulator;
+import de.jpx3.intave.check.movement.simulator.Simulation;
+import de.jpx3.intave.check.movement.simulator.Simulator;
+import de.jpx3.intave.check.movement.simulator.Simulators;
+import de.jpx3.intave.check.movement.update.MotionUpdate;
+import de.jpx3.intave.check.movement.update.Reduce;
+import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
@@ -70,8 +70,8 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
 import static de.jpx3.intave.IntaveControl.REPLACE_JOAP_SETBACK_WITH_CM;
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.*;
-import static de.jpx3.intave.check.movement.physics.environment.MovementCharacteristics.resolveFriction;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.*;
+import static de.jpx3.intave.check.movement.environment.MovementCharacteristics.resolveFriction;
 import static de.jpx3.intave.player.attribute.AttributeModifier.Operation.ADD_PERCENTAGE;
 import static de.jpx3.intave.share.ClientMath.*;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_15;
@@ -719,7 +719,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     if (user.meta().protocol().beeUpdate()) {
       return false;
     }
-    int trustFactorSetting = user.trustFactorSetting("physics.joap-limit") + (REPLACE_JOAP_SETBACK_WITH_CM ? 1 : 0);
+    int trustFactorSetting = user.trustFactorSetting("movement.joap-limit") + (REPLACE_JOAP_SETBACK_WITH_CM ? 1 : 0);
     return ticksPast(VELOCITY) == 0 && sprinting && lastVelocityApplicableForJumpDenial() && physicsJumpedOverrideVL >= trustFactorSetting;
   }
 

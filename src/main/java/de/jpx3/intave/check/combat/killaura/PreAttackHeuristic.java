@@ -1,0 +1,163 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.check.combat.killaura;
+
+import de.jpx3.intave.check.combat.Killaura;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.HeldItemSlotPacket;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.*;
+import de.jpx3.intave.world.raytrace.Raytrace;
+import de.jpx3.intave.world.raytrace.Raytracing;
+import org.bukkit.GameMode;
+import org.bukkit.entity.Player;
+
+import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.DMG_MEDIUM;
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.share.EntityUseAction.ATTACK;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
+
+public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristic.PreAttackMeta> {
+
+	public PreAttackHeuristic(Killaura parentCheck) {
+    super(parentCheck, HeuristicsClassicType.PRE_ATTACK, PreAttackMeta.class);
+	}
+
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public void receiveSwing(User user, ArmAnimationPacket packet) {
+    metaOf(user).didSwing = true;
+  }
+
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public void receiveAttack(User user, EntityUsePacket packet) {
+    if (packet.action() == ATTACK) {
+      metaOf(user).didAttack = true;
+    }
+  }
+
+  @OnReceive(priority = LATER)
+  public void receiveSlotSwitch(User user, HeldItemSlotPacket packet) {
+    int slot = packet.slot();
+    if (slot >= 0 && slot < 9 && !user.meta().inventory().playerInventory().isKnownEmpty(slot)) {
+      metaOf(user).ticksSinceFishingRodItemSwitch = 0;
+    }
+  }
+
+  @OnReceive(stage = AFTER, priority = EARLY)
+  public void receiveMovement(User user, OncePerTick packet) {
+    if (!user.meta().movement().countsAsClientTick(packet)) return;
+    Player player = user.player();
+    ProtocolMetadata clientData = user.meta().protocol();
+    AttackMetadata attackData = user.meta().attack();
+    SimulationEnvironment movementData = user.meta().movement();
+    Entity entity = attackData.lastAttackedEntity();
+    if (entity == null || !entity.clientSynchronized || movementData.ticksPast(TELEPORT) < 5) {
+      return;
+    }
+    if (!clientData.sendsAttackSwingPackets()) {
+      return;
+    }
+    boolean dead = entity.fakeDead || entity.dead;
+    if (dead) {
+      return;
+    }
+    PreAttackMeta meta = metaOf(player);
+    try {
+      if (!entity.moving(0.1) || attackData.lastReach() < 1.0 || entity.ticksAlive < 200) {
+        return;
+      }
+      // FishingRod overrides onItemRightClick and sends an arm-animation packet
+      boolean recentlyUsedRot = meta.ticksSinceFishingRodItemSwitch < 5;
+      if (!recentlyUsedRot && meta.didSwing && !meta.didAttack) {
+        // Raytrace if cursor is upon entity
+        boolean cursorUponEntity = cursorUponEntity(player, user, entity);
+        if (cursorUponEntity) {
+          meta.preAttacks++;
+        }
+      }
+      if (meta.didAttack) {
+        meta.attacks++;
+      }
+      if (meta.attacks >= 100) {
+        if (meta.preAttacks < 4) {
+          String details = "pre-attacks: " + meta.preAttacks + ", version: " + clientData.versionString();
+          flag(user, "attacks seem automated", details);
+          user.nerf(DMG_MEDIUM, nerfId);
+        }
+        meta.attacks = 0;
+        meta.preAttacks = 0;
+      }
+    } finally {
+      meta.ticksSinceFishingRodItemSwitch++;
+      meta.didAttack = false;
+      meta.didSwing = false;
+    }
+  }
+
+  private boolean cursorUponEntity(
+    Player player,
+    User user,
+    Entity entity
+  ) {
+    MetadataBundle meta = user.meta();
+    MovementMetadata movementData = meta.movement();
+    ProtocolMetadata clientData = meta.protocol();
+    float expandHitbox = 0.25f /* EXPAND */;
+    double blockReachDistance = reachDistance(player.getGameMode() == GameMode.CREATIVE) + 1f /* RANGE */;
+    float lastRotationYaw = movementData.lastRotationYaw % 360;
+    float rotationYaw = movementData.rotationYaw % 360;
+    boolean alternativePositionY = clientData.protocolVersion() == VER_1_8;
+    boolean hasAlwaysMouseDelayFix = clientData.protocolVersion() >= 314;
+    // mouse delay fix
+    Raytrace distanceOfResult = Raytracing.blockConstraintEntityRaytrace(
+      player,
+      entity, alternativePositionY,
+      movementData.lastPositionX, movementData.lastPositionY, movementData.lastPositionZ,
+      rotationYaw, movementData.rotationPitch,
+      expandHitbox
+    );
+    if (distanceOfResult.reach() > blockReachDistance) {
+      return false;
+    }
+    if (!hasAlwaysMouseDelayFix) {
+      // normal
+      distanceOfResult = Raytracing.blockConstraintEntityRaytrace(
+        player,
+        entity, true,
+        movementData.lastPositionX, movementData.lastPositionY, movementData.lastPositionZ,
+        lastRotationYaw, movementData.rotationPitch,
+        expandHitbox
+      );
+    }
+    return distanceOfResult.reach() <= blockReachDistance;
+  }
+
+  private float reachDistance(boolean creative) {
+    return (creative ? 5.0F : 3.0F) - 0.005f;
+  }
+
+  public static final class PreAttackMeta extends CheckCustomMetadata {
+    public boolean didAttack, didSwing;
+    public int ticksSinceFishingRodItemSwitch;
+
+    public int preAttacks, attacks;
+  }
+}

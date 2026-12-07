@@ -30,21 +30,21 @@ public class Timings {
   private static final Map<PacketType, Timing> packetTimings = Maps.newConcurrentMap();
   private static final Map<Class<?>, String> classNameCache = Maps.newConcurrentMap();
 
-  public static final Timing CHECK_PHYSICS_PROC = Timing.of("Check/Physics/Proc", "Exe/Netty");
-  public static final Timing CHECK_PHYSICS_PROC_ITR = Timing.of("Check/Physics/Proc/Itr", "Check/Physics/Proc");
-  public static final Timing CHECK_PHYSICS_PROC_ITR_BUILD_CONFIGS = Timing.of("Check/Physics/Proc/Itr/BC", "Check/Physics/Proc/Itr");
+  public static final Timing CHECK_PHYSICS_PROC = Timing.of("Check/Movement/Proc", "Exe/Netty");
+  public static final Timing CHECK_PHYSICS_PROC_ITR = Timing.of("Check/Movement/Proc/Itr", "Check/Movement/Proc");
+  public static final Timing CHECK_PHYSICS_PROC_ITR_BUILD_CONFIGS = Timing.of("Check/Movement/Proc/Itr/BC", "Check/Movement/Proc/Itr");
 
-  public static final Timing CHECK_PHYSICS_SIMULATOR = Timing.of("Check/Physics/Simulator", "Check/Physics");
-  public static final Timing CHECK_PHYSICS_SIMULATOR_PRE_TICK = Timing.of("Check/Physics/Simulator/PreTick", "Check/Physics/Simulator");
-  public static final Timing CHECK_PHYSICS_SIMULATOR_BASE = Timing.of("Check/Physics/Simulator/Base", "Check/Physics/Simulator");
-  public static final Timing CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER = Timing.of("Check/Physics/Simulator/Base/Collider", "Check/Physics/Simulator/Base");
-  public static final Timing CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER_SHAPE_LOOKUP = Timing.of("Check/Physics/Simulator/Base/Collider/ShapeLookup", "Check/Physics/Simulator/Base/Collider");
-  public static final Timing CHECK_PHYSICS_SIMULATOR_BOAT = Timing.of("Check/Physics/Simulator/Boat", "Check/Physics/Simulator");
-  public static final Timing CHECK_PHYSICS_SIMULATOR_ELYTRA = Timing.of("Check/Physics/Simulator/Elytra", "Check/Physics/Simulator");
-  public static final Timing CHECK_PHYSICS_SIMULATOR_BLOCK_TICK_ENTITIES = Timing.of("Check/Physics/Simulator/BlockTickEntities", "Check/Physics/Simulator");
-  public static final Timing CHECK_PHYSICS_EVAL = Timing.of("Check/Physics/Eval", "Check/Physics/Proc");
-  public static final Timing CHECK_PHYSICS_EVAL_HORIZONTAL = Timing.of("Check/Physics/Eval/H", "Check/Physics/Eval");
-  public static final Timing CHECK_PHYSICS_EVAL_VERTICAL = Timing.of("Check/Physics/Eval/V", "Check/Physics/Eval");
+  public static final Timing CHECK_PHYSICS_SIMULATOR = Timing.of("Check/Movement/Simulator", "Check/Movement");
+  public static final Timing CHECK_PHYSICS_SIMULATOR_PRE_TICK = Timing.of("Check/Movement/Simulator/PreTick", "Check/Movement/Simulator");
+  public static final Timing CHECK_PHYSICS_SIMULATOR_BASE = Timing.of("Check/Movement/Simulator/Base", "Check/Movement/Simulator");
+  public static final Timing CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER = Timing.of("Check/Movement/Simulator/Base/Collider", "Check/Movement/Simulator/Base");
+  public static final Timing CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER_SHAPE_LOOKUP = Timing.of("Check/Movement/Simulator/Base/Collider/ShapeLookup", "Check/Movement/Simulator/Base/Collider");
+  public static final Timing CHECK_PHYSICS_SIMULATOR_BOAT = Timing.of("Check/Movement/Simulator/Boat", "Check/Movement/Simulator");
+  public static final Timing CHECK_PHYSICS_SIMULATOR_ELYTRA = Timing.of("Check/Movement/Simulator/Elytra", "Check/Movement/Simulator");
+  public static final Timing CHECK_PHYSICS_SIMULATOR_BLOCK_TICK_ENTITIES = Timing.of("Check/Movement/Simulator/BlockTickEntities", "Check/Movement/Simulator");
+  public static final Timing CHECK_PHYSICS_EVAL = Timing.of("Check/Movement/Eval", "Check/Movement/Proc");
+  public static final Timing CHECK_PHYSICS_EVAL_HORIZONTAL = Timing.of("Check/Movement/Eval/H", "Check/Movement/Eval");
+  public static final Timing CHECK_PHYSICS_EVAL_VERTICAL = Timing.of("Check/Movement/Eval/V", "Check/Movement/Eval");
 
   public static final Timing SERVICE_TYPE_LOOKUP = Timing.of("Service/Lookup/Type");
 

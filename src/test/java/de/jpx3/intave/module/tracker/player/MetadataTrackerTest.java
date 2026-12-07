@@ -13,7 +13,7 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;

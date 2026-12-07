@@ -35,7 +35,7 @@ import java.util.Set;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.RIPTIDE_SPIN;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.RIPTIDE_SPIN;
 
 public final class InventoryMetadata {
   private static final MinecraftKey BRUSH = MinecraftKey.withDefaultNamespace("brush");

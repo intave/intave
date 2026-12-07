@@ -12,7 +12,7 @@
 package de.jpx3.intave.module.test.record;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Input;

@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.inside;
 
-import de.jpx3.intave.check.movement.physics.config.MovementConfiguration;
+import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 

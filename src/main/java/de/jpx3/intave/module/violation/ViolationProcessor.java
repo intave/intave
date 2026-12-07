@@ -214,7 +214,7 @@ public final class ViolationProcessor extends Module {
     Violation violation = violationContext.violation();
     Player player = violation.findPlayer().orElseThrow(IllegalStateException::new);
     User user = UserRepository.userOf(player);
-    String checkName = violation.check().name().toLowerCase(Locale.ROOT);
+    String checkName = violation.check().name();
     // default verbose
 
 //    boolean doVerbose = false;

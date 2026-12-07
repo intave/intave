@@ -1,0 +1,326 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.check.network.protocol;
+
+import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.check.Check;
+import de.jpx3.intave.check.CheckConfiguration;
+import de.jpx3.intave.check.network.Protocol;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.dispatch.MovementDispatcher;
+import de.jpx3.intave.module.dispatch.TeleportController;
+import de.jpx3.intave.module.linker.OneForAll;
+import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.test.PhysicsTestRecorder;
+import de.jpx3.intave.module.tracker.player.SettingsTracker;
+import de.jpx3.intave.module.violation.ViolationProcessor;
+import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket.MainHand;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.injection.Binding;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.*;
+import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Server;
+import org.bukkit.event.Cancellable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import sun.reflect.ReflectionFactory;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.util.Map;
+
+import static de.jpx3.intave.adapter.MinecraftVersions.VER1_8_0;
+import static de.jpx3.intave.adapter.MinecraftVersions.VER26_3;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.FLYING_PACKET_CLIENT;
+import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
+import static de.jpx3.intave.packet.ConnectionState.PLAY;
+import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class ProtocolScannerPacketTest {
+  private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
+  private final EmbeddedChannel channel = new EmbeddedChannel();
+  private Protocol check;
+  private Binding binding;
+  private MinecraftVersion savedVersion;
+  private Server savedServer;
+  private Map<Class<?>, Object> modules;
+  private Object savedProcessor;
+  private Object savedRecorder;
+  private int reports;
+
+  @BeforeEach
+  @SuppressWarnings("unchecked")
+  void setUp() throws Exception {
+    savedVersion = (MinecraftVersion) field(MinecraftVersion.class, "currentVersion").get(null);
+    MinecraftVersion.setCurrent(VER26_3);
+    check = (Protocol) ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(Protocol.class, Object.class.getConstructor()).newInstance();
+    field(Check.class, "enabled").set(check, true);
+    var config = new CheckConfiguration(check);
+    config.setSettings(Map.of());
+    field(Check.class, "checkConfiguration").set(check, config);
+    channel.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
+    channel.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
+    binding = Binding.bind(channel);
+    field(Binding.class, "connectionState").set(binding, PLAY);
+
+    // Use the normal offline-player exit in ViolationProcessor. Each submitted report looks up its player once.
+    var pool = field(Modules.class, "pool").get(null);
+    modules = (Map<Class<?>, Object>) field(pool.getClass(), "moduleClassMappings").get(pool);
+    savedRecorder = modules.put(PhysicsTestRecorder.class, new PhysicsTestRecorder());
+    savedProcessor = modules.put(ViolationProcessor.class, new ViolationProcessor());
+    savedServer = Bukkit.getServer();
+    field(Bukkit.class, "server").set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
+      (proxy, method, args) -> {
+        if (method.getName().equals("getPlayer")) reports++;
+        return null;
+      }));
+  }
+
+  @AfterEach
+  void tearDown() throws Exception {
+    linker.disable();
+    binding.close();
+    channel.finishAndReleaseAll();
+    field(Bukkit.class, "server").set(null, savedServer);
+    if (savedRecorder == null) modules.remove(PhysicsTestRecorder.class);
+    else modules.put(PhysicsTestRecorder.class, savedRecorder);
+    if (savedProcessor == null) modules.remove(ViolationProcessor.class);
+    else modules.put(ViolationProcessor.class, savedProcessor);
+    field(MinecraftVersion.class, "currentVersion").set(null, savedVersion);
+  }
+
+  @Test
+  void correctsOnlyPlayerPitchAndForwardsValidLooksWithoutReencoding() {
+    linker.linkSubscriptionsIn(new InvalidPitch(check));
+    for (int protocol : new int[]{47, 776}) {
+      User user = user(protocol);
+      for (Client type : new Client[]{LOOK, POSITION_LOOK}) {
+        for (float pitch : new float[]{90, -90, 91, -91}) {
+          MutablePlayerMovePacket look = packet(user, type);
+          look.setRotation(new Rotation(23, pitch));
+          var event = receive(user, type, look);
+          boolean corrected = Math.abs(pitch) > 90;
+          assertEquals(corrected, event.dirty());
+          var rotation = ((MutablePlayerMovePacket) event.packet()).rotation();
+          assertEquals(23f, rotation.yaw());
+          assertEquals(corrected ? 0f : pitch, rotation.pitch());
+        }
+      }
+    }
+    var modern = user(776);
+    MutablePlayerMovePacket vehicle = packet(modern, VEHICLE_MOVE);
+    vehicle.setRotation(new Rotation(0, 91));
+    assertFalse(receive(modern, VEHICLE_MOVE, vehicle).dirty());
+    assertEquals(8, reports);
+  }
+
+  @Test
+  void checksReleaseFaceAndPreservesTheInventoryReset() {
+    User user = user(47);
+    linker.linkSubscriptionsIn(new InvalidRelease(check));
+    MutableBlockDigPacket dig = packet(user, BLOCK_DIG);
+    dig.setAction(PlayerDigAction.RELEASE_USE_ITEM);
+    dig.setBlockPosition(new BlockPosition(2, 64, 3));
+    dig.setDirection(Direction.DOWN);
+    receive(user, BLOCK_DIG, dig);
+    dig.setDirection(Direction.NORTH);
+    assertFalse(user.meta().inventory().releaseItemNextTick);
+    receive(user, BLOCK_DIG, dig);
+    assertTrue(user.meta().inventory().releaseItemNextTick);
+    assertTrue(user.meta().inventory().lastFoodConsumptionBlockRequest > 0);
+    assertEquals(1, reports);
+  }
+
+  @Test
+  void reportsRepeatedPositiveSlots() {
+    User user = user(47);
+    linker.linkSubscriptionsIn(new SentSlotTwice(user, check));
+    MutableHeldItemSlotPacket slot = packet(user, HELD_ITEM_SLOT_IN);
+    for (int value : new int[]{0, 0, 1, 2, 3, 4, 4}) {
+      slot.setSlot(value);
+      receive(user, HELD_ITEM_SLOT_IN, slot);
+    }
+    slot.setSlot(4);
+    receive(user, HELD_ITEM_SLOT_IN, slot);
+    assertEquals(2, reports);
+  }
+
+  @Test
+  void moveLimitUsesClientTickEndOnALegacyServer() throws Exception {
+    MinecraftVersion.setCurrent(VER1_8_0);
+    User user = user(776);
+    linker.linkSubscriptionsIn(new MoveTickLimit(user, check));
+    linkMovementFilter();
+    MutablePlayerMovePacket vehicle = packet(user, VEHICLE_MOVE);
+    vehicle.setPosition(user.meta().movement().verifiedLastPosition());
+    assertFalse(receive(user, VEHICLE_MOVE, vehicle).isCancelled());
+    assertFalse(receive(user, FLYING).isCancelled());
+    MutablePlayerMovePacket stationary = packet(user, POSITION_LOOK);
+    stationary.setPosition(user.meta().movement().verifiedLastPosition());
+    assertTrue(receive(user, POSITION_LOOK, stationary).isCancelled());
+    assertTrue(receive(user, LOOK).isCancelled());
+    receive(user, CLIENT_TICK_END);
+    assertFalse(receive(user, LOOK).isCancelled());
+    User legacy = user(47);
+    assertFalse(receive(legacy, FLYING).isCancelled());
+    assertFalse(receive(legacy, FLYING).isCancelled());
+    assertEquals(2, reports);
+  }
+
+  @Test
+  void itemUsePositionLookIsIgnoredEvenWhenNoClickFollows() throws Exception {
+    linkMovementFilter();
+    var user = user(766);
+    var movement = user.meta().movement();
+    var position = new Position(0, 64, 0);
+    movement.setVerifiedLastPosition(position, "test");
+    MutablePlayerMovePacket sync = packet(user, POSITION_LOOK);
+    sync.setPosition(position);
+    sync.setRotation(new Rotation(15, 30));
+    var event = receive(user, POSITION_LOOK, sync);
+    assertFalse(event.isCancelled());
+    assertTrue(movement.ignoresMovement(event.packet()));
+    assertFalse(movement.countsAsClientTick((MutablePlayerMovePacket) event.packet()));
+    assertEquals(new Rotation(15, 30), movement.interactionFacing());
+    assertEquals(0, movement.rotationYaw);
+    var next = receive(user, LOOK);
+    assertTrue(movement.countsAsClientTick((MutablePlayerMovePacket) next.packet()));
+    MinecraftVersion.setCurrent(VER1_8_0);
+    assertTrue(receive(user, POSITION_LOOK, sync).isCancelled());
+  }
+
+  @Test
+  void itemUseMovementSyncIsSpecificToTheClientPacketLayout() {
+    for (int protocol : new int[]{754, 755, 766, 767, 768, 776}) {
+      assertEquals(protocol >= 755 && protocol < 767, user(protocol).meta().protocol().useItemMovementPacket());
+    }
+  }
+
+  private void linkMovementFilter() throws Exception {
+    var dispatcher = new MovementDispatcher();
+    field(MovementDispatcher.class, "teleportController").set(dispatcher, new TeleportController());
+    linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
+      "classifyMovement", User.class, PlayerMovePacket.class, PacketReceiveEvent.class));
+    linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
+      "filterMovement", User.class, MutablePlayerMovePacket.class, Cancellable.class));
+  }
+
+  @Test
+  void checksMovingClientsSettingsAcrossServerVersions() throws Exception {
+    linker.linkSubscriptionsIn(new SkinBlinker(check));
+    linker.linkSubscriptionsIn(new SettingsTracker());
+    for (MinecraftVersion version : new MinecraftVersion[]{VER1_8_0, VER26_3}) {
+      MinecraftVersion.setCurrent(version);
+      for (int protocol : new int[]{47, 762, 777}) {
+        var user = user(protocol);
+        var movement = user.meta().movement();
+        field(movement.getClass(), "motionX").setDouble(movement, 0.2);
+        movement.keyForward = 1;
+        movement.setPast(FLYING_PACKET_CLIENT, 3);
+        MutableClientSettingsPacket settings = packet(user, SETTINGS);
+        if (settings.hasMainHand()) {
+          assertFalse(receive(user, SETTINGS, settings).isCancelled());
+          settings.setMainHand(MainHand.LEFT);
+          assertFalse(receive(user, SETTINGS, settings).isCancelled());
+        }
+        assertTrue(receive(user, SETTINGS, settings).isCancelled(), () -> "client " + protocol + ", server " + version);
+      }
+    }
+  }
+
+  @Test
+  void settingsCancellationRespectsMainHandChangesWebsAndConfiguration() throws Exception {
+    var user = user(764);
+    linker.linkSubscriptionsIn(new SkinBlinker(check));
+    linker.linkSubscriptionsIn(new SettingsTracker());
+    var movement = user.meta().movement();
+    field(movement.getClass(), "motionX").setDouble(movement, 0.2);
+    movement.keyForward = 1;
+    MutableClientSettingsPacket settings = packet(user, SETTINGS);
+    field(Binding.class, "connectionState").set(binding, CONFIGURATION);
+    settings.setMainHand(MainHand.LEFT);
+    assertFalse(receive(user, SETTINGS, settings).isCancelled());
+    field(Binding.class, "connectionState").set(binding, PLAY);
+    assertTrue(receive(user, SETTINGS, settings).isCancelled());
+    settings.setMainHand(MainHand.RIGHT);
+    assertFalse(receive(user, SETTINGS, settings).isCancelled());
+    assertTrue(receive(user, SETTINGS, settings).isCancelled());
+    movement.inWeb = true;
+    assertFalse(receive(user, SETTINGS, settings).isCancelled());
+  }
+
+  private User user(int protocol) {
+    var world = FakeWorldFactory.createWorld((name, args) -> null);
+    var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+      case "isDead" -> false;
+      case "getWorld" -> world;
+      case "getLocation" -> new Location(world, 0, 64, 0);
+      case "getMainHand" -> throw new AssertionError("Settings must come from the client packet");
+      default -> null;
+    });
+    return UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
+      case "protocolVersion" -> protocol;
+      case "binding" -> binding;
+      default -> null;
+    });
+  }
+
+  private static <T extends Packet> T packet(User user, Client type) {
+    return WirePackets.createPlayPacket(type, user.protocolVersion());
+  }
+
+  private static PacketReceiveEvent receive(User user, Client type) {
+    return receive(user, type, packet(user, type));
+  }
+
+  private static PacketReceiveEvent receive(User user, Client type, Packet packet) {
+    assertSame(type, packet.type());
+    var bytes = Unpooled.buffer();
+    try {
+      var state = user.binding().connectionState();
+      WirePackets.encodePacket(state, packet, user.protocolVersion(), bytes);
+      var decoded = WirePackets.decodeServerboundPacket(state, user.protocolVersion(), bytes);
+      var event = new PacketReceiveEvent(user, decoded);
+      PacketEventBus.dispatch(event);
+      return event;
+    } finally {
+      bytes.release();
+    }
+  }
+
+  private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
+    var field = owner.getDeclaredField(name);
+    field.setAccessible(true);
+    return field;
+  }
+}

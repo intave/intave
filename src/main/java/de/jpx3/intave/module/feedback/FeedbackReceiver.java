@@ -223,13 +223,13 @@ public final class FeedbackReceiver extends Module {
     }
   }
 
-  // Run after BreakSpeedLimiter and before Civbreak and InteractionRaytrace.
+  // Apply timeouts after the break-speed checks and before Civbreak and Interaction process the dig.
   @OnReceive
   public void receiveDig(User user, Cancellable cancellable, BlockDigPacket packet) {
     cancelInteractionsOnTimeout(user, cancellable);
   }
 
-  // Reject timed-out interactions before InteractionRaytrace can hold one for replay.
+  // Reject timed-out interactions before Interaction can hold one for replay.
   @OnReceive(priority = LATER)
   public void receiveBlockInteraction(User user, Cancellable cancellable, BlockInteractionPacket packet) {
     cancelInteractionsOnTimeout(user, cancellable);

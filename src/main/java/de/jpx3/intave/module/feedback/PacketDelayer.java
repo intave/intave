@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.feedback;
 
-import de.jpx3.intave.check.movement.Timer;
+import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.diagnostic.LatencyStudy;
 import de.jpx3.intave.diagnostic.message.DebugBroadcast;
 import de.jpx3.intave.diagnostic.message.MessageCategory;

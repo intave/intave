@@ -13,7 +13,7 @@ package de.jpx3.intave.check.combat;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.packet.wire.client.ClientTickEndWirePacket;
 import de.jpx3.intave.player.attribute.PlayerAttributeType;
@@ -40,9 +40,9 @@ class AttackReachSnapshotTest {
     );
     user.meta().abilities().modifyBaseValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE, 6.0D);
 
-    AttackRaytrace.Attack pending = new AttackRaytrace.Attack(1, 0, Pose.STANDING, user);
+    Hitbox.Attack pending = new Hitbox.Attack(1, 0, Pose.STANDING, user);
     user.meta().abilities().modifyBaseValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE, 3.0D);
-    AttackRaytrace.Attack next = new AttackRaytrace.Attack(1, 0, Pose.STANDING, user);
+    Hitbox.Attack next = new Hitbox.Attack(1, 0, Pose.STANDING, user);
 
     assertEquals(6.0D, pending.maximumReach());
     assertEquals(3.0D, next.maximumReach());
@@ -72,8 +72,8 @@ class AttackReachSnapshotTest {
 
   @Test
   void choosesGreaterReachOnlyWhenPriorSpearIsPresent() {
-    assertTrue(AttackRaytrace.Attack.usesPreviousReach(new double[]{3.0D, 0.0D}, new double[]{5.0D, 0.3D}));
-    assertFalse(AttackRaytrace.Attack.usesPreviousReach(new double[]{6.0D, 0.0D}, new double[]{5.0D, 0.3D}));
-    assertFalse(AttackRaytrace.Attack.usesPreviousReach(new double[]{3.0D, 0.0D}, null));
+    assertTrue(Hitbox.Attack.usesPreviousReach(new double[]{3.0D, 0.0D}, new double[]{5.0D, 0.3D}));
+    assertFalse(Hitbox.Attack.usesPreviousReach(new double[]{6.0D, 0.0D}, new double[]{5.0D, 0.3D}));
+    assertFalse(Hitbox.Attack.usesPreviousReach(new double[]{3.0D, 0.0D}, null));
   }
 }

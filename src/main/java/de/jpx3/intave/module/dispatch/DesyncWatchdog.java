@@ -15,7 +15,7 @@ import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.type.BlockTypeAccess;
-import de.jpx3.intave.check.movement.Physics;
+import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
@@ -89,7 +89,7 @@ public final class DesyncWatchdog extends Module {
         IntaveLogger.logger().warn("Server and Intave don't seem to agree on position for " + user.player().getName() + " (" + (currentVL-1) + "/3)");
       }
       if (currentVL > 3) {
-        Violation violation = Violation.builderFor(Physics.class)
+        Violation violation = Violation.builderFor(Movement.class)
           .forPlayer(user.player())
           .withMessage("apparently desynced, resetting")
           .withDetails(

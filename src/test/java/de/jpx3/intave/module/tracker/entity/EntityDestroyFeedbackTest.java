@@ -60,7 +60,7 @@ import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.CancellationPolicy.AUTOMATIC;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;

@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.violation;
 
 import de.jpx3.intave.IntavePlugin;
@@ -12,6 +23,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class ShortTermViolationRecovery extends Module {
@@ -29,7 +41,7 @@ public class ShortTermViolationRecovery extends Module {
       }
       Map<String, Map<String, Double>> violationLevels = user.meta().violationLevel().violationLevel;
       for (Check check : plugin.checks().checks()) {
-        String checkName = check.name().toLowerCase();
+        String checkName = check.name().toLowerCase(Locale.ROOT);
         Map<String, Double> thresholdsMap = stvs.violationsFor(checkName);
         for (Map.Entry<String, Double> entry : thresholdsMap.entrySet()) {
           boolean leftToExecute = hasCommandsLeftToExecute(checkName, entry.getKey(), entry.getValue().intValue());

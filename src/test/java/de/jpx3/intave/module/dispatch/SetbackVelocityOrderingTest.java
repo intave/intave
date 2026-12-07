@@ -13,11 +13,11 @@ package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.check.movement.physics.branch.MovementSearchBranch;
-import de.jpx3.intave.check.movement.physics.branch.MovementSearchInput;
-import de.jpx3.intave.check.movement.physics.branch.UpdateBrancher;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
-import de.jpx3.intave.check.movement.physics.update.MotionUpdate;
+import de.jpx3.intave.check.movement.branch.MovementSearchBranch;
+import de.jpx3.intave.check.movement.branch.MovementSearchInput;
+import de.jpx3.intave.check.movement.branch.UpdateBrancher;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.update.MotionUpdate;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;

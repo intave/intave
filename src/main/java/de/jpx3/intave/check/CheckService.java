@@ -16,22 +16,22 @@ import com.google.common.collect.ImmutableMap;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.annotate.HighOrderService;
-import de.jpx3.intave.check.combat.AttackRaytrace;
-import de.jpx3.intave.check.combat.ClickPatterns;
-import de.jpx3.intave.check.combat.ClickSpeedLimiter;
-import de.jpx3.intave.check.combat.Heuristics;
-import de.jpx3.intave.check.movement.Physics;
-import de.jpx3.intave.check.movement.Timer;
+import de.jpx3.intave.check.combat.Autoclicker;
+import de.jpx3.intave.check.combat.Hitbox;
+import de.jpx3.intave.check.combat.Killaura;
+import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.interaction.Inventory;
+import de.jpx3.intave.check.interaction.Scaffold;
+import de.jpx3.intave.check.movement.Movement;
+import de.jpx3.intave.check.network.Protocol;
+import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.check.other.Cloud;
-import de.jpx3.intave.check.other.InventoryClickAnalysis;
-import de.jpx3.intave.check.other.ProtocolScanner;
-import de.jpx3.intave.check.world.BreakSpeedLimiter;
-import de.jpx3.intave.check.world.InteractionRaytrace;
-import de.jpx3.intave.check.world.PlacementAnalysis;
 import de.jpx3.intave.cleanup.ShutdownTasks;
 
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
+
+import static de.jpx3.intave.access.check.Check.canonicalKey;
 
 /**
  * A {@link CheckService} initializes, holds and links implementation classes of class {@link Check}.
@@ -69,18 +69,16 @@ public final class CheckService {
    * Load known checks, bake quick access, and link packet- and bukkit-subscriptions
    */
   public void setup() {
-    addCheck(Physics.class);
-    addCheck(InteractionRaytrace.class);
-    addCheck(Heuristics.class);
+    addCheck(Movement.class);
+    addCheck(Interaction.class);
+    addCheck(Killaura.class);
     addCheck(Cloud.class);
-    addCheck(AttackRaytrace.class);
-    addCheck(ClickPatterns.class);
-    addCheck(ClickSpeedLimiter.class);
+    addCheck(Hitbox.class);
+    addCheck(Autoclicker.class);
     addCheck(Timer.class);
-    addCheck(BreakSpeedLimiter.class);
-    addCheck(ProtocolScanner.class);
-    addCheck(PlacementAnalysis.class);
-    addCheck(InventoryClickAnalysis.class);
+    addCheck(Protocol.class);
+    addCheck(Scaffold.class);
+    addCheck(Inventory.class);
 
     bakeQuickAccess();
     checkLinker.linkBukkitEventSubscriptions(checks);
@@ -176,7 +174,7 @@ public final class CheckService {
    * @throws IllegalStateException when the check could not be found
    */
   public <T extends Check> T searchCheck(String checkName) {
-    Check check = nameRequestCache.get(checkName.toLowerCase());
+    Check check = nameRequestCache.get(canonicalKey(checkName));
     if (check == null) {
       for (Check intaveCheck : checks) {
         if (intaveCheck.name().equalsIgnoreCase(checkName)) {
@@ -197,7 +195,7 @@ public final class CheckService {
    * @return {@code true} if it contains the check, {@code false} if it doesn't
    */
   public boolean hasCheck(String checkName) {
-    return nameRequestCache.containsKey(checkName.toLowerCase());
+    return nameRequestCache.containsKey(canonicalKey(checkName));
   }
 
   /**
@@ -212,7 +210,7 @@ public final class CheckService {
     if (!checks.contains(check)) {
       throw new IllegalArgumentException("Check is not managed by this service");
     }
-    if ((!enabled && (check instanceof Physics || check instanceof Timer)) || check.enabled() == enabled) {
+    if ((!enabled && (check instanceof Movement || check instanceof Timer)) || check.enabled() == enabled) {
       return false;
     }
     check.setEnabled(enabled);

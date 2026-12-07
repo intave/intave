@@ -1,12 +1,20 @@
 # General overview of code structure
 
 ## Checks
-Checks provide a skeletal architecture for both detection algorithms and detection clusters.<br>
-They are constrained to the `intave/check` package and have to extend the Check class.<br>
-They are the only place where the actual detection logic is implemented.<br>
-Each check has a class and an equally-named subpackage with check-parts or required components.
 
-So for example the `intave/check/Physics` check has a `intave/check/physics/` subpackage.<br>
+Checks extend `Check` and are grouped under `de.jpx3.intave.check`.
+
+| Package | Check classes |
+| --- | --- |
+| `combat` | `Autoclicker`, `Hitbox`, `Killaura` |
+| `movement` | `Movement` |
+| `interaction` | `Interaction`, `Scaffold`, `Inventory` |
+| `network` | `Protocol`, `Timer` |
+| `other` | `Cloud` |
+
+Each check class sits directly in its category. Subchecks and helpers live below it.
+For example, `combat.Autoclicker` uses `combat.autoclicker.ClickSpeedLimiter`, and
+`movement.Movement` uses `movement.simulator`.
 
 ## Dynamic active modules
 DA modules are loaded in specific order, are constrained to the `intave/modules/` package,

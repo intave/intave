@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.packet.wire.entity;
 
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry.ValueType;
