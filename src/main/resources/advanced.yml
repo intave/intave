@@ -161,6 +161,17 @@ check:
         - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for sending invalid packets"
         - $ban$
 
+  filter:
+    enabled: true
+    # Mask the health of other living entities except bosses
+    health: true
+    # Hide vanished players from player updates and command suggestions
+    vanish: true
+    # Hide Intave commands and apply command.reroute
+    command: true
+    # Block Log4j lookup expressions in chat and commands
+    log4j: true
+
   scaffold:
     enabled: true
     check-timings: false
@@ -248,13 +259,11 @@ compatibility:
   no-transaction-obfuscation: false
 
 command:
-  hide: true
   reroute:
     "/alerts": "/intave verbose"
     "/cps": "/intave cps"
 
-  # Apply a fix that disables command hide and reroute features,
-  # but fixes a 1.12 bug that kicks players when they tab a command
+  # Disable the command, vanish and Log4j filters to avoid 1.12 tab-completion kicks
   fix-tab-kicks: false
 
 rejoin:
@@ -274,12 +283,6 @@ fault-kicks:
   invalid-key-input: true
   invalid-player-action: true
   inventory-faults: true
-
-# Remove some data from packets used to slightly improve cheats
-filter:
-  health: true
-  # Disable vanish if you have problems with weird proxy kicks
-  vanish: true
 
 logging:
   # Save logs to a file?

@@ -9,15 +9,18 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.module.filter;
+package de.jpx3.intave.check;
 
 import com.viaversion.nbt.tag.StringTag;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.check.network.Filter;
+import de.jpx3.intave.check.network.filter.HealthFilter;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.entity.type.EntityTypeData;
-import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.*;
@@ -62,11 +65,12 @@ import static de.jpx3.intave.share.PlayerInfoAction.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class FilterSubscriptionTest {
-  private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
+  private final CheckLinker linker = new CheckLinker();
+  private NativeFeedbackTestSupport modules;
   private final List<String> kicks = new ArrayList<>();
   private final YamlConfiguration settings = new YamlConfiguration();
   private IntavePlugin plugin;
-  private MinecraftVersion previousVersion;
+  private IntavePlugin previousPlugin;
   private Server previousServer;
   private Player viewer;
   private User user;
@@ -75,7 +79,8 @@ final class FilterSubscriptionTest {
 
   @BeforeEach
   void setUp() throws Exception {
-    previousVersion = (MinecraftVersion) field(MinecraftVersion.class, "currentVersion").get(null);
+    modules = new NativeFeedbackTestSupport();
+    modules.register(modules.linker);
     MinecraftVersion.setCurrent(VER1_8_0);
     previousServer = Bukkit.getServer();
     viewer = player("Alice", 1);
@@ -88,7 +93,12 @@ final class FilterSubscriptionTest {
         return null;
       }));
 
+    previousPlugin = IntavePlugin.singletonInstance();
     plugin = withoutConstructor(IntavePlugin.class);
+    field(IntavePlugin.class, "singletonInstance").set(null, plugin);
+    settings.set("check.filter.enabled", true);
+    settings.set("check.filter.health", true);
+    settings.set("check.filter.vanish", true);
     ConfigurationService config = new ConfigurationService();
     field(ConfigurationService.class, "configuration").set(config, settings);
     field(IntavePlugin.class, "configService").set(plugin, config);
@@ -103,34 +113,80 @@ final class FilterSubscriptionTest {
         default: throw new AssertionError(method);
       }
     });
-    ProtocolMetadata players = new ProtocolMetadata(user, protocol);
-    players.shownPlayers.add(viewer.getUniqueId());
-    field(MetadataBundle.class, "protocol").set(meta, players);
+    field(MetadataBundle.class, "protocol").set(meta, new ProtocolMetadata(user, protocol));
+    ConnectionMetadata connection = new ConnectionMetadata(viewer);
+    connection.playerProfileNames.put(viewer.getUniqueId(), viewer.getName());
+    field(MetadataBundle.class, "connection").set(meta, connection);
   }
 
   @AfterEach
   void tearDown() throws Exception {
-    linker.disable();
+    modules.close();
     field(Bukkit.class, "server").set(null, previousServer);
-    field(MinecraftVersion.class, "currentVersion").set(null, previousVersion);
+    field(IntavePlugin.class, "singletonInstance").set(null, previousPlugin);
+  }
+
+  private Check linkFilter() {
+    Check filter = new Filter(plugin);
+    linker.linkPacketEventSubscriptions(List.of(filter));
+    return filter;
   }
 
   @Test
   void healthFilterFollowsItsSettingOnEveryServerVersion() {
     for (MinecraftVersion version : List.of(VER1_8_0, VER1_19, VER1_19_3, VER1_21, VER26_3)) {
       MinecraftVersion.setCurrent(version);
-      settings.set("filter.health", false);
-      assertFalse(new HealthFilter(plugin).enabled());
-      settings.set("filter.health", true);
-      assertTrue(new HealthFilter(plugin).enabled());
+      for (boolean enabled : List.of(false, true)) {
+        settings.set("check.filter.health", enabled);
+        Check filter = new Filter(plugin);
+        assertEquals(enabled, filter.checkParts().stream().anyMatch(HealthFilter.class::isInstance));
+      }
     }
   }
 
   @Test
-  void masksOnlyOtherTrackedLivingEntitiesAcrossClientVersions() throws Exception {
+  void enablingFilterAtRuntimeUsesProfilesDeliveredWhileDisabled() {
+    settings.set("check.filter.enabled", false);
+    Check filter = linkFilter();
+    modules.linker.linkSubscriptionsIn(new EntityTracker());
+    UUID id = UUID.randomUUID();
+    MutablePlayerInfoPacket info = WirePackets.createPlayPacket(PLAYER_INFO, protocol);
+    info.setActions(Set.of(ADD_PLAYER));
+    info.setPlayerIds(List.of(id));
+    PacketEventBus.dispatch(new PacketSendEvent(user, info));
+    assertEquals("/iac", text(receive(CHAT_IN, "/iac")));
+
+    filter.setEnabled(true);
+    linker.linkPacketEventSubscriptions(List.of(filter));
+    assertEquals("/intavecommandforward", text(receive(CHAT_IN, "/iac")));
+    info.setActions(Set.of(UPDATE_LATENCY));
+    info.setPlayerIds(List.of(UUID.randomUUID(), id));
+    PacketEventBus.dispatch(new PacketSendEvent(user, info));
+    assertEquals(List.of(id), info.playerIds());
+
+    filter.setEnabled(false);
+    info.setActions(Set.of(REMOVE_PLAYER));
+    PacketEventBus.dispatch(new PacketSendEvent(user, info));
+    assertEquals("/iac", text(receive(CHAT_IN, "/iac")));
+    filter.setEnabled(true);
+    info.setActions(Set.of(UPDATE_LATENCY));
+    PacketSendEvent removedPlayerUpdate = new PacketSendEvent(user, info);
+    PacketEventBus.dispatch(removedPlayerUpdate);
+    assertTrue(removedPlayerUpdate.isCancelled());
+  }
+
+  @Test
+  void tabKickWorkaroundKeepsOnlyHealthFiltering() {
+    settings.set("command.fix-tab-kicks", true);
+    Check filter = linkFilter();
+    assertEquals(1, filter.checkParts().size());
+    assertInstanceOf(HealthFilter.class, filter.checkParts().get(0));
+  }
+
+  @Test
+  void masksOnlyOtherTrackedLivingEntitiesAcrossClientVersions() {
     MinecraftVersion.setCurrent(VER26_3);
-    ConnectionMetadata connection = new ConnectionMetadata(viewer);
-    field(MetadataBundle.class, "connection").set(user.meta(), connection);
+    ConnectionMetadata connection = user.meta().connection();
     connection.enterEntity(new Entity(viewer.getEntityId(), new EntityTypeData("Player", null, 0, true, 0), true));
     connection.enterEntity(new Entity(2, new EntityTypeData("Sheep", null, 0, true, 0), false));
     connection.enterEntity(new Entity(3, new EntityTypeData("AreaEffectCloud", null, 0, false, 0), false));
@@ -138,7 +194,7 @@ final class FilterSubscriptionTest {
     connection.enterEntity(new Entity(5, new EntityTypeData("Wither", null, 0, true, 0), false));
     connection.enterEntity(new Entity(6, new EntityTypeData("EnderDragon", null, 0, true, 0), false));
     connection.markForDeletion(7, new Entity.Destroyed());
-    linker.linkSubscriptionsIn(new HealthFilter(plugin));
+    linkFilter();
 
     for (int client : List.of(47, 759, 761, 777)) {
       protocol = client;
@@ -163,7 +219,7 @@ final class FilterSubscriptionTest {
   void redirectsChatAndCompletionRequestsWithTheSamePermissionRules() {
     settings.set("command.reroute./alerts", "/Intave Verbose");
     settings.set("command.reroute./blocked", "/Root");
-    linker.linkSubscriptionsIn(new CommandFilter(plugin));
+    linkFilter();
     for (PacketType.Client type : List.of(CHAT_IN, TAB_COMPLETE_IN)) {
       permitted = false;
       assertEquals("/intavecommandforward", text(receive(type, "  /AlErTs ON  ")));
@@ -176,7 +232,7 @@ final class FilterSubscriptionTest {
 
   @Test
   void clearsAndCancelsInvalidChatAndCommands() {
-    linker.linkSubscriptionsIn(new Log4JExploitFilter(plugin));
+    linkFilter();
     assertFalse(receive(CHAT_IN, "hello").isCancelled());
     String lookup = "${date:today}";
     assertFalse(receive(TAB_COMPLETE_IN, lookup).isCancelled());
@@ -198,8 +254,7 @@ final class FilterSubscriptionTest {
   @Test
   void filtersLegacySuggestionsByPermissionAndVisiblePlayers() {
     MinecraftVersion.setCurrent(VER26_2);
-    linker.linkSubscriptionsIn(new CommandFilter(plugin));
-    linker.linkSubscriptionsIn(new VanishFilter(plugin));
+    linkFilter();
     assertEquals(List.of("Alice", "Bobcat", "Alice"), suggestions("Bob", "Alice", "/iac", "Bobcat", "/intave", "Alice").suggestions());
     permitted = true;
     assertEquals(List.of("/iac", "Alice"), suggestions("Bob", "/iac", "Alice").suggestions());
@@ -210,7 +265,7 @@ final class FilterSubscriptionTest {
   @Test
   void filtersMixedVersionCommandsOnTheClientWire() {
     settings.set("command.reroute./msg", "/intave verbose");
-    linker.linkSubscriptionsIn(new CommandFilter(plugin));
+    linkFilter();
     for (MinecraftVersion server : List.of(VER1_8_0, VER1_19, VER26_2)) {
       MinecraftVersion.setCurrent(server);
       for (int client : List.of(47, 340, 393, 758)) {
@@ -296,8 +351,7 @@ final class FilterSubscriptionTest {
 
   @Test
   void translatedRootSuggestionsKeepTheirRangeAndNbtTooltips() {
-    linker.linkSubscriptionsIn(new CommandFilter(plugin));
-    linker.linkSubscriptionsIn(new VanishFilter(plugin));
+    linkFilter();
     List<String> names = List.of("Alice", "intave", "iac", "intave:intave", "intave:iac", "iachelp", "Bob");
     for (int client : List.of(393, 764, 765, 776, 777)) {
       protocol = client;
@@ -341,9 +395,10 @@ final class FilterSubscriptionTest {
 
   @Test
   void tracksOnlyDeliveredPlayersAndPrunesUnknownUpdates() {
-    linker.linkSubscriptionsIn(new VanishFilter(plugin));
+    modules.linker.linkSubscriptionsIn(new EntityTracker());
+    linkFilter();
     UUID id = UUID.randomUUID();
-    Set<UUID> shown = user.meta().protocol().shownPlayers;
+    Set<UUID> shown = user.meta().connection().playerProfileNames.keySet();
     for (int version : List.of(47, 759, 760, 761, 765, 768, 769, 777)) {
       protocol = version;
       MutablePlayerInfoPacket packet = WirePackets.createPlayPacket(PLAYER_INFO, version);

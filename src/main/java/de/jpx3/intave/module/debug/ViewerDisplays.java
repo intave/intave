@@ -15,6 +15,7 @@ import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityDestroyPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 
@@ -32,12 +33,21 @@ final class ViewerDisplays {
   private int nextEntityId = Integer.MIN_VALUE;
 
   boolean isTicking(MessageChannel channel) {
-    return ticking.containsKey(channel);
+    DebugOverlay.Ticking overlay = ticking.get(channel);
+    return overlay != null && overlay.active();
+  }
+
+  void recordHitRay(RawVector3d from, RawVector3d to) {
+    HitRayOverlay ray = (HitRayOverlay) overlay(DebugOverlay.Kind.HITRAY);
+    ray.record(from, to);
+  }
+
+  private DebugOverlay.Ticking overlay(DebugOverlay.Kind kind) {
+    return ticking.computeIfAbsent(kind.channel, unused -> kind.factory.get());
   }
 
   void tick(User user, DebugOverlay.Kind kind) {
-    ticking.computeIfAbsent(kind.channel, unused -> kind.factory.get())
-      .update(user, this::allocateIds, ids -> destroy(user, ids));
+    overlay(kind).update(user, this::allocateIds, ids -> destroy(user, ids));
   }
 
   void updateBoxes(User user, MessageChannel channel, int stateId, Map<?, BoundingBox> boxes) {

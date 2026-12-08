@@ -21,10 +21,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.version.ProtocolVersionConverter;
 import org.bukkit.entity.Player;
 
-import java.util.HashSet;
-import java.util.Set;
-import java.util.UUID;
-
 import static de.jpx3.intave.entity.position.RotationTarget.*;
 
 public final class ProtocolMetadata {
@@ -78,8 +74,6 @@ public final class ProtocolMetadata {
   private boolean inputPacketsAvailable = true;
   private final User user;
   private int refreshes;
-
-  public Set<UUID> shownPlayers = new HashSet<>();
 
   public ProtocolMetadata(Player player, User user) {
     this.user = user;

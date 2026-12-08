@@ -21,6 +21,7 @@ import java.util.Map;
 public enum Check {
   AUTOCLICKER("Autoclicker", "clickpatterns", "clickspeedlimiter"),
   CLOUD("Cloud"),
+  FILTER("Filter", "filters"),
   HITBOX("Hitbox", "attackraytrace"),
   INTERACTION("Interaction", "interactionraytrace", "breakspeedlimiter"),
   INVENTORY("Inventory", "inventoryclickanalysis", "inventoryanalysis"),
@@ -35,6 +36,7 @@ public enum Check {
   @Deprecated public static final Check BREAK_SPEED_LIMITER = INTERACTION;
   @Deprecated public static final Check CLICK_PATTERNS = AUTOCLICKER;
   @Deprecated public static final Check CLICK_SPEED_LIMITER = AUTOCLICKER;
+  @Deprecated public static final Check FILTERS = FILTER;
   @Deprecated public static final Check HEURISTICS = KILLAURA;
   @Deprecated public static final Check INTERACTION_RAYTRACE = INTERACTION;
   @Deprecated public static final Check INVENTORY_CLICK_ANALYSIS = INVENTORY;

@@ -14,11 +14,11 @@ package de.jpx3.intave.world.raytrace;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.math.SinusCache;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.MovingObjectPosition;
-import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -26,14 +26,10 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import de.jpx3.intave.world.Particles;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
-
-import java.util.ArrayList;
-import java.util.List;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.SNEAKING;
 
@@ -329,19 +325,7 @@ public final class Raytracing {
     RawVector3d targetVector = eyeVector.addVector(vec4.x() * blockReachDistance, vec4.y() * blockReachDistance, vec4.z() * blockReachDistance);
     User user = UserRepository.userOf(player);
     if (user.receives(MessageChannel.DEBUG_HITRAY)) {
-      List<Position> positions = new ArrayList<>();
-      for (int i = 0; i < 10; i++) {
-        double t = i / 10.0;
-        Position position = new Position(
-          eyeVector.x() + (targetVector.x() - eyeVector.x()) * t,
-          eyeVector.y() + (targetVector.y() - eyeVector.y()) * t,
-          eyeVector.z() + (targetVector.z() - eyeVector.z()) * t
-        );
-        positions.add(position);
-      }
-      for (Position position : positions) {
-        Particles.spawnVillagerHappyParticleAt(user, position);
-      }
+      Modules.debugBoxes().showHitRay(user, eyeVector, targetVector);
       ActionBar.sendActionBar(
         player,
 	      eyeVector + " " + location.getY() + " " + user.meta().movement().rotationPitch

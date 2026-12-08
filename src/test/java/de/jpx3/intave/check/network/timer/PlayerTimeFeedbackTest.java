@@ -60,7 +60,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerTimeFeedbackTest {
   @Test
-  void loginIsForwardedOnceBeforeItsAcknowledgementOnBothTransports() throws Exception {
+  void loginIsFollowedByUnbundledFeedbackOnBothTransports() throws Exception {
     try (var feedback = new NativeFeedbackTestSupport()) {
       PlayerTime check = linkPlayerTime(feedback);
       for (int protocol : new int[]{47, 777}) {
@@ -270,28 +270,16 @@ final class PlayerTimeFeedbackTest {
       login.writeBytes(new byte[]{1, -1, 0, 3, 5, 65, 66, 67, 68, 69, 0});
       byte[] expected = ByteBufUtil.getBytes(login);
       assertTrue(channel.writeOutbound(login));
-      int delimiter = PacketTypeRegistries.clientbound().idOf(PLAY, PacketType.Server.BUNDLE_DELIMITER, protocol);
-      if (delimiter >= 0) readDelimiter(delimiter);
       ByteBuf forwarded = channel.readOutbound();
+      assertNotNull(forwarded);
       try {
         assertArrayEquals(expected, ByteBufUtil.getBytes(forwarded));
       } finally {
         forwarded.release();
       }
       var reply = readFeedback();
-      if (delimiter >= 0) readDelimiter(delimiter);
       assertNull(channel.readOutbound());
       return reply;
-    }
-
-    private void readDelimiter(int id) {
-      ByteBuf bytes = channel.readOutbound();
-      try {
-        assertEquals(id, VARINT.decode(bytes));
-        assertFalse(bytes.isReadable());
-      } finally {
-        bytes.release();
-      }
     }
 
     PacketReceiveEvent readFeedback() {
@@ -301,6 +289,7 @@ final class PlayerTimeFeedbackTest {
       try {
         Packet packet = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
         var type = protocol < 755 ? PacketType.Server.TRANSACTION_OUT : PacketType.Server.PING;
+        assertEquals(type, packet.type());
         return NativeFeedbackTestSupport.acknowledgement(user, packet);
       } finally {
         bytes.release();

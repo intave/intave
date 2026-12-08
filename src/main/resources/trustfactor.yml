@@ -8,6 +8,7 @@ hitbox:
   prevention-activation: [100, 50, 15, 10, 5, 5]
 cloud:
   prevention-activation: [0, 0, 0, 0, 0, 0]
+filter: {}
 killaura:
   prevention-activation: [0, 0, 0, 0, 0, 0]
 autoclicker:

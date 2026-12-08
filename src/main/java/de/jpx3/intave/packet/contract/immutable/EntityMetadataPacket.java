@@ -37,6 +37,12 @@ public interface EntityMetadataPacket extends Packet, PrimaryEntityAddressed {
 	Byte shulkerPeek();
 
 	@Nullable
+	Boolean horseRearing();
+
+	@Nullable
+	Byte mobFlags();
+
+	@Nullable
 	Float health();
 
 	@Nullable

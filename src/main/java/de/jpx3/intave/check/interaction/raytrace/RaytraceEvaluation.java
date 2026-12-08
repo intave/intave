@@ -11,17 +11,9 @@
 
 package de.jpx3.intave.check.interaction.raytrace;
 
-import de.jpx3.intave.check.interaction.Interaction;
-import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.RawVector3d;
-import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Location;
-import org.bukkit.entity.Player;
 
 import java.util.Objects;
 
@@ -29,7 +21,7 @@ import static de.jpx3.intave.check.interaction.raytrace.InteractionType.EMPTY_IN
 import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
 
 public class RaytraceEvaluation {
-  private final Interaction interactionRaytrace;
+  private final boolean allowOppositeFace;
   private final BlockInteraction origin;
   private final MovingObjectPosition raycastResult;
   private final boolean airHit;
@@ -37,14 +29,14 @@ public class RaytraceEvaluation {
   private final Location targetLocation;
 
   public RaytraceEvaluation(
-    Interaction interactionRaytrace,
+    boolean allowOppositeFace,
     BlockInteraction origin,
     MovingObjectPosition raycastResult,
     boolean airHit,
     Location raycastLocation,
     Location targetLocation
   ) {
-    this.interactionRaytrace = interactionRaytrace;
+    this.allowOppositeFace = allowOppositeFace;
     this.origin = origin;
     this.raycastResult = raycastResult;
     this.airHit = airHit;
@@ -99,15 +91,10 @@ public class RaytraceEvaluation {
   }
 
   private boolean wrongBlockFace(BlockInteraction interaction, MovingObjectPosition rayTraceResult) {
-    Player player = interaction.player();
-    User user = UserRepository.userOf(player);
-    ProtocolMetadata protocol = user.meta().protocol();
-
     int sentIndex = interaction.targetDirectionIndex();
     int computedIndex = rayTraceResult == null ? sentIndex : rayTraceResult.sideHit.getIndex();
 
-    if (protocol.oppositeBlockVectorBehavior()
-      && interactionInHead(user, interaction)
+    if (allowOppositeFace && rayTraceResult != null
       && sentIndex == rayTraceResult.sideHit.getOpposite().getIndex()) {
       return false;
     }
@@ -122,15 +109,6 @@ public class RaytraceEvaluation {
     }
 
     return computedIndex != sentIndex;
-  }
-
-  private boolean interactionInHead(User user, BlockInteraction interaction) {
-    BlockPosition blockPosition = interaction.targetBlock();
-    MovementMetadata movement = user.meta().movement();
-    double xDiff = blockPosition.getX() - ClientMath.floor(movement.positionX);
-    double yDiff = blockPosition.getY() - ClientMath.floor(movement.positionY + movement.eyeHeight());
-    double zDiff = blockPosition.getZ() - ClientMath.floor(movement.positionZ);
-    return xDiff == 0 && yDiff == 0 && zDiff == 0;
   }
 
   public boolean positionMismatch() {
@@ -168,7 +146,7 @@ public class RaytraceEvaluation {
 
     RaytraceEvaluation that = (RaytraceEvaluation) o;
 
-    if (airHit != that.airHit) return false;
+    if (airHit != that.airHit || allowOppositeFace != that.allowOppositeFace) return false;
     if (!Objects.equals(origin, that.origin)) return false;
     if (!Objects.equals(raycastResult, that.raycastResult)) return false;
     if (!Objects.equals(raycastLocation, that.raycastLocation))
@@ -183,6 +161,7 @@ public class RaytraceEvaluation {
     int result = origin != null ? origin.hashCode() : 0;
     result = 31 * result + (raycastResult != null ? raycastResult.hashCode() : 0);
     result = 31 * result + (airHit ? 1 : 0);
+    result = 31 * result + (allowOppositeFace ? 1 : 0);
     result = 31 * result + (raycastLocation != null ? raycastLocation.hashCode() : 0);
     result = 31 * result + (targetLocation != null ? targetLocation.hashCode() : 0);
     result = 31 * result + (invalidCache != null ? invalidCache.hashCode() : 0);

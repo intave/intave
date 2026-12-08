@@ -120,6 +120,24 @@ public final class EntityMetadataWirePacket {
 		return scaledBlockDisplay(protocol, entityId, blockStateId, scaleX, scaleY, scaleZ);
 	}
 
+	/** Draws a nonempty line between two points relative to the block display's position. */
+	public static Packet blockDisplayLine(int protocol, int entityId, int blockStateId, RawVector3d from, RawVector3d to, float width) {
+		RawVector3d delta = to.subtract(from);
+		double length = delta.length();
+		// Either end can be the base. Rotating +Y toward the higher end also handles straight-down lines.
+		RawVector3d base = delta.y() < 0 ? to : from;
+		RawVector3d axis = delta.scale((delta.y() < 0 ? -1 : 1) / length);
+		double divisor = Math.sqrt(2 * (1 + axis.y()));
+		RawVector3d q = RawVector3d.Y_AXIS.crossProduct(axis).scale(1 / divisor);
+		double qw = divisor / 2;
+		// The block model starts at a corner. Center its rotated cross-section on the line.
+		RawVector3d half = new RawVector3d(width / 2, 0, width / 2);
+		RawVector3d twiceCross = q.crossProduct(half).scale(2);
+		RawVector3d translation = base.subtract(half.add(twiceCross.scale(qw)).add(q.crossProduct(twiceCross)));
+		return orientedBlockDisplay(protocol, entityId, blockStateId, translation, width, (float) length, width,
+			(float) q.x(), (float) q.y(), (float) q.z(), (float) qw);
+	}
+
 	public static Packet orientedBlockDisplay(int protocol, int entityId, int blockStateId, RawVector3d translation,
 	                                                      float scaleX, float scaleY, float scaleZ,
 	                                                      float qx, float qy, float qz, float qw) {
@@ -210,6 +228,17 @@ public final class EntityMetadataWirePacket {
 		@Override
 		public Byte shulkerPeek() {
 			return (Byte) value(layout.shulkerPeekIndex(), ValueType.BYTE);
+		}
+
+		@Override
+		public Boolean horseRearing() {
+			Byte flags = (Byte) value(layout.fields().indexOf("horse", "flags"), ValueType.BYTE);
+			return flags == null ? null : (flags & 0x20) != 0;
+		}
+
+		@Override
+		public Byte mobFlags() {
+			return (Byte) value(layout.fields().indexOf("base_mob", "mob_flags"), ValueType.BYTE);
 		}
 
 		private Object value(int index, ValueType type) {

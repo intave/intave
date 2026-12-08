@@ -62,6 +62,24 @@ final class AttackCooldownTest {
 	}
 
 	@Test
+	void samplePreservesElapsedTicksForUnknownSpeedAndZeroChargeForZeroSpeed() {
+		AttackCooldown cooldown = new AttackCooldown();
+		cooldown.tick();
+		var unknown = cooldown.sample(Double.NaN, true);
+		assertEquals(1, unknown.minTicks());
+		assertEquals(1, unknown.maxTicks());
+		assertNull(unknown.attackSpeed());
+		assertNull(unknown.minStrength());
+		assertNull(unknown.maxStrength());
+
+		var zero = cooldown.sample(0.0, false);
+		assertNull(zero.maxTicks());
+		assertEquals(0.0, zero.attackSpeed());
+		assertEquals(0.0F, zero.minStrength());
+		assertEquals(0.0F, zero.maxStrength());
+	}
+
+	@Test
 	void slowerWeaponsUseTheirOwnRechargeDelay() {
 		AttackCooldown cooldown = new AttackCooldown();
 		for (int tick = 0; tick < 10; tick++) cooldown.tick();

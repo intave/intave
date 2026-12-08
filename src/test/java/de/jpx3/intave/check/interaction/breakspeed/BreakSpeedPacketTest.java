@@ -1,0 +1,495 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.check.interaction.breakspeed;
+
+import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.block.access.BlockAccess;
+import de.jpx3.intave.block.access.BlockAccessor;
+import de.jpx3.intave.check.Check;
+import de.jpx3.intave.check.MetaCheck;
+import de.jpx3.intave.check.combat.Killaura;
+import de.jpx3.intave.check.combat.killaura.CivbreakHeuristic;
+import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
+import de.jpx3.intave.check.interaction.raytrace.InteractionType;
+import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.module.dispatch.MovementDispatcher;
+import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.immutable.BlockChangedAckPacket;
+import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.packet.contract.immutable.SingleBlockChangePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSubscription;
+import de.jpx3.intave.packet.injection.Binding;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.BlockUpdate;
+import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.PlayerDigAction;
+import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
+import io.netty.buffer.ByteBuf;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import sun.reflect.ReflectionFactory;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
+import java.util.*;
+import java.util.concurrent.Executor;
+
+import static de.jpx3.intave.adapter.MinecraftVersions.*;
+import static de.jpx3.intave.packet.ConnectionState.PLAY;
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
+import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
+import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_CHANGE;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.share.PlayerDigAction.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class BreakSpeedPacketTest {
+  private static final BlockPosition TARGET = new BlockPosition(3, 64, -2);
+  private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
+  private final Queue<Runnable> scheduled = new ArrayDeque<>();
+  private final EmbeddedChannel channel = new EmbeddedChannel();
+  private Binding binding;
+  private int inventoryUpdates;
+  private boolean loaded = true;
+  private final Block block = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(), new Class<?>[]{Block.class},
+    (proxy, method, args) -> switch (method.getName()) {
+      case "getType" -> Material.LEGACY_STONE;
+      case "getData" -> (byte) 3;
+      default -> throw new AssertionError(method);
+    });
+  private int serverStateId = 6787;
+  private MinecraftVersion savedVersion;
+  private Object savedExecutor;
+  private Object savedAccessor;
+  private RestartCheck restart;
+  private CompletionDurationCheck completion;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    savedVersion = (MinecraftVersion) field(MinecraftVersion.class, "currentVersion").get(null);
+    MinecraftVersion.setCurrent(VER26_3);
+    Field executor = field(Synchronizer.class, "synchronizationExecutor");
+    savedExecutor = executor.get(null);
+    executor.set(null, (Executor) scheduled::add);
+    Field accessor = field(BlockAccess.class, "blockAccessor");
+    savedAccessor = accessor.get(null);
+    accessor.set(null, Proxy.newProxyInstance(BlockAccessor.class.getClassLoader(), new Class<?>[]{BlockAccessor.class},
+      (proxy, method, args) -> {
+        if (method.getName().equals("blockDamage")) return 0.25f;
+        assertEquals("wireStateId", method.getName());
+        assertSame(block, args[0]);
+        return VER1_13_0.below() ? InvocationHandler.invokeDefault(proxy, method, args) : serverStateId;
+      }));
+    channel.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
+    channel.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
+    binding = Binding.bind(channel);
+    field(Binding.class, "connectionState").set(binding, PLAY);
+    // Skip the plugin configuration and Bukkit scheduler used by the normal constructor.
+    var parent = enabledCheck(Interaction.class);
+    completion = new CompletionDurationCheck(parent);
+    restart = new RestartCheck(parent, completion);
+    linker.linkSubscriptionsIn(completion);
+    linker.linkSubscriptionsIn(restart);
+  }
+
+  @AfterEach
+  void tearDown() throws Exception {
+    linker.disable();
+    binding.close();
+    channel.finishAndReleaseAll();
+    field(BlockAccess.class, "blockAccessor").set(null, savedAccessor);
+    field(Synchronizer.class, "synchronizationExecutor").set(null, savedExecutor);
+    field(MinecraftVersion.class, "currentVersion").set(null, savedVersion);
+  }
+
+  @Test
+  void restartCountsGuaranteedTicksAndCompletionDecaysOnAcceptedClientTicks() throws Exception {
+    MinecraftVersion.setCurrent(VER1_8_0);
+    User legacy = user(47);
+    var finish = completion.metaOf(legacy);
+    finish.balance = 1;
+    for (Client type : List.of(FLYING, POSITION, LOOK, POSITION_LOOK)) movement(legacy, type, false);
+    movement(legacy, LOOK, true);
+    assertEquals(4, ticks(legacy));
+    assertEquals(0.980, finish.balance, 1e-9);
+
+    MinecraftVersion.setCurrent(VER26_3);
+    movement(legacy, FLYING, false);
+    assertEquals(5, ticks(legacy));
+    User intermediate = user(767);
+    var intermediateFinish = completion.metaOf(intermediate);
+    intermediateFinish.balance = 1;
+    movement(intermediate, VEHICLE_MOVE, false);
+    movement(intermediate, POSITION, false);
+    assertEquals(0, ticks(intermediate));
+    assertEquals(0.995, intermediateFinish.balance, 1e-9);
+  }
+
+  @Test
+  void modernCompletionDecaysOnceAtTickEndIncludingStationaryTicks() throws Exception {
+    User modern = user(768);
+    var finish = completion.metaOf(modern);
+    finish.balance = 1;
+    movement(modern, POSITION, false);
+    movement(modern, LOOK, false);
+    movement(modern, VEHICLE_MOVE, false);
+    assertEquals(0, ticks(modern));
+    assertEquals(1, finish.balance, 1e-9);
+    movement(modern, CLIENT_TICK_END, false);
+    assertEquals(1, ticks(modern));
+    assertEquals(0.995, finish.balance, 1e-9);
+    movement(modern, CLIENT_TICK_END, true);
+    assertEquals(1, ticks(modern));
+    assertEquals(0.995, finish.balance, 1e-9);
+    movement(modern, CLIENT_TICK_END, false);
+    assertEquals(0.990, finish.balance, 1e-9);
+  }
+
+  @Test
+  void bothChecksTrackTheDigAndOnlyScoreTheFirstStartAtTheSamePosition() throws Exception {
+    User user = user(777);
+    Field accessor = field(BlockAccess.class, "blockAccessor");
+    Object saved = accessor.get(null);
+    accessor.set(null, Proxy.newProxyInstance(BlockAccessor.class.getClassLoader(), new Class<?>[]{BlockAccessor.class},
+      (proxy, method, args) -> {
+        assertEquals("blockDamage", method.getName());
+        return 0.25f;
+      }));
+    try {
+      var start = restart.metaOf(user);
+      var finish = completion.metaOf(user);
+      dig(user, START_DESTROY_BLOCK, true);
+      assertFalse(finish.breakProcess);
+      assertEquals(0, field(start.getClass(), "blockBreakStartVL").getDouble(start));
+      dig(user, START_DESTROY_BLOCK, false);
+      dig(user, START_DESTROY_BLOCK, false);
+      assertEquals(6, field(start.getClass(), "blockBreakStartVL").getDouble(start));
+      assertEquals(TARGET, finish.targetBlockPosition);
+      assertEquals(0.25f, finish.curBlockDamageMP);
+      dig(user, DROP_ITEM, false);
+      assertTrue(finish.breakProcess);
+      dig(user, ABORT_DESTROY_BLOCK, false);
+      assertFalse(finish.breakProcess);
+      assertNull(finish.targetBlockPosition);
+      assertNull(field(start.getClass(), "targetBlockPosition").get(start));
+    } finally {
+      accessor.set(null, saved);
+    }
+  }
+
+  @Test
+  void cancelledStopRefreshesLegacyBlockMetadataOnce() throws Exception {
+    MinecraftVersion.setCurrent(VER1_8_0);
+    User user = user(47);
+    cancelStop(user);
+    assertCorrection(47, (1 << 4) | 3);
+    assertFalse(dig(user, STOP_DESTROY_BLOCK, false).isCancelled());
+    assertTrue(scheduled.isEmpty());
+  }
+
+  @Test
+  void cancelledStopRefreshesModernBlockDataOnlyInALoadedChunk() throws Exception {
+    User user = user(777);
+    cancelStop(user);
+    assertCorrection(777, 6787);
+    loaded = false;
+    cancelStop(user);
+    assertNull(channel.readOutbound());
+    assertEquals(2, inventoryUpdates);
+  }
+
+  @Test
+  void mixedVersionCorrectionSendsTheClientStateIdDirectly() throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.21.11"));
+    // Connected oak fence on 1.21.11. The 1.8 client derives fence connections from its neighbors.
+    User user = user(47);
+    List<Integer> observed = new ArrayList<>();
+    PacketSubscription listener = PacketEventBus.addListener(
+      event -> observed.add(((SingleBlockChangePacket) event.packet()).blockUpdate().stateId()), BLOCK_CHANGE);
+    try {
+      cancelStop(user);
+      assertEquals(List.of(85 << 4), observed);
+      assertCorrection(47, 85 << 4);
+    } finally {
+      PacketEventBus.removeListener(listener);
+    }
+  }
+
+  @Test
+  void legacyDioriteUsesItsFlattenedIdForAModernClient() throws Exception {
+    MinecraftVersion.setCurrent(VER1_8_0);
+    cancelStop(user(777));
+    // The server stores diorite as stone with metadata 3. Its 26.3 state ID is 4.
+    assertCorrection(777, 4);
+  }
+
+  @Test
+  void unrepresentableStateOnlyRefreshesTheInventory() throws Exception {
+    serverStateId = 35722;
+    cancelStop(user(47));
+    assertEquals(1, inventoryUpdates);
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void raytraceRefreshesTheTargetAndItsSixNeighborsInTheClientProtocol() throws Exception {
+    MinecraftVersion.setCurrent(VER1_8_0);
+    User user = user(777);
+    var method = Interaction.class.getDeclaredMethod("refreshBlocksAround", User.class, Location.class);
+    method.setAccessible(true);
+    method.invoke(enabledCheck(Interaction.class), user, TARGET.toLocation(user.player().getWorld()));
+    assertNull(channel.readOutbound());
+    scheduled.remove().run();
+    assertEquals(1, inventoryUpdates);
+    var expected = new ArrayList<BlockPosition>();
+    expected.add(TARGET);
+    for (Direction face : Direction.values()) expected.add(TARGET.offset(face));
+    for (BlockPosition position : expected) {
+      ByteBuf bytes = channel.readOutbound();
+      assertNotNull(bytes);
+      try {
+        SingleBlockChangePacket change = WirePackets.decodePacket(CLIENTBOUND, PLAY, 777, bytes);
+        assertEquals(position, change.blockPosition());
+        assertEquals(4, change.blockUpdate().stateId());
+      } finally {
+        bytes.release();
+      }
+    }
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void nativeStopCancellationClearsOtherChecksMiningStateBeforeTheNextPacket() throws Exception {
+    var raytrace = enabledCheck(Interaction.class);
+    field(MetaCheck.class, "metaClass").set(raytrace, Interaction.InteractionMeta.class);
+    var civbreak = new CivbreakHeuristic(enabledCheck(Killaura.class));
+    linker.linkSubscriptionsIn(raytrace);
+    linker.linkSubscriptionsIn(civbreak);
+    MinecraftVersion.setCurrent(VER1_8_0);
+    User user = user(47);
+    var interaction = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
+    var mining = field(CivbreakHeuristic.CivbreakMeta.class, "isMining");
+    mining.setBoolean(civbreak.metaOf(user), true);
+    interaction.isBreakingBlock = user.meta().attack().inBreakProcess = true;
+    loaded = false;
+    dig(user, DROP_ITEM, false);
+    assertTrue(interaction.isBreakingBlock);
+    assertTrue(mining.getBoolean(civbreak.metaOf(user)));
+    cancelStop(user);
+    assertFalse(user.meta().attack().inBreakProcess);
+    assertTrue(user.meta().attack().lastBreak > 0);
+    assertFalse(interaction.isBreakingBlock);
+    assertFalse(mining.getBoolean(civbreak.metaOf(user)));
+
+    // A stop with no start still gets any pending break-speed correction.
+    cancelStop(user);
+    interaction.isBreakingBlock = user.meta().attack().inBreakProcess = true;
+    assertTrue(dig(user, STOP_DESTROY_BLOCK, false).isCancelled());
+    assertFalse(interaction.isBreakingBlock);
+    assertFalse(user.meta().attack().inBreakProcess);
+  }
+
+  private void cancelStop(User user) throws Exception {
+    var start = restart.metaOf(user);
+    field(start.getClass(), "cancelNextStop").setBoolean(start, true);
+    int before = inventoryUpdates;
+    assertTrue(dig(user, STOP_DESTROY_BLOCK, false).isCancelled());
+    assertEquals(before, inventoryUpdates);
+    assertEquals(1, scheduled.size());
+    scheduled.remove().run();
+    assertEquals(before + 1, inventoryUpdates);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void heldMiningStartKeepsItsActionAndAcknowledgesOnlyTheClientSequence() throws Exception {
+    var raytrace = enabledCheck(Interaction.class);
+    field(MetaCheck.class, "metaClass").set(raytrace, Interaction.InteractionMeta.class);
+    linker.linkSubscriptionsIn(raytrace);
+    var civbreak = new CivbreakHeuristic(enabledCheck(Killaura.class));
+    linker.linkSubscriptionsIn(civbreak);
+    for (int protocol : new int[]{47, 477, 759, 777}) {
+      User user = user(protocol);
+      var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
+      var pending = (List<BlockInteraction>) field(meta.getClass(), "interactionList").get(meta);
+      pending.add(new BlockInteraction(0, null, user.player().getWorld(), user.player(), TARGET, 1, InteractionType.START_BREAK,
+        null, null, null, START_DESTROY_BLOCK, 0, 0, 0, -1));
+      meta.remainingBlockStart = 1;
+      MutableBlockDigPacket start = roundTrip(SERVERBOUND, BLOCK_DIG, protocol, out -> {
+        out.writeByte(0);
+        (protocol < 477 ? BlockPosition.LEGACY_STREAM_CODEC : BlockPosition.WIRE_STREAM_CODEC).encode(out, TARGET);
+        out.writeByte(Direction.UP.getIndex());
+        if (protocol >= 759) out.writeByte(83);
+      });
+      var event = new PacketReceiveEvent(user, start);
+      PacketEventBus.dispatch(event);
+      assertTrue(event.isCancelled());
+      assertTrue(meta.isBreakingBlock);
+      assertTrue(field(CivbreakHeuristic.CivbreakMeta.class, "isMining").getBoolean(civbreak.metaOf(user)));
+      assertEquals(2, pending.size());
+      if (protocol >= 759) {
+        ByteBuf bytes = channel.readOutbound();
+        assertNotNull(bytes);
+        try {
+          BlockChangedAckPacket ack = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
+          assertEquals(83, ack.sequenceNumber().getAsInt());
+        } finally {
+          bytes.release();
+        }
+      }
+      assertNull(channel.readOutbound());
+
+      start.setAction(STOP_DESTROY_BLOCK);
+      start.setBlockPosition(BlockPosition.ORIGIN);
+      start.setDirection(Direction.DOWN);
+      BlockPosition corrected = TARGET.up();
+      BlockInteraction held = pending.get(1);
+      boolean retarget = protocol == 477 || protocol == 777;
+      if (retarget) held.replay(corrected, Direction.WEST);
+      else held.replay();
+      held.replay();
+      ByteBuf bytes = channel.readInbound();
+      assertNotNull(bytes);
+      try {
+        BlockDigPacket replay = WirePackets.decodeServerboundPacket(PLAY, protocol, bytes);
+        assertEquals(START_DESTROY_BLOCK, replay.action());
+        assertEquals(retarget ? corrected : TARGET, replay.blockPosition());
+        assertEquals(retarget ? Direction.WEST : Direction.UP, replay.direction());
+        assertEquals(start.sequenceNumber(), replay.sequenceNumber());
+      } finally {
+        bytes.release();
+      }
+      assertNull(channel.readInbound());
+    }
+  }
+
+  private int ticks(User user) throws Exception {
+    var meta = restart.metaOf(user);
+    return field(meta.getClass(), "ticks").getInt(meta);
+  }
+
+  @Test
+  void syntheticItemReleaseReachesTheServerWithoutConsumingTheNextDig() throws Exception {
+    var method = MovementDispatcher.class.getDeclaredMethod("releaseItem", User.class, Material.class);
+    method.setAccessible(true);
+    var dispatcher = new MovementDispatcher();
+    var observed = new ArrayList<PlayerDigAction>();
+    var listener = PacketEventBus.addListener(event -> observed.add(((BlockDigPacket) event.packet()).action()), BLOCK_DIG);
+    try {
+      for (int protocol : new int[]{47, 759, 777}) {
+        User user = user(protocol);
+        method.invoke(dispatcher, user, Material.BOW);
+        ByteBuf bytes = channel.readInbound();
+        assertNotNull(bytes);
+        try {
+          BlockDigPacket release = WirePackets.decodeServerboundPacket(PLAY, protocol, bytes);
+          assertEquals(RELEASE_USE_ITEM, release.action());
+          assertTrue(release.isCanonicalItemUseRelease());
+          assertEquals(protocol >= 759 ? 0 : -1, release.sequenceNumber().orElse(-1));
+        } finally {
+          bytes.release();
+        }
+        assertTrue(user.meta().inventory().blockNextArrow);
+        assertTrue(observed.isEmpty());
+        dig(user, DROP_ITEM, false);
+        assertEquals(List.of(DROP_ITEM), observed);
+        observed.clear();
+      }
+    } finally {
+      PacketEventBus.removeListener(listener);
+    }
+  }
+
+  private void assertCorrection(int protocol, int stateId) {
+    ByteBuf bytes = channel.readOutbound();
+    assertNotNull(bytes);
+    try {
+      SingleBlockChangePacket packet = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
+      BlockUpdate update = packet.blockUpdate();
+      assertEquals(TARGET, update.position());
+      assertEquals(stateId, update.stateId());
+    } finally {
+      bytes.release();
+    }
+    assertNull(channel.readOutbound());
+  }
+
+  private User user(int protocol) throws Exception {
+    var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
+      case "isChunkLoaded" -> loaded;
+      case "getBlockAt" -> block;
+      default -> null;
+    });
+    UUID id = UUID.randomUUID();
+    var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+      case "getUniqueId" -> id;
+      case "getWorld" -> world;
+      case "getLocation" -> new Location(world, 0, 64, 0);
+      case "updateInventory" -> ++inventoryUpdates;
+      default -> null;
+    });
+    User user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
+      case "binding" -> binding;
+      case "protocolVersion" -> protocol;
+      case "latency" -> 0;
+      default -> null;
+    });
+    field(Binding.class, "user").set(binding, user);
+    field(Binding.class, "protocolVersion").set(binding, protocol);
+    return user;
+  }
+
+  private static PacketReceiveEvent dig(User user, PlayerDigAction action, boolean cancelled) {
+    MutableBlockDigPacket packet = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
+    packet.setAction(action);
+    packet.setBlockPosition(action == DROP_ITEM ? BlockPosition.ORIGIN : TARGET);
+    var event = new PacketReceiveEvent(user, packet, cancelled);
+    PacketEventBus.dispatch(event);
+    return event;
+  }
+
+  private static void movement(User user, Client type, boolean cancelled) {
+    var event = new PacketReceiveEvent(user, WirePackets.createPlayPacket(type, user.protocolVersion()), cancelled);
+    PacketEventBus.dispatch(event);
+  }
+
+  private static Field field(Class<?> owner, String name) throws Exception {
+    var field = owner.getDeclaredField(name);
+    field.setAccessible(true);
+    return field;
+  }
+
+  private static <T extends Check> T enabledCheck(Class<T> type) throws Exception {
+    T check = type.cast(ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(type, Object.class.getConstructor()).newInstance());
+    field(Check.class, "enabled").set(check, true);
+    return check;
+  }
+}

@@ -26,17 +26,18 @@ interface DebugOverlay {
 
   interface Ticking extends DebugOverlay {
     void update(User user, IntUnaryOperator allocate, Consumer<int[]> destroy);
+
+    default boolean active() {
+      return true;
+    }
   }
 
   enum Kind {
     WATER(DEBUG_WATER, WaterFlowOverlay::new),
     BLOCK(DEBUG_BLOCK, BlockInspectionOverlay::new),
     ENTITY(DEBUG_ENTITY, EntityInspectionOverlay::new),
-    INVENTORY(DEBUG_INVENTORY, InventoryOverlay::new) {
-      @Override boolean active(ViewerDisplays displays) {
-        return displays != null && displays.isTicking(channel);
-      }
-    };
+    HITRAY(DEBUG_HITRAY, HitRayOverlay::new),
+    INVENTORY(DEBUG_INVENTORY, InventoryOverlay::new);
 
     final MessageChannel channel;
     final Supplier<Ticking> factory;
@@ -47,6 +48,7 @@ interface DebugOverlay {
     }
 
     boolean active(ViewerDisplays displays) {
+      if (this == HITRAY || this == INVENTORY) return displays != null && displays.isTicking(channel);
       return true;
     }
   }

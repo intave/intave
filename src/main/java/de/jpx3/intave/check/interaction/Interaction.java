@@ -433,7 +433,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     if (interactionList.isEmpty()) {
       return false;
     }
-    Location playerLocation = new Location(world, movementData.lastPositionX, movementData.lastPositionY, movementData.lastPositionZ);
+    Location playerLocation = movementData.lastInteractionPosition().toLocation(world);
     playerLocation.setYaw(movementData.rotationYaw);
     playerLocation.setPitch(movementData.rotationPitch);
     Location playerLocationmdf = playerLocation.clone();
@@ -545,9 +545,9 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     if (interaction.hasTargetBlock()) {
       List<RaytraceEvaluation> evaluations = new CopyOnWriteArrayList<>();
 
-      Location lastPlayerLocation = new Location(player.getWorld(), movementData.lastPositionX, movementData.lastPositionY, movementData.lastPositionZ);
-      Location currentLocation = new Location(player.getWorld(), movementData.positionX, movementData.positionY, movementData.positionZ);
-      boolean highRisk = lastPlayerLocation.distance(currentLocation) > 1;
+      Location lastPlayerLocation = movementData.lastInteractionPosition().toLocation(player.getWorld());
+      Location currentLocation = movementData.interactionPosition().toLocation(player.getWorld());
+      boolean highRisk = movementData.lastPosition().distance(movementData.position()) > 1;
 
       for (int i = 0; i < (highRisk ? 1 : 2); i++) {
         Location playerLocation;
@@ -622,7 +622,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
         if (raytraceFailed) {
           // check if target block appears in any raytrace
           boolean targetBlockAppears = evaluations.stream().anyMatch(e -> e.raycastResult() != null && e.raycastResult().getBlockPos().distanceTo(interaction.targetBlock()) < 0.1);
-          boolean reverseRaytrace = reverseRaytrace(user, new Position(movementData.positionX, movementData.positionY + Raytracing.resolvePlayerEyeHeight(player), movementData.positionZ), interaction);
+          boolean reverseRaytrace = reverseRaytrace(user, movementData.interactionPosition().add(0, movementData.eyeHeight(), 0), interaction);
           boolean incorrectButNotBadBlockFace = placementWasBehindTargetedBlock(user, interaction.targetBlock(), interaction.targetDirection().getIndex());
           boolean recentlyFlagged = System.currentTimeMillis() - metaOf(user).lastInteractionFlag < 10_000;
 
@@ -894,8 +894,11 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     World world = interaction.world();
     Player player = interaction.player();
     MovingObjectPosition raycastResult;
+    double eyeHeight;
     try {
-      raycastResult = Raytracing.blockRayTrace(player, playerLocation, pose);
+      eyeHeight = user.meta().movement().eyeHeight(pose);
+      raycastResult = Raytracing.blockRayTrace(player, playerLocation, playerLocation,
+        Raytracing.blockReachDistanceOf(user), eyeHeight, 1.0F);
     } catch (Exception exception) {
       return null;
     }
@@ -903,7 +906,9 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     BlockPosition raycastVector = hitMiss ? BlockPosition.ORIGIN : raycastResult.getBlockPos();
     Location raycastLocation = raycastVector.toLocation(world);
     Location targetLocation = interaction.targetBlock().toLocation(world);
-    return new RaytraceEvaluation(this, interaction, raycastResult, hitMiss, raycastLocation, targetLocation);
+    boolean allowOppositeFace = user.meta().protocol().oppositeBlockVectorBehavior() && interaction.targetBlock().equals(
+      new BlockPosition(playerLocation.getX(), playerLocation.getY() + eyeHeight, playerLocation.getZ()));
+    return new RaytraceEvaluation(allowOppositeFace, interaction, raycastResult, hitMiss, raycastLocation, targetLocation);
   }
 
   private void forwardInteractionToServer(

@@ -23,6 +23,7 @@ import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.check.movement.Movement;
+import de.jpx3.intave.check.network.Filter;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.check.other.Cloud;
@@ -79,6 +80,7 @@ public final class CheckService {
     addCheck(Protocol.class);
     addCheck(Scaffold.class);
     addCheck(Inventory.class);
+    addCheck(Filter.class);
 
     bakeQuickAccess();
     checkLinker.linkBukkitEventSubscriptions(checks);

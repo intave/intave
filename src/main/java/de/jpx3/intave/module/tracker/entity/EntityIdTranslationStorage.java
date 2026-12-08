@@ -9,31 +9,25 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.module.filter;
+package de.jpx3.intave.module.tracker.entity;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.cleanup.ShutdownTasks;
+import de.jpx3.intave.module.Module;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.metadata.MetadataValue;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.java.JavaPlugin;
 
-import java.util.HashMap;
 import java.util.Map;
 
-public final class EntityIdFilter extends Filter {
+public final class EntityIdTranslationStorage extends Module {
   private static final String RELOAD_METADATA_KEY = "intave::DT6NyhqI5bPJTeQRO6KWl1hNcEy2YZAp";
 
-  public EntityIdFilter() {
-    super("entityid");
-    setup();
-  }
-
-  public void setup() {
-    ShutdownTasks.addBeforeAll(this::shutdown);
+  @Override
+  public void enable() {
+    ShutdownTasks.addBeforeAll(this::saveTranslations);
     for (Player player : Bukkit.getOnlinePlayers()) {
       Plugin owningPlugin = null;
       for (MetadataValue metadata : player.getMetadata(RELOAD_METADATA_KEY)) {
@@ -50,17 +44,11 @@ public final class EntityIdFilter extends Filter {
     }
   }
 
-  public void shutdown() {
+  private void saveTranslations() {
     for (Player player : Bukkit.getOnlinePlayers()) {
-      JavaPlugin intave = IntavePlugin.singletonInstance();
-      Map<Integer, Integer> translation = new HashMap<>(UserRepository.userOf(player).meta().connection().globalEntityIdsToLocalIds());
-      player.removeMetadata(RELOAD_METADATA_KEY, intave);
-      player.setMetadata(RELOAD_METADATA_KEY, new FixedMetadataValue(intave, translation));
+      Map<Integer, Integer> translation = UserRepository.userOf(player).meta().connection().globalEntityIdsToLocalIds();
+      player.removeMetadata(RELOAD_METADATA_KEY, plugin);
+      player.setMetadata(RELOAD_METADATA_KEY, new FixedMetadataValue(plugin, translation));
     }
-  }
-
-  @Override
-  protected boolean enabled() {
-    return false;
   }
 }

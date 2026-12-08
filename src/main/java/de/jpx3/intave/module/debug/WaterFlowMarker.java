@@ -71,10 +71,9 @@ final class WaterFlowMarker {
   }
 
   private void stroke(User user, int stateId, int index, RawVector3d from, RawVector3d to, float width) {
-    RawVector3d delta = to.subtract(from);
-    double length = delta.length();
     if (firstId == 0) {
-      int steps = (int) Math.ceil(length / 0.12);
+      RawVector3d delta = to.subtract(from);
+      int steps = (int) Math.ceil(delta.length() / 0.12);
       for (int i = 0; i <= steps; i++) {
         Particles.spawnVillagerHappyParticleAt(user, anchor.add(from.add(delta.scale((double) i / steps))));
       }
@@ -85,17 +84,6 @@ final class WaterFlowMarker {
     if (index >= parts) {
       PacketSender.sendSilently(user, EntitySpawnWirePacket.blockDisplay(protocol, id, UUID.randomUUID(), anchor));
     }
-    // Both ends of a rod are equivalent. Rotating +Y toward the higher end also handles straight-down arrows.
-    RawVector3d base = delta.y() < 0 ? to : from;
-    RawVector3d axis = delta.scale((delta.y() < 0 ? -1 : 1) / length);
-    double divisor = Math.sqrt(2 * (1 + axis.y()));
-    RawVector3d q = RawVector3d.Y_AXIS.crossProduct(axis).scale(1 / divisor);
-    double qw = divisor / 2;
-    // Block models begin at a corner. Rotate the cross-section's center with the rod before positioning it.
-    RawVector3d half = new RawVector3d(width / 2, 0, width / 2);
-    RawVector3d twiceCross = q.crossProduct(half).scale(2);
-    RawVector3d translation = base.subtract(half.add(twiceCross.scale(qw)).add(q.crossProduct(twiceCross)));
-    PacketSender.sendSilently(user, EntityMetadataWirePacket.orientedBlockDisplay(protocol, id, stateId, translation,
-      width, (float) length, width, (float) q.x(), (float) q.y(), (float) q.z(), (float) qw));
+    PacketSender.sendSilently(user, EntityMetadataWirePacket.blockDisplayLine(protocol, id, stateId, from, to, width));
   }
 }

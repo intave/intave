@@ -109,6 +109,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public String verifiedPositionOrigin;
   public double lastPositionX, lastPositionY, lastPositionZ;
   public double positionX, positionY, positionZ;
+  private Position riderPosition, lastRiderPosition;
   public boolean sprinting, lastSprinting, hasSprintSpeed, sneaking, lastSneaking;
   public int sprintSneakFaults;
   public boolean acceptSneakFaults = true;
@@ -540,6 +541,29 @@ public final class MovementMetadata implements SimulationEnvironment {
     return Math.sqrt(xDiff * xDiff + yDiff * yDiff + zDiff * zDiff);
   }
 
+  /** Pair each vehicle position with the seat and mount rotation from that movement packet. */
+  public void recordRiderPosition(@Nullable Rotation vehicleRotation) {
+    lastRiderPosition = riderPosition;
+    riderPosition = null;
+    if (vehicleRotation != null && vehicle != null && vehicle.horseAttachment() != null) {
+      riderPosition = vehicle.horseAttachment().riderPosition(position(), vehicleRotation.yaw(), pose(),
+        (float) playerScale());
+    }
+  }
+
+  public Position interactionPosition() {
+    return riderPosition == null ? position() : riderPosition;
+  }
+
+  public Position lastInteractionPosition() {
+    return lastRiderPosition == null ? lastPosition() : lastRiderPosition;
+  }
+
+  private double playerScale() {
+    double scale = user.meta().abilities().scale();
+    return Double.isNaN(scale) ? 1.0 : scale;
+  }
+
   public float eyeHeight() {
     return eyeHeight(pose);
   }
@@ -567,12 +591,7 @@ public final class MovementMetadata implements SimulationEnvironment {
         }
         break;
     }
-    double scale = user.meta().abilities().scale();
-    if (Double.isNaN(scale)) {
-      scale = 1.0;
-    }
-	  output = (float) (output * scale);
-    return output;
+    return (float) (output * playerScale());
   }
 
   private void updateMovementMetaData() {
@@ -1811,6 +1830,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void setVehicle(Entity ridingEntity) {
+    riderPosition = lastRiderPosition = null;
     activeTick(VEHICLE_ATTACHMENT);
     this.invalidVehiclePositionTicks = 0;
     this.attachMoveDistance = ridingEntity.distanceTo(lastPosition().toBukkitVec());
@@ -1830,6 +1850,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void restoreRecordedVehicle(@Nullable Entity ridingEntity) {
+    riderPosition = lastRiderPosition = null;
     this.vehicle = ridingEntity;
     if (ridingEntity == null || !ridingEntity.hasTypeData()) {
       this.vehicleCanBeRidden = false;
@@ -1868,6 +1889,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     }
     activeTick(VEHICLE_DETACHMENT);
     this.vehicle = null;
+    riderPosition = lastRiderPosition = null;
   }
 
   private void resetPositionAfterDismount(String reason, int vehicleId) {

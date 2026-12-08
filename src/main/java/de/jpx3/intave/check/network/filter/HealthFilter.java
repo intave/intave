@@ -9,9 +9,10 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.module.filter;
+package de.jpx3.intave.check.network.filter;
 
-import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.check.CheckPart;
+import de.jpx3.intave.check.network.Filter;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -20,9 +21,9 @@ import de.jpx3.intave.user.User;
 
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 
-public final class HealthFilter extends Filter {
-  public HealthFilter(IntavePlugin plugin) {
-    super("health", plugin.settings());
+public final class HealthFilter extends CheckPart<Filter> {
+  public HealthFilter(Filter parent) {
+    super(parent);
   }
 
   @OnSend(cancellationPolicy = RECEIVE_CANCELLED)

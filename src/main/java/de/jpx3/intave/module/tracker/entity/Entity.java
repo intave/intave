@@ -46,11 +46,15 @@ public class Entity {
   private EntityTypeData typeData;
   private final EntityTypeData spawnTypeData;
   private SteppedEntityInterpolation interpolation;
+  private HorsePassengerAttachment horseAttachment;
   private boolean blockAlignedShulker;
   private volatile long metadataSizeRevision;
   private SortedMap<Integer, Supplier<String>> metadataFields;
   private Map<Integer, String> metadataSnapshot;
   private String metadataDescription;
+  private boolean mainHandShield;
+  private boolean offHandShield;
+  private byte livingFlags;
 
   private final int entityId;
   private final String scoreboardEntry;
@@ -133,6 +137,32 @@ public class Entity {
 
   public boolean hasTypeData() {
     return typeData != null;
+  }
+
+  void setLivingFlags(byte flags) {
+    livingFlags = flags;
+  }
+
+  EmptyFeedbackCallback prepareShieldEquipment(Boolean mainHand, Boolean offHand) {
+    return () -> {
+      if (mainHand != null) mainHandShield = mainHand;
+      if (offHand != null) offHandShield = offHand;
+    };
+  }
+
+  void swapHandEquipment() {
+    boolean previousMainHand = mainHandShield;
+    mainHandShield = offHandShield;
+    offHandShield = previousMainHand;
+  }
+
+  public boolean isHoldingShield() {
+    return mainHandShield || offHandShield;
+  }
+
+  /** The viewer sees item use in the hand equipped with a shield. */
+  public boolean isShieldRaised() {
+    return (livingFlags & 1) != 0 && ((livingFlags & 2) != 0 ? offHandShield : mainHandShield);
   }
 
   void applyMetadataEntries(EntityMetadataEntries update, int protocol) {
@@ -221,6 +251,7 @@ public class Entity {
 
   void onUpdate(float tickSpeed) {
     this.ticksAlive++;
+    if (horseAttachment != null) horseAttachment.tick();
     this.onEntityUpdate();
     this.onLivingUpdate(tickSpeed);
   }
@@ -325,6 +356,9 @@ public class Entity {
   }
 
   void spawnAt(Position spawn, int protocol) {
+    if (protocol >= ProtocolMetadata.VER_1_20_5 && "Horse".equalsIgnoreCase(entityName())) {
+      horseAttachment = new HorsePassengerAttachment(protocol);
+    }
     blockAlignedShulker = protocol >= ProtocolMetadata.VER_26_3 && "Shulker".equals(entityName());
     if (protocol >= ProtocolMetadata.VER_26_3 && typeData.isLivingEntity() && !blockAlignedShulker) {
       int interval = isPlayer || "Allay".equals(entityName()) || "Mannequin".equals(entityName()) ? 2 : 3;
@@ -342,6 +376,10 @@ public class Entity {
 
   void setSpawnRotation(Rotation rotation) {
     if (interpolation != null) interpolation.setDisplayedRotation(rotation);
+  }
+
+  public HorsePassengerAttachment horseAttachment() {
+    return horseAttachment;
   }
 
   boolean isInterpolating() {

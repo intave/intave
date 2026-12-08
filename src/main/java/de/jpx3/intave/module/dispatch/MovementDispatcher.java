@@ -368,6 +368,7 @@ public final class MovementDispatcher extends Module {
       hasRotation ? rotation.yaw() : movement.rotationYaw, hasRotation ? rotation.pitch() : movement.rotationPitch,
       hasMovement, hasRotation
     );
+    movement.recordRiderPosition(vehicleMove ? rotation : null);
     inventoryData.updateSlotSwitch();
 
     if (hasMovement) {
@@ -1027,6 +1028,10 @@ public final class MovementDispatcher extends Module {
       case RELEASE_SHIFT_KEY:
       case STOP_SNEAKING:
         stopSneak(user);
+        break;
+      case START_RIDING_JUMP:
+        Entity mount = movementData.vehicle();
+        if (mount != null && mount.horseAttachment() != null) mount.horseAttachment().onRiderJump();
         break;
       case START_FALL_FLYING:
         if (protocol.predictsFallFlyingStart() && meta.inventory().hasUsableGlider()) {

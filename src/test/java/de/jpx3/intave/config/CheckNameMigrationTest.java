@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 final class CheckNameMigrationTest {
   @Test
   void bundledSettingsAndPublicApiUseTheSameCheckNames() {
-    Set<String> names = Set.of("Autoclicker", "Hitbox", "Killaura", "Movement", "Interaction",
+    Set<String> names = Set.of("Autoclicker", "Filter", "Hitbox", "Killaura", "Movement", "Interaction",
       "Scaffold", "Inventory", "Protocol", "Timer", "Cloud");
     assertEquals(names, Arrays.stream(Check.values()).map(Check::typeName).collect(Collectors.toSet()));
     Set<String> keys = names.stream().map(Check::canonicalKey).collect(Collectors.toSet());
@@ -51,6 +51,8 @@ final class CheckNameMigrationTest {
     config.set("check.heuristics.classic.attack-accuracy", 7);
     config.set("check.physics.mitigation", "SILENT");
     config.set("check.movement.mitigation", "CAREFUL");
+    config.set("check.filters.enabled", false);
+    config.set("check.filters.vanish", true);
 
     ConfigurationService.migrateCheckNames(config);
     ConfigurationService.migrateCheckNames(config);
@@ -65,6 +67,34 @@ final class CheckNameMigrationTest {
     assertFalse(config.getBoolean("check.interaction.break-speed.enabled"));
     assertEquals(7, config.getInt("check.killaura.classic.attack-accuracy"));
     assertEquals("CAREFUL", config.getString("check.movement.mitigation"));
+    assertEquals("filter", Check.canonicalKey("Filters"));
+    assertEquals(false, config.get("check.filter.enabled"));
+    assertEquals(true, config.get("check.filter.vanish"));
+    assertFalse(config.contains("check.filters"));
+  }
+
+  @Test
+  void existingFilterSettingsSurviveTheUpgradeAndExplicitCheckSettingsTakePrecedence() {
+    YamlConfiguration config = new YamlConfiguration();
+    config.set("filter.health", true);
+    config.set("filter.vanish", false);
+    config.set("command.hide", false);
+    config.set("filter.command", true);
+    ConfigurationService.migrateFilterSettings(config);
+    assertTrue(config.getBoolean("check.filter.enabled"));
+    assertTrue(config.getBoolean("check.filter.health"));
+    assertFalse(config.getBoolean("check.filter.vanish"));
+    assertTrue(config.getBoolean("check.filter.command"));
+
+    config.set("check.filter.enabled", false);
+    config.set("check.filter.health", false);
+    config.set("check.filter.vanish", true);
+    config.set("check.filter.command", false);
+    ConfigurationService.migrateFilterSettings(config);
+    assertFalse(config.getBoolean("check.filter.enabled"));
+    assertFalse(config.getBoolean("check.filter.health"));
+    assertTrue(config.getBoolean("check.filter.vanish"));
+    assertFalse(config.getBoolean("check.filter.command"));
   }
 
   @Test

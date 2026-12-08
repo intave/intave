@@ -19,6 +19,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
 import de.jpx3.intave.packet.contract.immutable.TransactionPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -125,7 +126,10 @@ public final class FeedbackSender extends Module {
     lock.lock();
     try {
       event.addSendAfter(createRequestWithPacket(user, callback, observer, options));
-      event.requireInBundle();
+      // Proxies can start forwarding at Join Game and discard a preceding bundle delimiter.
+      if (event.packetType() != PacketType.Server.LOGIN) {
+        event.requireInBundle();
+      }
     } finally {
       lock.unlock();
     }

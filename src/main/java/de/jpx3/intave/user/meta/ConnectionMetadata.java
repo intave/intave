@@ -56,7 +56,7 @@ public final class ConnectionMetadata {
   private final Map<Long, Long> clientChunkStates = Maps.newConcurrentMap();
   private final AtomicLong clientChunkSequence = new AtomicLong();
   private final ClientScoreboard clientScoreboard = new ClientScoreboard();
-  public final Map<UUID, String> playerProfileNames = new HashMap<>();
+  public final Map<UUID, String> playerProfileNames = Collections.synchronizedMap(new HashMap<>());
 
   private final Set<Integer> entityIds = ConcurrentHashMap.newKeySet();
   private final List<Entity> synchronizedEntities = Lists.newCopyOnWriteArrayList();

@@ -693,6 +693,88 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
+  void shieldUseFollowsTheAcknowledgedHandAndEquipmentForEachSpawn() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity player = client.spawn(10, "Player");
+      Packet equipment = roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 776, out -> {
+        VARINT.encode(out, 10);
+        out.writeByte(0x80); // Main hand, followed by another slot.
+        ItemStack.codecFor(776).encode(out, new ItemStack(MinecraftKey.withDefaultNamespace("bow"), 1, 776));
+        out.writeByte(1);
+        ItemStack.codecFor(776).encode(out, new ItemStack(MinecraftKey.withDefaultNamespace("shield"), 1, 776));
+      });
+      client.write(Server.ENTITY_EQUIPMENT, equipment);
+      assertFalse(player.isHoldingShield());
+      client.acknowledge();
+      assertTrue(player.isHoldingShield());
+      assertFalse(player.isShieldRaised());
+
+      var metadata = client.metadata(10);
+      metadata.setLivingFlags((byte) 1);
+      client.write(Server.ENTITY_METADATA, metadata);
+      client.acknowledge();
+      assertFalse(player.isShieldRaised()); // Using the bow.
+      metadata.setLivingFlags((byte) 3);
+      client.write(Server.ENTITY_METADATA, metadata);
+      assertFalse(player.isShieldRaised());
+      client.acknowledge();
+      assertTrue(player.isShieldRaised());
+
+      var unrelated = client.metadata(10);
+      unrelated.setEntityFlags((byte) 0);
+      client.write(Server.ENTITY_METADATA, unrelated);
+      assertNull(client.channel.readOutbound());
+      assertTrue(player.isShieldRaised());
+      metadata.setLivingFlags((byte) 2); // Off-hand bit alone is inactive.
+      assertTrue(PacketEventBus.dispatch(new PacketSendEvent(client.user, metadata, true)).isEmpty());
+      assertTrue(player.isShieldRaised());
+      client.write(Server.ENTITY_METADATA, metadata);
+      client.acknowledge();
+      assertFalse(player.isShieldRaised());
+      assertTrue(player.isHoldingShield());
+
+      client.write(Server.ENTITY_STATUS, roundTrip(CLIENTBOUND, Server.ENTITY_STATUS, 776, out -> out.writeInt(10).writeByte(55)));
+      client.acknowledge();
+      metadata.setLivingFlags((byte) 1);
+      client.write(Server.ENTITY_METADATA, metadata);
+      client.acknowledge();
+      assertTrue(player.isShieldRaised());
+
+      client.write(Server.ENTITY_EQUIPMENT, roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 776,
+        out -> out.writeByte(10).writeByte(0).writeByte(0))); // Empty main hand.
+      assertTrue(player.isShieldRaised());
+      client.acknowledge();
+      assertFalse(player.isShieldRaised());
+      assertFalse(player.isHoldingShield());
+
+      var pendingEquipment = PacketEventBus.dispatch(new PacketSendEvent(client.user, equipment));
+      Entity replacement = client.spawn(10, "Player");
+      PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(client.user, pendingEquipment.get(1)));
+      assertTrue(player.isHoldingShield());
+      assertFalse(replacement.isHoldingShield());
+    }
+  }
+
+  @Test
+  void legacyPlayerSpawnCanAlreadyHaveItsOffHandRaised() throws Exception {
+    try (Client client = new Client(107)) {
+      client.write(Server.NAMED_ENTITY_SPAWN, roundTrip(CLIENTBOUND, Server.NAMED_ENTITY_SPAWN, 107, out -> {
+        VARINT.encode(out, 10);
+        out.writeZero(16 + 24 + 2); // UUID, position, rotation.
+        out.writeByte(5).writeByte(0).writeByte(3).writeByte(255);
+      }));
+      Entity player = client.user.meta().connection().entityBy(10);
+      assertFalse(player.isShieldRaised());
+      client.write(Server.ENTITY_EQUIPMENT, roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 107, out -> {
+        out.writeByte(10).writeByte(1);
+        ItemStack.codecFor(107).encode(out, new ItemStack(MinecraftKey.withDefaultNamespace("shield"), 1, 107));
+      }));
+      client.acknowledge();
+      assertTrue(player.isShieldRaised());
+    }
+  }
+
+  @Test
   void nearbyShulkerPeekAndTracedHealthShareTheAcknowledgement() throws Exception {
     try (Client client = new Client(776)) {
       Entity shulker = client.track(10, "Shulker");

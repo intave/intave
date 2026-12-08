@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.movement.environment;
 
+import ac.intave.samples.event.AttackEvent;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.item.ItemStack;
@@ -155,13 +156,30 @@ public final class AttackCooldown {
 		return Math.min(((float) ticks + 0.5F) / attackDelay, 1.0F);
 	}
 
+	public AttackEvent.Cooldown sample(double attackSpeed, boolean sendsTickEnd) {
+		Integer maxTicks = sendsTickEnd ? ticksSinceConfirmedReset : null;
+		float low = strengthAfter(minimumTicksSinceLastAttack, attackSpeed);
+		if (Float.isNaN(low)) {
+			return new AttackEvent.Cooldown(minimumTicksSinceLastAttack, maxTicks, null, null, null);
+		}
+		return new AttackEvent.Cooldown(minimumTicksSinceLastAttack, maxTicks, attackSpeed, low,
+			maximumStrength(attackSpeed, sendsTickEnd));
+	}
+
+	private float maximumStrength(double attackSpeed, boolean sendsTickEnd) {
+		if (sendsTickEnd) {
+			return strengthAfter(ticksSinceConfirmedReset, attackSpeed);
+		}
+		// Without tick-end packets, enough idle ticks for a full recharge may have gone unreported.
+		return attackSpeed == 0.0D ? 0.0F : 1.0F;
+	}
+
 	public String debugSummary(double attackSpeed, boolean sendsTickEnd) {
 		float low = strengthAfter(minimumTicksSinceLastAttack, attackSpeed);
 		if (Float.isNaN(low)) {
 			return "§7Charge unknown";
 		}
-		float high = sendsTickEnd ? strengthAfter(ticksSinceConfirmedReset, attackSpeed)
-			: (attackSpeed == 0.0D ? 0.0F : 1.0F);
+		float high = maximumStrength(attackSpeed, sendsTickEnd);
 		int certain = (int) (low * CHARGE_BAR.length());
 		int possible = (int) (high * CHARGE_BAR.length());
 		StringBuilder bar = new StringBuilder();

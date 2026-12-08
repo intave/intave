@@ -28,6 +28,7 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -157,6 +158,22 @@ public final class DebugBoxRenderer extends Module {
 
   static void particles(User user, BoundingBox box) {
     box.vertices().forEach(vertex -> Particles.spawnVillagerHappyParticleAt(user, vertex));
+  }
+
+  public void showHitRay(User user, RawVector3d from, RawVector3d to) {
+    if (!enabled) return;
+    if (user.protocolVersion() < VER_1_19_4) {
+      RawVector3d delta = to.subtract(from);
+      for (int i = 0; i < 10; i++) {
+        Particles.spawnVillagerHappyParticleAt(user, from.add(delta.scale(i / 10.0)).toPosition());
+      }
+      return;
+    }
+    user.binding().executeOnEventLoop(() -> {
+      if (enabled && user.receives(DEBUG_HITRAY) && user.binding().isActivePlayConnection()) {
+        viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).recordHitRay(from, to);
+      }
+    });
   }
 
   public void channelDisabled(User user, MessageChannel channel) {

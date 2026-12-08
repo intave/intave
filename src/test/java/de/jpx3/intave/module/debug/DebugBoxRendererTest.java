@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.debug;
 
 import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.FluidResolver;
 import de.jpx3.intave.block.fluid.Fluids;
@@ -46,13 +47,16 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MetadataBundle;
+import de.jpx3.intave.world.raytrace.Raytracing;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.md_5.bungee.api.ChatColor;
 import net.md_5.bungee.chat.ComponentSerializer;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
@@ -72,6 +76,116 @@ import static de.jpx3.intave.user.MessageChannel.DEBUG_WATER;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DebugBoxRendererTest {
+  @Test
+  void hitRayCommandDrawsTheLatestInteractionRayAndRetiresIt() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var player = FakePlayerFactory.createPlayer((name, args) -> null);
+      var user = debugUser(viewer, player, MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63));
+      var previous = new Location(null, 2, 64, 0.5, 0, 90);
+      var current = new Location(null, 3, 64, 0.5, 0, 90);
+      var command = BaseStage.singletonInstance();
+      Runnable trace = () -> assertEquals(new BlockPosition(2, 63, 0),
+        Raytracing.blockRayTrace(player, current, previous, 4.5, 1.5, 0.5f).getBlockPos());
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      UserRepository.manuallyRegisterUser(player, user);
+      try {
+        trace.run();
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        command.debug(user, BaseStage.DebugType.HITRAY);
+        Raytracing.blockRayTrace(player, previous, previous, 3.0, 1.5, 1.0f);
+        trace.run();
+        tick.run();
+        var ray = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+        assertEquals("block_display", ray.entityType().path());
+        assertEquals(Position.of(2.5, 65.5, 0.5), ray.position());
+        assertDownwardRay(viewer.wire, ray.entityId(), 4.5);
+        assertNull(viewer.wire.readOutbound());
+
+        trace.run();
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        Raytracing.blockRayTrace(player, current, current, 3.0, 1.5, 1.0f);
+        tick.run();
+        var move = assertInstanceOf(EntityPositionPacket.class, read(viewer.wire));
+        assertEquals(ray.entityId(), move.entityId());
+        assertEquals(Position.of(3, 65.5, 0.5), move.position());
+        assertDownwardRay(viewer.wire, ray.entityId(), 3);
+        for (int i = 0; i < 20; i++) tick.run();
+        assertRemoved(viewer.wire, Set.of(ray.entityId()));
+
+        trace.run();
+        tick.run();
+        var next = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+        assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire));
+        command.debug(user, BaseStage.DebugType.HITRAY);
+        assertRemoved(viewer.wire, Set.of(next.entityId()));
+      } finally {
+        UserRepository.unregisterUser(player);
+        renderer.disable();
+      }
+    }
+  }
+
+  private static void assertDownwardRay(EmbeddedChannel wire, int entityId, double reach) {
+    ByteBuf packet = wire.readOutbound();
+    assertNotNull(packet);
+    try {
+      VARINT.decode(packet);
+      assertEquals(entityId, VARINT.decode(packet));
+      float width = 1f / 64;
+      var fields = new HashSet<Integer>();
+      int index;
+      while ((index = packet.readUnsignedByte()) != 255) {
+        fields.add(index);
+        VARINT.decode(packet);
+        switch (index) {
+          case 11 -> assertArrayEquals(new double[]{-width / 2, -reach, -width / 2},
+            new double[]{packet.readFloat(), packet.readFloat(), packet.readFloat()}, 1e-5);
+          case 12 -> assertArrayEquals(new double[]{width, reach, width},
+            new double[]{packet.readFloat(), packet.readFloat(), packet.readFloat()}, 1e-5);
+          case 13 -> assertArrayEquals(new double[]{0, 0, 0, 1},
+            new double[]{packet.readFloat(), packet.readFloat(), packet.readFloat(), packet.readFloat()}, 1e-5);
+          case 16, 23 -> VARINT.decode(packet); // Brightness and block state
+          default -> fail("Unexpected ray metadata " + index);
+        }
+      }
+      assertEquals(Set.of(11, 12, 13, 16, 23), fields);
+    } finally {
+      packet.release();
+    }
+  }
+
+  @Test
+  void hitRayKeepsTheTenParticleSamplesBeforeDisplayEntities() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(761)) {
+      var samples = new ArrayList<Location>();
+      var world = FakeWorldFactory.createWorld((name, args) -> null);
+      var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+        case "getWorld" -> world;
+        case "spawnParticle" -> samples.add((Location) args[1]);
+        case "playEffect" -> samples.add((Location) args[0]);
+        default -> null;
+      });
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var user = debugUser(viewer, player, null);
+      try {
+        BaseStage.singletonInstance().debug(user, BaseStage.DebugType.HITRAY);
+        renderer.showHitRay(user, new RawVector3d(1, 2, 3), new RawVector3d(1, 2, 8));
+        assertEquals(10, samples.size());
+        for (int i = 0; i < 10; i++) assertEquals(new Location(world, 1, 2, 3 + i * 0.5), samples.get(i));
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
   @Test
   void entityCommandFollowsTheNearestVisibleTrackedHitbox() throws Exception {
     try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
@@ -667,7 +781,7 @@ class DebugBoxRendererTest {
         if (!enabled.remove(args[0])) enabled.add((MessageChannel) args[0]);
         yield null;
       }
-      case "removeChannelConstraint", "sendMessage" -> null;
+      case "removeChannelConstraint", "sendMessage", "unregister" -> null;
       default -> method.invoke(viewer.user, args);
     });
   }

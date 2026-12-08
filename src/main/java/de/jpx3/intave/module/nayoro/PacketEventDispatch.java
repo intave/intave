@@ -33,6 +33,7 @@ import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
+import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.entity.Player;
 
@@ -69,7 +70,11 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     Player player = user.player();
     EntityUseAction useAction = packet.action();
     if (useAction == EntityUseAction.ATTACK) {
-      eventEmitter.accept(user, AttackEvent.create(player.getEntityId(), packet.entityId(), attackStrength(player)));
+      MetadataBundle meta = user.meta();
+      AttackEvent.Cooldown cooldown = meta.protocol().hasAttackCooldown()
+        ? meta.attack().attackCooldown().sample(meta.abilities().attackSpeed(), meta.protocol().sendsClientTickEnd())
+        : null;
+      eventEmitter.accept(user, AttackEvent.create(player.getEntityId(), packet.entityId(), attackStrength(player), cooldown));
       return;
     }
     EntityInteractEvent.Action action = useAction == EntityUseAction.INTERACT_AT

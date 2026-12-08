@@ -170,7 +170,7 @@ public final class EntitySpawnWirePacket {
       if (metadata != null) metadata.collectMetadata(protocol, type, fields);
     }
 
-    private EntityMetadataWirePacket.Base inlineMetadata(int protocol) {
+    final EntityMetadataWirePacket.Base inlineMetadata(int protocol) {
       if (protocol >= 573 || remaining == null || packetType == Server.SPAWN_ENTITY) return null;
       EntityMetadataWirePacket.Base cached = inlineMetadata;
       if (cached != null && cached.appliesTo(protocol)) return cached;

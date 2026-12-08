@@ -9,10 +9,12 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.module.filter;
+package de.jpx3.intave.check.network.filter;
 
 import com.google.common.collect.ImmutableSet;
-import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.check.CheckPart;
+import de.jpx3.intave.check.network.Filter;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.mutable.*;
@@ -29,18 +31,12 @@ import java.util.Set;
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19;
 
-public final class CommandFilter extends Filter {
+public final class CommandFilter extends CheckPart<Filter> {
   private static final Set<String> COMMAND_LABELS = ImmutableSet.of("intave", "iac", "intave:intave", "intave:iac");
-  private final boolean separateEnable;
-  private final boolean disabled;
   private final Map<String, String> redirects = new HashMap<>();
 
-  public CommandFilter(IntavePlugin plugin) {
-    super("command", plugin.settings());
-    ConfigurationSection settings = plugin.settings();
-    separateEnable = settings.getBoolean("command.hide", true);
-    disabled = settings.getBoolean("command.fix-tab-kicks", false);
-    ConfigurationSection reroute = settings.getConfigurationSection("command.reroute");
+  public CommandFilter(Filter parent, @Nullable ConfigurationSection reroute) {
+    super(parent);
     if (reroute != null) {
       reroute.getKeys(false).forEach(key -> redirects.put(key, reroute.getString(key)));
     }
@@ -103,10 +99,5 @@ public final class CommandFilter extends Filter {
 
   private static boolean permitted(Player player) {
     return BukkitPermissionCheck.permissionCheck(player, "intave.command");
-  }
-
-  @Override
-  protected boolean enabled() {
-    return (super.enabled() || separateEnable) && !disabled;
   }
 }

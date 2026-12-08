@@ -18,6 +18,7 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.contract.Packet;
@@ -29,6 +30,7 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.ClientCommand;
+import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
@@ -72,6 +74,7 @@ final class PacketEventDispatchTest {
     Player player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 0, 64, 0);
+      case "isDead" -> false;
       default -> null;
     });
     return UserFactory.createTestUserFor(player, protocol);
@@ -174,6 +177,50 @@ final class PacketEventDispatchTest {
     assertEquals(3, received.size());
     assertInstanceOf(EntityInteractEvent.class, received.get(1));
     assertInstanceOf(AttackEvent.class, received.get(2));
+  }
+
+  @Test
+  void samplesClientCooldownBeforeEachAttackResetsIt() {
+    User user = recordingUser(777);
+    linker.linkSubscriptionsIn(new AttackDispatcher());
+    var tracker = user.meta().attack().attackCooldown();
+    tracker.tick();
+    tracker.tick();
+    tracker.possibleReset();
+    tracker.tick();
+    Packet attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 777);
+    receive(user, ATTACK_ENTITY, attack, true);
+    receive(user, ATTACK_ENTITY, attack, false);
+    receive(user, ATTACK_ENTITY, attack, false);
+
+    assertEquals(2, received.size());
+    var first = assertInstanceOf(AttackEvent.class, received.getFirst()).cooldown();
+    assertEquals(4.0, first.attackSpeed());
+    assertEquals(1, first.minTicks());
+    assertEquals(3, first.maxTicks());
+    assertEquals(0.3F, first.minStrength());
+    assertEquals(0.7F, first.maxStrength());
+    var second = assertInstanceOf(AttackEvent.class, received.getLast()).cooldown();
+    assertEquals(0, second.minTicks());
+    assertEquals(0, second.maxTicks());
+    assertEquals(0.1F, second.minStrength());
+    assertEquals(0.1F, second.maxStrength());
+  }
+
+  @Test
+  void samplesLegacyAttacksWithAndWithoutAClientCooldown() {
+    for (int protocol : new int[]{47, 340}) {
+      User user = recordingUser(protocol);
+      MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, protocol);
+      attack.setAction(EntityUseAction.ATTACK);
+      receive(user, USE_ENTITY, attack, false);
+    }
+    assertNull(assertInstanceOf(AttackEvent.class, received.getFirst()).cooldown());
+    var cooldown = assertInstanceOf(AttackEvent.class, received.getLast()).cooldown();
+    assertEquals(0, cooldown.minTicks());
+    assertNull(cooldown.maxTicks());
+    assertEquals(0.1F, cooldown.minStrength());
+    assertEquals(1.0F, cooldown.maxStrength());
   }
 
   @Test

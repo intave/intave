@@ -30,6 +30,7 @@ public class ConfigurationService {
     ConfigurationLoader loader = resolver.resolve().loader();
     configuration = loader.fetchConfiguration();
     migrateCheckNames(configuration);
+    migrateFilterSettings(configuration);
     invalidConfigurationFile = resolver.invalidConfigurationFile();
     if (invalidConfigurationFile == null) {
       invalidConfigurationFile = loader.invalidConfigurationFile();
@@ -71,6 +72,21 @@ public class ConfigurationService {
         }
         checks.set(name, null);
       }
+    }
+  }
+
+  static void migrateFilterSettings(YamlConfiguration configuration) {
+    if (!configuration.contains("check.filter.enabled")) {
+      configuration.set("check.filter.enabled", true);
+    }
+    for (String name : new String[]{"health", "vanish"}) {
+      if (!configuration.contains("check.filter." + name)) {
+        configuration.set("check.filter." + name, configuration.getBoolean("filter." + name));
+      }
+    }
+    if (!configuration.contains("check.filter.command")) {
+      configuration.set("check.filter.command",
+        configuration.getBoolean("filter.command") || configuration.getBoolean("command.hide", true));
     }
   }
 

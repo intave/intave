@@ -9,7 +9,7 @@ Checks extend `Check` and are grouped under `de.jpx3.intave.check`.
 | `combat` | `Autoclicker`, `Hitbox`, `Killaura` |
 | `movement` | `Movement` |
 | `interaction` | `Interaction`, `Scaffold`, `Inventory` |
-| `network` | `Protocol`, `Timer` |
+| `network` | `Filter`, `Protocol`, `Timer` |
 | `other` | `Cloud` |
 
 Each check class sits directly in its category. Subchecks and helpers live below it.
