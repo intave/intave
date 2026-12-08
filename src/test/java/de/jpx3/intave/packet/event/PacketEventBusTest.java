@@ -304,6 +304,16 @@ final class PacketEventBusTest {
 		assertEquals(Arrays.asList(delimiter, ROOT, delimiter, delimiter, CHILD, delimiter, transition), framedTypes(root));
 	}
 
+	@Test
+	void keepsTheLoginPacketOutsideBundles() {
+		PacketType.Server delimiter = PacketType.Server.BUNDLE_DELIMITER;
+		PacketSendEvent login = event(packet(PacketType.Server.LOGIN, "login"));
+		login.requireInBundle();
+		login.addSendAfter(packet(CHILD, "feedback"));
+
+		assertEquals(Arrays.asList(PacketType.Server.LOGIN, delimiter, CHILD, delimiter), framedTypes(login));
+	}
+
 	private static List<PacketType> framedTypes(PacketSendEvent event) {
 		return PacketEventBus.dispatchSendPlan(event).outgoingPackets(TEST_DELIMITER, false).stream()
 			.map(Packet::type).collect(Collectors.toList());
