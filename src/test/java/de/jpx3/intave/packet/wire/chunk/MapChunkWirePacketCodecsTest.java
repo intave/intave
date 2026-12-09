@@ -15,6 +15,7 @@ import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.LongArrayTag;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
@@ -37,6 +38,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class MapChunkWirePacketCodecsTest {
 	@Test
+	void issue289ChunkWithNegativeFluidCountRoundTrips() throws IOException {
+		byte[] payload = Resources.resourceFromJarOrTestBuild("packets/chunk-section-count-777.bin").readAll();
+		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 777, output -> output.writeBytes(payload));
+		assertEquals(24, packet.chunkData().sections().size());
+		ChunkSection section = packet.chunkData().sections().get(4);
+		assertEquals(4096, section.nonAirCount());
+		assertTrue(section.hasFluidCount());
+		assertEquals(-1, section.fluidCount());
+	}
+
+	@Test
 	void capturesOriginalPayloadAndLocatesInvalidCounts(@TempDir Path directory) throws IOException {
 		MapChunkWirePacket.Base packet = chunkWithDumpDirectory(directory);
 		ByteBuf input = Unpooled.directBuffer(), sections = Unpooled.buffer();
@@ -49,7 +61,7 @@ final class MapChunkWirePacketCodecsTest {
 			ChunkPacketFixtures.palette(sections, 777, false);
 			ChunkPacketFixtures.palette(sections, 777, true);
 			int sectionOffset = sections.writerIndex();
-			sections.writeShort(4096).writeShort(65535).writeInt(0); // two single-value palettes
+			sections.writeShort(4096).writeShort(4097).writeInt(0); // two single-value palettes
 			varInt(input, sections.readableBytes());
 			int payloadOffset = input.writerIndex() - payloadStart + sectionOffset;
 			input.writeBytes(sections).writeByte(0); // empty block entity list
@@ -64,7 +76,7 @@ final class MapChunkWirePacketCodecsTest {
 			assertTrue(message.contains("sectionIndex=1"), message);
 			assertTrue(message.contains("sectionDataOffset=" + sectionOffset), message);
 			assertTrue(message.contains("payloadOffset=" + payloadOffset), message);
-			assertTrue(message.contains("nonAirCount=4096, fluidCount=65535"), message);
+			assertTrue(message.contains("nonAirCount=4096, fluidCount=4097"), message);
 			assertTrue(message.contains("payload saved to " + file), message);
 			assertArrayEquals(expected, Files.readAllBytes(file));
 
@@ -173,7 +185,8 @@ final class MapChunkWirePacketCodecsTest {
 				assertEquals(16, section.blockStates().value(18));
 				assertEquals(256, section.blockStates().value(16));
 				if (protocol >= 477) assertEquals(3855, section.nonAirCount());
-				if (protocol >= 775) assertEquals(37, section.fluidCount());
+				assertEquals(protocol >= 775, section.hasFluidCount());
+				assertEquals(protocol >= 775 ? 37 : -1, section.fluidCount());
 				if (protocol >= 757) assertEquals(206, section.biomes().value(6));
 				if (protocol >= 778) assertEquals(200 + 4095 % 17, section.biomes().value(15, 15, 15));
 				if (protocol < 477) assertEquals(0x35, section.skyLight()[0]);

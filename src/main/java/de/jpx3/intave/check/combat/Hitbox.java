@@ -782,6 +782,9 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     private final int entityId;
     private final Entity target;
     private final BoundingBox targetHitbox;
+    private final List<Entity.EntityPositionContext> targetHistory;
+    private final boolean useAlternativeY;
+    private final Raytracing.EyeHeights eyes;
     private final boolean targetSynchronized;
     private final Position origin;
     private final long pendingFeedbackPackets;
@@ -804,8 +807,10 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       this.entityId = entityId;
       this.target = target;
       // The client picks before ticking remote entities. Keep the geometry until the click's rotation arrives.
-      boolean useAlternativeY = user.meta().protocol().emptyFlyingPacketsAreExplicitlySent();
+      this.useAlternativeY = user.meta().protocol().emptyFlyingPacketsAreExplicitlySent();
       this.targetHitbox = target == null ? null : target.reachHitbox(useAlternativeY);
+      this.targetHistory = target == null ? Collections.emptyList() : target.positionHistory.snapshotNewestFirst();
+      this.eyes = new Raytracing.EyeHeights(user, playerPose);
       this.targetSynchronized = target != null && target.clientSynchronized;
       this.origin = user.meta().movement().position();
       this.pendingFeedbackPackets = pendingFeedbackPackets;
@@ -833,10 +838,8 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     }
 
     Raytrace traceHistory(User user, Position from, int maxEntriesBack, Raytrace best) {
-      boolean useAlternativeY = user.meta().protocol().emptyFlyingPacketsAreExplicitlySent();
-      int size = target.positionHistory.size();
-      for (int i = 0; i < size && i <= maxEntriesBack; i++) {
-        Entity.EntityPositionContext snapshot = target.positionHistory.back(i);
+      for (int i = 0; i < targetHistory.size() && i <= maxEntriesBack; i++) {
+        Entity.EntityPositionContext snapshot = targetHistory.get(i);
         for (int step = 0; step <= snapshot.newPosRotationIncrements; step++) {
           BoundingBox box = target.historicalHitbox(snapshot, step, useAlternativeY);
           Raytrace result = raytrace(user, from, box, 0.13f);
@@ -852,7 +855,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       return Raytracing.doubleMDFBlockConstraintEntityRaytrace(
         user.player(), hitbox, from.getX(), from.getY(), from.getZ(),
         movement.lastRotationYaw % 360f, movement.rotationYaw % 360f, movement.rotationPitch,
-        Math.max(expansion, hitboxMargin), user.protocolVersion() < 314, maximumReach
+        Math.max(expansion, hitboxMargin), user.protocolVersion() < 314, maximumReach, eyes
       );
     }
 

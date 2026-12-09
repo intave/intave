@@ -41,7 +41,6 @@ import de.jpx3.intave.connect.IntaveDomains;
 import de.jpx3.intave.connect.customclient.CustomClientSupportService;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.entity.EntityLookup;
-import de.jpx3.intave.entity.size.HitboxSizeAccess;
 import de.jpx3.intave.entity.type.EntityTypeDataAccessor;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.Synchronizer;
@@ -263,7 +262,6 @@ public final class IntavePlugin extends JavaPlugin {
       Modules.proceedBoot(BootSegment.STAGE_7);
 
       Entity.setup();
-      HitboxSizeAccess.setup();
       UserRepository.setup();
       WrapperConverter.setup();
       Fluids.setup();

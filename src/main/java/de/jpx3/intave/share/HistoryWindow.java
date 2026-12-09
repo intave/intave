@@ -13,8 +13,10 @@ package de.jpx3.intave.share;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Set;
 
 public final class HistoryWindow<T> implements Set<T> {
@@ -92,6 +94,20 @@ public final class HistoryWindow<T> implements Set<T> {
         index += capacity;
       }
       return elements[index];
+    }
+  }
+
+  /** Copy the current entries in back(0), back(1), ... order before the window advances. */
+  public List<T> snapshotNewestFirst() {
+    synchronized (monitor) {
+      int count = size();
+      List<T> snapshot = new ArrayList<>(count);
+      int index = pos;
+      for (int i = 0; i < count; i++) {
+        snapshot.add(elements[index]);
+        if (--index < 0) index = capacity - 1;
+      }
+      return snapshot;
     }
   }
 

@@ -32,6 +32,7 @@ final class SpawnEntityTypes {
   private final Map<Integer, Type> objects = new HashMap<>();
   private final Map<MinecraftKey, Integer> objectIds = new HashMap<>();
   private final Map<Integer, Type> mobs = new HashMap<>();
+  private final Map<String, EntityTypeData> livingByName = new HashMap<>(), objectsByName = new HashMap<>();
 
   static SpawnEntityTypes forVersion(String version) {
     return TABLES.computeIfAbsent(version, SpawnEntityTypes::new);
@@ -64,7 +65,21 @@ final class SpawnEntityTypes {
         }
       }
     }
+    for (Type type : objects.values()) objectsByName.put(normalize(type.key.path()), type.data);
+    for (Type type : mobs.values()) livingByName.put(normalize(type.key.path()), type.data);
+    livingByName.putIfAbsent("player", PLAYER.data);
     objects.forEach((id, type) -> objectIds.put(type.key, id));
+  }
+
+  EntityTypeData byName(String name, boolean living) {
+    String key = normalize(name);
+    EntityTypeData type = (living ? livingByName : objectsByName).get(key);
+    if (type == null && living) type = objectsByName.get(key);
+    return type;
+  }
+
+  private static String normalize(String name) {
+    return name.replace("_", "").replace(" ", "").toLowerCase(Locale.ROOT);
   }
 
   int objectId(MinecraftKey key) {

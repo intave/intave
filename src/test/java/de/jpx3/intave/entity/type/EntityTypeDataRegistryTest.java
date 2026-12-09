@@ -99,6 +99,6 @@ final class EntityTypeDataRegistryTest {
       assertTrue(registry.resolveFor(id, false) != null, "Missing entity " + id);
     }
     assertNull(registry.resolveFor(161, false));
-    assertEquals("player", new EntityTypeDataRegistry(new MinecraftVersion("26.2")).resolveFor(155, true).name());
+    assertEquals("player", new EntityTypeDataRegistry(new MinecraftVersion("26.2")).resolveFor(156, true).name());
   }
 }

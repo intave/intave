@@ -34,16 +34,10 @@ public final class EnchantmentRegistry {
 		this.idsByKey = idsByKey;
 	}
 
-	/**
-	 * Returns the vanilla table. From 1.21 onward a connection can advertise a different order.
-	 */
 	public static EnchantmentRegistry forProtocol(int protocolVersion) {
 		return VANILLA.forProtocol(protocolVersion);
 	}
 
-	/**
-	 * Builds the connection's registry from every entry in its registry-data packet, in wire order.
-	 */
 	public static EnchantmentRegistry fromNetworkOrder(List<MinecraftKey> entries) {
 		ImmutableBiMap.Builder<MinecraftKey, Integer> ids = ImmutableBiMap.builder();
 		int id = 0;
@@ -57,16 +51,10 @@ public final class EnchantmentRegistry {
 		return VANILLA.supportedProtocolVersions();
 	}
 
-	/**
-	 * Returns null for an unregistered ID, including gaps in legacy tables.
-	 */
 	public @Nullable MinecraftKey keyById(int id) {
 		return idsByKey.inverse().get(id);
 	}
 
-	/**
-	 * Returns -1 for an unregistered enchantment.
-	 */
 	public int idOf(MinecraftKey key) {
 		return idsByKey.getOrDefault(key, -1);
 	}

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.dispatch;
 
+import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -95,6 +96,69 @@ class NativeTeleportFeedbackTest {
 			assertEquals(teleport.id(), retry.id());
 			assertEquals(teleport.uniqueId(), retry.uniqueId());
 			assertFalse(retry.isAllowed());
+		}
+	}
+
+	@Test
+	void bypassCanMoveAtTheServerDestinationBeforeALateTeleportAccept() throws Exception {
+		for (int protocol : new int[]{768, 777}) {
+			try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(protocol, TrustFactor.BYPASS)) {
+				feedback.linker.linkSubscriptionsIn(client.controller);
+				var movement = client.user.meta().movement();
+				var target = new Position(1000, 72, -850);
+				MutablePlayerTeleportPacket packet = WirePackets.createPlayPacket(Server.POSITION, protocol);
+				packet.setPosition(target);
+				packet.setTeleportId(42);
+				assertTrue(client.channel.writeOutbound(client.encode(Server.POSITION, packet)));
+				client.read(Server.BUNDLE_DELIMITER);
+				var before = client.read(client.feedbackType);
+				client.read(Server.POSITION);
+				var after = client.read(client.feedbackType);
+				client.read(Server.BUNDLE_DELIMITER);
+
+				client.ack(before);
+				// On split-ack clients the movement timeout can also precede trailing feedback.
+				if (protocol == 768) client.controller.onResendTimeout(client.user);
+				client.ack(after);
+				assertTrue(client.controller.forwardMovementPackets(client.user));
+				assertEquals(target, movement.verifiedLastPosition());
+				assertNull(client.channel.readOutbound());
+
+				MutableTeleportAcceptPacket accept = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, protocol);
+				accept.setTeleportId(42);
+				if (protocol == 777) accept.setPositionAndRotation(new PositionAndRotation(target, Rotation.zero()));
+				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+				client.channel.<ByteBuf>readInbound().release();
+				if (protocol == 768) assertTrue(movement.splitTeleportAcceptPacketNumber > 0);
+				assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+			}
+		}
+	}
+
+	@Test
+	void bypassTimeoutAppliesQueuedRelativeTeleportsOnceAndReleasesRecovery() throws Exception {
+		try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(768, TrustFactor.BYPASS)) {
+			var enforcement = TeleportController.class.getDeclaredField("teleportFeedbackSyncEnforcement");
+			enforcement.setAccessible(true);
+			enforcement.setBoolean(client.controller, false);
+			feedback.linker.linkSubscriptionsIn(client.controller);
+			var movement = client.user.meta().movement();
+			movement.beginRecovery();
+			for (int i = 0; i < 2; i++) {
+				MutablePlayerTeleportPacket packet = WirePackets.createPlayPacket(Server.POSITION, client.protocol);
+				packet.setPosition(new Position(0, 5, 0));
+				packet.setFlags(EnumSet.of(Relative.Y));
+				packet.setTeleportId(i);
+				assertTrue(client.channel.writeOutbound(client.encode(Server.POSITION, packet)));
+				client.read(Server.POSITION);
+			}
+			assertFalse(client.controller.processMovementPackets(client.user));
+			client.controller.onResendTimeout(client.user);
+			client.controller.onResendTimeout(client.user);
+			assertTrue(client.controller.forwardMovementPackets(client.user));
+			assertEquals(new Position(0, 74, 0), movement.verifiedLastPosition());
+			assertFalse(movement.inRecovery);
+			assertNull(client.channel.readOutbound());
 		}
 	}
 
@@ -236,6 +300,10 @@ class NativeTeleportFeedbackTest {
 		final User user;
 
 		Client(int protocol) throws Exception {
+			this(protocol, TrustFactor.DARK_RED);
+		}
+
+		Client(int protocol, TrustFactor trustFactor) throws Exception {
 			this.protocol = protocol;
 			feedbackType = protocol < 755 ? Server.TRANSACTION_OUT : Server.PING;
 			channel.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
@@ -253,6 +321,7 @@ class NativeTeleportFeedbackTest {
 			user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
 				case "protocolVersion" -> protocol;
 				case "binding" -> binding;
+				case "trustFactor" -> trustFactor;
 				default -> null;
 			});
 			var field = Binding.class.getDeclaredField("user");

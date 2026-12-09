@@ -43,12 +43,12 @@ public class Entity {
   */
   private static Entity DESTROYED_ENTITY;
   private static final int PROTOCOL_1_16_2 = 751;
-  private EntityTypeData typeData;
+  private volatile EntityTypeData typeData;
   private final EntityTypeData spawnTypeData;
   private SteppedEntityInterpolation interpolation;
   private HorsePassengerAttachment horseAttachment;
   private boolean blockAlignedShulker;
-  private volatile long metadataSizeRevision;
+  private EntityDimensions dimensions;
   private SortedMap<Integer, Supplier<String>> metadataFields;
   private Map<Integer, String> metadataSnapshot;
   private String metadataDescription;
@@ -101,6 +101,7 @@ public class Entity {
   private Entity vehicle;
   private List<Entity> passengers = new ArrayList<>();
   private BoundingBox boundingBox;
+  private BoundingBox hitboxShape;
   private boolean enabledResponseTracing;
   private boolean ticked;
   private boolean wasTracedLastCycle;
@@ -166,12 +167,15 @@ public class Entity {
   }
 
   void applyMetadataEntries(EntityMetadataEntries update, int protocol) {
-    update.collectMetadata(protocol, typeData, (index, field) -> {
+    EntityDimensions dimensions = dimensions(protocol);
+    update.collectMetadata(protocol, typeData, (index, field, value, description) -> {
+      dimensions.update(field, value);
       if (metadataFields == null) metadataFields = new TreeMap<>();
-      metadataFields.put(index, field);
+      metadataFields.put(index, description);
       metadataSnapshot = null;
       metadataDescription = null;
     });
+    refreshDimensions();
   }
 
   /** Latest outbound value of each metadata index for this particular viewer and spawn. */
@@ -199,21 +203,41 @@ public class Entity {
     return typeData;
   }
 
-  EntityTypeData spawnTypeData() {
-    return spawnTypeData;
+  EntityDimensions dimensions(int protocol) {
+    if (dimensions == null) dimensions = new EntityDimensions(spawnTypeData, protocol);
+    return dimensions;
   }
 
-  long applyMetadataAge(Boolean baby) {
-    if (baby != null) setTypeData(baby ? spawnTypeData.scaled(0.5) : spawnTypeData);
-    return ++metadataSizeRevision;
+  void updateScale(int protocol, double scale) {
+    dimensions(protocol).setScale(scale);
+    refreshDimensions();
   }
 
-  boolean isCurrentSizeRevision(long revision) {
-    return metadataSizeRevision == revision;
+  void updateLegacySleep(int protocol, boolean sleeping) {
+    if (!isPlayer || !hasTypeData()) return;
+    dimensions(protocol).setLegacySleeping(sleeping);
+    refreshDimensions();
+  }
+
+  void refreshDimensions() {
+    if (typeData == null || !dimensions.needsRefresh()) return;
+    HitboxSize size = dimensions.compute();
+    if (size.width() != typeData.size().width() || size.height() != typeData.size().height()) {
+      setTypeData(spawnTypeData.withSize(size));
+    } else if (spawnTypeData.isShulker()) {
+      // Changing the opening direction can move the box without changing its dimensions.
+      boundingBox = null;
+      hitboxShape = null;
+    }
+  }
+
+  public boolean isBaby() {
+    return dimensions != null && dimensions.baby();
   }
 
   public void setTypeData(EntityTypeData typeData) {
     boundingBox = null;
+    hitboxShape = null;
     this.typeData = typeData;
   }
 
@@ -223,6 +247,7 @@ public class Entity {
     public double newPosX, newPosY, newPosZ;
     public int newPosRotationIncrements;
     private double alternativeY, alternativeTargetY;
+    private BoundingBox hitboxShape;
 
     public final long created = System.currentTimeMillis();
 
@@ -252,6 +277,10 @@ public class Entity {
   void onUpdate(float tickSpeed) {
     this.ticksAlive++;
     if (horseAttachment != null) horseAttachment.tick();
+    if (dimensions != null) {
+      dimensions.tick();
+      refreshDimensions();
+    }
     this.onEntityUpdate();
     this.onLivingUpdate(tickSpeed);
   }
@@ -356,6 +385,8 @@ public class Entity {
   }
 
   void spawnAt(Position spawn, int protocol) {
+    dimensions(protocol);
+    refreshDimensions();
     if (protocol >= ProtocolMetadata.VER_1_20_5 && "Horse".equalsIgnoreCase(entityName())) {
       horseAttachment = new HorsePassengerAttachment(protocol);
     }
@@ -380,6 +411,12 @@ public class Entity {
 
   public HorsePassengerAttachment horseAttachment() {
     return horseAttachment;
+  }
+
+  void initializeRecoveredAttachment() {
+    if (horseAttachment == null) return;
+    horseAttachment.updateMetadata(null, dimensions.baby(), null);
+    horseAttachment.setScale(dimensions.scale());
   }
 
   boolean isInterpolating() {
@@ -503,7 +540,7 @@ public class Entity {
       if (!teleport) setConfirmedBase(end, protocol);
       if (base.distanceSquared(end) > 4096) {
         interpolation.snap(current, end, angles, shifted -> Collision.nonePresent(observer, observer.meta().movement(),
-          hitboxAt(shifted.getX(), shifted.getY(), shifted.getZ(), shifted.getY())));
+          hitboxShape().offset(shifted.getX(), shifted.getY(), shifted.getZ())));
         setMovementEndpoint(end);
         setPosition(end.getX(), end.getY(), end.getZ());
         setShiftedPositionY(end.getY());
@@ -635,6 +672,7 @@ public class Entity {
 
   private void updatePositionHistory() {
     EntityPositionContext snapshot = position.clone();
+    snapshot.hitboxShape = hasTypeData() ? hitboxShape() : null;
     snapshot.alternativeY = alternativePosition.posY;
     snapshot.alternativeTargetY = alternativePosition.newPosY;
     positionHistory.add(snapshot);
@@ -813,7 +851,9 @@ public class Entity {
     double z = snapshot.posZ + (snapshot.newPosZ - snapshot.posZ) * fraction;
     double topY = useAlternativeY
       ? snapshot.alternativeY + (snapshot.alternativeTargetY - snapshot.alternativeY) * fraction : y;
-    return hitboxAt(x, y, z, topY);
+    BoundingBox shape = snapshot.hitboxShape == null ? hitboxShape() : snapshot.hitboxShape;
+    BoundingBox box = shape.offset(x, y, z);
+    return topY == y ? box : box.addJustMaxY(topY - y);
   }
 
   public static BoundingBox entityBoundingBoxFrom(EntityPositionContext position, Entity entity) {
@@ -823,15 +863,20 @@ public class Entity {
     if (entity == null) {
       return new BoundingBox(x, y, z, x, y, z);
     }
-    return entity.hitboxAt(x, y, z, y);
+    BoundingBox shape = position.hitboxShape == null ? entity.hitboxShape() : position.hitboxShape;
+    return shape.offset(x, y, z);
   }
 
-  private BoundingBox hitboxAt(double x, double y, double z, double topY) {
-    double halfWidth = typeData.size().width() / 2.0;
-    return new BoundingBox(
-      x - halfWidth, y, z - halfWidth,
-      x + halfWidth, topY + typeData.size().height(), z + halfWidth
-    );
+  private BoundingBox hitboxShape() {
+    if (hitboxShape == null) {
+      if (typeData.isLivingEntity() && typeData.isShulker() && dimensions != null) {
+        hitboxShape = dimensions.shulkerShape();
+      } else {
+        double half = typeData.size().width() / 2.0;
+        hitboxShape = new BoundingBox(-half, 0, -half, half, typeData.size().height(), half);
+      }
+    }
+    return hitboxShape;
   }
 
   public static void setup() {

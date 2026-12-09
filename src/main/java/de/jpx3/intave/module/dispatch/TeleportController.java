@@ -15,6 +15,7 @@ import ac.intave.samples.event.TeleportEvent;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
@@ -321,26 +322,10 @@ public class TeleportController implements PacketEventSubscriber {
 			float rotationOffset = expected.rotation().distanceTo(sentRotation);
 
 			if (first.matchesConfirmation(teleportId, expected.position(), sentPosition)) {
-				teleports.pollFirst();
-				first.accept();
-				expected.applyTo(movementData);
-				movementData.discardVelocityBefore(first.uniqueId());
 				// Rotation is not validated, so trust the client's view: relative rotations are
 				// resolved against its current view, which we may not know exactly. The teleport
 				// also starts a new rotation baseline, as it is not a turn made by the player.
-				movementData.setRotation(sentRotation);
-				movementData.setLastRotation(sentRotation);
-				movementData.activeTick(TELEPORT);
-				if (MathHelper.resolveHorizontalDistance(
-					lastPosition.getX(), lastPosition.getZ(), expected.position().getX(), expected.position().getZ()
-				) > 20) {
-					movementData.activeTick(LONG_TELEPORT);
-				}
-				if (first.simulatedOnGround() != null) {
-					movementData.onGround = first.simulatedOnGround();
-					movementData.setLastOnGround(first.simulatedOnGround());
-				}
-				movementData.completeRecovery(first);
+				applyPendingTeleport(movementData, first, expected, sentRotation);
 				if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
 					user.sendMessage(IntavePlugin.prefix() + "Movement matched the teleport request to " + expected);
 				}
@@ -369,6 +354,38 @@ public class TeleportController implements PacketEventSubscriber {
 		Modules.nayoro().emit(user, event);
 	}
 
+	// Called with the feedback and teleport lock held for the head of the queue.
+	private void applyPendingTeleport(
+		MovementMetadata movement, Teleport teleport, PositionMoveRotation destination, Rotation rotation
+	) {
+		double horizontalDistance = MathHelper.resolveHorizontalDistance(
+			movement.verifiedLastPositionX(), movement.verifiedLastPositionZ(), destination.position().getX(), destination.position().getZ()
+		);
+		movement.pendingTeleports.get().removeFirst();
+		teleport.accept();
+		destination.applyTo(movement);
+		movement.discardVelocityBefore(teleport.uniqueId());
+		movement.setRotation(rotation);
+		movement.setLastRotation(rotation);
+		movement.activeTick(TELEPORT);
+		if (horizontalDistance > 20) {
+			movement.activeTick(LONG_TELEPORT);
+		}
+		if (teleport.simulatedOnGround() != null) {
+			movement.onGround = teleport.simulatedOnGround();
+			movement.setLastOnGround(teleport.simulatedOnGround());
+		}
+		movement.completeRecovery(teleport);
+	}
+
+	private void applyServerDestination(MovementMetadata movement, Teleport teleport) {
+		// Retain the latest split reply in case the client acknowledges after the fallback.
+		movement.expectedTeleportPositionReplies.values().removeIf(reply -> reply.uniqueId() < teleport.uniqueId());
+		PositionMoveRotation destination = teleport.expectedPositionMoveRotation(
+			movement.verifiedLastPosition(), movement.interactionFacing(), movement.mutableBaseMotionCopy());
+		applyPendingTeleport(movement, teleport, destination, destination.rotation());
+	}
+
 	public void onResendTimeout(User user) {
 		executeOnConnection(user, () -> retryPendingTeleport(user));
 	}
@@ -384,6 +401,12 @@ public class TeleportController implements PacketEventSubscriber {
 			Deque<Teleport> teleports = movementData.pendingTeleports.get();
 			Teleport latest = teleports.peekLast();
 			if (latest == null) {
+				return;
+			}
+			if (user.trustFactor() == TrustFactor.BYPASS) {
+				while (!teleports.isEmpty()) {
+					applyServerDestination(movementData, teleports.getFirst());
+				}
 				return;
 			}
 			// Resolve the outstanding chain in send order. Replaying an older relative
@@ -509,6 +532,13 @@ public class TeleportController implements PacketEventSubscriber {
 		MovementMetadata movement = user.meta().movement();
 		user.meta().connection().feedbackAndTeleportLock.lock();
 		try {
+			if (user.trustFactor() == TrustFactor.BYPASS) {
+				// A translated client may acknowledge the teleport after this feedback.
+				if (movement.pendingTeleports.get().peekFirst() == teleport) {
+					applyServerDestination(movement, teleport);
+				}
+				return;
+			}
 			finishPositionReply(movement, teleport);
 			// A confirmation or retry may have retired this request already.
 			if (movement.pendingTeleports.get().stream().noneMatch(pending -> pending == teleport)) {

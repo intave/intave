@@ -28,7 +28,7 @@ public final class ItemUsePacketAction extends Action {
 		USE_OFF_HAND,
 		RELEASE_USE_ITEM,
 		HELD_ITEM_SLOT,
-		MOVEMENT_SYNC, // Retained for decoding older recordings.
+		MOVEMENT_SYNC,
 		INACTIVE_HAND_METADATA,
 		COMPLETE_ITEM_USE
 	}

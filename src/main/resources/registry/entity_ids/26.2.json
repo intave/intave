@@ -312,8 +312,8 @@
     "internalId": 11,
     "name": "bee",
     "displayName": "Bee",
-    "width": 0.7,
-    "height": 0.6,
+    "width": 0.55,
+    "height": 0.5,
     "type": "animal",
     "category": "Passive mobs",
     "metadataKeys": [
@@ -3607,6 +3607,39 @@
   {
     "id": 130,
     "internalId": 130,
+    "name": "sulfur_cube",
+    "displayName": "Sulfur Cube",
+    "width": 0.49,
+    "height": 0.49,
+    "type": "hostile",
+    "category": "Hostile mobs",
+    "metadataKeys": [
+      "shared_flags",
+      "air_supply",
+      "custom_name",
+      "custom_name_visible",
+      "silent",
+      "no_gravity",
+      "pose",
+      "ticks_frozen",
+      "living_entity_flags",
+      "health",
+      "effect_particles",
+      "effect_ambience",
+      "arrow_count",
+      "stinger_count",
+      "sleeping_pos",
+      "mob_flags",
+      "baby",
+      "age_locked",
+      "size",
+      "max_fuse",
+      "from_bucket"
+    ]
+  },
+  {
+    "id": 131,
+    "internalId": 131,
     "name": "tadpole",
     "displayName": "Tadpole",
     "width": 0.4,
@@ -3635,8 +3668,8 @@
     ]
   },
   {
-    "id": 131,
-    "internalId": 131,
+    "id": 132,
+    "internalId": 132,
     "name": "text_display",
     "displayName": "Text Display",
     "width": 0.0,
@@ -3675,8 +3708,8 @@
     ]
   },
   {
-    "id": 132,
-    "internalId": 132,
+    "id": 133,
+    "internalId": 133,
     "name": "tnt",
     "displayName": "Primed TNT",
     "width": 0.98,
@@ -3697,8 +3730,8 @@
     ]
   },
   {
-    "id": 133,
-    "internalId": 133,
+    "id": 134,
+    "internalId": 134,
     "name": "tnt_minecart",
     "displayName": "Minecart with TNT",
     "width": 0.98,
@@ -3722,8 +3755,8 @@
     ]
   },
   {
-    "id": 134,
-    "internalId": 134,
+    "id": 135,
+    "internalId": 135,
     "name": "trader_llama",
     "displayName": "Trader Llama",
     "width": 0.9,
@@ -3756,8 +3789,8 @@
     ]
   },
   {
-    "id": 135,
-    "internalId": 135,
+    "id": 136,
+    "internalId": 136,
     "name": "trident",
     "displayName": "Trident",
     "width": 0.5,
@@ -3781,8 +3814,8 @@
     ]
   },
   {
-    "id": 136,
-    "internalId": 136,
+    "id": 137,
+    "internalId": 137,
     "name": "tropical_fish",
     "displayName": "Tropical Fish",
     "width": 0.5,
@@ -3811,8 +3844,8 @@
     ]
   },
   {
-    "id": 137,
-    "internalId": 137,
+    "id": 138,
+    "internalId": 138,
     "name": "turtle",
     "displayName": "Turtle",
     "width": 1.2,
@@ -3843,8 +3876,8 @@
     ]
   },
   {
-    "id": 138,
-    "internalId": 138,
+    "id": 139,
+    "internalId": 139,
     "name": "vex",
     "displayName": "Vex",
     "width": 0.4,
@@ -3872,8 +3905,8 @@
     ]
   },
   {
-    "id": 139,
-    "internalId": 139,
+    "id": 140,
+    "internalId": 140,
     "name": "villager",
     "displayName": "Villager",
     "width": 0.6,
@@ -3905,8 +3938,8 @@
     ]
   },
   {
-    "id": 140,
-    "internalId": 140,
+    "id": 141,
+    "internalId": 141,
     "name": "vindicator",
     "displayName": "Vindicator",
     "width": 0.6,
@@ -3934,8 +3967,8 @@
     ]
   },
   {
-    "id": 141,
-    "internalId": 141,
+    "id": 142,
+    "internalId": 142,
     "name": "wandering_trader",
     "displayName": "Wandering Trader",
     "width": 0.6,
@@ -3965,8 +3998,8 @@
     ]
   },
   {
-    "id": 142,
-    "internalId": 142,
+    "id": 143,
+    "internalId": 143,
     "name": "warden",
     "displayName": "Warden",
     "width": 0.9,
@@ -3994,8 +4027,8 @@
     ]
   },
   {
-    "id": 143,
-    "internalId": 143,
+    "id": 144,
+    "internalId": 144,
     "name": "wind_charge",
     "displayName": "Wind Charge",
     "width": 0.3125,
@@ -4014,8 +4047,8 @@
     ]
   },
   {
-    "id": 144,
-    "internalId": 144,
+    "id": 145,
+    "internalId": 145,
     "name": "witch",
     "displayName": "Witch",
     "width": 0.6,
@@ -4044,8 +4077,8 @@
     ]
   },
   {
-    "id": 145,
-    "internalId": 145,
+    "id": 146,
+    "internalId": 146,
     "name": "wither",
     "displayName": "Wither",
     "width": 0.9,
@@ -4076,8 +4109,8 @@
     ]
   },
   {
-    "id": 146,
-    "internalId": 146,
+    "id": 147,
+    "internalId": 147,
     "name": "wither_skeleton",
     "displayName": "Wither Skeleton",
     "width": 0.7,
@@ -4104,8 +4137,8 @@
     ]
   },
   {
-    "id": 147,
-    "internalId": 147,
+    "id": 148,
+    "internalId": 148,
     "name": "wither_skull",
     "displayName": "Wither Skull",
     "width": 0.3125,
@@ -4125,8 +4158,8 @@
     ]
   },
   {
-    "id": 148,
-    "internalId": 148,
+    "id": 149,
+    "internalId": 149,
     "name": "wolf",
     "displayName": "Wolf",
     "width": 0.6,
@@ -4162,8 +4195,8 @@
     ]
   },
   {
-    "id": 149,
-    "internalId": 149,
+    "id": 150,
+    "internalId": 150,
     "name": "zoglin",
     "displayName": "Zoglin",
     "width": 1.3964844,
@@ -4191,8 +4224,8 @@
     ]
   },
   {
-    "id": 150,
-    "internalId": 150,
+    "id": 151,
+    "internalId": 151,
     "name": "zombie",
     "displayName": "Zombie",
     "width": 0.6,
@@ -4222,8 +4255,8 @@
     ]
   },
   {
-    "id": 151,
-    "internalId": 151,
+    "id": 152,
+    "internalId": 152,
     "name": "zombie_horse",
     "displayName": "Zombie Horse",
     "width": 1.3964844,
@@ -4253,8 +4286,8 @@
     ]
   },
   {
-    "id": 152,
-    "internalId": 152,
+    "id": 153,
+    "internalId": 153,
     "name": "zombie_nautilus",
     "displayName": "Zombie Nautilus",
     "width": 0.875,
@@ -4287,8 +4320,8 @@
     ]
   },
   {
-    "id": 153,
-    "internalId": 153,
+    "id": 154,
+    "internalId": 154,
     "name": "zombie_villager",
     "displayName": "Zombie Villager",
     "width": 0.6,
@@ -4321,8 +4354,8 @@
     ]
   },
   {
-    "id": 154,
-    "internalId": 154,
+    "id": 155,
+    "internalId": 155,
     "name": "zombified_piglin",
     "displayName": "Zombified Piglin",
     "width": 0.6,
@@ -4352,8 +4385,8 @@
     ]
   },
   {
-    "id": 155,
-    "internalId": 155,
+    "id": 156,
+    "internalId": 156,
     "name": "player",
     "displayName": "Player",
     "width": 0.6,
@@ -4385,8 +4418,8 @@
     ]
   },
   {
-    "id": 156,
-    "internalId": 156,
+    "id": 157,
+    "internalId": 157,
     "name": "fishing_bobber",
     "displayName": "Fishing Bobber",
     "width": 0.25,

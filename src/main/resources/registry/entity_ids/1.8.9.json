@@ -495,8 +495,8 @@
     "name": "ItemFrame",
     "displayName": "Item Frame",
     "type": "object",
-    "width": null,
-    "height": null,
+    "width": 0.5,
+    "height": 0.5,
     "category": "Immobile"
   },
   {

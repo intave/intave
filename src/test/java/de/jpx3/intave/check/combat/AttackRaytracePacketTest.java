@@ -21,6 +21,7 @@ import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
 import de.jpx3.intave.check.interaction.raytrace.InteractionType;
 import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.nayoro.PacketEventDispatch;
@@ -108,6 +109,56 @@ final class AttackRaytracePacketTest {
     binding.close();
     channel.finishAndReleaseAll();
     field(MinecraftVersion.class, "currentVersion").set(null, previousVersion);
+  }
+
+  @Test
+  void heldAttackKeepsTheEyeHeightAtTheClick() throws ReflectiveOperationException {
+    User user = user(777);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      Entity target = user.meta().connection().entityBy(42);
+      target.setPosition(0, 65.4, 3);
+      assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
+      var actions = ((Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class)).queuedActions;
+      var attack = (Hitbox.Attack) actions.get(0);
+      Raytrace original = attack.raytrace(user, 0);
+      assertFalse(original.missed());
+      user.meta().movement().setPose(Pose.SWIMMING);
+      assertEquals(original.reach(), attack.raytrace(user, 0).reach());
+      assertTrue(new Hitbox.Attack(42, 0, user.meta().movement().pose(), user).raytrace(user, 0).missed());
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void heldAttackRetriesOnlyTheHitboxesFromItsOwnHistory() throws ReflectiveOperationException {
+    User user = user(777);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      Entity target = user.meta().connection().entityBy(42);
+      target.setPosition(0, 64, 3);
+      target.setPosition(5, 64, 3);
+      assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
+      var actions = ((Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class)).queuedActions;
+      var attack = (Hitbox.Attack) actions.get(0);
+      Position from = user.meta().movement().position();
+      Raytrace miss = attack.raytrace(user, 0);
+      assertTrue(miss.missed());
+      double reach = attack.traceHistory(user, from, 0, miss).reach();
+      assertTrue(reach < 3);
+      target.setTypeData(target.typeData().withSize(HitboxSize.of(0.3F, 0.9F)));
+      assertEquals(reach, attack.traceHistory(user, from, 0, miss).reach());
+      for (int i = 0; i < 26; i++) target.setPosition(5, 64, 3 + i);
+      assertEquals(reach, attack.traceHistory(user, from, 0, miss).reach());
+      var laterAttack = new Hitbox.Attack(42, 0, user.meta().movement().pose(), user);
+      target.setTypeData(target.typeData().withSize(HitboxSize.playerDefault()));
+      target.setPosition(0, 64, 3);
+      target.setPosition(5, 64, 3);
+      assertTrue(laterAttack.traceHistory(user, from, 24, miss).missed());
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
   }
 
   @Test

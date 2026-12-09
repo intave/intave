@@ -50,6 +50,7 @@ public final class EntityTypeData {
       case "smallfireball":
         fireball = true;
         break;
+      case "armor_stand":
       case "armorstand":
         armorstand = true;
         break;

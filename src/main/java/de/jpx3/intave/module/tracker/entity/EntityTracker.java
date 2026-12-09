@@ -18,7 +18,6 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.block.collision.entity.StaticEntityCollisions;
 import de.jpx3.intave.check.movement.environment.Pose;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
@@ -65,6 +64,7 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_9;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_16;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_5;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
 
 public final class EntityTracker extends Module {
@@ -148,7 +148,6 @@ public final class EntityTracker extends Module {
       return;
     }
     boolean player = "Player".equals(type.name());
-    boolean small = packet.initiallySmall(user.protocolVersion());
     UUID uuid = packet.entityUuid();
     String entry = player ? user.meta().connection().playerProfileNames.get(uuid) : Objects.toString(uuid, null);
     Entity entity = processEntitySpawn(user, packet.entityId(), type, packet.position(), player, entry);
@@ -156,9 +155,6 @@ public final class EntityTracker extends Module {
       entity.setLivingFlags(((NamedEntitySpawnWirePacket.WithLivingFlags) packet).initialLivingFlags(user.protocolVersion()));
     }
     if (packet instanceof Rotated) entity.setSpawnRotation(((Rotated) packet).rotation());
-    if (small) {
-	    entity.setTypeData(type.scaled(0.5));
-    }
   }
 
   @OnSend(priority = LATER)
@@ -355,6 +351,7 @@ public final class EntityTracker extends Module {
       for (Consumer<Entity> move : moves) {
 	      move.accept(entity);
       }
+      entity.initializeRecoveredAttachment();
       entity.clientSynchronized = false;
       registerEntity(user, entity);
     }, user.binding().eventLoop());
@@ -373,10 +370,12 @@ public final class EntityTracker extends Module {
       if (!target.isValid() || target.getWorld() != world) {
 	      return null;
       }
-      EntityTypeData type = entityTypeResolver.entityTypeDataOfBukkitEntity(target);
+      EntityTypeData type = entityTypeResolver.entityTypeDataOfBukkitEntity(target, protocol);
+      if (type == null) return null;
       boolean player = target instanceof Player;
       Entity entity = new Entity(id, type, player, player ? target.getName() : Objects.toString(target.getUniqueId(), null));
       entity.spawnAt(Position.of(target.getLocation()), protocol);
+      entityTypeResolver.recoverDimensions(target, entity, protocol);
       if (target instanceof LivingEntity) {
 	      entity.health = (float) ((LivingEntity) target).getHealth();
       }
@@ -558,21 +557,49 @@ public final class EntityTracker extends Module {
           Modules.feedback().synchronize(user, event, () -> attachment.updateMetadata(rearing, baby, mobFlags));
         }
       }
-      long revision = entity.applyMetadataAge(baby);
-      refreshServerDimensions(user, entity, revision);
     }
   }
 
   @OnSend(priority = LATER)
-  public void sendHorseScale(User user, EntityAttributesPacket packet, PacketSendEvent event) {
-    if (event.isCancelled()) return;
-    Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity == null || entity.horseAttachment() == null) return;
+  public void sendLegacyBedUse(User user, BedUsePacket packet, PacketSendEvent event) {
+    if (!event.isCancelled()) updateLegacySleep(user, packet.entityId(), true);
+  }
+
+  @OnSend(priority = LATER)
+  public void sendLegacyWakeup(User user, EntityAnimationPacket packet, PacketSendEvent event) {
+    if (!event.isCancelled() && packet.animation() == EntityAnimation.WAKEUP) updateLegacySleep(user, packet.entityId(), false);
+  }
+
+  private void updateLegacySleep(User user, int id, boolean sleeping) {
     int protocol = user.protocolVersion();
+    if (protocol >= VER_1_14 || id == user.player().getEntityId()) return;
+    Entity entity = entityByIdentifier(user, id);
+    if (entity != null) {
+      entity.updateLegacySleep(protocol, sleeping);
+    } else {
+      Queue<Consumer<Entity>> recovery = user.meta().connection().pendingEntityMoves().get(id);
+      if (recovery != null) recovery.add(target -> target.updateLegacySleep(protocol, sleeping));
+    }
+  }
+
+  @OnSend(priority = LATER)
+  public void sendEntityScale(User user, EntityAttributesPacket packet, PacketSendEvent event) {
+    int protocol = user.protocolVersion();
+    if (event.isCancelled() || protocol < VER_1_20_5) return;
+    Entity entity = entityByIdentifier(user, packet.entityId());
+    if (entity != null && (!entity.hasTypeData() || !entity.typeData().isLivingEntity())) return;
+    Queue<Consumer<Entity>> recovery = user.meta().connection().pendingEntityMoves().get(packet.entityId());
+    if (entity == null && recovery == null) return;
     for (Attribute attribute : packet.attributes()) {
       if (PlayerAttributeType.byWireKey(attribute.attributeKey(), protocol) == PlayerAttributeType.SCALE) {
         double scale = AttributeInstance.fromSnapshot(PlayerAttributeType.SCALE, protocol, attribute).value();
-        Modules.feedback().synchronize(user, event, () -> entity.horseAttachment().setScale(scale));
+        if (entity == null) {
+          recovery.add(target -> target.updateScale(protocol, scale));
+          continue;
+        }
+        entity.updateScale(protocol, scale);
+        HorsePassengerAttachment attachment = entity.horseAttachment();
+        if (attachment != null) Modules.feedback().synchronize(user, event, () -> attachment.setScale(scale));
       }
     }
   }
@@ -581,8 +608,15 @@ public final class EntityTracker extends Module {
   @OnSend(priority = LAST)
   public void collectEntityMetadata(User user, EntityMetadataEntries packet) {
     Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity != null && !(entity instanceof Entity.Destroyed) && entity.hasTypeData()) {
-      entity.applyMetadataEntries(packet, user.protocolVersion());
+    int protocol = user.protocolVersion();
+    if (entity == null) {
+      Queue<Consumer<Entity>> recovery = user.meta().connection().pendingEntityMoves().get(packet.entityId());
+      if (recovery != null) {
+        EntityMetadataEntries snapshot = packet.snapshot(protocol);
+        recovery.add(target -> target.applyMetadataEntries(snapshot, protocol));
+      }
+    } else if (!(entity instanceof Entity.Destroyed) && entity.hasTypeData()) {
+      entity.applyMetadataEntries(packet, protocol);
     }
   }
 
@@ -616,41 +650,6 @@ public final class EntityTracker extends Module {
         movement.shulkerZToleranceRemaining = 20;
       }
     }, traceHealth ? entity.feedbackTracker() : null, 0);
-  }
-
-  private void refreshServerDimensions(User user, Entity entity, long revision) {
-    if (entity.entityId() < 0) {
-	    return;
-    }
-    int chunkX = (int) Math.floor(entity.immediateServerPosition.getX()) >> 4;
-    int chunkZ = (int) Math.floor(entity.immediateServerPosition.getZ()) >> 4;
-    Synchronizer.synchronize(user, () -> {
-      Player player = user.player();
-      if (!player.isOnline() || !entity.isCurrentSizeRevision(revision)) {
-	      return;
-      }
-      World world = player.getWorld();
-      if (Tasks.isFoliaServer()) {
-        Synchronizer.synchronize(world, chunkX, chunkZ, () -> readServerDimensions(user, world, entity, revision));
-      } else {
-        readServerDimensions(user, world, entity, revision);
-      }
-    });
-  }
-
-  private void readServerDimensions(User user, World world, Entity entity, long revision) {
-    if (!entity.isCurrentSizeRevision(revision) || entityByIdentifier(user, entity.entityId()) != entity) {
-	    return;
-    }
-    HitboxSize size = entityTypeResolver.serverDimensions(world, entity.entityId());
-    if (size == null) {
-	    return;
-    }
-    user.binding().eventLoop().execute(() -> {
-      if (entity.isCurrentSizeRevision(revision) && entityByIdentifier(user, entity.entityId()) == entity) {
-        entity.setTypeData(entity.spawnTypeData().withSize(size));
-      }
-    });
   }
 
   private static boolean isFireworkRocket(EntityTypeData type) {

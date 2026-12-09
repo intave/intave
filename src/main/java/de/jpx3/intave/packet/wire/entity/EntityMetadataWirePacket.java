@@ -30,7 +30,6 @@ import io.netty.buffer.Unpooled;
 
 import java.nio.ByteBuffer;
 import java.util.*;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -192,8 +191,21 @@ public final class EntityMetadataWirePacket {
 		}
 
 		@Override
-		public void collectMetadata(int protocol, EntityTypeData type, BiConsumer<Integer, Supplier<String>> fields) {
-			for (Entry entry : entries) fields.accept(entry.index, entry.inspectionValue(layout, protocol, type));
+		public void collectMetadata(int protocol, EntityTypeData type, MetadataConsumer fields) {
+			EntityMetadataRegistry registry = EntityMetadataRegistry.forProtocol(protocol);
+			for (Entry entry : entries) {
+				EntityMetadataRegistry.Field field = registry.fieldAt(type, entry.index);
+				if (field != null && field.serializer != null && !field.serializer.equals(layout.fields().serializer(entry.serializer).name)) field = null;
+				fields.accept(entry.index, field, entry.value, entry.inspectionValue(layout, protocol, type));
+			}
+		}
+
+		@Override
+		public EntityMetadataEntries snapshot(int protocol) {
+			Base copy = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+			copy.entries.addAll(entries);
+			copy.entityId = entityId;
+			return copy;
 		}
 
 		private void setDisplayVector(String field, float x, float y, float z) {

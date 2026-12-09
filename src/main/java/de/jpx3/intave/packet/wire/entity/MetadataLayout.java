@@ -281,8 +281,10 @@ enum MetadataLayout {
 			case POSE: return VARINT.decode(in);
 			case OPTIONAL_POSITION: return readOptionalPosition(in);
 			case SHORT: in.skipBytes(2); break;
-			case INT: in.skipBytes(4); break;
-			case STRING: VARINT_STRING.decode(in); break;
+			case INT: return in.readInt();
+			case STRING:
+				String string = VARINT_STRING.decode(in);
+				return string.length() <= 16 ? string : null;
 			case VAR_LONG: VARLONG.decode(in); break;
 			case ITEM: ItemStack.codecFor(protocol).decode(in); break;
 			case LEGACY_POSITION:

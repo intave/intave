@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.packet.wire.entity;
 
+import de.jpx3.intave.entity.type.EntityMetadataRegistry.Field;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.PrimaryEntityAddressed;
@@ -20,5 +21,18 @@ import java.util.function.Supplier;
 
 /** Metadata deltas carried by a standalone update or an older spawn packet, in wire order. */
 public interface EntityMetadataEntries extends Packet, PrimaryEntityAddressed {
-  void collectMetadata(int protocol, EntityTypeData type, BiConsumer<Integer, Supplier<String>> fields);
+  void collectMetadata(int protocol, EntityTypeData type, MetadataConsumer fields);
+
+  default void collectMetadata(int protocol, EntityTypeData type, BiConsumer<Integer, Supplier<String>> fields) {
+    collectMetadata(protocol, type, (index, field, value, description) -> fields.accept(index, description));
+  }
+
+  /** Inline spawn metadata is immutable. Standalone mutable updates freeze their entries for deferred recovery. */
+  default EntityMetadataEntries snapshot(int protocol) {
+    return this;
+  }
+
+  interface MetadataConsumer {
+    void accept(int index, Field field, Object value, Supplier<String> description);
+  }
 }

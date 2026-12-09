@@ -21,7 +21,8 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.module.tracker.entity.EntityTypeResolver;
 import de.jpx3.intave.module.tracker.entity.LazyEntityCollisionService;
-import de.jpx3.intave.reflect.access.ReflectiveHandleAccess;
+import de.jpx3.intave.version.ServerProtocolVersion;
+import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.IntegrationTests;
 import de.jpx3.intave.test.Severity;
@@ -135,23 +136,21 @@ public final class EntitySizeTests extends IntegrationTests {
   }
 
   private void checkDimensions(Entity target) {
-    Class<?> entityClass = ReflectiveHandleAccess.handleOf(sheep).getClass();
-    HitboxSize size = HitboxSizeAccess.dimensionsOfNMSEntityClass(entityClass);
-    if (size == null || Math.abs(size.width() - 0.9) > 0.01 || Math.abs(size.height() - 1.3) > 0.01) {
-      fail("Failed to fetch sheep size, is " + size);
+    int protocol = ServerProtocolVersion.current();
+    EntityTypeResolver resolver = new EntityTypeResolver();
+    EntityTypeData sheepType = resolver.entityTypeDataOfBukkitEntity(target, protocol);
+    if (sheepType == null || !sheepType.isLivingEntity()
+      || Math.abs(sheepType.size().width() - 0.9) > 0.01 || Math.abs(sheepType.size().height() - 1.3) > 0.01) {
+      fail("Failed to resolve sheep spawn dimensions");
     }
-    sheep.setAdult();
-    HitboxSize adult = HitboxSizeAccess.dimensionsOfBukkit(target);
-    EntityTypeData recovered = new EntityTypeResolver().entityTypeDataOfBukkitEntity(target);
-    if (!recovered.isLivingEntity() || recovered.size().height() != adult.height()
-      || recovered.size().width() != adult.width()) {
-      fail("Missed-spawn recovery did not preserve the live sheep's type and dimensions");
-    }
+    de.jpx3.intave.module.tracker.entity.Entity tracked =
+      new de.jpx3.intave.module.tracker.entity.Entity(target.getEntityId(), sheepType, false);
     sheep.setBaby();
-    HitboxSize baby = HitboxSizeAccess.dimensionsOfBukkit(target);
-    if (baby.width() >= adult.width() || baby.height() >= adult.height()) {
-      fail("Live sheep dimensions did not shrink after its age changed: " + adult + " to " + baby);
-    }
+    resolver.recoverDimensions(target, tracked, protocol);
+    assertTrue(tracked.typeData().size().height() == sheepType.size().height() * 0.5F);
+    sheep.setAdult();
+    resolver.recoverDimensions(target, tracked, protocol);
+    assertTrue(tracked.typeData().size().height() == sheepType.size().height());
   }
 
   private void removeSheep() {
@@ -193,7 +192,13 @@ public final class EntitySizeTests extends IntegrationTests {
       MovementMetadata movement = user.meta().movement();
       LazyEntityCollisionService service = new LazyEntityCollisionService();
       PlayerMoveEvent move = new PlayerMoveEvent(player, location, location);
-      double top = location.getY() + HitboxSizeAccess.dimensionsOfBukkit(ghast).height();
+      int protocol = user.protocolVersion();
+      EntityTypeData type = EntitySpawnWirePacket.typeByName(protocol, "happy_ghast", true);
+      de.jpx3.intave.module.tracker.entity.Entity tracked =
+        new de.jpx3.intave.module.tracker.entity.Entity(ghast.getEntityId(), type, false);
+      user.meta().connection().enterEntity(tracked);
+      EntityTypeResolver resolver = new EntityTypeResolver();
+      double top = location.getY() + type.size().height();
       for (double[] offset : new double[][]{
         {0, 0, 0}, {1.9, 0, 1.9}, {-1.9, 0, -1.9}, {-1.9, 0, 1.9}, {1.9, 0, -1.9}, {0, 1.25, 0}
       }) {
@@ -216,9 +221,11 @@ public final class EntitySizeTests extends IntegrationTests {
 
       movement.verifiedLastPositionX = location.getX();
       ghast.setBaby();
+      resolver.recoverDimensions(ghast, tracked, protocol);
       service.on(move);
       assertFalse(movement.collidedWithEntity());
       ghast.setAdult();
+      resolver.recoverDimensions(ghast, tracked, protocol);
       user.meta().protocol().setProtocolVersion(ProtocolMetadata.VER_1_21_5);
       service.on(move);
       assertFalse(movement.collidedWithEntity());

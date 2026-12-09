@@ -13,17 +13,25 @@ package de.jpx3.intave.module.feedback;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityAttributesPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionSyncPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityStatusPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.WirePacketTestSupport;
 import de.jpx3.intave.registry.PacketTypeRegistries;
+import de.jpx3.intave.player.attribute.Attribute;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -40,6 +48,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.UUID;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -100,6 +109,61 @@ final class PacketDelayerTest {
     linker.disable();
     binding.close();
     channel.finishAndReleaseAll();
+  }
+
+  @Test
+  void scaleAndAbsolutePositionFollowAHeldSpawn() {
+    linker.linkSubscriptionsIn(new EntityTracker());
+    connection.lastDelayRequest = System.currentTimeMillis();
+    int id = 8;
+    var spawn = WirePacketTestSupport.roundTrip(CLIENTBOUND, SPAWN_ENTITY, CLIENT, out -> {
+      VARINT.encode(out, id);
+      out.writeZero(16);
+      VARINT.encode(out, 159); // Player
+      out.writeDouble(0).writeDouble(64).writeDouble(3).writeZero(5);
+    });
+    MutableEntityAttributesPacket scale = WirePackets.createPlayPacket(UPDATE_ATTRIBUTES, CLIENT);
+    scale.setEntityId(id);
+    scale.setAttributes(List.of(Attribute.newBuilder().withAttributeKey("scale").withBaseValue(1.5).build()));
+    MutableEntityPositionSyncPacket sync = WirePackets.createPlayPacket(ENTITY_POSITION_SYNC, CLIENT);
+    sync.setEntityId(id);
+    sync.setPosition(new Position(1, 64, 3));
+    byte[] spawnBytes = payload(spawn), scaleBytes = payload(scale), syncBytes = payload(sync);
+
+    assertFalse(write(SPAWN_ENTITY, spawnBytes));
+    assertFalse(write(UPDATE_ATTRIBUTES, scaleBytes));
+    assertFalse(write(ENTITY_POSITION_SYNC, syncBytes));
+    assertNull(connection.entityBy(id));
+    scale.setEntityId(PLAYER_ID);
+    byte[] selfScale = payload(scale);
+    assertTrue(write(UPDATE_ATTRIBUTES, selfScale));
+    assertForwarded(UPDATE_ATTRIBUTES, selfScale);
+
+    connection.lastRespawn = System.currentTimeMillis();
+    connection.lastDelayRequest = 0;
+    assertTrue(write(ENTITY_EQUIPMENT, emptyMainHand(id + 1)));
+    assertForwarded(SPAWN_ENTITY, spawnBytes);
+    assertForwarded(UPDATE_ATTRIBUTES, scaleBytes);
+    assertForwarded(ENTITY_POSITION_SYNC, syncBytes);
+    assertForwarded(ENTITY_EQUIPMENT, emptyMainHand(id + 1));
+    var target = connection.entityBy(id);
+    assertEquals(0.9, target.reachHitbox(false).width(), 1e-6);
+    assertEquals(sync.position(), target.immediateServerPosition);
+
+    connection.lastRespawn = 0;
+    connection.lastDelayRequest = System.currentTimeMillis();
+    MutableEntityMetadataPacket pose = WirePackets.createPlayPacket(ENTITY_METADATA, CLIENT);
+    pose.setEntityId(id);
+    pose.setPose(Pose.SWIMMING);
+    byte[] poseBytes = payload(pose);
+    assertFalse(write(ENTITY_METADATA, poseBytes));
+    assertEquals(2.7, target.reachHitbox(false).height(), 1e-6);
+    connection.lastRespawn = System.currentTimeMillis();
+    connection.lastDelayRequest = 0;
+    assertTrue(write(ENTITY_EQUIPMENT, emptyMainHand(id + 1)));
+    assertForwarded(ENTITY_METADATA, poseBytes);
+    assertForwarded(ENTITY_EQUIPMENT, emptyMainHand(id + 1));
+    assertEquals(0.9, target.reachHitbox(false).height(), 1e-6);
   }
 
   @Test
@@ -213,11 +277,15 @@ final class PacketDelayerTest {
   }
 
   private int payloadByte(Packet packet) {
+    return Byte.toUnsignedInt(payload(packet)[0]);
+  }
+
+  private byte[] payload(Packet packet) {
     ByteBuf output = Unpooled.buffer();
     try {
       WirePackets.encodePacket(PLAY, packet, CLIENT, output);
       VARINT.decode(output);
-      return output.readUnsignedByte();
+      return ByteBufUtil.getBytes(output);
     } finally {
       output.release();
     }

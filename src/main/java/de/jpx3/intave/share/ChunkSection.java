@@ -18,9 +18,10 @@ import io.netty.buffer.ByteBuf;
 import java.util.Objects;
 import java.util.function.BiFunction;
 
-/** One section in wire order. Counts use -1 when the protocol does not transmit them. */
+/** One section in wire order. A transmitted fluid count can itself be -1. */
 public final class ChunkSection {
 	private final int nonAirCount, fluidCount;
+	private final boolean hasFluidCount;
 	private final ChunkPalette blockStates, biomes;
 	private final byte[] blockLight, skyLight;
 
@@ -29,6 +30,10 @@ public final class ChunkSection {
 	}
 
 	public ChunkSection(int nonAirCount, int fluidCount, ChunkPalette blockStates, ChunkPalette biomes, byte[] blockLight, byte[] skyLight) {
+		this(nonAirCount, fluidCount, fluidCount != -1, blockStates, biomes, blockLight, skyLight);
+	}
+
+	private ChunkSection(int nonAirCount, int fluidCount, boolean hasFluidCount, ChunkPalette blockStates, ChunkPalette biomes, byte[] blockLight, byte[] skyLight) {
 		if (!validCounts(nonAirCount, fluidCount)) {
 			throw new IllegalArgumentException(countError(nonAirCount, fluidCount));
 		}
@@ -36,6 +41,7 @@ public final class ChunkSection {
 		if (biomes != null && biomes.kind() == ChunkPalette.Kind.BLOCK_STATES) throw new IllegalArgumentException("Expected biome palette");
 		this.nonAirCount = nonAirCount;
 		this.fluidCount = fluidCount;
+		this.hasFluidCount = hasFluidCount;
 		this.blockStates = blockStates;
 		this.biomes = biomes;
 		this.blockLight = copyLight(blockLight);
@@ -44,6 +50,7 @@ public final class ChunkSection {
 
 	public int nonAirCount() { return nonAirCount; }
 	public int fluidCount() { return fluidCount; }
+	public boolean hasFluidCount() { return hasFluidCount; }
 	public ChunkPalette blockStates() { return blockStates; }
 	public ChunkPalette biomes() { return biomes; }
 	public byte[] blockLight() { return blockLight == null ? null : blockLight.clone(); }
@@ -65,13 +72,14 @@ public final class ChunkSection {
 			BiFunction<String, Integer, IllegalArgumentException> invalidCounts) {
 		StreamCodec<ByteBuf, ByteBuf, ChunkPalette> states = ChunkPalette.streamCodec(ChunkPalette.Kind.BLOCK_STATES, protocol);
 		StreamCodec<ByteBuf, ByteBuf, ChunkPalette> biomes = protocol >= 757 ? ChunkPalette.streamCodec(ChunkPalette.Kind.biomesForProtocol(protocol), protocol) : null;
+		boolean transmitsFluidCount = protocol >= 775;
 		return StreamCodec.of((output, section) -> {
 			if (protocol >= 477) {
 				if (section.nonAirCount < 0) throw new IllegalArgumentException("Missing non-air block count");
 				output.writeShort(section.nonAirCount);
 			}
-			if (protocol >= 775) {
-				if (section.fluidCount < 0) throw new IllegalArgumentException("Missing fluid count");
+			if (transmitsFluidCount) {
+				if (!section.hasFluidCount) throw new IllegalArgumentException("Missing fluid count");
 				output.writeShort(section.fluidCount);
 			}
 			states.encode(output, section.blockStates);
@@ -85,7 +93,7 @@ public final class ChunkSection {
 		}, input -> {
 			int sectionOffset = input.readerIndex();
 			int count = protocol >= 477 ? input.readUnsignedShort() : -1;
-			int fluids = protocol >= 775 ? input.readUnsignedShort() : -1;
+			int fluids = transmitsFluidCount ? input.readShort() : -1;
 			ChunkPalette blocks = states.decode(input);
 			ChunkPalette biomeData = biomes == null ? null : biomes.decode(input);
 			byte[] block = protocol < 477 ? ByteBufStreamCodecs.bytes(input, 2048) : null;
@@ -94,7 +102,7 @@ public final class ChunkSection {
 				String detail = countError(count, fluids) + ", sectionDataOffset=" + sectionOffset;
 				throw invalidCounts.apply(detail, input.writerIndex() - sectionOffset);
 			}
-			return new ChunkSection(count, fluids, blocks, biomeData, block, sky);
+			return new ChunkSection(count, fluids, transmitsFluidCount, blocks, biomeData, block, sky);
 		});
 	}
 

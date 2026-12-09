@@ -34,6 +34,7 @@ import de.jpx3.intave.klass.locate.ReferenceExistenceTests;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
+import de.jpx3.intave.module.tracker.entity.LiveEntityHitboxTests;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.security.HWIDVerification;
@@ -204,6 +205,7 @@ public final class IntegrationTestService implements EventProcessor {
       addTests(tests, BlockShapeDrillTests.class);
       addTests(tests, BlockShapePipelineTests.class);
       addTests(tests, EntitySizeTests.class);
+      if (IS_INTEGRATION_TEST_RUN) addTests(tests, LiveEntityHitboxTests.class);
       addTests(tests, NativePacketTests.class);
       addTests(tests, FluidTests.class);
       addTests(tests, ReferenceExistenceTests.class);

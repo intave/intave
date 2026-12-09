@@ -13,7 +13,9 @@ package de.jpx3.intave.module.tracker.entity;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.entity.type.EntityMetadataRegistry;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.ItemComponentValue;
@@ -21,9 +23,10 @@ import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityAttributesPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -31,8 +34,10 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
+import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
@@ -55,6 +60,8 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.function.Consumer;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
@@ -62,6 +69,7 @@ import java.util.concurrent.Executor;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
 import static de.jpx3.intave.packet.CancellationPolicy.AUTOMATIC;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
@@ -76,8 +84,6 @@ final class EntityDestroyFeedbackTest {
   private EntityTracker tracker;
   private Field executorField;
   private Executor previousExecutor;
-  private HitboxSize serverSize;
-  private int dimensionReads;
   private org.bukkit.entity.Entity serverEntity;
   private int recoveryLookups;
 
@@ -96,16 +102,17 @@ final class EntityDestroyFeedbackTest {
       }
 
       @Override
-      public EntityTypeData entityTypeDataOfBukkitEntity(org.bukkit.entity.Entity entity) {
+      public EntityTypeData entityTypeDataOfBukkitEntity(org.bukkit.entity.Entity entity, int protocol) {
         assertSame(serverEntity, entity);
         return new EntityTypeData("Player", HitboxSize.playerDefault(), 1, true, 0);
       }
 
       @Override
-      HitboxSize serverDimensions(World world, int id) {
-        dimensionReads++;
-        return serverSize;
+      public void recoverDimensions(org.bukkit.entity.Entity entity, Entity tracked, int protocol) {
+        // This fixture has no running Bukkit attribute registry. Live recovery is exercised by EntitySizeTests.
+        assertSame(serverEntity, entity);
       }
+
     });
     feedback.linker.linkSubscriptionsIn(tracker);
   }
@@ -148,6 +155,21 @@ final class EntityDestroyFeedbackTest {
         assertEquals(before + 1, recoveryLookups);
         assertNull(client.channel.readOutbound());
       }
+    }
+  }
+
+  @Test
+  void recoveryReplaysTheMetadataThatWasForwardedWhileWaitingForTheEntity() throws Exception {
+    try (Client client = new Client(776)) {
+      client.provideServerEntity();
+      client.write(Server.ENTITY_TELEPORT, client.position(Server.ENTITY_TELEPORT, 34, 9));
+      var metadata = client.metadata(34);
+      metadata.setPose(Pose.SWIMMING);
+      client.write(Server.ENTITY_METADATA, metadata);
+      metadata.setPose(Pose.STANDING);
+      scheduled.remove().run();
+      client.channel.runPendingTasks();
+      assertEquals(0.6F, client.user.meta().connection().entityBy(34).typeData().size().height());
     }
   }
 
@@ -624,44 +646,143 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
-  void ageIsImmediateAndOnlyTheLatestServerMeasurementCanReplaceIt() throws Exception {
+  void ageUpdatesUseTheSpawnSizeAndSurviveUnrelatedDeltas() throws Exception {
     try (Client client = new Client(47)) {
       Entity entity = client.track(10, "Cow");
       var metadata = client.metadata(10);
-      serverSize = HitboxSize.of(1.1f, 2.4f);
       metadata.setBaby(entity.typeData(), true);
       client.write(Server.ENTITY_METADATA, metadata);
       assertEquals(1f, entity.boundingBox().height());
-      assertEquals(0, dimensionReads);
-      scheduled.remove().run(); // Captures the custom size, queues its application on Netty.
-      assertEquals(1, dimensionReads);
+      client.write(Server.ENTITY_METADATA, metadata);
+      client.write(Server.ENTITY_METADATA, client.metadata(10));
       assertEquals(1f, entity.boundingBox().height());
-
       metadata.setBaby(entity.typeData(), false);
-      PacketEventBus.dispatch(new PacketSendEvent(client.user, metadata));
-      client.channel.runPendingTasks();
-      assertEquals(2f, entity.boundingBox().height());
-      scheduled.remove().run();
-      client.channel.runPendingTasks();
-      assertEquals(2.4f, entity.boundingBox().height());
-      assertEquals("Cow", entity.typeData().name());
-
-      // The server may no longer have a packet-only entity when the lookup runs.
-      serverSize = null;
-      metadata.setBaby(entity.typeData(), true);
       client.write(Server.ENTITY_METADATA, metadata);
-      client.write(Server.ENTITY_METADATA, client.metadata(10));
-      while (!scheduled.isEmpty()) scheduled.remove().run();
-      client.channel.runPendingTasks();
-      assertEquals(1f, entity.boundingBox().height());
+      assertEquals(2f, entity.boundingBox().height());
+      assertTrue(scheduled.isEmpty());
+    }
+  }
 
-      serverSize = HitboxSize.of(2f, 4f);
-      client.write(Server.ENTITY_METADATA, client.metadata(10));
-      scheduled.remove().run();
-      Entity replacement = client.track(10, "Sheep");
-      client.channel.runPendingTasks();
-      assertEquals(2f, replacement.boundingBox().height());
-      assertEquals(1f, entity.boundingBox().height());
+  @Test
+  void poseAgeAndScaleComposeAcrossPacketsAndRespawns() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity zombie = client.trackType(10, "zombie", true);
+      var scale = (MutableEntityAttributesPacket) WirePackets.createPlayPacket(Server.UPDATE_ATTRIBUTES, 776);
+      scale.setEntityId(10);
+      scale.setAttributes(Collections.singletonList(
+        Attribute.newBuilder().withAttributeKey("scale").withBaseValue(2).build()));
+      client.write(Server.UPDATE_ATTRIBUTES, scale);
+      assertEquals(3.9F, zombie.typeData().size().height());
+      var metadata = client.metadata(10);
+      metadata.setBaby(zombie.typeData(), true);
+      client.write(Server.ENTITY_METADATA, metadata);
+      assertEquals(0.98F * 2, zombie.boundingBox().height(), 1E-6);
+
+      metadata.setPose(Pose.SLEEPING);
+      client.write(Server.ENTITY_METADATA, metadata);
+      assertEquals(0.2F, zombie.boundingBox().height(), 1E-6);
+      metadata.setPose(Pose.STANDING);
+      client.write(Server.ENTITY_METADATA, metadata);
+      assertEquals(0.98F * 2, zombie.boundingBox().height(), 1E-6);
+      assertEquals(1.95F, client.trackType(10, "zombie", true).typeData().size().height());
+
+      Entity stand = client.trackType(11, "armor_stand", true);
+      client.field(stand, "baby", "byte", out -> out.writeByte(17));
+      assertEquals(0, stand.boundingBox().height());
+      client.field(stand, "baby", "byte", out -> out.writeByte(1));
+      assertEquals(1.975F / 2, stand.boundingBox().height(), 1E-6);
+    }
+  }
+
+  @Test
+  void independentNonLivingFieldsAndSpeciesSizesComeFromWireValues() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity area = client.trackType(12, "interaction", false);
+      assertEquals(1F, area.typeData().size().height());
+      client.field(area, "height", "float", out -> out.writeFloat(3));
+      client.field(area, "width", "float", out -> out.writeFloat(0.25F));
+      assertEquals(3F, area.boundingBox().height());
+      assertEquals(0.25F, area.typeData().size().width());
+
+      Entity cloud = client.trackType(13, "area_effect_cloud", false);
+      client.field(cloud, "radius", "float", out -> out.writeFloat(1.25F));
+      assertEquals(2.5F, cloud.typeData().size().width());
+      Entity cube = client.trackType(14, "sulfur_cube", true);
+      client.field(cube, "size", "int", out -> VARINT.encode(out, 4));
+      assertEquals(0.49F * 4, cube.typeData().size().width());
+      Entity puffer = client.trackType(15, "pufferfish", true);
+      assertEquals(0.35F, puffer.typeData().size().width());
+      client.field(puffer, "puff_state", "int", out -> VARINT.encode(out, 1));
+      assertEquals(0.7F * 0.7F, puffer.typeData().size().width());
+      Entity sniffer = client.trackType(16, "sniffer", true);
+      client.field(sniffer, "state", "sniffer_state", out -> VARINT.encode(out, 5));
+      assertEquals(1.75F - 0.4F, sniffer.typeData().size().height());
+    }
+    try (Client client = new Client(768)) {
+      Entity salmon = client.trackType(20, "salmon", true);
+      client.field(salmon, "type", "string", out -> VARINT_STRING.encode(out, "large"));
+      assertEquals(0.7F * 1.5F, salmon.typeData().size().width());
+    }
+  }
+
+  @Test
+  void legacyFlagsAndModernPosesUseTheViewersPlayerHeight() throws Exception {
+    for (int protocol : new int[]{47, 107, 393, 477, 776}) {
+      try (Client client = new Client(protocol)) {
+        Entity player = client.trackType(10, "player", true);
+        var update = client.metadata(10);
+        update.setEntityFlags((byte) 2);
+        client.write(Server.ENTITY_METADATA, update);
+        float height = protocol == 47 || protocol >= 477 ? 1.8F : 1.65F;
+        assertEquals(height, player.typeData().size().height());
+        if (protocol >= 477) {
+          update.setPose(Pose.CROUCHING);
+          client.write(Server.ENTITY_METADATA, update);
+          assertEquals(1.5F, player.typeData().size().height());
+        } else if (protocol == 393) {
+          update.setLivingFlags((byte) 4);
+          client.write(Server.ENTITY_METADATA, update);
+          assertEquals(0.6F, player.typeData().size().height());
+        }
+      }
+    }
+  }
+
+  @Test
+  void slimeAndPhantomUseTheSizeRuleForTheirRelease() throws Exception {
+    for (int protocol : new int[]{393, 477, 764, 766}) {
+      try (Client client = new Client(protocol)) {
+        Entity slime = client.trackType(10, "slime", true);
+        String sizeKey = protocol < 755 ? "slime_size" : "size";
+        client.field(slime, sizeKey, "int", out -> VARINT.encode(out, 3));
+        float width = protocol < 477 ? 0.51000005F * 3 : protocol < 766 ? 2.04F * (0.255F * 3) : 0.52F * 3;
+        assertEquals(width, slime.typeData().size().width());
+
+        Entity phantom = client.trackType(11, "phantom", true);
+        client.field(phantom, "size", "int", out -> VARINT.encode(out, 4));
+        float height = protocol == 393 ? 0.9F : protocol < 764 ? 0.5F * ((0.9F + 0.8F) / 0.9F) : 0.5F * 1.6F;
+        assertEquals(height, phantom.typeData().size().height(), 1E-6);
+      }
+    }
+  }
+
+  @Test
+  void shulkerOpeningMovesOnlyTheFacePointingAwayFromItsAttachment() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity shulker = client.trackType(10, "shulker", true);
+      client.field(shulker, "attach_face", "direction", out -> VARINT.encode(out, 4)); // Attached to the west.
+      client.field(shulker, "peek", "byte", out -> out.writeByte(100));
+      assertEquals(0.5, shulker.boundingBox().maxX);
+      for (int tick = 0; tick < 20; tick++) shulker.onUpdate();
+      assertEquals(-0.5, shulker.boundingBox().minX);
+      assertEquals(1.5, shulker.boundingBox().maxX, 1E-6);
+      assertEquals(1.0, shulker.boundingBox().height());
+      client.field(shulker, "attach_face", "direction", out -> VARINT.encode(out, 0));
+      assertEquals(0.5, shulker.boundingBox().maxX);
+      assertEquals(2.0, shulker.boundingBox().height(), 1E-6);
+      client.field(shulker, "peek", "byte", out -> out.writeByte(0));
+      for (int tick = 0; tick < 20; tick++) shulker.onUpdate();
+      assertEquals(1.0, shulker.boundingBox().height(), 1E-6);
     }
   }
 
@@ -904,7 +1025,7 @@ final class EntityDestroyFeedbackTest {
       Packet packet = roundTrip(CLIENTBOUND, kind, protocol, out -> {
         VARINT.encode(out, id);
         out.writeZero(16);
-        if (!namedPlayer) VARINT.encode(out, name.equals("Player") ? 155 : 53); // 26.2 registry
+        if (!namedPlayer) VARINT.encode(out, name.equals("Player") ? 156 : 53); // 26.2 registry
         if (protocol == 47) out.writeInt(-16).writeInt(2048).writeInt(96);
         else out.writeDouble(-0.5).writeDouble(64).writeDouble(3);
         if (namedPlayer) {
@@ -936,6 +1057,28 @@ final class EntityDestroyFeedbackTest {
       } finally {
         sent.release();
       }
+    }
+
+    Entity trackType(int id, String name, boolean living) {
+      EntityTypeData type = EntitySpawnWirePacket.typeByName(user.protocolVersion(), name, living);
+      return tracker.processEntitySpawn(user, id, type, new Position(), name.equals("player"));
+    }
+
+    void field(Entity entity, String key, String serializer, Consumer<ByteBuf> writeValue) {
+      int protocol = user.protocolVersion();
+      var registry = EntityMetadataRegistry.forProtocol(protocol);
+      int index = registry.indexOf(entity.entityName(), key);
+      assertTrue(index >= 0, key);
+      int serializerId = 0;
+      while (!registry.serializer(serializerId).name.equals(serializer)) serializerId++;
+      int id = serializerId;
+      write(Server.ENTITY_METADATA, roundTrip(CLIENTBOUND, Server.ENTITY_METADATA, protocol, out -> {
+        VARINT.encode(out, entity.entityId());
+        out.writeByte(index);
+        VARINT.encode(out, id);
+        writeValue.accept(out);
+        out.writeByte(255);
+      }));
     }
 
     Entity track(int id, String name) {

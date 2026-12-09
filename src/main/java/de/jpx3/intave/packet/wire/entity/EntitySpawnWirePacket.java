@@ -31,8 +31,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.BiConsumer;
-import java.util.function.Supplier;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.UNSIGNED_BYTE;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -62,13 +60,19 @@ public final class EntitySpawnWirePacket {
     return packet;
   }
 
+  /** Resolve missed spawns against the same registry used to decode this viewer's spawn packets. */
+  public static EntityTypeData typeByName(int protocol, String name, boolean living) {
+    Base packet = WirePackets.createPlayPacket(Server.SPAWN_ENTITY, protocol);
+    return SpawnEntityTypes.forVersion(packet.typeTable).byName(name, living);
+  }
+
   public static List<Class<?>> registeredClasses() {
     return Collections.unmodifiableList(Arrays.<Class<?>>asList(
       Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class, Protocol335.class, Protocol393.class,
       Protocol477.class, Protocol573.class, Protocol735.class, Protocol751.class, Protocol755.class,
       Protocol757.class, Protocol759.class, Protocol761.class, Protocol762.class, Protocol763.class,
       Protocol765.class, Protocol766.class, Protocol768.class, Protocol769.class, Protocol770.class,
-      Protocol771.class, Protocol773.class, Protocol774.class, Protocol775.class, Protocol777.class, Protocol778.class
+      Protocol771.class, Protocol773.class, Protocol774.class, Protocol775.class, Protocol776.class, Protocol777.class, Protocol778.class
     ));
   }
 
@@ -163,7 +167,7 @@ public final class EntitySpawnWirePacket {
     }
 
     @Override
-    public void collectMetadata(int protocol, EntityTypeData type, BiConsumer<Integer, Supplier<String>> fields) {
+    public void collectMetadata(int protocol, EntityTypeData type, MetadataConsumer fields) {
       EntityMetadataWirePacket.Base metadata = inlineMetadata(protocol);
       if (metadata != null) metadata.collectMetadata(protocol, type, fields);
     }
@@ -409,7 +413,16 @@ public final class EntitySpawnWirePacket {
 
     Protocol775() { super("26.1.2", VARINT, 775); }
     private Protocol775(ByteBuf input) { this(); read(input); }
-    @Override public boolean appliesTo(int protocol) { return protocol >= 775 && protocol < 777; }
+    @Override public boolean appliesTo(int protocol) { return protocol == 775; }
+  }
+
+  static final class Protocol776 extends Base implements EntitySpawnPacket {
+    static final StreamCodec<ByteBuf, ByteBuf, Protocol776> STREAM_CODEC =
+      StreamCodec.of((out, packet) -> packet.write(out), Protocol776::new);
+
+    Protocol776() { super("26.2", VARINT, 776); }
+    private Protocol776(ByteBuf input) { this(); read(input); }
+    @Override public boolean appliesTo(int protocol) { return protocol == 776; }
   }
 
   abstract static class RotatedSpawn extends Base implements EntitySpawnPacket, Rotated {
