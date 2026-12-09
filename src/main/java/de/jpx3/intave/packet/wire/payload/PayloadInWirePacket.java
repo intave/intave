@@ -17,6 +17,12 @@ import de.jpx3.intave.packet.contract.mutable.MutablePayloadInPacket;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 public class PayloadInWirePacket extends AbstractPayloadWirePacket implements MutablePayloadInPacket {
@@ -59,5 +65,34 @@ public class PayloadInWirePacket extends AbstractPayloadWirePacket implements Mu
 	@Override
 	public boolean appliesTo(int protocolVersion) {
 		return protocolVersion >= 47;
+	}
+
+	/** REGISTER and UNREGISTER use the same NUL-delimited UTF-8 body across protocol versions. */
+	public Optional<ChannelRegistration> channelRegistration() {
+		boolean register = "REGISTER".equals(tag) || "minecraft:register".equals(tag);
+		if (!register && !"UNREGISTER".equals(tag) && !"minecraft:unregister".equals(tag)) {
+			return Optional.empty();
+		}
+		try {
+			String body = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
+			List<String> names = Arrays.asList(body.split("\0"));
+			if (names.isEmpty() || names.contains("")) return Optional.empty();
+			return Optional.of(new ChannelRegistration(register, names));
+		} catch (CharacterCodingException malformed) {
+			return Optional.empty();
+		}
+	}
+
+	public static final class ChannelRegistration {
+		private final boolean register;
+		private final List<String> names;
+
+		private ChannelRegistration(boolean register, List<String> names) {
+			this.register = register;
+			this.names = Collections.unmodifiableList(names);
+		}
+
+		public boolean register() { return register; }
+		public List<String> names() { return names; }
 	}
 }

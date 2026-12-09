@@ -101,7 +101,8 @@ public final class WindowSetSlotWirePacket {
 				packet.slot = input.readShort();
 				packet.item = items.decode(input);
 				if (input.isReadable()) {
-					throw new IllegalArgumentException("Trailing bytes after window slot");
+					throw new IllegalArgumentException("Trailing bytes after window slot " + packet.slot
+						+ " (container=" + packet.containerId + ", remaining=" + input.readableBytes() + ")");
 				}
 				return packet;
 			});

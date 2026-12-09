@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.store;
 
+import de.jpx3.intave.block.cache.store.CopyOnWriteArrayLocalBlockStore;
 import de.jpx3.intave.share.BlockCacheEntry;
 import org.junit.jupiter.api.Test;
 

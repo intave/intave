@@ -329,7 +329,7 @@ enum MetadataLayout {
 	private int readCount(ByteBuf in) {
 		int count = VARINT.decode(in);
 		if (count < 0 || count > in.readableBytes()) {
-			throw new IllegalArgumentException("Invalid metadata list length " + count);
+			throw new IllegalArgumentException("Invalid metadata list length " + count + " (remaining bytes=" + in.readableBytes() + ")");
 		}
 		return count;
 	}

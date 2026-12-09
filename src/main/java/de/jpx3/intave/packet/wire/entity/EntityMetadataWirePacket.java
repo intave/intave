@@ -445,7 +445,8 @@ public final class EntityMetadataWirePacket {
 				entries.add(Entry.read(in, layout, index, serializer));
 			}
 			if (in.isReadable()) {
-				throw new IllegalArgumentException("Trailing entity metadata bytes");
+				throw new IllegalArgumentException("Trailing entity metadata bytes after terminator (entries="
+					+ entries.size() + ", remaining=" + in.readableBytes() + ")");
 			}
 		}
 

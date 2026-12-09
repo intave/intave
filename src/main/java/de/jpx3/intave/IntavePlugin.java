@@ -64,6 +64,7 @@ import de.jpx3.intave.reflect.access.ReflectiveAccess;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.resource.legacy.EncryptedLegacyResource;
+import de.jpx3.intave.security.Base64RuntimeCheck;
 import de.jpx3.intave.security.PlayerListService;
 import de.jpx3.intave.share.FriendlyByteBuf;
 import de.jpx3.intave.share.link.WrapperConverter;
@@ -141,6 +142,7 @@ public final class IntavePlugin extends JavaPlugin {
     createDataFolder();
 
     this.logger = new IntaveLogger(this);
+    Base64RuntimeCheck.check(logger);
     Modules.prepareModules();
     Modules.proceedBoot(BootSegment.STAGE_2);
     redirectPluginLogger();

@@ -118,7 +118,8 @@ public final class WindowItemsWirePacket {
 				}
 				int size = protocol < 756 ? input.readShort() : VARINT.decode(input);
 				if (size < 0 || size > input.readableBytes()) {
-					throw new IllegalArgumentException("Invalid window slot count " + size);
+					throw new IllegalArgumentException("Invalid window slot count " + size + " (container="
+						+ packet.containerId + ", remaining bytes=" + input.readableBytes() + ")");
 				}
 				packet.slots = new ArrayList<>(Math.min(size, 65536));
 				for (int slot = 0; slot < size; slot++) {
@@ -128,7 +129,8 @@ public final class WindowItemsWirePacket {
 					packet.carriedItem = items.decode(input);
 				}
 				if (input.isReadable()) {
-					throw new IllegalArgumentException("Trailing bytes after window contents");
+					throw new IllegalArgumentException("Trailing bytes after window contents (container=" + packet.containerId
+						+ ", slots=" + size + ", remaining=" + input.readableBytes() + ")");
 				}
 				return packet;
 			});

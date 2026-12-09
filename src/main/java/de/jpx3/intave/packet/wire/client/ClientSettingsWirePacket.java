@@ -13,6 +13,7 @@ package de.jpx3.intave.packet.wire.client;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
@@ -36,7 +37,17 @@ public final class ClientSettingsWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableClientSettingsPacket {
+	public interface Preferences extends ClientSettingsPacket {
+		int viewDistance();
+		int chatVisibility();
+		boolean chatColors();
+		int skinParts();
+		default Boolean textFilteringEnabled() { return null; }
+		default Boolean allowsListing() { return null; }
+		default Integer particleStatus() { return null; }
+	}
+
+	static abstract class Base extends AbstractMutable implements MutableClientSettingsPacket, Preferences {
 		protected String locale;
 		protected int viewDistance;
 		protected int chatVisibility;
@@ -78,18 +89,22 @@ public final class ClientSettingsWirePacket {
 		@Override
 		public abstract void setMainHand(MainHand value);
 
+		@Override
 		public int viewDistance() {
 			return viewDistance;
 		}
 
+		@Override
 		public int chatVisibility() {
 			return chatVisibility;
 		}
 
+		@Override
 		public boolean chatColors() {
 			return chatColors;
 		}
 
+		@Override
 		public int skinParts() {
 			return skinParts;
 		}
@@ -192,7 +207,7 @@ public final class ClientSettingsWirePacket {
 				ByteBufStreamCodecs.BOOLEAN, Base::chatColors,
 				ByteBufStreamCodecs.UNSIGNED_BYTE, Base::skinParts,
 				ByteBufStreamCodecs.enumCodec(MainHand.values()), ClientSettingsWirePacket.Protocol107::mainHand,
-				ByteBufStreamCodecs.BOOLEAN, Protocol755::filtering,
+				ByteBufStreamCodecs.BOOLEAN, Protocol755::textFilteringEnabled,
 				Protocol755::new
 			);
 
@@ -219,7 +234,8 @@ public final class ClientSettingsWirePacket {
 			return protocolVersion >= 755 && protocolVersion < 757;
 		}
 
-		public boolean filtering() {
+		@Override
+		public Boolean textFilteringEnabled() {
 			return filtering;
 		}
 	}
@@ -233,8 +249,8 @@ public final class ClientSettingsWirePacket {
 				ByteBufStreamCodecs.BOOLEAN, Base::chatColors,
 				ByteBufStreamCodecs.UNSIGNED_BYTE, Base::skinParts,
 				ByteBufStreamCodecs.enumCodec(MainHand.values()), ClientSettingsWirePacket.Protocol107::mainHand,
-				ByteBufStreamCodecs.BOOLEAN, ClientSettingsWirePacket.Protocol755::filtering,
-				ByteBufStreamCodecs.BOOLEAN, Protocol757::listing,
+				ByteBufStreamCodecs.BOOLEAN, ClientSettingsWirePacket.Protocol755::textFilteringEnabled,
+				ByteBufStreamCodecs.BOOLEAN, Protocol757::allowsListing,
 				Protocol757::new
 			);
 
@@ -262,7 +278,8 @@ public final class ClientSettingsWirePacket {
 			return protocolVersion >= 757 && protocolVersion < 768;
 		}
 
-		public boolean listing() {
+		@Override
+		public Boolean allowsListing() {
 			return listing;
 		}
 	}
@@ -275,9 +292,9 @@ public final class ClientSettingsWirePacket {
 			ByteBufStreamCodecs.BOOLEAN, Base::chatColors,
 			ByteBufStreamCodecs.UNSIGNED_BYTE, Base::skinParts,
 			ByteBufStreamCodecs.enumCodec(MainHand.values()), ClientSettingsWirePacket.Protocol107::mainHand,
-			ByteBufStreamCodecs.BOOLEAN, ClientSettingsWirePacket.Protocol755::filtering,
-			ByteBufStreamCodecs.BOOLEAN, ClientSettingsWirePacket.Protocol757::listing,
-			ByteBufStreamCodecs.VARINT, Protocol768::particles,
+			ByteBufStreamCodecs.BOOLEAN, ClientSettingsWirePacket.Protocol755::textFilteringEnabled,
+			ByteBufStreamCodecs.BOOLEAN, ClientSettingsWirePacket.Protocol757::allowsListing,
+			ByteBufStreamCodecs.VARINT, Protocol768::particleStatus,
 			Protocol768::new
 		);
 
@@ -308,7 +325,8 @@ public final class ClientSettingsWirePacket {
 			return protocolVersion >= 768;
 		}
 
-		public int particles() {
+		@Override
+		public Integer particleStatus() {
 			return particles;
 		}
 	}

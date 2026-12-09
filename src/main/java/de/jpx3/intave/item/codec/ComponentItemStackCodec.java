@@ -94,8 +94,9 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 		checkDepth(depth);
 		int amount = VARINT.decode(input);
 		if (amount <= 0) return null;
-		MinecraftKey type = items.keyById(VARINT.decode(input));
-		if (type == null) throw new IllegalArgumentException("Unknown component item ID");
+		int id = VARINT.decode(input);
+		MinecraftKey type = items.keyById(id);
+		if (type == null) throw new IllegalArgumentException("Unknown component item ID " + id + " in protocol " + protocol);
 		ItemComponentPatch patch = readPatch(input, depth);
 		if (AIR.equals(type)) return null;
 		ItemStack stack = new ItemStack(type, amount, protocol);
@@ -115,7 +116,9 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 			if (delimitedComponents && depth == 0) {
 				ByteBuf body = input.readSlice(count(input, input.readableBytes()));
 				additions.put(key, codec.read(body, depth));
-				if (body.isReadable()) throw new IllegalArgumentException("Trailing bytes in component " + key);
+				if (body.isReadable()) {
+					throw new IllegalArgumentException("Trailing bytes in component " + key + " (remaining=" + body.readableBytes() + ")");
+				}
 			} else {
 				additions.put(key, codec.read(input, depth));
 			}
@@ -172,9 +175,10 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 	}
 
 	private MinecraftKey readType(ByteBuf input) {
-		MinecraftKey key = types.keyById(VARINT.decode(input));
+		int id = VARINT.decode(input);
+		MinecraftKey key = types.keyById(id);
 		if (key == null) {
-			throw new IllegalArgumentException("Unknown component type ID");
+			throw new IllegalArgumentException("Unknown component type ID " + id + " in protocol " + protocol);
 		}
 		return key;
 	}
@@ -430,9 +434,12 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 		return new ValueCodec() {
 			public ItemComponentValue read(ByteBuf input, int depth) {
 				checkDepth(depth);
-				MinecraftKey type = items.keyById(VARINT.decode(input));
+				int id = VARINT.decode(input);
+				MinecraftKey type = items.keyById(id);
 				int amount = VARINT.decode(input);
-				if (type == null || AIR.equals(type) || amount == 0) throw new IllegalArgumentException("Invalid item template");
+				if (type == null || AIR.equals(type) || amount == 0) {
+					throw new IllegalArgumentException("Invalid item template in protocol " + protocol + " (item ID=" + id + ", count=" + amount + ")");
+				}
 				Map<String, ItemComponentValue> fields = new LinkedHashMap<>();
 				fields.put("item", ItemComponentValue.of(type.fullKey()));
 				fields.put("count", ItemComponentValue.of(amount));
@@ -445,7 +452,9 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 				MinecraftKey type = MinecraftKey.parse(value.field("item").string());
 				int id = items.idOf(type);
 				int amount = value.field("count").number().intValue();
-				if (id < 0 || AIR.equals(type) || amount == 0) throw new IllegalArgumentException("Invalid item template");
+				if (id < 0 || AIR.equals(type) || amount == 0) {
+					throw new IllegalArgumentException("Invalid item template in protocol " + protocol + " (item=" + type + ", count=" + amount + ")");
+				}
 				VARINT.encode(output, id);
 				VARINT.encode(output, amount);
 				writePatch(output, value.field("components").patch(), depth + 1);

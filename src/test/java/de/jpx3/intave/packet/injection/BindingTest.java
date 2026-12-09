@@ -1431,6 +1431,37 @@ final class BindingTest {
   }
 
   @Test
+  void tracksFinishConfigurationWhenAnotherHandlerIsInsertedBeforeTheDecoder() {
+    int protocol = 776;
+    EmbeddedChannel channel = new EmbeddedChannel();
+    channel.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
+    channel.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
+    try (Binding binding = bindAndHandshake(channel, protocol)) {
+      send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.LOGIN, PacketType.Server.SUCCESS, protocol));
+      receive(channel, packet(PacketTypeRegistries.serverbound(), ConnectionState.LOGIN, PacketType.Client.LOGIN_ACK, protocol));
+      send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.CONFIGURATION, PacketType.Server.FINISH_CONFIGURATION, protocol));
+
+      channel.pipeline().addBefore("decoder", "plugin-decoder", new ChannelInboundHandlerAdapter());
+      receive(channel, packet(PacketTypeRegistries.serverbound(), ConnectionState.CONFIGURATION, PacketType.Client.FINISH_CONFIGURATION, protocol));
+      // Protocol 776 uses ID 10 for both play difficulty and configuration store cookie.
+      ByteBuf difficulty = packet(PacketTypeRegistries.clientbound(), ConnectionState.PLAY, PacketType.Server.SERVER_DIFFICULTY, protocol)
+        .writeByte(3).writeBoolean(false);
+      assertTrue(channel.writeOutbound(difficulty));
+      ByteBuf forwarded = channel.readOutbound();
+      try {
+        assertEquals("0a0300", ByteBufUtil.hexDump(forwarded));
+        assertEquals(ConnectionState.PLAY, binding.connectionState());
+        assertNull(channel.readInbound());
+        assertNull(channel.readOutbound());
+      } finally {
+        forwarded.release();
+      }
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
   void tracksFinishConfigurationWhileViaMovesForCompression() {
     int protocolVersion = 776;
     EmbeddedChannel channel = channelWithViaCodecs();

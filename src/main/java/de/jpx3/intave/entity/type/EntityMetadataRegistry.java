@@ -102,7 +102,9 @@ public final class EntityMetadataRegistry {
 	}
 
 	public Serializer serializer(int id) {
-		if (id < 0 || id >= serializers.size()) throw new IllegalArgumentException("Unknown entity metadata serializer " + id);
+		if (id < 0 || id >= serializers.size()) {
+			throw new IllegalArgumentException("Unknown entity metadata serializer " + id + " (registered serializers=" + serializers.size() + ")");
+		}
 		return serializers.get(id);
 	}
 

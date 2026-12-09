@@ -67,7 +67,9 @@ public final class CreativeSlotWirePacket {
 				P packet = factory.get();
 				packet.slot = in.readShort();
 				packet.item = items.decode(in);
-				if (in.isReadable()) throw new IllegalArgumentException("Trailing bytes after creative slot");
+				if (in.isReadable()) {
+					throw new IllegalArgumentException("Trailing bytes after creative slot " + packet.slot + " (remaining=" + in.readableBytes() + ")");
+				}
 				return packet;
 			});
 		}

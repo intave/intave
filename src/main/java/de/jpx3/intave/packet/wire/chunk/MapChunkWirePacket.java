@@ -259,7 +259,8 @@ public final class MapChunkWirePacket {
 				for (int i = 0; i < count; i++) {
 					int type = ByteBufStreamCodecs.VARINT.decode(input);
 					if (type < 0 || maps.containsKey(type)) {
-						throw new IllegalArgumentException("Invalid or duplicate heightmap type");
+						throw new IllegalArgumentException("Invalid or duplicate heightmap type " + type
+							+ " at index " + i + " in chunk (" + x + ", " + z + ")");
 					}
 					maps.put(type, ByteBufStreamCodecs.VARINT_LONG_ARRAY.decode(input));
 				}
@@ -268,7 +269,8 @@ public final class MapChunkWirePacket {
 			if (hasBiomeArray()) {
 				int count = format.biomeFormat == 1024 ? 1024 : ByteBufStreamCodecs.count(input, input.readableBytes());
 				if (count > input.readableBytes() / (format.biomeFormat == 1024 ? 4 : 1)) {
-					throw new IllegalArgumentException("Truncated biome array");
+					throw new IllegalArgumentException("Truncated biome array in chunk (" + x + ", " + z
+						+ ") (biome IDs=" + count + ", remaining bytes=" + input.readableBytes() + ")");
 				}
 				biomeIds = new int[count];
 				for (int i = 0; i < count; i++) {

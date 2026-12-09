@@ -19,12 +19,19 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
+buildscript {
+  dependencies {
+    // Keep the Bukkit descriptor generator's Jackson modules on the patched LTS line.
+    classpath(platform("com.fasterxml.jackson:jackson-bom:2.21.9"))
+  }
+}
+
 plugins {
   java
   jacoco
   id("com.github.gmazzo.buildconfig") version "6.0.9"
   id("net.minecrell.plugin-yml.bukkit") version "0.6.0"
-  id("com.gradleup.shadow") version "9.4.1"
+  id("com.gradleup.shadow") version "9.6.1"
   id("xyz.jpenilla.run-paper") version "3.1.0"
 }
 
@@ -113,7 +120,11 @@ dependencies {
 
   // Spigot
   compileOnly("org.spigotmc:spigot-api:1.12.2-R0.1-SNAPSHOT")
-  compileOnly("dev.folia:folia-api:1.20.1-R0.1-SNAPSHOT")
+  compileOnly("dev.folia:folia-api:1.20.1-R0.1-SNAPSHOT") {
+    // Intave uses Folia's scheduler API independently of its Maven resolver and Log4j API.
+    exclude(group = "org.apache.maven", module = "maven-resolver-provider")
+    exclude(group = "org.apache.logging.log4j", module = "log4j-api")
+  }
   // It is important to explicitly define the .jar dependency order, since the order of fileTree
   // is  file system dependent and may lead to compilation errors. If issues occur in the future,
   // it may be needed to create the list explicitly instead of just sorting.
@@ -122,24 +133,32 @@ dependencies {
   )
 
   // Bundled libraries.
-  implementation("ac.intave:samples:0.0.15") { isTransitive = false }
+  implementation("ac.intave:samples:0.0.16") { isTransitive = false }
   implementation("ac.intave:cloud-protocol:0.0.11") { isTransitive = false }
   implementation("it.unimi.dsi:fastutil:8.5.18")
   implementation("com.viaversion:nbt:5.4.1")
   implementation("net.bytebuddy:byte-buddy:1.18.2")
-  implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
-  implementation("com.github.luben:zstd-jni:1.5.7-12")
+  implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
+  implementation("com.github.luben:zstd-jni:1.6.0-1")
 
   // Server-provided APIs and compile-time annotations.
   compileOnly("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
   compileOnly("org.jetbrains:annotations:23.1.0")
   compileOnly("org.geysermc.floodgate:api:2.2.5-SNAPSHOT")
-  compileOnly("com.github.retrooper:packetevents-spigot:2.13.0")
+  compileOnly("com.github.retrooper:packetevents-spigot:2.13.0") {
+    exclude(group = "io.netty", module = "netty-all")
+  }
+  compileOnly("io.netty:netty-handler:4.1.142.Final")
+
+  constraints {
+    // Spigot supplies Guava to the server and to the test fixtures.
+    implementation("com.google.guava:guava:33.7.2-jre")
+  }
 
   // Test environment.
   testImplementation("org.spigotmc:spigot-api:26.3-R0.1-SNAPSHOT")
   testCompileOnly("org.jetbrains:annotations:23.1.0")
-  testImplementation("io.netty:netty-all:4.2.15.Final")
+  testImplementation("io.netty:netty-handler:4.2.22.Final")
   testImplementation("org.junit.jupiter:junit-jupiter-api:5.10.2")
   testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.10.2")
   testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -998,6 +1017,17 @@ fun registerLeafRunTask(
 java {
   toolchain.languageVersion = JavaLanguageVersion.of(25)
   disableAutoTargetJvm()
+}
+
+// The standalone JVM check can also run directly from either plugin JAR on Java 7.
+val runtimeCheck = sourceSets.create("runtimeCheck")
+val compileRuntimeCheck = tasks.named<JavaCompile>(runtimeCheck.compileJavaTaskName) {
+  javaCompiler.set(javaToolchains.compilerFor { languageVersion.set(JavaLanguageVersion.of(17)) })
+  options.release.set(7)
+}
+sourceSets.main {
+  compileClasspath += runtimeCheck.output
+  output.dir(compileRuntimeCheck.flatMap { it.destinationDirectory })
 }
 
 apply(from = "gradle/packaging.gradle.kts")

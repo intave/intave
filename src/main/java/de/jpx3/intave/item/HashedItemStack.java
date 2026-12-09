@@ -92,12 +92,13 @@ public final class HashedItemStack implements Itemlike {
 			}
 			int id = items.idOf(stack.type);
 			if (id < 0) {
-				throw new IllegalArgumentException("Unknown item " + stack.type);
+				throw new IllegalArgumentException("Unknown item " + stack.type + " in protocol " + protocol);
 			}
 			VARINT.encode(output, id);
 			VARINT.encode(output, stack.amount);
 			if (stack.componentHashes.size() > 256 || stack.removedComponents.size() > 256) {
-				throw new IllegalArgumentException("Too many hashed components");
+				throw new IllegalArgumentException("Too many hashed components for " + stack.type + " (added="
+					+ stack.componentHashes.size() + ", removed=" + stack.removedComponents.size() + ", maximum per collection=256)");
 			}
 			VARINT.encode(output, stack.componentHashes.size());
 			stack.componentHashes.forEach((key, hash) -> {
@@ -110,20 +111,21 @@ public final class HashedItemStack implements Itemlike {
 			if (!input.readBoolean()) {
 				return null;
 			}
-			MinecraftKey type = items.keyById(VARINT.decode(input));
+			int id = VARINT.decode(input);
+			MinecraftKey type = items.keyById(id);
 			if (type == null) {
-				throw new IllegalArgumentException("Unknown hashed item ID");
+				throw new IllegalArgumentException("Unknown hashed item ID " + id + " in protocol " + protocol);
 			}
 			int amount = VARINT.decode(input);
 			Map<MinecraftKey, Integer> hashes = new LinkedHashMap<>();
 			int added = count(input, 256);
 			for (int i = 0; i < added; i++) {
-				hashes.put(componentType(components, input), input.readInt());
+				hashes.put(componentType(components, input, protocol), input.readInt());
 			}
 			Set<MinecraftKey> removed = new LinkedHashSet<>();
 			int removals = count(input, 256);
 			for (int i = 0; i < removals; i++) {
-				removed.add(componentType(components, input));
+				removed.add(componentType(components, input, protocol));
 			}
 			return new HashedItemStack(type, amount, hashes, removed);
 		});
@@ -135,9 +137,10 @@ public final class HashedItemStack implements Itemlike {
 		return id;
 	}
 
-	private static MinecraftKey componentType(ItemComponentTypeRegistry registry, ByteBuf input) {
-		MinecraftKey key = registry.keyById(VARINT.decode(input));
-		if (key == null) throw new IllegalArgumentException("Unknown hashed component ID");
+	private static MinecraftKey componentType(ItemComponentTypeRegistry registry, ByteBuf input, int protocol) {
+		int id = VARINT.decode(input);
+		MinecraftKey key = registry.keyById(id);
+		if (key == null) throw new IllegalArgumentException("Unknown hashed component ID " + id + " in protocol " + protocol);
 		return key;
 	}
 }

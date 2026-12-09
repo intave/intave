@@ -63,14 +63,14 @@ public final class ByteBufStreamCodecs {
 	public static int count(ByteBuf input, int maximum) {
 		int count = VARINT.decode(input);
 		if (count < 0 || count > maximum) {
-			throw new IllegalArgumentException("Invalid wire collection length: " + count);
+			throw new IllegalArgumentException("Invalid wire collection length " + count + " (maximum=" + maximum + ")");
 		}
 		return count;
 	}
 
 	public static byte[] bytes(ByteBuf input, int length) {
 		if (length < 0 || length > input.readableBytes()) {
-			throw new IllegalArgumentException("Invalid wire byte length: " + length);
+			throw new IllegalArgumentException("Invalid wire byte length " + length + " (remaining=" + input.readableBytes() + ")");
 		}
 		byte[] bytes = new byte[length];
 		input.readBytes(bytes);
@@ -79,7 +79,8 @@ public final class ByteBufStreamCodecs {
 
 	public static <E> E enumValue(E[] values, int index) {
 		if (index < 0 || index >= values.length) {
-			throw new IllegalArgumentException("Invalid wire enum index: " + index);
+			throw new IllegalArgumentException("Invalid wire enum index " + index + " for "
+				+ values.getClass().getComponentType().getSimpleName() + " (" + values.length + " values)");
 		}
 		return values[index];
 	}
@@ -96,12 +97,12 @@ public final class ByteBufStreamCodecs {
 		if (length < 0) throw new IllegalArgumentException("Negative byte array length");
 		return StreamCodec.of((output, value) -> {
 			if (value.length != length) {
-				throw new IllegalArgumentException("Expected exactly " + length + " bytes");
+				throw new IllegalArgumentException("Expected exactly " + length + " bytes, got " + value.length);
 			}
 			output.writeBytes(value);
 		}, input -> {
 			if (input.readableBytes() < length) {
-				throw new IllegalArgumentException("Expected exactly " + length + " bytes");
+				throw new IllegalArgumentException("Expected " + length + " bytes, only " + input.readableBytes() + " remaining");
 			}
 			byte[] value = new byte[length];
 			input.readBytes(value);
@@ -131,12 +132,7 @@ public final class ByteBufStreamCodecs {
 	}
 
 	public static <T extends Enum<T>> StreamCodec<ByteBuf, ByteBuf, T> enumCodec(T[] values, StreamCodec<ByteBuf, ByteBuf, Integer> indexCodec) {
-		return indexCodec.beforeAndAfter(index -> {
-			if (index < 0 || index >= values.length) {
-				throw new IllegalArgumentException("Invalid wire enum index: " + index);
-			}
-			return values[index];
-		}, Enum::ordinal);
+		return indexCodec.beforeAndAfter(index -> enumValue(values, index), Enum::ordinal);
 	}
 
 	public static <T> StreamCodec<ByteBuf, ByteBuf, List<T>> listCodecOf(StreamCodec<ByteBuf, ByteBuf, T> elementCodec, Function<Integer, List<T>> listFactory) {
@@ -150,14 +146,14 @@ public final class ByteBufStreamCodecs {
 	public static StreamCodec<ByteBuf, ByteBuf, byte[]> limitedByteArray(int maxLength) {
 		return StreamCodec.of((buf, arr) -> {
 			if (arr.length > maxLength) {
-				throw new IllegalArgumentException("Byte array length exceeds maximum length of " + maxLength);
+				throw new IllegalArgumentException("Byte array length " + arr.length + " exceeds " + maxLength + " bytes");
 			}
 			INTEGER.encode(buf, arr.length);
 			buf.writeBytes(arr);
 		}, buf -> {
 			int length = INTEGER.decode(buf);
 			if (length > maxLength) {
-				throw new IllegalArgumentException("Byte array length exceeds maximum length of " + maxLength);
+				throw new IllegalArgumentException("Byte array length " + length + " exceeds " + maxLength + " bytes");
 			}
 			byte[] arr = new byte[length];
 			buf.readBytes(arr);
@@ -178,10 +174,14 @@ public final class ByteBufStreamCodecs {
 			}
 		}, input -> {
 			int length = count(input, maxBytes);
-			if (length > input.readableBytes()) throw new IllegalArgumentException("Truncated length-delimited value");
+			if (length > input.readableBytes()) {
+				throw new IllegalArgumentException("Truncated length-delimited value (declared=" + length + ", remaining=" + input.readableBytes() + ")");
+			}
 			ByteBuf body = input.readSlice(length);
 			T value = codec.decode(body);
-			if (body.isReadable()) throw new IllegalArgumentException("Trailing bytes in length-delimited value");
+			if (body.isReadable()) {
+				throw new IllegalArgumentException("Trailing bytes in length-delimited value (declared=" + length + ", remaining=" + body.readableBytes() + ")");
+			}
 			return value;
 		});
 	}

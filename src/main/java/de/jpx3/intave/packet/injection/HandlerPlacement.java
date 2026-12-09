@@ -44,6 +44,12 @@ final class HandlerPlacement {
 		return isImmediatelyBefore(pipeline, currentAnchorName(pipeline));
 	}
 
+	boolean isBeforeAnchor(ChannelPipeline pipeline) {
+		List<String> names = pipeline.names();
+		int handler = names.indexOf(handlerName);
+		return handler >= 0 && handler < names.indexOf(currentAnchorName(pipeline));
+	}
+
 	boolean isBetweenFramingAndEncoder(ChannelPipeline pipeline) {
 		List<String> names = pipeline.names();
 		int handler = names.indexOf(handlerName);

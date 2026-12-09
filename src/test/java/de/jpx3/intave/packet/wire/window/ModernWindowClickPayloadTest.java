@@ -20,6 +20,7 @@ import de.jpx3.intave.packet.contract.immutable.WindowClickPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.MinecraftKey;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +37,26 @@ import static org.junit.jupiter.api.Assertions.*;
 final class ModernWindowClickPayloadTest {
 	private static final MinecraftKey STONE = MinecraftKey.withDefaultNamespace("stone");
 	private static final MinecraftKey PROFILE = MinecraftKey.withDefaultNamespace("profile");
+
+	@Test
+	void decodesClickEncodedByMinecraft263() {
+		// Captured from 26.3's ServerboundContainerClickPacket.STREAM_CODEC.
+		byte[] payload = ByteBufUtil.decodeHexDump("ac02a00100090000020009019a08010103123456780113000b0001f90c070000");
+		HashedWindowClickPacket packet = roundTrip(SERVERBOUND, WINDOW_CLICK, 777, input -> input.writeBytes(payload));
+		assertEquals(300, packet.containerId());
+		assertEquals(160, packet.revision().getAsInt());
+		assertEquals(9, packet.slot());
+		assertEquals(2, packet.hashedItemMap().size());
+		HashedItemStack sword = packet.hashedItemMap().get(9);
+		assertEquals(MinecraftKey.withDefaultNamespace("diamond_sword"), sword.type());
+		assertEquals(1, sword.amount());
+		assertEquals(Integer.valueOf(0x12345678), sword.componentHashes().get(MinecraftKey.withDefaultNamespace("damage")));
+		assertTrue(sword.removedComponents().contains(MinecraftKey.withDefaultNamespace("repair_cost")));
+		assertTrue(packet.hashedItemMap().containsKey(11));
+		assertNull(packet.hashedItemMap().get(11));
+		assertEquals(MinecraftKey.withDefaultNamespace("ominous_bottle"), packet.hashedCarriedItem().type());
+		assertEquals(7, packet.hashedCarriedItem().amount());
+	}
 
 	@Test
 	void decodesChangedSlotsAndCursorForEveryFullStackProtocol() {
@@ -136,7 +157,8 @@ final class ModernWindowClickPayloadTest {
 				VARINT.encode(frame, registry(SERVERBOUND).idOf(PLAY, WINDOW_CLICK, protocol));
 				header(frame, protocol);
 				VARINT.encode(frame, 129);
-				assertThrows(IllegalArgumentException.class, () -> WirePackets.decodePacket(SERVERBOUND, PLAY, protocol, frame));
+				var failure = assertThrows(IllegalArgumentException.class, () -> WirePackets.decodePacket(SERVERBOUND, PLAY, protocol, frame));
+				assertEquals("Invalid wire collection length 129 (maximum=128)", failure.getMessage());
 			} finally { frame.release(); }
 		}
 		for (boolean removals : new boolean[]{false, true}) {

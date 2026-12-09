@@ -73,7 +73,10 @@ public final class LegacyWindowClickWirePacket {
 				value.clickedItem = items.decode(input);
 				value.originalItemPayload = new byte[input.readerIndex() - itemStart];
 				input.getBytes(itemStart, value.originalItemPayload);
-				if (input.isReadable()) throw new IllegalArgumentException("Trailing bytes after clicked item");
+				if (input.isReadable()) {
+					throw new IllegalArgumentException("Trailing bytes after clicked item (container=" + value.containerId
+						+ ", clicked slot=" + value.slot + ", remaining=" + input.readableBytes() + ")");
+				}
 				return value;
 			});
 		}

@@ -11,6 +11,9 @@
 
 package de.jpx3.intave.block.store;
 
+import de.jpx3.intave.block.cache.store.BlockStore;
+import de.jpx3.intave.block.cache.store.CopyOnWriteArrayLocalBlockStore;
+import de.jpx3.intave.block.cache.store.MapBlockStore;
 import de.jpx3.intave.share.BlockCacheEntry;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceMaps;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;

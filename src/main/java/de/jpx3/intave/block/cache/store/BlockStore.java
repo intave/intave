@@ -9,7 +9,7 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.block.store;
+package de.jpx3.intave.block.cache.store;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.share.BlockCacheEntry;

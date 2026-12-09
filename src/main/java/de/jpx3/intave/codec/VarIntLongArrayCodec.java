@@ -21,7 +21,9 @@ final class VarIntLongArrayCodec implements StreamCodec<ByteBuf, ByteBuf, long[]
 	@Override
 	public long[] decode(ByteBuf input) {
 		int count = ByteBufStreamCodecs.count(input, input.readableBytes() / Long.BYTES);
-		if (count > input.readableBytes() / Long.BYTES) throw new IllegalArgumentException("Truncated long array");
+		if (count > input.readableBytes() / Long.BYTES) {
+			throw new IllegalArgumentException("Truncated long array (elements=" + count + ", remaining bytes=" + input.readableBytes() + ")");
+		}
 		long[] values = new long[count];
 		for (int i = 0; i < count; i++) values[i] = input.readLong();
 		return values;

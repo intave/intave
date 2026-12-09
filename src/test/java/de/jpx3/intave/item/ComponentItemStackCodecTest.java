@@ -181,7 +181,8 @@ final class ComponentItemStackCodecTest {
 					else if (malformed == 1) { type(input, protocol, "profile"); input.writeBoolean(true).writeByte(16).writeByte('x'); }
 					else if (malformed == 2) { type(input, protocol, "lore"); VARINT.encode(input, 257); }
 					else { type(input, protocol, "charged_projectiles"); input.writeByte(1).writeByte(0); }
-					assertThrows(RuntimeException.class, () -> ItemStack.codecFor(protocol).decode(input));
+					var failure = assertThrows(RuntimeException.class, () -> ItemStack.codecFor(protocol).decode(input));
+					if (malformed == 0) assertEquals("Unknown component type ID 9999 in protocol " + protocol, failure.getMessage());
 					assertEquals(0, input.readerIndex());
 				} finally { input.release(); }
 			}

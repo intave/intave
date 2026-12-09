@@ -24,7 +24,7 @@ final class VarIntByteArrayCodec implements StreamCodec<ByteBuf, ByteBuf, byte[]
 	@Override
 	public void encode(ByteBuf output, byte[] value) {
 		if (value.length > maxLength) {
-			throw new IllegalArgumentException("Byte array exceeds " + maxLength + " bytes");
+			throw new IllegalArgumentException("Byte array length " + value.length + " exceeds " + maxLength + " bytes");
 		}
 		VarIntCodec.INSTANCE.encode(output, value.length);
 		output.writeBytes(value);
@@ -34,7 +34,7 @@ final class VarIntByteArrayCodec implements StreamCodec<ByteBuf, ByteBuf, byte[]
 	public byte[] decode(ByteBuf input) {
 		int length = VarIntCodec.INSTANCE.decode(input);
 		if (length < 0 || length > maxLength || length > input.readableBytes()) {
-			throw new IllegalArgumentException("Invalid byte array length: " + length);
+			throw new IllegalArgumentException("Invalid byte array length " + length + " (maximum=" + maxLength + ", remaining=" + input.readableBytes() + ")");
 		}
 		byte[] value = new byte[length];
 		input.readBytes(value);

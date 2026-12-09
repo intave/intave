@@ -107,7 +107,10 @@ public final class WindowClickWirePacket {
 		}
 
 		protected void retainPayload(ByteBuf input, int start) {
-			if (input.isReadable()) throw new IllegalArgumentException("Trailing bytes after click payload");
+			if (input.isReadable()) {
+				throw new IllegalArgumentException("Trailing bytes after click payload (container=" + containerId
+					+ ", clicked slot=" + slot + ", remaining=" + input.readableBytes() + ")");
+			}
 			// Preserve duplicate map entries and other vanilla normalization when forwarding unchanged.
 			originalItemPayload = new byte[input.readerIndex() - start];
 			input.getBytes(start, originalItemPayload);
