@@ -53,7 +53,11 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: 'gradle'
+
+      - uses: gradle/actions/setup-gradle@v6
+        if: github.event_name != 'release'
+        with:
+          gradle-home-cache-includes: caches/modules-2
 
       - name: Check publishing scripts
         run: node --test .github/scripts/*.test.cjs

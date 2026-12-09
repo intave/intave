@@ -19,14 +19,16 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: gradle
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-home-cache-includes: caches/modules-2
       - name: Export configured Paper versions
         id: matrix
         run: |
           if ! ./gradlew exportPaperTestMatrix; then
             echo '::warning::Paper matrix export failed. Retrying in 10 seconds with Gradle dependency resolution logging.'
             sleep 10
-            ./gradlew exportPaperTestMatrix --refresh-dependencies --info
+            ./gradlew exportPaperTestMatrix --info
           fi
           echo "matrix=$(cat build/paper-test-matrix.json)" >> "$GITHUB_OUTPUT"
 
@@ -53,7 +55,10 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: gradle
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-home-cache-includes: caches/modules-2
 
       - uses: actions/cache@v6
         with:
