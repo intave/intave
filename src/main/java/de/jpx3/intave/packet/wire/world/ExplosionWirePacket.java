@@ -33,7 +33,7 @@ public final class ExplosionWirePacket {
 			Protocol761.class,
 			Protocol765.class,
 			Protocol768.class,
-			Protocol773.class
+			Protocol773.class, Protocol778.class
 		));
 	}
 
@@ -107,7 +107,7 @@ public final class ExplosionWirePacket {
 		@Override
 		public void setDefaultEffects(int protocol) {
 			markMutated();
-			if (!appliesTo(protocol) || protocol > 777) {
+			if (!appliesTo(protocol) || protocol > 778) {
 				throw new IllegalArgumentException("Unsupported explosion effects protocol: " + protocol);
 			}
 			if (protocol < 765) return;
@@ -115,16 +115,18 @@ public final class ExplosionWirePacket {
 			try {
 				// AMBIENT_ENTITY_EFFECT was removed in 1.20.5; sulfur particles precede CLOUD in 26.2.
 				int cloudParticleId = protocol == 765 ? 5 : protocol >= 776 ? 11 : 4;
+				if (protocol >= 778) output.writeBoolean(true); // optional particle
 				if (protocol < 768) {
 					ByteBufStreamCodecs.VARINT.encode(output, 0); // KEEP block interaction
 					ByteBufStreamCodecs.VARINT.encode(output, cloudParticleId); // small CLOUD particle
 				}
 				ByteBufStreamCodecs.VARINT.encode(output, cloudParticleId);
+				if (protocol >= 778) output.writeBoolean(true); // optional sound
 				if (protocol >= 766) ByteBufStreamCodecs.VARINT.encode(output, 0); // direct SoundEvent holder
 				ByteBufStreamCodecs.VARINT_STRING.encode(output, "minecraft:entity.generic.explode");
 				output.writeBoolean(false); // no fixed sound range
 				if (protocol >= 773) ByteBufStreamCodecs.VARINT.encode(output, 0); // empty WeightedList
-				if (protocol >= 777) output.writeBoolean(true); // playSound
+				if (protocol == 777) output.writeBoolean(true); // playSound
 				byte[] payload = new byte[output.readableBytes()];
 				output.readBytes(payload);
 				setEffects(payload);
@@ -139,7 +141,8 @@ public final class ExplosionWirePacket {
 			setPower(0);
 			setAffectedBlockOffsets(new ArrayList<>());
 			setDefaultEffects(protocol);
-			if (protocol >= 777) effects[effects.length - 1] = 0;
+			if (protocol == 777) effects[effects.length - 1] = 0;
+			if (protocol >= 778) setEffects(new byte[3]); // absent particle, absent sound, empty weighted list
 		}
 
 		public List<BlockPosition> affectedBlockOffsets() {
@@ -384,7 +387,39 @@ public final class ExplosionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 773;
+			return protocolVersion >= 773 && protocolVersion < 778;
+		}
+	}
+
+	static final class Protocol778 extends Protocol768 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = StreamCodec.of(
+			(output, packet) -> {
+				output.writeDouble(packet.x).writeDouble(packet.y).writeDouble(packet.z);
+				output.writeFloat(packet.power).writeInt(packet.blockCount).writeBytes(packet.effects);
+			}, input -> {
+				Protocol778 packet = new Protocol778();
+				packet.x = input.readDouble();
+				packet.y = input.readDouble();
+				packet.z = input.readDouble();
+				packet.power = input.readFloat();
+				packet.blockCount = input.readInt();
+				packet.effects = ByteBufStreamCodecs.bytes(input, input.readableBytes());
+				return packet;
+			});
+
+		Protocol778() {
+			effects = new byte[3];
+		}
+
+		@Override
+		public void setMotion(Motion value) {
+			if (value != null) throw new IllegalArgumentException("26.4 sends knockback in ADD_ENTITY_MOTION");
+			markMutated();
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol >= 778;
 		}
 	}
 }

@@ -17,9 +17,14 @@ import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.*;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 
@@ -31,6 +36,76 @@ import static de.jpx3.intave.packet.wire.chunk.ChunkPacketFixtures.varInt;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MapChunkWirePacketCodecsTest {
+	@Test
+	void capturesOriginalPayloadAndLocatesInvalidCounts(@TempDir Path directory) throws IOException {
+		MapChunkWirePacket.Base packet = chunkWithDumpDirectory(directory);
+		ByteBuf input = Unpooled.directBuffer(), sections = Unpooled.buffer();
+		try {
+			// Start at a nonzero index, after bytes owned by the caller (including the packet ID).
+			input.writeInt(1234);
+			int payloadStart = input.writerIndex();
+			input.writeInt(-12).writeInt(27).writeByte(0); // empty heightmap table
+			sections.writeShort(4000).writeShort(12);
+			ChunkPacketFixtures.palette(sections, 777, false);
+			ChunkPacketFixtures.palette(sections, 777, true);
+			int sectionOffset = sections.writerIndex();
+			sections.writeShort(4096).writeShort(65535).writeInt(0); // two single-value palettes
+			varInt(input, sections.readableBytes());
+			int payloadOffset = input.writerIndex() - payloadStart + sectionOffset;
+			input.writeBytes(sections).writeByte(0); // empty block entity list
+			ChunkPacketFixtures.light(input, 777);
+			input.readerIndex(payloadStart);
+			byte[] expected = ByteBufUtil.getBytes(input);
+
+			IllegalArgumentException failure = assertThrowsExactly(IllegalArgumentException.class, () -> packet.read(input));
+			Path file = directory.resolve("chunk-section-count-777.bin");
+			String message = failure.getMessage();
+			assertTrue(message.contains("chunk=(-12, 27)"), message);
+			assertTrue(message.contains("sectionIndex=1"), message);
+			assertTrue(message.contains("sectionDataOffset=" + sectionOffset), message);
+			assertTrue(message.contains("payloadOffset=" + payloadOffset), message);
+			assertTrue(message.contains("nonAirCount=4096, fluidCount=65535"), message);
+			assertTrue(message.contains("payload saved to " + file), message);
+			assertArrayEquals(expected, Files.readAllBytes(file));
+
+			input.setShort(payloadStart + payloadOffset, 4097).setShort(payloadStart + payloadOffset + 2, 0);
+			input.readerIndex(payloadStart);
+			failure = assertThrows(IllegalArgumentException.class, () -> packet.read(input));
+			assertTrue(failure.getMessage().contains("nonAirCount=4097, fluidCount=0"));
+			assertTrue(failure.getMessage().contains("earlier payload already at " + file));
+			assertArrayEquals(expected, Files.readAllBytes(file));
+		} finally {
+			input.release();
+			sections.release();
+		}
+	}
+
+	@Test
+	void preservesCountDiagnosticsWhenTheCaptureCannotBeWritten(@TempDir Path directory) throws IOException {
+		Path regularFile = Files.createFile(directory.resolve("not-a-directory"));
+		MapChunkWirePacket.Base packet = chunkWithDumpDirectory(regularFile);
+		ByteBuf input = Unpooled.buffer();
+		try {
+			input.writeInt(7).writeInt(-3).writeByte(0).writeByte(8);
+			input.writeShort(4097).writeShort(3).writeInt(0);
+			IllegalArgumentException failure = assertThrowsExactly(IllegalArgumentException.class, () -> packet.read(input));
+			assertTrue(failure.getMessage().contains("could not save payload"));
+			assertTrue(failure.getMessage().contains("payloadOffset=10"));
+			assertInstanceOf(IOException.class, failure.getCause());
+		} finally {
+			input.release();
+		}
+	}
+
+	private MapChunkWirePacket.Base chunkWithDumpDirectory(Path directory) {
+		return new MapChunkWirePacket.Base(MapChunkFormat.BYTE_LIGHT_MASKS) {
+			@Override
+			Path dumpDirectory() {
+				return directory;
+			}
+		};
+	}
+
 	@Test
 	void viaNbtEditsUseSettersAndCannotMutatePacketStateThroughAliases() {
 		for (int protocol : new int[] {110, 477, 755, 757, 764, 770}) {
@@ -100,6 +175,7 @@ final class MapChunkWirePacketCodecsTest {
 				if (protocol >= 477) assertEquals(3855, section.nonAirCount());
 				if (protocol >= 775) assertEquals(37, section.fluidCount());
 				if (protocol >= 757) assertEquals(206, section.biomes().value(6));
+				if (protocol >= 778) assertEquals(200 + 4095 % 17, section.biomes().value(15, 15, 15));
 				if (protocol < 477) assertEquals(0x35, section.skyLight()[0]);
 				if (protocol < 755) assertArrayEquals(new long[] {0x8001}, packet.sectionMask());
 				else if (protocol < 757) assertArrayEquals(new long[] {1, 2}, packet.sectionMask());

@@ -27,7 +27,7 @@ public final class SetPlayerInventoryWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Arrays.asList(Protocol768.class, Protocol769.class, Protocol770.class, Protocol771.class, Protocol772.class,
-			Protocol773.class, Protocol774.class, Protocol775.class, Protocol776.class, Protocol777.class);
+			Protocol773.class, Protocol774.class, Protocol775.class, Protocol776.class, Protocol777.class, Protocol778.class);
 	}
 
 	static abstract class Base extends SlotItemWirePacket implements SetPlayerInventoryPacket {
@@ -163,7 +163,16 @@ public final class SetPlayerInventoryWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 777;
+			return protocol == 777;
+		}
+	}
+
+	static final class Protocol778 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = codec(778, Protocol778::new);
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol >= 778;
 		}
 	}
 }

@@ -52,7 +52,7 @@ public final class WindowClickWirePacket {
 			Protocol774.class,
 			Protocol775.class,
 			Protocol776.class,
-			Protocol777.class
+			Protocol777.class, Protocol778.class
 		));
 	}
 
@@ -476,6 +476,18 @@ public final class WindowClickWirePacket {
 		@Override
 		public boolean appliesTo(int protocol) {
 			return protocol == 777;
+		}
+	}
+
+	static final class Protocol778 extends HashedClick {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = codec(778, Protocol778::new);
+
+		public Protocol778() {
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 778;
 		}
 	}
 }

@@ -35,7 +35,8 @@
           "1.21.11": "ClientIntentionPacket",
           "26.1.2": "ClientIntentionPacket",
           "26.2": "ClientIntentionPacket",
-          "26.3": "ClientIntentionPacket"
+          "26.3": "ClientIntentionPacket",
+          "26.4": "ClientIntentionPacket"
         }
       },
       "clientbound": {}
@@ -74,7 +75,8 @@
           "1.21.11": "ServerboundPingRequestPacket",
           "26.1.2": "ServerboundPingRequestPacket",
           "26.2": "ServerboundPingRequestPacket",
-          "26.3": "ServerboundPingRequestPacket"
+          "26.3": "ServerboundPingRequestPacket",
+          "26.4": "ServerboundPingRequestPacket"
         },
         "START": {
           "1.8.9": "C00PacketServerQuery",
@@ -108,7 +110,8 @@
           "1.21.11": "ServerboundStatusRequestPacket",
           "26.1.2": "ServerboundStatusRequestPacket",
           "26.2": "ServerboundStatusRequestPacket",
-          "26.3": "ServerboundStatusRequestPacket"
+          "26.3": "ServerboundStatusRequestPacket",
+          "26.4": "ServerboundStatusRequestPacket"
         }
       },
       "clientbound": {
@@ -144,7 +147,8 @@
           "1.21.11": "ClientboundPongResponsePacket",
           "26.1.2": "ClientboundPongResponsePacket",
           "26.2": "ClientboundPongResponsePacket",
-          "26.3": "ClientboundPongResponsePacket"
+          "26.3": "ClientboundPongResponsePacket",
+          "26.4": "ClientboundPongResponsePacket"
         },
         "SERVER_INFO": {
           "1.8.9": "S00PacketServerInfo",
@@ -178,7 +182,8 @@
           "1.21.11": "ClientboundStatusResponsePacket",
           "26.1.2": "ClientboundStatusResponsePacket",
           "26.2": "ClientboundStatusResponsePacket",
-          "26.3": "ClientboundStatusResponsePacket"
+          "26.3": "ClientboundStatusResponsePacket",
+          "26.4": "ClientboundStatusResponsePacket"
         }
       }
     },
@@ -200,7 +205,8 @@
           "1.21.11": "ServerboundCookieResponsePacket",
           "26.1.2": "ServerboundCookieResponsePacket",
           "26.2": "ServerboundCookieResponsePacket",
-          "26.3": "ServerboundCookieResponsePacket"
+          "26.3": "ServerboundCookieResponsePacket",
+          "26.4": "ServerboundCookieResponsePacket"
         },
         "CUSTOM_PAYLOAD": {
           "1.13.2": "CPacketCustomPayloadLogin",
@@ -229,7 +235,8 @@
           "1.21.11": "ServerboundCustomQueryAnswerPacket",
           "26.1.2": "ServerboundCustomQueryAnswerPacket",
           "26.2": "ServerboundCustomQueryAnswerPacket",
-          "26.3": "ServerboundCustomQueryAnswerPacket"
+          "26.3": "ServerboundCustomQueryAnswerPacket",
+          "26.4": "ServerboundCustomQueryAnswerPacket"
         },
         "ENCRYPTION_BEGIN": {
           "1.8.9": "C01PacketEncryptionResponse",
@@ -263,7 +270,8 @@
           "1.21.11": "ServerboundKeyPacket",
           "26.1.2": "ServerboundKeyPacket",
           "26.2": "ServerboundKeyPacket",
-          "26.3": "ServerboundKeyPacket"
+          "26.3": "ServerboundKeyPacket",
+          "26.4": "ServerboundKeyPacket"
         },
         "LOGIN_ACK": {
           "1.20.2": "ServerboundLoginAcknowledgedPacket",
@@ -283,7 +291,8 @@
           "1.21.11": "ServerboundLoginAcknowledgedPacket",
           "26.1.2": "ServerboundLoginAcknowledgedPacket",
           "26.2": "ServerboundLoginAcknowledgedPacket",
-          "26.3": "ServerboundLoginAcknowledgedPacket"
+          "26.3": "ServerboundLoginAcknowledgedPacket",
+          "26.4": "ServerboundLoginAcknowledgedPacket"
         },
         "START": {
           "1.8.9": "C00PacketLoginStart",
@@ -317,7 +326,11 @@
           "1.21.11": "ServerboundHelloPacket",
           "26.1.2": "ServerboundHelloPacket",
           "26.2": "ServerboundHelloPacket",
-          "26.3": "ServerboundHelloPacket"
+          "26.3": "ServerboundHelloPacket",
+          "26.4": "ServerboundHelloPacket"
+        },
+        "OPTIONS_APPLIED": {
+          "26.4": "ServerboundOptionsAppliedPacket"
         }
       },
       "clientbound": {
@@ -337,7 +350,8 @@
           "1.21.11": "ClientboundCookieRequestPacket",
           "26.1.2": "ClientboundCookieRequestPacket",
           "26.2": "ClientboundCookieRequestPacket",
-          "26.3": "ClientboundCookieRequestPacket"
+          "26.3": "ClientboundCookieRequestPacket",
+          "26.4": "ClientboundCookieRequestPacket"
         },
         "CUSTOM_PAYLOAD": {
           "1.13.2": "SPacketCustomPayloadLogin",
@@ -366,7 +380,8 @@
           "1.21.11": "ClientboundCustomQueryPacket",
           "26.1.2": "ClientboundCustomQueryPacket",
           "26.2": "ClientboundCustomQueryPacket",
-          "26.3": "ClientboundCustomQueryPacket"
+          "26.3": "ClientboundCustomQueryPacket",
+          "26.4": "ClientboundCustomQueryPacket"
         },
         "DISCONNECT": {
           "1.8.9": "S00PacketDisconnect",
@@ -400,7 +415,8 @@
           "1.21.11": "ClientboundLoginDisconnectPacket",
           "26.1.2": "ClientboundLoginDisconnectPacket",
           "26.2": "ClientboundLoginDisconnectPacket",
-          "26.3": "ClientboundLoginDisconnectPacket"
+          "26.3": "ClientboundLoginDisconnectPacket",
+          "26.4": "ClientboundLoginDisconnectPacket"
         },
         "ENCRYPTION_BEGIN": {
           "1.8.9": "S01PacketEncryptionRequest",
@@ -434,7 +450,8 @@
           "1.21.11": "ClientboundHelloPacket",
           "26.1.2": "ClientboundHelloPacket",
           "26.2": "ClientboundHelloPacket",
-          "26.3": "ClientboundHelloPacket"
+          "26.3": "ClientboundHelloPacket",
+          "26.4": "ClientboundKeyPacket"
         },
         "SET_COMPRESSION": {
           "1.8.9": "S03PacketEnableCompression",
@@ -468,7 +485,8 @@
           "1.21.11": "ClientboundLoginCompressionPacket",
           "26.1.2": "ClientboundLoginCompressionPacket",
           "26.2": "ClientboundLoginCompressionPacket",
-          "26.3": "ClientboundLoginCompressionPacket"
+          "26.3": "ClientboundLoginCompressionPacket",
+          "26.4": "ClientboundSetupCompressionPacket"
         },
         "SUCCESS": {
           "1.8.9": "S02PacketLoginSuccess",
@@ -502,7 +520,11 @@
           "1.21.11": "ClientboundLoginFinishedPacket",
           "26.1.2": "ClientboundLoginFinishedPacket",
           "26.2": "ClientboundLoginFinishedPacket",
-          "26.3": "ClientboundLoginFinishedPacket"
+          "26.3": "ClientboundLoginFinishedPacket",
+          "26.4": "ClientboundLoginFinishedPacket"
+        },
+        "APPLY_OPTIONS": {
+          "26.4": "ClientboundApplyOptionsPacket"
         }
       }
     },
@@ -514,7 +536,8 @@
           "1.21.11": "ServerboundAcceptCodeOfConductPacket",
           "26.1.2": "ServerboundAcceptCodeOfConductPacket",
           "26.2": "ServerboundAcceptCodeOfConductPacket",
-          "26.3": "ServerboundAcceptCodeOfConductPacket"
+          "26.3": "ServerboundAcceptCodeOfConductPacket",
+          "26.4": "ServerboundAcceptCodeOfConductPacket"
         },
         "CLIENT_SETTINGS": {
           "1.20.2": "ServerboundClientInformationPacket",
@@ -534,7 +557,8 @@
           "1.21.11": "ServerboundClientInformationPacket",
           "26.1.2": "ServerboundClientInformationPacket",
           "26.2": "ServerboundClientInformationPacket",
-          "26.3": "ServerboundClientInformationPacket"
+          "26.3": "ServerboundClientInformationPacket",
+          "26.4": "ServerboundClientInformationPacket"
         },
         "COOKIE_RESPONSE": {
           "1.20.5": "ServerboundCookieResponsePacket",
@@ -552,7 +576,8 @@
           "1.21.11": "ServerboundCookieResponsePacket",
           "26.1.2": "ServerboundCookieResponsePacket",
           "26.2": "ServerboundCookieResponsePacket",
-          "26.3": "ServerboundCookieResponsePacket"
+          "26.3": "ServerboundCookieResponsePacket",
+          "26.4": "ServerboundCookieResponsePacket"
         },
         "CUSTOM_CLICK_ACTION": {
           "1.21.6": "ServerboundCustomClickActionPacket",
@@ -563,7 +588,8 @@
           "1.21.11": "ServerboundCustomClickActionPacket",
           "26.1.2": "ServerboundCustomClickActionPacket",
           "26.2": "ServerboundCustomClickActionPacket",
-          "26.3": "ServerboundCustomClickActionPacket"
+          "26.3": "ServerboundCustomClickActionPacket",
+          "26.4": "ServerboundCustomClickActionPacket"
         },
         "CUSTOM_PAYLOAD": {
           "1.20.2": "ServerboundCustomPayloadPacket",
@@ -583,7 +609,8 @@
           "1.21.11": "ServerboundCustomPayloadPacket",
           "26.1.2": "ServerboundCustomPayloadPacket",
           "26.2": "ServerboundCustomPayloadPacket",
-          "26.3": "ServerboundCustomPayloadPacket"
+          "26.3": "ServerboundCustomPayloadPacket",
+          "26.4": "ServerboundCustomPayloadPacket"
         },
         "FINISH_CONFIGURATION": {
           "1.20.2": "ServerboundFinishConfigurationPacket",
@@ -603,7 +630,8 @@
           "1.21.11": "ServerboundFinishConfigurationPacket",
           "26.1.2": "ServerboundFinishConfigurationPacket",
           "26.2": "ServerboundFinishConfigurationPacket",
-          "26.3": "ServerboundFinishConfigurationPacket"
+          "26.3": "ServerboundFinishConfigurationPacket",
+          "26.4": "ServerboundFinishConfigurationPacket"
         },
         "KEEP_ALIVE": {
           "1.20.2": "ServerboundKeepAlivePacket",
@@ -623,7 +651,8 @@
           "1.21.11": "ServerboundKeepAlivePacket",
           "26.1.2": "ServerboundKeepAlivePacket",
           "26.2": "ServerboundKeepAlivePacket",
-          "26.3": "ServerboundKeepAlivePacket"
+          "26.3": "ServerboundKeepAlivePacket",
+          "26.4": "ServerboundKeepAlivePacket"
         },
         "PONG": {
           "1.20.2": "ServerboundPongPacket",
@@ -643,7 +672,8 @@
           "1.21.11": "ServerboundPongPacket",
           "26.1.2": "ServerboundPongPacket",
           "26.2": "ServerboundPongPacket",
-          "26.3": "ServerboundPongPacket"
+          "26.3": "ServerboundPongPacket",
+          "26.4": "ServerboundPongPacket"
         },
         "RESOURCE_PACK_STATUS": {
           "1.20.2": "ServerboundResourcePackPacket",
@@ -663,7 +693,8 @@
           "1.21.11": "ServerboundResourcePackPacket",
           "26.1.2": "ServerboundResourcePackPacket",
           "26.2": "ServerboundResourcePackPacket",
-          "26.3": "ServerboundResourcePackPacket"
+          "26.3": "ServerboundResourcePackPacket",
+          "26.4": "ServerboundResourcePackPacket"
         },
         "SELECT_KNOWN_PACKS": {
           "1.20.5": "ServerboundSelectKnownPacks",
@@ -681,7 +712,8 @@
           "1.21.11": "ServerboundSelectKnownPacks",
           "26.1.2": "ServerboundSelectKnownPacks",
           "26.2": "ServerboundSelectKnownPacks",
-          "26.3": "ServerboundSelectKnownPacks"
+          "26.3": "ServerboundSelectKnownPacks",
+          "26.4": "ServerboundSelectKnownPacks"
         }
       },
       "clientbound": {
@@ -694,7 +726,8 @@
           "1.21.11": "ClientboundClearDialogPacket",
           "26.1.2": "ClientboundClearDialogPacket",
           "26.2": "ClientboundClearDialogPacket",
-          "26.3": "ClientboundClearDialogPacket"
+          "26.3": "ClientboundClearDialogPacket",
+          "26.4": "ClientboundClearDialogPacket"
         },
         "CODE_OF_CONDUCT": {
           "1.21.9": "ClientboundCodeOfConductPacket",
@@ -702,7 +735,8 @@
           "1.21.11": "ClientboundCodeOfConductPacket",
           "26.1.2": "ClientboundCodeOfConductPacket",
           "26.2": "ClientboundCodeOfConductPacket",
-          "26.3": "ClientboundCodeOfConductPacket"
+          "26.3": "ClientboundCodeOfConductPacket",
+          "26.4": "ClientboundCodeOfConductPacket"
         },
         "COOKIE_REQUEST": {
           "1.20.5": "ClientboundCookieRequestPacket",
@@ -720,7 +754,8 @@
           "1.21.11": "ClientboundCookieRequestPacket",
           "26.1.2": "ClientboundCookieRequestPacket",
           "26.2": "ClientboundCookieRequestPacket",
-          "26.3": "ClientboundCookieRequestPacket"
+          "26.3": "ClientboundCookieRequestPacket",
+          "26.4": "ClientboundCookieRequestPacket"
         },
         "CUSTOM_PAYLOAD": {
           "1.20.2": "ClientboundCustomPayloadPacket",
@@ -740,7 +775,8 @@
           "1.21.11": "ClientboundCustomPayloadPacket",
           "26.1.2": "ClientboundCustomPayloadPacket",
           "26.2": "ClientboundCustomPayloadPacket",
-          "26.3": "ClientboundCustomPayloadPacket"
+          "26.3": "ClientboundCustomPayloadPacket",
+          "26.4": "ClientboundCustomPayloadPacket"
         },
         "DISCONNECT": {
           "1.20.2": "ClientboundDisconnectPacket",
@@ -760,7 +796,8 @@
           "1.21.11": "ClientboundDisconnectPacket",
           "26.1.2": "ClientboundDisconnectPacket",
           "26.2": "ClientboundDisconnectPacket",
-          "26.3": "ClientboundDisconnectPacket"
+          "26.3": "ClientboundDisconnectPacket",
+          "26.4": "ClientboundDisconnectPacket"
         },
         "FINISH_CONFIGURATION": {
           "1.20.2": "ClientboundFinishConfigurationPacket",
@@ -780,7 +817,8 @@
           "1.21.11": "ClientboundFinishConfigurationPacket",
           "26.1.2": "ClientboundFinishConfigurationPacket",
           "26.2": "ClientboundFinishConfigurationPacket",
-          "26.3": "ClientboundFinishConfigurationPacket"
+          "26.3": "ClientboundFinishConfigurationPacket",
+          "26.4": "ClientboundFinishConfigurationPacket"
         },
         "KEEP_ALIVE": {
           "1.20.2": "ClientboundKeepAlivePacket",
@@ -800,7 +838,8 @@
           "1.21.11": "ClientboundKeepAlivePacket",
           "26.1.2": "ClientboundKeepAlivePacket",
           "26.2": "ClientboundKeepAlivePacket",
-          "26.3": "ClientboundKeepAlivePacket"
+          "26.3": "ClientboundKeepAlivePacket",
+          "26.4": "ClientboundKeepAlivePacket"
         },
         "PING": {
           "1.20.2": "ClientboundPingPacket",
@@ -820,10 +859,12 @@
           "1.21.11": "ClientboundPingPacket",
           "26.1.2": "ClientboundPingPacket",
           "26.2": "ClientboundPingPacket",
-          "26.3": "ClientboundPingPacket"
+          "26.3": "ClientboundPingPacket",
+          "26.4": "ClientboundPingPacket"
         },
         "POST_EFFECTS": {
-          "26.3": "ClientboundPostEffectsPacket"
+          "26.3": "ClientboundPostEffectsPacket",
+          "26.4": "ClientboundPostEffectsPacket"
         },
         "REGISTRY_DATA": {
           "1.20.2": "ClientboundRegistryDataPacket",
@@ -843,7 +884,8 @@
           "1.21.11": "ClientboundRegistryDataPacket",
           "26.1.2": "ClientboundRegistryDataPacket",
           "26.2": "ClientboundRegistryDataPacket",
-          "26.3": "ClientboundRegistryDataPacket"
+          "26.3": "ClientboundRegistryDataPacket",
+          "26.4": "ClientboundRegistryDataPacket"
         },
         "REPORT_DETAILS": {
           "1.21.1": "ClientboundCustomReportDetailsPacket",
@@ -859,7 +901,8 @@
           "1.21.11": "ClientboundCustomReportDetailsPacket",
           "26.1.2": "ClientboundCustomReportDetailsPacket",
           "26.2": "ClientboundCustomReportDetailsPacket",
-          "26.3": "ClientboundCustomReportDetailsPacket"
+          "26.3": "ClientboundCustomReportDetailsPacket",
+          "26.4": "ClientboundCustomReportDetailsPacket"
         },
         "RESET_CHAT": {
           "1.20.5": "ClientboundResetChatPacket",
@@ -877,7 +920,8 @@
           "1.21.11": "ClientboundResetChatPacket",
           "26.1.2": "ClientboundResetChatPacket",
           "26.2": "ClientboundResetChatPacket",
-          "26.3": "ClientboundResetChatPacket"
+          "26.3": "ClientboundResetChatPacket",
+          "26.4": "ClientboundResetChatPacket"
         },
         "RESOURCE_PACK_POP": {
           "1.20.4": "ClientboundResourcePackPopPacket",
@@ -896,7 +940,8 @@
           "1.21.11": "ClientboundResourcePackPopPacket",
           "26.1.2": "ClientboundResourcePackPopPacket",
           "26.2": "ClientboundResourcePackPopPacket",
-          "26.3": "ClientboundResourcePackPopPacket"
+          "26.3": "ClientboundResourcePackPopPacket",
+          "26.4": "ClientboundResourcePackPopPacket"
         },
         "RESOURCE_PACK_PUSH": {
           "1.20.2": "ClientboundResourcePackPacket",
@@ -916,7 +961,8 @@
           "1.21.11": "ClientboundResourcePackPushPacket",
           "26.1.2": "ClientboundResourcePackPushPacket",
           "26.2": "ClientboundResourcePackPushPacket",
-          "26.3": "ClientboundResourcePackPushPacket"
+          "26.3": "ClientboundResourcePackPushPacket",
+          "26.4": "ClientboundResourcePackPushPacket"
         },
         "SELECT_KNOWN_PACKS": {
           "1.20.5": "ClientboundSelectKnownPacks",
@@ -934,7 +980,8 @@
           "1.21.11": "ClientboundSelectKnownPacks",
           "26.1.2": "ClientboundSelectKnownPacks",
           "26.2": "ClientboundSelectKnownPacks",
-          "26.3": "ClientboundSelectKnownPacks"
+          "26.3": "ClientboundSelectKnownPacks",
+          "26.4": "ClientboundSelectKnownPacks"
         },
         "SERVER_LINKS": {
           "1.21.1": "ClientboundServerLinksPacket",
@@ -950,7 +997,8 @@
           "1.21.11": "ClientboundServerLinksPacket",
           "26.1.2": "ClientboundServerLinksPacket",
           "26.2": "ClientboundServerLinksPacket",
-          "26.3": "ClientboundServerLinksPacket"
+          "26.3": "ClientboundServerLinksPacket",
+          "26.4": "ClientboundServerLinksPacket"
         },
         "SHOW_DIALOG": {
           "1.21.6": "ClientboundShowDialogPacket",
@@ -961,7 +1009,8 @@
           "1.21.11": "ClientboundShowDialogPacket",
           "26.1.2": "ClientboundShowDialogPacket",
           "26.2": "ClientboundShowDialogPacket",
-          "26.3": "ClientboundShowDialogPacket"
+          "26.3": "ClientboundShowDialogPacket",
+          "26.4": "ClientboundShowDialogPacket"
         },
         "STORE_COOKIE": {
           "1.20.5": "ClientboundStoreCookiePacket",
@@ -979,7 +1028,8 @@
           "1.21.11": "ClientboundStoreCookiePacket",
           "26.1.2": "ClientboundStoreCookiePacket",
           "26.2": "ClientboundStoreCookiePacket",
-          "26.3": "ClientboundStoreCookiePacket"
+          "26.3": "ClientboundStoreCookiePacket",
+          "26.4": "ClientboundStoreCookiePacket"
         },
         "TAGS": {
           "1.20.2": "ClientboundUpdateTagsPacket",
@@ -999,7 +1049,8 @@
           "1.21.11": "ClientboundUpdateTagsPacket",
           "26.1.2": "ClientboundUpdateTagsPacket",
           "26.2": "ClientboundUpdateTagsPacket",
-          "26.3": "ClientboundUpdateTagsPacket"
+          "26.3": "ClientboundUpdateTagsPacket",
+          "26.4": "ClientboundUpdateTagsPacket"
         },
         "TRANSFER": {
           "1.20.5": "ClientboundTransferPacket",
@@ -1017,7 +1068,8 @@
           "1.21.11": "ClientboundTransferPacket",
           "26.1.2": "ClientboundTransferPacket",
           "26.2": "ClientboundTransferPacket",
-          "26.3": "ClientboundTransferPacket"
+          "26.3": "ClientboundTransferPacket",
+          "26.4": "ClientboundTransferPacket"
         },
         "UPDATE_ENABLED_FEATURES": {
           "1.20.2": "ClientboundUpdateEnabledFeaturesPacket",
@@ -1037,7 +1089,11 @@
           "1.21.11": "ClientboundUpdateEnabledFeaturesPacket",
           "26.1.2": "ClientboundUpdateEnabledFeaturesPacket",
           "26.2": "ClientboundUpdateEnabledFeaturesPacket",
-          "26.3": "ClientboundUpdateEnabledFeaturesPacket"
+          "26.3": "ClientboundUpdateEnabledFeaturesPacket",
+          "26.4": "ClientboundUpdateEnabledFeaturesPacket"
+        },
+        "COMMANDS": {
+          "26.4": "ClientboundCommandsPacket"
         }
       }
     },
@@ -1075,7 +1131,8 @@
           "1.21.11": "ServerboundPlayerAbilitiesPacket",
           "26.1.2": "ServerboundPlayerAbilitiesPacket",
           "26.2": "ServerboundPlayerAbilitiesPacket",
-          "26.3": "ServerboundPlayerAbilitiesPacket"
+          "26.3": "ServerboundPlayerAbilitiesPacket",
+          "26.4": "ServerboundPlayerAbilitiesPacket"
         },
         "ADVANCEMENTS": {
           "1.12.2": "CPacketSeenAdvancements",
@@ -1105,7 +1162,8 @@
           "1.21.11": "ServerboundSeenAdvancementsPacket",
           "26.1.2": "ServerboundSeenAdvancementsPacket",
           "26.2": "ServerboundSeenAdvancementsPacket",
-          "26.3": "ServerboundSeenAdvancementsPacket"
+          "26.3": "ServerboundSeenAdvancementsPacket",
+          "26.4": "ServerboundSeenAdvancementsPacket"
         },
         "ARM_ANIMATION": {
           "1.8.9": "C0APacketAnimation",
@@ -1143,7 +1201,8 @@
         "ATTACK_ENTITY": {
           "26.1.2": "ServerboundAttackPacket",
           "26.2": "ServerboundAttackPacket",
-          "26.3": "ServerboundAttackPacket"
+          "26.3": "ServerboundAttackPacket",
+          "26.4": "ServerboundAttackPacket"
         },
         "AUTO_RECIPE": {
           "1.12.2": "CPacketPlaceRecipe",
@@ -1173,7 +1232,8 @@
           "1.21.11": "ServerboundPlaceRecipePacket",
           "26.1.2": "ServerboundPlaceRecipePacket",
           "26.2": "ServerboundPlaceRecipePacket",
-          "26.3": "ServerboundPlaceRecipePacket"
+          "26.3": "ServerboundPlaceRecipePacket",
+          "26.4": "ServerboundPlaceRecipePacket"
         },
         "BEACON": {
           "1.13.2": "CPacketUpdateBeacon",
@@ -1202,7 +1262,8 @@
           "1.21.11": "ServerboundSetBeaconPacket",
           "26.1.2": "ServerboundSetBeaconPacket",
           "26.2": "ServerboundSetBeaconPacket",
-          "26.3": "ServerboundSetBeaconPacket"
+          "26.3": "ServerboundSetBeaconPacket",
+          "26.4": "ServerboundSetBeaconPacket"
         },
         "BLOCK_DIG": {
           "1.8.9": "C07PacketPlayerDigging",
@@ -1236,7 +1297,8 @@
           "1.21.11": "ServerboundPlayerActionPacket",
           "26.1.2": "ServerboundPlayerActionPacket",
           "26.2": "ServerboundPlayerActionPacket",
-          "26.3": "ServerboundPlayerActionPacket"
+          "26.3": "ServerboundPlayerActionPacket",
+          "26.4": "ServerboundPlayerActionPacket"
         },
         "BOAT_MOVE": {
           "1.9": "CPacketSteerBoat",
@@ -1269,7 +1331,8 @@
           "1.21.11": "ServerboundPaddleBoatPacket",
           "26.1.2": "ServerboundPaddleBoatPacket",
           "26.2": "ServerboundPaddleBoatPacket",
-          "26.3": "ServerboundPaddleBoatPacket"
+          "26.3": "ServerboundPaddleBoatPacket",
+          "26.4": "ServerboundPaddleBoatPacket"
         },
         "CHANGE_GAME_MODE": {
           "1.21.6": "ServerboundChangeGameModePacket",
@@ -1280,7 +1343,8 @@
           "1.21.11": "ServerboundChangeGameModePacket",
           "26.1.2": "ServerboundChangeGameModePacket",
           "26.2": "ServerboundChangeGameModePacket",
-          "26.3": "ServerboundChangeGameModePacket"
+          "26.3": "ServerboundChangeGameModePacket",
+          "26.4": "ServerboundChangeGameModePacket"
         },
         "CHAT": {
           "1.8.9": "C01PacketChatMessage",
@@ -1314,7 +1378,8 @@
           "1.21.11": "ServerboundChatPacket",
           "26.1.2": "ServerboundChatPacket",
           "26.2": "ServerboundChatPacket",
-          "26.3": "ServerboundChatPacket"
+          "26.3": "ServerboundChatPacket",
+          "26.4": "ServerboundChatPacket"
         },
         "CHAT_ACK": {
           "1.19.4": "ServerboundChatAckPacket",
@@ -1337,7 +1402,8 @@
           "1.21.11": "ServerboundChatAckPacket",
           "26.1.2": "ServerboundChatAckPacket",
           "26.2": "ServerboundChatAckPacket",
-          "26.3": "ServerboundChatAckPacket"
+          "26.3": "ServerboundChatAckPacket",
+          "26.4": "ServerboundChatAckPacket"
         },
         "CHAT_COMMAND": {
           "1.19.4": "ServerboundChatCommandPacket",
@@ -1360,7 +1426,8 @@
           "1.21.11": "ServerboundChatCommandPacket",
           "26.1.2": "ServerboundChatCommandPacket",
           "26.2": "ServerboundChatCommandPacket",
-          "26.3": "ServerboundChatCommandPacket"
+          "26.3": "ServerboundChatCommandPacket",
+          "26.4": "ServerboundChatCommandPacket"
         },
         "CHAT_COMMAND_SIGNED": {
           "1.20.5": "ServerboundChatCommandSignedPacket",
@@ -1378,7 +1445,8 @@
           "1.21.11": "ServerboundChatCommandSignedPacket",
           "26.1.2": "ServerboundChatCommandSignedPacket",
           "26.2": "ServerboundChatCommandSignedPacket",
-          "26.3": "ServerboundChatCommandSignedPacket"
+          "26.3": "ServerboundChatCommandSignedPacket",
+          "26.4": "ServerboundChatCommandSignedPacket"
         },
         "CHAT_SESSION_UPDATE": {
           "1.19.4": "ServerboundChatSessionUpdatePacket",
@@ -1401,7 +1469,8 @@
           "1.21.11": "ServerboundChatSessionUpdatePacket",
           "26.1.2": "ServerboundChatSessionUpdatePacket",
           "26.2": "ServerboundChatSessionUpdatePacket",
-          "26.3": "ServerboundChatSessionUpdatePacket"
+          "26.3": "ServerboundChatSessionUpdatePacket",
+          "26.4": "ServerboundChatSessionUpdatePacket"
         },
         "CHUNK_BATCH_RECEIVED": {
           "1.20.2": "ServerboundChunkBatchReceivedPacket",
@@ -1421,7 +1490,8 @@
           "1.21.11": "ServerboundChunkBatchReceivedPacket",
           "26.1.2": "ServerboundChunkBatchReceivedPacket",
           "26.2": "ServerboundChunkBatchReceivedPacket",
-          "26.3": "ServerboundChunkBatchReceivedPacket"
+          "26.3": "ServerboundChunkBatchReceivedPacket",
+          "26.4": "ServerboundChunkBatchReceivedPacket"
         },
         "CLIENT_COMMAND": {
           "1.8.9": "C16PacketClientStatus",
@@ -1455,7 +1525,8 @@
           "1.21.11": "ServerboundClientCommandPacket",
           "26.1.2": "ServerboundClientCommandPacket",
           "26.2": "ServerboundClientCommandPacket",
-          "26.3": "ServerboundClientCommandPacket"
+          "26.3": "ServerboundClientCommandPacket",
+          "26.4": "ServerboundClientCommandPacket"
         },
         "CLIENT_SETTINGS": {
           "1.8.9": "C15PacketClientSettings",
@@ -1489,7 +1560,8 @@
           "1.21.11": "ServerboundClientInformationPacket",
           "26.1.2": "ServerboundClientInformationPacket",
           "26.2": "ServerboundClientInformationPacket",
-          "26.3": "ServerboundClientInformationPacket"
+          "26.3": "ServerboundClientInformationPacket",
+          "26.4": "ServerboundClientInformationPacket"
         },
         "CLIENT_TICK_END": {
           "1.21.2": "ServerboundClientTickEndPacket",
@@ -1504,7 +1576,8 @@
           "1.21.11": "ServerboundClientTickEndPacket",
           "26.1.2": "ServerboundClientTickEndPacket",
           "26.2": "ServerboundClientTickEndPacket",
-          "26.3": "ServerboundClientTickEndPacket"
+          "26.3": "ServerboundClientTickEndPacket",
+          "26.4": "ServerboundClientTickEndPacket"
         },
         "CLOSE_WINDOW": {
           "1.8.9": "C0DPacketCloseWindow",
@@ -1538,7 +1611,8 @@
           "1.21.11": "ServerboundContainerClosePacket",
           "26.1.2": "ServerboundContainerClosePacket",
           "26.2": "ServerboundContainerClosePacket",
-          "26.3": "ServerboundContainerClosePacket"
+          "26.3": "ServerboundContainerClosePacket",
+          "26.4": "ServerboundContainerClosePacket"
         },
         "CONFIGURATION_ACK": {
           "1.20.2": "ServerboundConfigurationAcknowledgedPacket",
@@ -1558,7 +1632,8 @@
           "1.21.11": "ServerboundConfigurationAcknowledgedPacket",
           "26.1.2": "ServerboundConfigurationAcknowledgedPacket",
           "26.2": "ServerboundConfigurationAcknowledgedPacket",
-          "26.3": "ServerboundConfigurationAcknowledgedPacket"
+          "26.3": "ServerboundConfigurationAcknowledgedPacket",
+          "26.4": "ServerboundConfigurationAcknowledgedPacket"
         },
         "CONTAINER_SLOT_STATE_CHANGED": {
           "1.20.4": "ServerboundContainerSlotStateChangedPacket",
@@ -1577,7 +1652,8 @@
           "1.21.11": "ServerboundContainerSlotStateChangedPacket",
           "26.1.2": "ServerboundContainerSlotStateChangedPacket",
           "26.2": "ServerboundContainerSlotStateChangedPacket",
-          "26.3": "ServerboundContainerSlotStateChangedPacket"
+          "26.3": "ServerboundContainerSlotStateChangedPacket",
+          "26.4": "ServerboundContainerSlotStateChangedPacket"
         },
         "COOKIE_RESPONSE": {
           "1.20.5": "ServerboundCookieResponsePacket",
@@ -1595,7 +1671,8 @@
           "1.21.11": "ServerboundCookieResponsePacket",
           "26.1.2": "ServerboundCookieResponsePacket",
           "26.2": "ServerboundCookieResponsePacket",
-          "26.3": "ServerboundCookieResponsePacket"
+          "26.3": "ServerboundCookieResponsePacket",
+          "26.4": "ServerboundCookieResponsePacket"
         },
         "CUSTOM_CLICK_ACTION": {
           "1.21.6": "ServerboundCustomClickActionPacket",
@@ -1606,7 +1683,8 @@
           "1.21.11": "ServerboundCustomClickActionPacket",
           "26.1.2": "ServerboundCustomClickActionPacket",
           "26.2": "ServerboundCustomClickActionPacket",
-          "26.3": "ServerboundCustomClickActionPacket"
+          "26.3": "ServerboundCustomClickActionPacket",
+          "26.4": "ServerboundCustomClickActionPacket"
         },
         "CUSTOM_PAYLOAD": {
           "1.8.9": "C17PacketCustomPayload",
@@ -1640,7 +1718,8 @@
           "1.21.11": "ServerboundCustomPayloadPacket",
           "26.1.2": "ServerboundCustomPayloadPacket",
           "26.2": "ServerboundCustomPayloadPacket",
-          "26.3": "ServerboundCustomPayloadPacket"
+          "26.3": "ServerboundCustomPayloadPacket",
+          "26.4": "ServerboundCustomPayloadPacket"
         },
         "DEBUG_SAMPLE_SUBSCRIPTION": {
           "1.20.5": "ServerboundDebugSampleSubscriptionPacket",
@@ -1660,7 +1739,8 @@
           "1.21.11": "ServerboundDebugSubscriptionRequestPacket",
           "26.1.2": "ServerboundDebugSubscriptionRequestPacket",
           "26.2": "ServerboundDebugSubscriptionRequestPacket",
-          "26.3": "ServerboundDebugSubscriptionRequestPacket"
+          "26.3": "ServerboundDebugSubscriptionRequestPacket",
+          "26.4": "ServerboundDebugSubscriptionRequestPacket"
         },
         "DIFFICULTY_CHANGE": {
           "1.14.4": "CSetDifficultyPacket",
@@ -1688,7 +1768,8 @@
           "1.21.11": "ServerboundChangeDifficultyPacket",
           "26.1.2": "ServerboundChangeDifficultyPacket",
           "26.2": "ServerboundChangeDifficultyPacket",
-          "26.3": "ServerboundChangeDifficultyPacket"
+          "26.3": "ServerboundChangeDifficultyPacket",
+          "26.4": "ServerboundChangeDifficultyPacket"
         },
         "DIFFICULTY_LOCK": {
           "1.14.4": "CLockDifficultyPacket",
@@ -1716,7 +1797,8 @@
           "1.21.11": "ServerboundLockDifficultyPacket",
           "26.1.2": "ServerboundLockDifficultyPacket",
           "26.2": "ServerboundLockDifficultyPacket",
-          "26.3": "ServerboundLockDifficultyPacket"
+          "26.3": "ServerboundLockDifficultyPacket",
+          "26.4": "ServerboundLockDifficultyPacket"
         },
         "EDIT_BOOK": {
           "1.13.2": "CPacketEditBook",
@@ -1745,7 +1827,8 @@
           "1.21.11": "ServerboundEditBookPacket",
           "26.1.2": "ServerboundEditBookPacket",
           "26.2": "ServerboundEditBookPacket",
-          "26.3": "ServerboundEditBookPacket"
+          "26.3": "ServerboundEditBookPacket",
+          "26.4": "ServerboundEditBookPacket"
         },
         "ENCHANT_ITEM": {
           "1.8.9": "C11PacketEnchantItem",
@@ -1779,7 +1862,8 @@
           "1.21.11": "ServerboundContainerButtonClickPacket",
           "26.1.2": "ServerboundContainerButtonClickPacket",
           "26.2": "ServerboundContainerButtonClickPacket",
-          "26.3": "ServerboundContainerButtonClickPacket"
+          "26.3": "ServerboundContainerButtonClickPacket",
+          "26.4": "ServerboundContainerButtonClickPacket"
         },
         "ENTITY_ACTION": {
           "1.8.9": "C0BPacketEntityAction",
@@ -1813,7 +1897,8 @@
           "1.21.11": "ServerboundPlayerCommandPacket",
           "26.1.2": "ServerboundPlayerCommandPacket",
           "26.2": "ServerboundPlayerCommandPacket",
-          "26.3": "ServerboundPlayerCommandPacket"
+          "26.3": "ServerboundPlayerCommandPacket",
+          "26.4": "ServerboundPlayerCommandPacket"
         },
         "ENTITY_NBT_QUERY": {
           "1.13.2": "CPacketNBTQueryEntity",
@@ -1842,7 +1927,8 @@
           "1.21.11": "ServerboundEntityTagQueryPacket",
           "26.1.2": "ServerboundEntityTagQueryPacket",
           "26.2": "ServerboundEntityTagQueryPacket",
-          "26.3": "ServerboundEntityTagQueryPacket"
+          "26.3": "ServerboundEntityTagQueryPacket",
+          "26.4": "ServerboundEntityTagQueryPacket"
         },
         "GROUND": {
           "1.8.9": "C03PacketPlayer",
@@ -1876,7 +1962,8 @@
           "1.21.11": "ServerboundMovePlayerPacket.StatusOnly",
           "26.1.2": "ServerboundMovePlayerPacket.StatusOnly",
           "26.2": "ServerboundMovePlayerPacket.StatusOnly",
-          "26.3": "ServerboundMovePlayerPacket.StatusOnly"
+          "26.3": "ServerboundMovePlayerPacket.StatusOnly",
+          "26.4": "ServerboundMovePlayerPacket.StatusOnly"
         },
         "HELD_ITEM_SLOT": {
           "1.8.9": "C09PacketHeldItemChange",
@@ -1910,7 +1997,8 @@
           "1.21.11": "ServerboundSetCarriedItemPacket",
           "26.1.2": "ServerboundSetCarriedItemPacket",
           "26.2": "ServerboundSetCarriedItemPacket",
-          "26.3": "ServerboundSetCarriedItemPacket"
+          "26.3": "ServerboundSetCarriedItemPacket",
+          "26.4": "ServerboundSetCarriedItemPacket"
         },
         "ITEM_NAME": {
           "1.13.2": "CPacketRenameItem",
@@ -1939,7 +2027,8 @@
           "1.21.11": "ServerboundRenameItemPacket",
           "26.1.2": "ServerboundRenameItemPacket",
           "26.2": "ServerboundRenameItemPacket",
-          "26.3": "ServerboundRenameItemPacket"
+          "26.3": "ServerboundRenameItemPacket",
+          "26.4": "ServerboundRenameItemPacket"
         },
         "JIGSAW_GENERATE": {
           "1.16.5": "CJigsawBlockGeneratePacket",
@@ -1965,7 +2054,8 @@
           "1.21.11": "ServerboundJigsawGeneratePacket",
           "26.1.2": "ServerboundJigsawGeneratePacket",
           "26.2": "ServerboundJigsawGeneratePacket",
-          "26.3": "ServerboundJigsawGeneratePacket"
+          "26.3": "ServerboundJigsawGeneratePacket",
+          "26.4": "ServerboundJigsawGeneratePacket"
         },
         "KEEP_ALIVE": {
           "1.8.9": "C00PacketKeepAlive",
@@ -1999,7 +2089,8 @@
           "1.21.11": "ServerboundKeepAlivePacket",
           "26.1.2": "ServerboundKeepAlivePacket",
           "26.2": "ServerboundKeepAlivePacket",
-          "26.3": "ServerboundKeepAlivePacket"
+          "26.3": "ServerboundKeepAlivePacket",
+          "26.4": "ServerboundKeepAlivePacket"
         },
         "PICK_ITEM": {
           "1.13.2": "CPacketPickItem",
@@ -2030,7 +2121,8 @@
           "1.21.11": "ServerboundPickItemFromBlockPacket",
           "26.1.2": "ServerboundPickItemFromBlockPacket",
           "26.2": "ServerboundPickItemFromBlockPacket",
-          "26.3": "ServerboundPickItemFromBlockPacket"
+          "26.3": "ServerboundPickItemFromBlockPacket",
+          "26.4": "ServerboundPickItemFromBlockPacket"
         },
         "PICK_ITEM_FROM_ENTITY": {
           "1.21.4": "ServerboundPickItemFromEntityPacket",
@@ -2043,7 +2135,8 @@
           "1.21.11": "ServerboundPickItemFromEntityPacket",
           "26.1.2": "ServerboundPickItemFromEntityPacket",
           "26.2": "ServerboundPickItemFromEntityPacket",
-          "26.3": "ServerboundPickItemFromEntityPacket"
+          "26.3": "ServerboundPickItemFromEntityPacket",
+          "26.4": "ServerboundPickItemFromEntityPacket"
         },
         "PING_REQUEST": {
           "1.20.2": "ServerboundPingRequestPacket",
@@ -2063,7 +2156,8 @@
           "1.21.11": "ServerboundPingRequestPacket",
           "26.1.2": "ServerboundPingRequestPacket",
           "26.2": "ServerboundPingRequestPacket",
-          "26.3": "ServerboundPingRequestPacket"
+          "26.3": "ServerboundPingRequestPacket",
+          "26.4": "ServerboundPingRequestPacket"
         },
         "PLAYER_INPUT": {
           "1.8.9": "C0CPacketInput",
@@ -2097,7 +2191,8 @@
           "1.21.11": "ServerboundPlayerInputPacket",
           "26.1.2": "ServerboundPlayerInputPacket",
           "26.2": "ServerboundPlayerInputPacket",
-          "26.3": "ServerboundPlayerInputPacket"
+          "26.3": "ServerboundPlayerInputPacket",
+          "26.4": "ServerboundPlayerInputPacket"
         },
         "PLAYER_LOADED": {
           "1.21.4": "ServerboundPlayerLoadedPacket",
@@ -2110,7 +2205,8 @@
           "1.21.11": "ServerboundPlayerLoadedPacket",
           "26.1.2": "ServerboundPlayerLoadedPacket",
           "26.2": "ServerboundPlayerLoadedPacket",
-          "26.3": "ServerboundPlayerLoadedPacket"
+          "26.3": "ServerboundPlayerLoadedPacket",
+          "26.4": "ServerboundPlayerLoadedPacket"
         },
         "PONG": {
           "1.17.1": "ServerboundPongPacket",
@@ -2135,7 +2231,8 @@
           "1.21.11": "ServerboundPongPacket",
           "26.1.2": "ServerboundPongPacket",
           "26.2": "ServerboundPongPacket",
-          "26.3": "ServerboundPongPacket"
+          "26.3": "ServerboundPongPacket",
+          "26.4": "ServerboundPongPacket"
         },
         "POSITION": {
           "1.8.9": "C03PacketPlayer.C04PacketPlayerPosition",
@@ -2169,7 +2266,8 @@
           "1.21.11": "ServerboundMovePlayerPacket.Pos",
           "26.1.2": "ServerboundMovePlayerPacket.Pos",
           "26.2": "ServerboundMovePlayerPacket.Pos",
-          "26.3": "ServerboundMovePlayerPacket.Pos"
+          "26.3": "ServerboundMovePlayerPacket.Pos",
+          "26.4": "ServerboundMovePlayerPacket.Pos"
         },
         "POSITION_ROTATION": {
           "1.8.9": "C03PacketPlayer.C06PacketPlayerPosLook",
@@ -2203,10 +2301,12 @@
           "1.21.11": "ServerboundMovePlayerPacket.PosRot",
           "26.1.2": "ServerboundMovePlayerPacket.PosRot",
           "26.2": "ServerboundMovePlayerPacket.PosRot",
-          "26.3": "ServerboundMovePlayerPacket.PosRot"
+          "26.3": "ServerboundMovePlayerPacket.PosRot",
+          "26.4": "ServerboundMovePlayerPacket.PosRot"
         },
         "PUNCH": {
-          "26.3": "ServerboundPunchPacket"
+          "26.3": "ServerboundPunchPacket",
+          "26.4": "ServerboundPunchPacket"
         },
         "RECIPE_BOOK_DATA": {
           "1.12.2": "CPacketRecipeInfo",
@@ -2238,7 +2338,8 @@
           "1.21.11": "ServerboundRecipeBookSeenRecipePacket",
           "26.1.2": "ServerboundRecipeBookSeenRecipePacket",
           "26.2": "ServerboundRecipeBookSeenRecipePacket",
-          "26.3": "ServerboundRecipeBookSeenRecipePacket"
+          "26.3": "ServerboundRecipeBookSeenRecipePacket",
+          "26.4": "ServerboundRecipeBookSeenRecipePacket"
         },
         "RECIPE_SETTINGS": {
           "1.16.5": "CUpdateRecipeBookStatusPacket",
@@ -2264,7 +2365,8 @@
           "1.21.11": "ServerboundRecipeBookChangeSettingsPacket",
           "26.1.2": "ServerboundRecipeBookChangeSettingsPacket",
           "26.2": "ServerboundRecipeBookChangeSettingsPacket",
-          "26.3": "ServerboundRecipeBookChangeSettingsPacket"
+          "26.3": "ServerboundRecipeBookChangeSettingsPacket",
+          "26.4": "ServerboundRecipeBookChangeSettingsPacket"
         },
         "RESOURCE_PACK_STATUS": {
           "1.8.9": "C19PacketResourcePackStatus",
@@ -2298,7 +2400,8 @@
           "1.21.11": "ServerboundResourcePackPacket",
           "26.1.2": "ServerboundResourcePackPacket",
           "26.2": "ServerboundResourcePackPacket",
-          "26.3": "ServerboundResourcePackPacket"
+          "26.3": "ServerboundResourcePackPacket",
+          "26.4": "ServerboundResourcePackPacket"
         },
         "ROTATION": {
           "1.8.9": "C03PacketPlayer.C05PacketPlayerLook",
@@ -2332,7 +2435,8 @@
           "1.21.11": "ServerboundMovePlayerPacket.Rot",
           "26.1.2": "ServerboundMovePlayerPacket.Rot",
           "26.2": "ServerboundMovePlayerPacket.Rot",
-          "26.3": "ServerboundMovePlayerPacket.Rot"
+          "26.3": "ServerboundMovePlayerPacket.Rot",
+          "26.4": "ServerboundMovePlayerPacket.Rot"
         },
         "SELECT_BUNDLE_ITEM": {
           "1.21.2": "ServerboundSelectBundleItemPacket",
@@ -2347,7 +2451,8 @@
           "1.21.11": "ServerboundSelectBundleItemPacket",
           "26.1.2": "ServerboundSelectBundleItemPacket",
           "26.2": "ServerboundSelectBundleItemPacket",
-          "26.3": "ServerboundSelectBundleItemPacket"
+          "26.3": "ServerboundSelectBundleItemPacket",
+          "26.4": "ServerboundSelectBundleItemPacket"
         },
         "SELECT_TRADE": {
           "1.13.2": "CPacketSelectTrade",
@@ -2376,7 +2481,8 @@
           "1.21.11": "ServerboundSelectTradePacket",
           "26.1.2": "ServerboundSelectTradePacket",
           "26.2": "ServerboundSelectTradePacket",
-          "26.3": "ServerboundSelectTradePacket"
+          "26.3": "ServerboundSelectTradePacket",
+          "26.4": "ServerboundSelectTradePacket"
         },
         "SET_COMMAND_BLOCK": {
           "1.13.2": "CPacketUpdateCommandBlock",
@@ -2405,7 +2511,8 @@
           "1.21.11": "ServerboundSetCommandBlockPacket",
           "26.1.2": "ServerboundSetCommandBlockPacket",
           "26.2": "ServerboundSetCommandBlockPacket",
-          "26.3": "ServerboundSetCommandBlockPacket"
+          "26.3": "ServerboundSetCommandBlockPacket",
+          "26.4": "ServerboundSetCommandBlockPacket"
         },
         "SET_COMMAND_MINECART": {
           "1.13.2": "CPacketUpdateCommandMinecart",
@@ -2434,7 +2541,8 @@
           "1.21.11": "ServerboundSetCommandMinecartPacket",
           "26.1.2": "ServerboundSetCommandMinecartPacket",
           "26.2": "ServerboundSetCommandMinecartPacket",
-          "26.3": "ServerboundSetCommandMinecartPacket"
+          "26.3": "ServerboundSetCommandMinecartPacket",
+          "26.4": "ServerboundSetCommandMinecartPacket"
         },
         "SET_CREATIVE_SLOT": {
           "1.8.9": "C10PacketCreativeInventoryAction",
@@ -2468,12 +2576,14 @@
           "1.21.11": "ServerboundSetCreativeModeSlotPacket",
           "26.1.2": "ServerboundSetCreativeModeSlotPacket",
           "26.2": "ServerboundSetCreativeModeSlotPacket",
-          "26.3": "ServerboundSetCreativeModeSlotPacket"
+          "26.3": "ServerboundSetCreativeModeSlotPacket",
+          "26.4": "ServerboundSetCreativeModeSlotPacket"
         },
         "SET_GAME_RULE": {
           "26.1.2": "ServerboundSetGameRulePacket",
           "26.2": "ServerboundSetGameRulePacket",
-          "26.3": "ServerboundSetGameRulePacket"
+          "26.3": "ServerboundSetGameRulePacket",
+          "26.4": "ServerboundSetGameRulePacket"
         },
         "SET_JIGSAW": {
           "1.14.4": "CUpdateJigsawBlockPacket",
@@ -2501,7 +2611,8 @@
           "1.21.11": "ServerboundSetJigsawBlockPacket",
           "26.1.2": "ServerboundSetJigsawBlockPacket",
           "26.2": "ServerboundSetJigsawBlockPacket",
-          "26.3": "ServerboundSetJigsawBlockPacket"
+          "26.3": "ServerboundSetJigsawBlockPacket",
+          "26.4": "ServerboundSetJigsawBlockPacket"
         },
         "SET_STRUCTURE_BLOCK": {
           "1.13.2": "CPacketUpdateStructureBlock",
@@ -2530,7 +2641,8 @@
           "1.21.11": "ServerboundSetStructureBlockPacket",
           "26.1.2": "ServerboundSetStructureBlockPacket",
           "26.2": "ServerboundSetStructureBlockPacket",
-          "26.3": "ServerboundSetStructureBlockPacket"
+          "26.3": "ServerboundSetStructureBlockPacket",
+          "26.4": "ServerboundSetStructureBlockPacket"
         },
         "SET_TEST_BLOCK": {
           "1.21.5": "ServerboundSetTestBlockPacket",
@@ -2542,7 +2654,8 @@
           "1.21.11": "ServerboundSetTestBlockPacket",
           "26.1.2": "ServerboundSetTestBlockPacket",
           "26.2": "ServerboundSetTestBlockPacket",
-          "26.3": "ServerboundSetTestBlockPacket"
+          "26.3": "ServerboundSetTestBlockPacket",
+          "26.4": "ServerboundSetTestBlockPacket"
         },
         "SPECTATE": {
           "1.8.9": "C18PacketSpectate",
@@ -2576,14 +2689,16 @@
           "1.21.11": "ServerboundTeleportToEntityPacket",
           "26.1.2": "ServerboundTeleportToEntityPacket",
           "26.2": "ServerboundTeleportToEntityPacket",
-          "26.3": "ServerboundTeleportToEntityPacket"
+          "26.3": "ServerboundTeleportToEntityPacket",
+          "26.4": "ServerboundTeleportToEntityPacket"
         },
         "SPECTATE_ENTITY": {
           "26.1.2": "ServerboundSpectateEntityPacket"
         },
         "SPECTATOR_ACTION": {
           "26.2": "ServerboundSpectatorActionPacket",
-          "26.3": "ServerboundSpectatorActionPacket"
+          "26.3": "ServerboundSpectatorActionPacket",
+          "26.4": "ServerboundSpectatorActionPacket"
         },
         "TAB_COMPLETE": {
           "1.8.9": "C14PacketTabComplete",
@@ -2617,7 +2732,8 @@
           "1.21.11": "ServerboundCommandSuggestionPacket",
           "26.1.2": "ServerboundCommandSuggestionPacket",
           "26.2": "ServerboundCommandSuggestionPacket",
-          "26.3": "ServerboundCommandSuggestionPacket"
+          "26.3": "ServerboundCommandSuggestionPacket",
+          "26.4": "ServerboundCommandSuggestionPacket"
         },
         "TELEPORT_ACCEPT": {
           "1.9": "CPacketConfirmTeleport",
@@ -2650,7 +2766,8 @@
           "1.21.11": "ServerboundAcceptTeleportationPacket",
           "26.1.2": "ServerboundAcceptTeleportationPacket",
           "26.2": "ServerboundAcceptTeleportationPacket",
-          "26.3": "ServerboundAcceptTeleportationPacket"
+          "26.3": "ServerboundAcceptTeleportationPacket",
+          "26.4": "ServerboundAcceptTeleportationPacket"
         },
         "TEST_INSTANCE_BLOCK_ACTION": {
           "1.21.5": "ServerboundTestInstanceBlockActionPacket",
@@ -2662,7 +2779,8 @@
           "1.21.11": "ServerboundTestInstanceBlockActionPacket",
           "26.1.2": "ServerboundTestInstanceBlockActionPacket",
           "26.2": "ServerboundTestInstanceBlockActionPacket",
-          "26.3": "ServerboundTestInstanceBlockActionPacket"
+          "26.3": "ServerboundTestInstanceBlockActionPacket",
+          "26.4": "ServerboundTestInstanceBlockActionPacket"
         },
         "TILE_NBT_QUERY": {
           "1.13.2": "CPacketNBTQueryTileEntity",
@@ -2691,7 +2809,8 @@
           "1.21.11": "ServerboundBlockEntityTagQueryPacket",
           "26.1.2": "ServerboundBlockEntityTagQueryPacket",
           "26.2": "ServerboundBlockEntityTagQueryPacket",
-          "26.3": "ServerboundBlockEntityTagQueryPacket"
+          "26.3": "ServerboundBlockEntityTagQueryPacket",
+          "26.4": "ServerboundBlockEntityTagQueryPacket"
         },
         "TRANSACTION": {
           "1.8.9": "C0FPacketConfirmTransaction",
@@ -2736,7 +2855,8 @@
           "1.21.11": "ServerboundSignUpdatePacket",
           "26.1.2": "ServerboundSignUpdatePacket",
           "26.2": "ServerboundSignUpdatePacket",
-          "26.3": "ServerboundSignUpdatePacket"
+          "26.3": "ServerboundSignUpdatePacket",
+          "26.4": "ServerboundSignUpdatePacket"
         },
         "USE_ENTITY": {
           "1.8.9": "C02PacketUseEntity",
@@ -2770,7 +2890,8 @@
           "1.21.11": "ServerboundInteractPacket",
           "26.1.2": "ServerboundInteractPacket",
           "26.2": "ServerboundInteractPacket",
-          "26.3": "ServerboundInteractPacket"
+          "26.3": "ServerboundInteractPacket",
+          "26.4": "ServerboundInteractPacket"
         },
         "USE_ITEM": {
           "1.9": "CPacketPlayerBlockPlacement",
@@ -2803,7 +2924,8 @@
           "1.21.11": "ServerboundUseItemPacket",
           "26.1.2": "ServerboundUseItemPacket",
           "26.2": "ServerboundUseItemPacket",
-          "26.3": "ServerboundUseItemPacket"
+          "26.3": "ServerboundUseItemPacket",
+          "26.4": "ServerboundUseItemPacket"
         },
         "USE_ITEM_ON": {
           "1.8.9": "C08PacketPlayerBlockPlacement",
@@ -2837,7 +2959,8 @@
           "1.21.11": "ServerboundUseItemOnPacket",
           "26.1.2": "ServerboundUseItemOnPacket",
           "26.2": "ServerboundUseItemOnPacket",
-          "26.3": "ServerboundUseItemOnPacket"
+          "26.3": "ServerboundUseItemOnPacket",
+          "26.4": "ServerboundUseItemOnPacket"
         },
         "VEHICLE_MOVE": {
           "1.9": "CPacketVehicleMove",
@@ -2870,7 +2993,8 @@
           "1.21.11": "ServerboundMoveVehiclePacket",
           "26.1.2": "ServerboundMoveVehiclePacket",
           "26.2": "ServerboundMoveVehiclePacket",
-          "26.3": "ServerboundMoveVehiclePacket"
+          "26.3": "ServerboundMoveVehiclePacket",
+          "26.4": "ServerboundMoveVehiclePacket"
         },
         "WINDOW_CLICK": {
           "1.8.9": "C0EPacketClickWindow",
@@ -2904,7 +3028,8 @@
           "1.21.11": "ServerboundContainerClickPacket",
           "26.1.2": "ServerboundContainerClickPacket",
           "26.2": "ServerboundContainerClickPacket",
-          "26.3": "ServerboundContainerClickPacket"
+          "26.3": "ServerboundContainerClickPacket",
+          "26.4": "ServerboundContainerClickPacket"
         }
       },
       "clientbound": {
@@ -2940,10 +3065,12 @@
           "1.21.11": "ClientboundPlayerAbilitiesPacket",
           "26.1.2": "ClientboundPlayerAbilitiesPacket",
           "26.2": "ClientboundPlayerAbilitiesPacket",
-          "26.3": "ClientboundPlayerAbilitiesPacket"
+          "26.3": "ClientboundPlayerAbilitiesPacket",
+          "26.4": "ClientboundPlayerAbilitiesPacket"
         },
         "ADD_TRANSIENT_BLOCK": {
-          "26.3": "ClientboundAddTransientBlockPacket"
+          "26.3": "ClientboundAddTransientBlockPacket",
+          "26.4": "ClientboundAddTransientBlockPacket"
         },
         "ADD_VIBRATION_SIGNAL": {
           "1.17.1": "ClientboundAddVibrationSignalPacket",
@@ -2977,7 +3104,8 @@
           "1.21.11": "ClientboundUpdateAdvancementsPacket",
           "26.1.2": "ClientboundUpdateAdvancementsPacket",
           "26.2": "ClientboundUpdateAdvancementsPacket",
-          "26.3": "ClientboundUpdateAdvancementsPacket"
+          "26.3": "ClientboundUpdateAdvancementsPacket",
+          "26.4": "ClientboundUpdateAdvancementsPacket"
         },
         "ANIMATION": {
           "1.8.9": "S0BPacketAnimation",
@@ -3011,7 +3139,8 @@
           "1.21.11": "ClientboundAnimatePacket",
           "26.1.2": "ClientboundAnimatePacket",
           "26.2": "ClientboundAnimatePacket",
-          "26.3": "ClientboundAnimatePacket"
+          "26.3": "ClientboundAnimatePacket",
+          "26.4": "ClientboundAnimatePacket"
         },
         "ATTACH_ENTITY": {
           "1.8.9": "S1BPacketEntityAttach",
@@ -3045,7 +3174,8 @@
           "1.21.11": "ClientboundSetEntityLinkPacket",
           "26.1.2": "ClientboundSetEntityLinkPacket",
           "26.2": "ClientboundSetEntityLinkPacket",
-          "26.3": "ClientboundSetEntityLinkPacket"
+          "26.3": "ClientboundSetEntityLinkPacket",
+          "26.4": "ClientboundSetEntityLinkPacket"
         },
         "AUTO_RECIPE": {
           "1.12.2": "SPacketPlaceGhostRecipe",
@@ -3075,7 +3205,8 @@
           "1.21.11": "ClientboundPlaceGhostRecipePacket",
           "26.1.2": "ClientboundPlaceGhostRecipePacket",
           "26.2": "ClientboundPlaceGhostRecipePacket",
-          "26.3": "ClientboundPlaceGhostRecipePacket"
+          "26.3": "ClientboundPlaceGhostRecipePacket",
+          "26.4": "ClientboundPlaceGhostRecipePacket"
         },
         "BED": {
           "1.8.9": "S0APacketUseBed",
@@ -3117,7 +3248,8 @@
           "1.21.11": "ClientboundBlockEventPacket",
           "26.1.2": "ClientboundBlockEventPacket",
           "26.2": "ClientboundBlockEventPacket",
-          "26.3": "ClientboundBlockEventPacket"
+          "26.3": "ClientboundBlockEventPacket",
+          "26.4": "ClientboundBlockEventPacket"
         },
         "BLOCK_BREAK_ACK": {
           "1.14.4": "SPlayerDiggingPacket",
@@ -3158,7 +3290,8 @@
           "1.21.11": "ClientboundBlockDestructionPacket",
           "26.1.2": "ClientboundBlockDestructionPacket",
           "26.2": "ClientboundBlockDestructionPacket",
-          "26.3": "ClientboundBlockDestructionPacket"
+          "26.3": "ClientboundBlockDestructionPacket",
+          "26.4": "ClientboundBlockDestructionPacket"
         },
         "BLOCK_CHANGE": {
           "1.8.9": "S23PacketBlockChange",
@@ -3192,7 +3325,8 @@
           "1.21.11": "ClientboundBlockUpdatePacket",
           "26.1.2": "ClientboundBlockUpdatePacket",
           "26.2": "ClientboundBlockUpdatePacket",
-          "26.3": "ClientboundBlockUpdatePacket"
+          "26.3": "ClientboundBlockUpdatePacket",
+          "26.4": "ClientboundBlockUpdatePacket"
         },
         "BLOCK_CHANGED_ACK": {
           "1.19.4": "ClientboundBlockChangedAckPacket",
@@ -3215,7 +3349,8 @@
           "1.21.11": "ClientboundBlockChangedAckPacket",
           "26.1.2": "ClientboundBlockChangedAckPacket",
           "26.2": "ClientboundBlockChangedAckPacket",
-          "26.3": "ClientboundBlockChangedAckPacket"
+          "26.3": "ClientboundBlockChangedAckPacket",
+          "26.4": "ClientboundBlockChangedAckPacket"
         },
         "BOSS": {
           "1.9": "SPacketUpdateEntityNBT",
@@ -3248,7 +3383,8 @@
           "1.21.11": "ClientboundBossEventPacket",
           "26.1.2": "ClientboundBossEventPacket",
           "26.2": "ClientboundBossEventPacket",
-          "26.3": "ClientboundBossEventPacket"
+          "26.3": "ClientboundBossEventPacket",
+          "26.4": "ClientboundBossEventPacket"
         },
         "BUNDLE_DELIMITER": {
           "1.19.4": "BundleDelimiterPacket",
@@ -3271,7 +3407,8 @@
           "1.21.11": "ClientboundBundleDelimiterPacket",
           "26.1.2": "ClientboundBundleDelimiterPacket",
           "26.2": "ClientboundBundleDelimiterPacket",
-          "26.3": "ClientboundBundleDelimiterPacket"
+          "26.3": "ClientboundBundleDelimiterPacket",
+          "26.4": "ClientboundBundleDelimiterPacket"
         },
         "CAMERA": {
           "1.8.9": "S43PacketCamera",
@@ -3305,7 +3442,8 @@
           "1.21.11": "ClientboundSetCameraPacket",
           "26.1.2": "ClientboundSetCameraPacket",
           "26.2": "ClientboundSetCameraPacket",
-          "26.3": "ClientboundSetCameraPacket"
+          "26.3": "ClientboundSetCameraPacket",
+          "26.4": "ClientboundSetCameraPacket"
         },
         "CHAT": {
           "1.8.9": "S02PacketChat",
@@ -3339,7 +3477,8 @@
           "1.21.11": "ClientboundPlayerChatPacket",
           "26.1.2": "ClientboundPlayerChatPacket",
           "26.2": "ClientboundPlayerChatPacket",
-          "26.3": "ClientboundPlayerChatPacket"
+          "26.3": "ClientboundPlayerChatPacket",
+          "26.4": "ClientboundPlayerChatPacket"
         },
         "CHUNKS_BIOMES": {
           "1.19.4": "ClientboundChunksBiomesPacket",
@@ -3362,7 +3501,8 @@
           "1.21.11": "ClientboundChunksBiomesPacket",
           "26.1.2": "ClientboundChunksBiomesPacket",
           "26.2": "ClientboundChunksBiomesPacket",
-          "26.3": "ClientboundChunksBiomesPacket"
+          "26.3": "ClientboundChunksBiomesPacket",
+          "26.4": "ClientboundChunksBiomesPacket"
         },
         "CHUNK_BATCH_FINISHED": {
           "1.20.2": "ClientboundChunkBatchFinishedPacket",
@@ -3382,7 +3522,8 @@
           "1.21.11": "ClientboundChunkBatchFinishedPacket",
           "26.1.2": "ClientboundChunkBatchFinishedPacket",
           "26.2": "ClientboundChunkBatchFinishedPacket",
-          "26.3": "ClientboundChunkBatchFinishedPacket"
+          "26.3": "ClientboundChunkBatchFinishedPacket",
+          "26.4": "ClientboundChunkBatchFinishedPacket"
         },
         "CHUNK_BATCH_START": {
           "1.20.2": "ClientboundChunkBatchStartPacket",
@@ -3402,7 +3543,8 @@
           "1.21.11": "ClientboundChunkBatchStartPacket",
           "26.1.2": "ClientboundChunkBatchStartPacket",
           "26.2": "ClientboundChunkBatchStartPacket",
-          "26.3": "ClientboundChunkBatchStartPacket"
+          "26.3": "ClientboundChunkBatchStartPacket",
+          "26.4": "ClientboundChunkBatchStartPacket"
         },
         "CLEAR_DIALOG": {
           "1.21.6": "ClientboundClearDialogPacket",
@@ -3413,7 +3555,8 @@
           "1.21.11": "ClientboundClearDialogPacket",
           "26.1.2": "ClientboundClearDialogPacket",
           "26.2": "ClientboundClearDialogPacket",
-          "26.3": "ClientboundClearDialogPacket"
+          "26.3": "ClientboundClearDialogPacket",
+          "26.4": "ClientboundClearDialogPacket"
         },
         "CLEAR_TITLES": {
           "1.17.1": "ClientboundClearTitlesPacket",
@@ -3438,7 +3581,8 @@
           "1.21.11": "ClientboundClearTitlesPacket",
           "26.1.2": "ClientboundClearTitlesPacket",
           "26.2": "ClientboundClearTitlesPacket",
-          "26.3": "ClientboundClearTitlesPacket"
+          "26.3": "ClientboundClearTitlesPacket",
+          "26.4": "ClientboundClearTitlesPacket"
         },
         "CLOSE_WINDOW": {
           "1.8.9": "S2EPacketCloseWindow",
@@ -3472,7 +3616,8 @@
           "1.21.11": "ClientboundContainerClosePacket",
           "26.1.2": "ClientboundContainerClosePacket",
           "26.2": "ClientboundContainerClosePacket",
-          "26.3": "ClientboundContainerClosePacket"
+          "26.3": "ClientboundContainerClosePacket",
+          "26.4": "ClientboundContainerClosePacket"
         },
         "COLLECT": {
           "1.8.9": "S0DPacketCollectItem",
@@ -3506,7 +3651,8 @@
           "1.21.11": "ClientboundTakeItemEntityPacket",
           "26.1.2": "ClientboundTakeItemEntityPacket",
           "26.2": "ClientboundTakeItemEntityPacket",
-          "26.3": "ClientboundTakeItemEntityPacket"
+          "26.3": "ClientboundTakeItemEntityPacket",
+          "26.4": "ClientboundTakeItemEntityPacket"
         },
         "COMBAT_EVENT": {
           "1.8.9": "S42PacketCombatEvent",
@@ -3546,7 +3692,8 @@
           "1.21.11": "ClientboundCommandsPacket",
           "26.1.2": "ClientboundCommandsPacket",
           "26.2": "ClientboundCommandsPacket",
-          "26.3": "ClientboundCommandsPacket"
+          "26.3": "ClientboundCommandsPacket",
+          "26.4": "ClientboundCommandsPacket"
         },
         "COOKIE_REQUEST": {
           "1.20.5": "ClientboundCookieRequestPacket",
@@ -3564,7 +3711,8 @@
           "1.21.11": "ClientboundCookieRequestPacket",
           "26.1.2": "ClientboundCookieRequestPacket",
           "26.2": "ClientboundCookieRequestPacket",
-          "26.3": "ClientboundCookieRequestPacket"
+          "26.3": "ClientboundCookieRequestPacket",
+          "26.4": "ClientboundCookieRequestPacket"
         },
         "CUSTOM_CHAT_COMPLETIONS": {
           "1.19.4": "ClientboundCustomChatCompletionsPacket",
@@ -3587,7 +3735,8 @@
           "1.21.11": "ClientboundCustomChatCompletionsPacket",
           "26.1.2": "ClientboundCustomChatCompletionsPacket",
           "26.2": "ClientboundCustomChatCompletionsPacket",
-          "26.3": "ClientboundCustomChatCompletionsPacket"
+          "26.3": "ClientboundCustomChatCompletionsPacket",
+          "26.4": "ClientboundCustomChatCompletionsPacket"
         },
         "CUSTOM_PAYLOAD": {
           "1.8.9": "S3FPacketCustomPayload",
@@ -3621,7 +3770,8 @@
           "1.21.11": "ClientboundCustomPayloadPacket",
           "26.1.2": "ClientboundCustomPayloadPacket",
           "26.2": "ClientboundCustomPayloadPacket",
-          "26.3": "ClientboundCustomPayloadPacket"
+          "26.3": "ClientboundCustomPayloadPacket",
+          "26.4": "ClientboundCustomPayloadPacket"
         },
         "CUSTOM_SOUND_EFFECT": {
           "1.9": "SPacketCustomSound",
@@ -3656,7 +3806,8 @@
           "1.21.11": "ClientboundDamageEventPacket",
           "26.1.2": "ClientboundDamageEventPacket",
           "26.2": "ClientboundDamageEventPacket",
-          "26.3": "ClientboundDamageEventPacket"
+          "26.3": "ClientboundDamageEventPacket",
+          "26.4": "ClientboundDamageEventPacket"
         },
         "DEBUG_BLOCK_VALUE": {
           "1.21.9": "ClientboundDebugBlockValuePacket",
@@ -3664,7 +3815,8 @@
           "1.21.11": "ClientboundDebugBlockValuePacket",
           "26.1.2": "ClientboundDebugBlockValuePacket",
           "26.2": "ClientboundDebugBlockValuePacket",
-          "26.3": "ClientboundDebugBlockValuePacket"
+          "26.3": "ClientboundDebugBlockValuePacket",
+          "26.4": "ClientboundDebugBlockValuePacket"
         },
         "DEBUG_CHUNK_VALUE": {
           "1.21.9": "ClientboundDebugChunkValuePacket",
@@ -3672,7 +3824,8 @@
           "1.21.11": "ClientboundDebugChunkValuePacket",
           "26.1.2": "ClientboundDebugChunkValuePacket",
           "26.2": "ClientboundDebugChunkValuePacket",
-          "26.3": "ClientboundDebugChunkValuePacket"
+          "26.3": "ClientboundDebugChunkValuePacket",
+          "26.4": "ClientboundDebugChunkValuePacket"
         },
         "DEBUG_ENTITY_VALUE": {
           "1.21.9": "ClientboundDebugEntityValuePacket",
@@ -3680,7 +3833,8 @@
           "1.21.11": "ClientboundDebugEntityValuePacket",
           "26.1.2": "ClientboundDebugEntityValuePacket",
           "26.2": "ClientboundDebugEntityValuePacket",
-          "26.3": "ClientboundDebugEntityValuePacket"
+          "26.3": "ClientboundDebugEntityValuePacket",
+          "26.4": "ClientboundDebugEntityValuePacket"
         },
         "DEBUG_EVENT": {
           "1.21.9": "ClientboundDebugEventPacket",
@@ -3688,7 +3842,8 @@
           "1.21.11": "ClientboundDebugEventPacket",
           "26.1.2": "ClientboundDebugEventPacket",
           "26.2": "ClientboundDebugEventPacket",
-          "26.3": "ClientboundDebugEventPacket"
+          "26.3": "ClientboundDebugEventPacket",
+          "26.4": "ClientboundDebugEventPacket"
         },
         "DEBUG_SAMPLE": {
           "1.20.5": "ClientboundDebugSamplePacket",
@@ -3706,7 +3861,8 @@
           "1.21.11": "ClientboundDebugSamplePacket",
           "26.1.2": "ClientboundDebugSamplePacket",
           "26.2": "ClientboundDebugSamplePacket",
-          "26.3": "ClientboundDebugSamplePacket"
+          "26.3": "ClientboundDebugSamplePacket",
+          "26.4": "ClientboundDebugSamplePacket"
         },
         "DELETE_CHAT_MESSAGE": {
           "1.19.4": "ClientboundDeleteChatPacket",
@@ -3729,7 +3885,8 @@
           "1.21.11": "ClientboundDeleteChatPacket",
           "26.1.2": "ClientboundDeleteChatPacket",
           "26.2": "ClientboundDeleteChatPacket",
-          "26.3": "ClientboundDeleteChatPacket"
+          "26.3": "ClientboundDeleteChatPacket",
+          "26.4": "ClientboundDeleteChatPacket"
         },
         "DISCONNECT": {
           "1.8.9": "S40PacketDisconnect",
@@ -3763,7 +3920,8 @@
           "1.21.11": "ClientboundDisconnectPacket",
           "26.1.2": "ClientboundDisconnectPacket",
           "26.2": "ClientboundDisconnectPacket",
-          "26.3": "ClientboundDisconnectPacket"
+          "26.3": "ClientboundDisconnectPacket",
+          "26.4": "ClientboundDisconnectPacket"
         },
         "DISGUISED_CHAT": {
           "1.19.4": "ClientboundDisguisedChatPacket",
@@ -3786,7 +3944,8 @@
           "1.21.11": "ClientboundDisguisedChatPacket",
           "26.1.2": "ClientboundDisguisedChatPacket",
           "26.2": "ClientboundDisguisedChatPacket",
-          "26.3": "ClientboundDisguisedChatPacket"
+          "26.3": "ClientboundDisguisedChatPacket",
+          "26.4": "ClientboundDisguisedChatPacket"
         },
         "ENTITY": {
           "1.8.9": "S14PacketEntity",
@@ -3831,7 +3990,8 @@
           "1.21.11": "ClientboundRemoveEntitiesPacket",
           "26.1.2": "ClientboundRemoveEntitiesPacket",
           "26.2": "ClientboundRemoveEntitiesPacket",
-          "26.3": "ClientboundRemoveEntitiesPacket"
+          "26.3": "ClientboundRemoveEntitiesPacket",
+          "26.4": "ClientboundRemoveEntitiesPacket"
         },
         "ENTITY_EFFECT": {
           "1.8.9": "S1DPacketEntityEffect",
@@ -3865,7 +4025,8 @@
           "1.21.11": "ClientboundUpdateMobEffectPacket",
           "26.1.2": "ClientboundUpdateMobEffectPacket",
           "26.2": "ClientboundUpdateMobEffectPacket",
-          "26.3": "ClientboundUpdateMobEffectPacket"
+          "26.3": "ClientboundUpdateMobEffectPacket",
+          "26.4": "ClientboundUpdateMobEffectPacket"
         },
         "ENTITY_EQUIPMENT": {
           "1.8.9": "S04PacketEntityEquipment",
@@ -3899,7 +4060,8 @@
           "1.21.11": "ClientboundSetEquipmentPacket",
           "26.1.2": "ClientboundSetEquipmentPacket",
           "26.2": "ClientboundSetEquipmentPacket",
-          "26.3": "ClientboundSetEquipmentPacket"
+          "26.3": "ClientboundSetEquipmentPacket",
+          "26.4": "ClientboundSetEquipmentPacket"
         },
         "ENTITY_HEAD_ROTATION": {
           "1.8.9": "S19PacketEntityHeadLook",
@@ -3933,7 +4095,8 @@
           "1.21.11": "ClientboundRotateHeadPacket",
           "26.1.2": "ClientboundRotateHeadPacket",
           "26.2": "ClientboundRotateHeadPacket",
-          "26.3": "ClientboundRotateHeadPacket"
+          "26.3": "ClientboundRotateHeadPacket",
+          "26.4": "ClientboundRotateHeadPacket"
         },
         "ENTITY_LOOK": {
           "1.8.9": "S14PacketEntity.S16PacketEntityLook",
@@ -3967,7 +4130,8 @@
           "1.21.11": "ClientboundMoveEntityPacket.Rot",
           "26.1.2": "ClientboundMoveEntityPacket.Rot",
           "26.2": "ClientboundMoveEntityPacket.Rot",
-          "26.3": "ClientboundMoveEntityPacket.Rot"
+          "26.3": "ClientboundMoveEntityPacket.Rot",
+          "26.4": "ClientboundMoveEntityPacket.Rot"
         },
         "ENTITY_METADATA": {
           "1.8.9": "S1CPacketEntityMetadata",
@@ -4001,7 +4165,8 @@
           "1.21.11": "ClientboundSetEntityDataPacket",
           "26.1.2": "ClientboundSetEntityDataPacket",
           "26.2": "ClientboundSetEntityDataPacket",
-          "26.3": "ClientboundSetEntityDataPacket"
+          "26.3": "ClientboundSetEntityDataPacket",
+          "26.4": "ClientboundSetEntityDataPacket"
         },
         "ENTITY_POSITION_SYNC": {
           "1.21.2": "ClientboundEntityPositionSyncPacket",
@@ -4016,7 +4181,8 @@
           "1.21.11": "ClientboundEntityPositionSyncPacket",
           "26.1.2": "ClientboundEntityPositionSyncPacket",
           "26.2": "ClientboundEntityPositionSyncPacket",
-          "26.3": "ClientboundEntityPositionSyncPacket"
+          "26.3": "ClientboundEntityPositionSyncPacket",
+          "26.4": "ClientboundEntityPositionSyncPacket"
         },
         "ENTITY_SOUND": {
           "1.14.4": "SSpawnMovingSoundEffectPacket",
@@ -4044,7 +4210,8 @@
           "1.21.11": "ClientboundSoundEntityPacket",
           "26.1.2": "ClientboundSoundEntityPacket",
           "26.2": "ClientboundSoundEntityPacket",
-          "26.3": "ClientboundSoundEntityPacket"
+          "26.3": "ClientboundSoundEntityPacket",
+          "26.4": "ClientboundSoundEntityPacket"
         },
         "ENTITY_STATUS": {
           "1.8.9": "S19PacketEntityStatus",
@@ -4078,7 +4245,8 @@
           "1.21.11": "ClientboundEntityEventPacket",
           "26.1.2": "ClientboundEntityEventPacket",
           "26.2": "ClientboundEntityEventPacket",
-          "26.3": "ClientboundEntityEventPacket"
+          "26.3": "ClientboundEntityEventPacket",
+          "26.4": "ClientboundEntityEventPacket"
         },
         "ENTITY_TELEPORT": {
           "1.8.9": "S18PacketEntityTeleport",
@@ -4112,7 +4280,8 @@
           "1.21.11": "ClientboundTeleportEntityPacket",
           "26.1.2": "ClientboundTeleportEntityPacket",
           "26.2": "ClientboundTeleportEntityPacket",
-          "26.3": "ClientboundTeleportEntityPacket"
+          "26.3": "ClientboundTeleportEntityPacket",
+          "26.4": "ClientboundTeleportEntityPacket"
         },
         "ENTITY_VELOCITY": {
           "1.8.9": "S12PacketEntityVelocity",
@@ -4146,7 +4315,8 @@
           "1.21.11": "ClientboundSetEntityMotionPacket",
           "26.1.2": "ClientboundSetEntityMotionPacket",
           "26.2": "ClientboundSetEntityMotionPacket",
-          "26.3": "ClientboundSetEntityMotionPacket"
+          "26.3": "ClientboundSetEntityMotionPacket",
+          "26.4": "ClientboundSetEntityMotionPacket"
         },
         "EXPERIENCE": {
           "1.8.9": "S1FPacketSetExperience",
@@ -4180,7 +4350,8 @@
           "1.21.11": "ClientboundSetExperiencePacket",
           "26.1.2": "ClientboundSetExperiencePacket",
           "26.2": "ClientboundSetExperiencePacket",
-          "26.3": "ClientboundSetExperiencePacket"
+          "26.3": "ClientboundSetExperiencePacket",
+          "26.4": "ClientboundSetExperiencePacket"
         },
         "EXPLOSION": {
           "1.8.9": "S27PacketExplosion",
@@ -4214,12 +4385,14 @@
           "1.21.11": "ClientboundExplodePacket",
           "26.1.2": "ClientboundExplodePacket",
           "26.2": "ClientboundExplodePacket",
-          "26.3": "ClientboundExplodePacket"
+          "26.3": "ClientboundExplodePacket",
+          "26.4": "ClientboundExplodePacket"
         },
         "GAME_RULE_VALUES": {
           "26.1.2": "ClientboundGameRuleValuesPacket",
           "26.2": "ClientboundGameRuleValuesPacket",
-          "26.3": "ClientboundGameRuleValuesPacket"
+          "26.3": "ClientboundGameRuleValuesPacket",
+          "26.4": "ClientboundGameRuleValuesPacket"
         },
         "GAME_STATE_CHANGE": {
           "1.8.9": "S2BPacketChangeGameState",
@@ -4253,7 +4426,8 @@
           "1.21.11": "ClientboundGameEventPacket",
           "26.1.2": "ClientboundGameEventPacket",
           "26.2": "ClientboundGameEventPacket",
-          "26.3": "ClientboundGameEventPacket"
+          "26.3": "ClientboundGameEventPacket",
+          "26.4": "ClientboundGameEventPacket"
         },
         "GAME_TEST_HIGHLIGHT_POS": {
           "1.21.9": "ClientboundGameTestHighlightPosPacket",
@@ -4261,7 +4435,8 @@
           "1.21.11": "ClientboundGameTestHighlightPosPacket",
           "26.1.2": "ClientboundGameTestHighlightPosPacket",
           "26.2": "ClientboundGameTestHighlightPosPacket",
-          "26.3": "ClientboundGameTestHighlightPosPacket"
+          "26.3": "ClientboundGameTestHighlightPosPacket",
+          "26.4": "ClientboundGameTestHighlightPosPacket"
         },
         "HELD_ITEM_SLOT": {
           "1.8.9": "S09PacketHeldItemChange",
@@ -4295,7 +4470,8 @@
           "1.21.11": "ClientboundSetHeldSlotPacket",
           "26.1.2": "ClientboundSetHeldSlotPacket",
           "26.2": "ClientboundSetHeldSlotPacket",
-          "26.3": "ClientboundSetHeldSlotPacket"
+          "26.3": "ClientboundSetHeldSlotPacket",
+          "26.4": "ClientboundSetHeldSlotPacket"
         },
         "HURT_ANIMATION": {
           "1.19.4": "ClientboundHurtAnimationPacket",
@@ -4318,7 +4494,8 @@
           "1.21.11": "ClientboundHurtAnimationPacket",
           "26.1.2": "ClientboundHurtAnimationPacket",
           "26.2": "ClientboundHurtAnimationPacket",
-          "26.3": "ClientboundHurtAnimationPacket"
+          "26.3": "ClientboundHurtAnimationPacket",
+          "26.4": "ClientboundHurtAnimationPacket"
         },
         "INITIALIZE_BORDER": {
           "1.17.1": "ClientboundInitializeBorderPacket",
@@ -4343,7 +4520,8 @@
           "1.21.11": "ClientboundInitializeBorderPacket",
           "26.1.2": "ClientboundInitializeBorderPacket",
           "26.2": "ClientboundInitializeBorderPacket",
-          "26.3": "ClientboundInitializeBorderPacket"
+          "26.3": "ClientboundInitializeBorderPacket",
+          "26.4": "ClientboundInitializeBorderPacket"
         },
         "KEEP_ALIVE": {
           "1.8.9": "S00PacketKeepAlive",
@@ -4377,7 +4555,8 @@
           "1.21.11": "ClientboundKeepAlivePacket",
           "26.1.2": "ClientboundKeepAlivePacket",
           "26.2": "ClientboundKeepAlivePacket",
-          "26.3": "ClientboundKeepAlivePacket"
+          "26.3": "ClientboundKeepAlivePacket",
+          "26.4": "ClientboundKeepAlivePacket"
         },
         "LIGHT_UPDATE": {
           "1.14.4": "SUpdateLightPacket",
@@ -4405,7 +4584,8 @@
           "1.21.11": "ClientboundLightUpdatePacket",
           "26.1.2": "ClientboundLightUpdatePacket",
           "26.2": "ClientboundLightUpdatePacket",
-          "26.3": "ClientboundLightUpdatePacket"
+          "26.3": "ClientboundLightUpdatePacket",
+          "26.4": "ClientboundLightUpdatePacket"
         },
         "LOGIN": {
           "1.8.9": "S01PacketJoinGame",
@@ -4439,7 +4619,8 @@
           "1.21.11": "ClientboundLoginPacket",
           "26.1.2": "ClientboundLoginPacket",
           "26.2": "ClientboundLoginPacket",
-          "26.3": "ClientboundLoginPacket"
+          "26.3": "ClientboundLoginPacket",
+          "26.4": "ClientboundLoginPacket"
         },
         "LOOK_AT": {
           "1.13.2": "SPacketPlayerLook",
@@ -4468,12 +4649,14 @@
           "1.21.11": "ClientboundPlayerLookAtPacket",
           "26.1.2": "ClientboundPlayerLookAtPacket",
           "26.2": "ClientboundPlayerLookAtPacket",
-          "26.3": "ClientboundPlayerLookAtPacket"
+          "26.3": "ClientboundPlayerLookAtPacket",
+          "26.4": "ClientboundPlayerLookAtPacket"
         },
         "LOW_DISK_SPACE_WARNING": {
           "26.1.2": "ClientboundLowDiskSpaceWarningPacket",
           "26.2": "ClientboundLowDiskSpaceWarningPacket",
-          "26.3": "ClientboundLowDiskSpaceWarningPacket"
+          "26.3": "ClientboundLowDiskSpaceWarningPacket",
+          "26.4": "ClientboundLowDiskSpaceWarningPacket"
         },
         "MAP": {
           "1.8.9": "S34PacketMaps",
@@ -4507,7 +4690,8 @@
           "1.21.11": "ClientboundMapItemDataPacket",
           "26.1.2": "ClientboundMapItemDataPacket",
           "26.2": "ClientboundMapItemDataPacket",
-          "26.3": "ClientboundMapItemDataPacket"
+          "26.3": "ClientboundMapItemDataPacket",
+          "26.4": "ClientboundMapItemDataPacket"
         },
         "MAP_CHUNK": {
           "1.8.9": "S21PacketChunkData",
@@ -4541,7 +4725,8 @@
           "1.21.11": "ClientboundLevelChunkWithLightPacket",
           "26.1.2": "ClientboundLevelChunkWithLightPacket",
           "26.2": "ClientboundLevelChunkWithLightPacket",
-          "26.3": "ClientboundLevelChunkWithLightPacket"
+          "26.3": "ClientboundLevelChunkWithLightPacket",
+          "26.4": "ClientboundLevelChunkWithLightPacket"
         },
         "MAP_CHUNK_BULK": {
           "1.8.9": "S26PacketMapChunkBulk"
@@ -4577,7 +4762,8 @@
           "1.21.11": "ClientboundSetPassengersPacket",
           "26.1.2": "ClientboundSetPassengersPacket",
           "26.2": "ClientboundSetPassengersPacket",
-          "26.3": "ClientboundSetPassengersPacket"
+          "26.3": "ClientboundSetPassengersPacket",
+          "26.4": "ClientboundSetPassengersPacket"
         },
         "MOVE_MINECART": {
           "1.21.2": "ClientboundMoveMinecartPacket",
@@ -4592,7 +4778,8 @@
           "1.21.11": "ClientboundMoveMinecartPacket",
           "26.1.2": "ClientboundMoveMinecartPacket",
           "26.2": "ClientboundMoveMinecartPacket",
-          "26.3": "ClientboundMoveMinecartPacket"
+          "26.3": "ClientboundMoveMinecartPacket",
+          "26.4": "ClientboundMoveMinecartPacket"
         },
         "MULTI_BLOCK_CHANGE": {
           "1.8.9": "S22PacketMultiBlockChange",
@@ -4626,7 +4813,8 @@
           "1.21.11": "ClientboundSectionBlocksUpdatePacket",
           "26.1.2": "ClientboundSectionBlocksUpdatePacket",
           "26.2": "ClientboundSectionBlocksUpdatePacket",
-          "26.3": "ClientboundSectionBlocksUpdatePacket"
+          "26.3": "ClientboundSectionBlocksUpdatePacket",
+          "26.4": "ClientboundSectionBlocksUpdatePacket"
         },
         "NAMED_ENTITY_SPAWN": {
           "1.8.9": "S0CPacketSpawnPlayer",
@@ -4676,7 +4864,8 @@
           "1.21.11": "ClientboundSoundPacket",
           "26.1.2": "ClientboundSoundPacket",
           "26.2": "ClientboundSoundPacket",
-          "26.3": "ClientboundSoundPacket"
+          "26.3": "ClientboundSoundPacket",
+          "26.4": "ClientboundSoundPacket"
         },
         "NBT_QUERY": {
           "1.13.2": "SPacketNBTQueryResponse",
@@ -4705,7 +4894,8 @@
           "1.21.11": "ClientboundTagQueryPacket",
           "26.1.2": "ClientboundTagQueryPacket",
           "26.2": "ClientboundTagQueryPacket",
-          "26.3": "ClientboundTagQueryPacket"
+          "26.3": "ClientboundTagQueryPacket",
+          "26.4": "ClientboundTagQueryPacket"
         },
         "OPEN_BOOK": {
           "1.14.4": "SOpenBookWindowPacket",
@@ -4733,7 +4923,8 @@
           "1.21.11": "ClientboundOpenBookPacket",
           "26.1.2": "ClientboundOpenBookPacket",
           "26.2": "ClientboundOpenBookPacket",
-          "26.3": "ClientboundOpenBookPacket"
+          "26.3": "ClientboundOpenBookPacket",
+          "26.4": "ClientboundOpenBookPacket"
         },
         "OPEN_SIGN_EDITOR": {
           "1.8.9": "S36PacketSignEditorOpen",
@@ -4767,7 +4958,8 @@
           "1.21.11": "ClientboundOpenSignEditorPacket",
           "26.1.2": "ClientboundOpenSignEditorPacket",
           "26.2": "ClientboundOpenSignEditorPacket",
-          "26.3": "ClientboundOpenSignEditorPacket"
+          "26.3": "ClientboundOpenSignEditorPacket",
+          "26.4": "ClientboundOpenSignEditorPacket"
         },
         "OPEN_WINDOW": {
           "1.8.9": "S2DPacketOpenWindow",
@@ -4801,7 +4993,8 @@
           "1.21.11": "ClientboundOpenScreenPacket",
           "26.1.2": "ClientboundOpenScreenPacket",
           "26.2": "ClientboundOpenScreenPacket",
-          "26.3": "ClientboundOpenScreenPacket"
+          "26.3": "ClientboundOpenScreenPacket",
+          "26.4": "ClientboundOpenScreenPacket"
         },
         "OPEN_WINDOW_HORSE": {
           "1.14.4": "SOpenHorseWindowPacket",
@@ -4829,7 +5022,8 @@
           "1.21.11": "ClientboundMountScreenOpenPacket",
           "26.1.2": "ClientboundMountScreenOpenPacket",
           "26.2": "ClientboundMountScreenOpenPacket",
-          "26.3": "ClientboundMountScreenOpenPacket"
+          "26.3": "ClientboundMountScreenOpenPacket",
+          "26.4": "ClientboundMountScreenOpenPacket"
         },
         "OPEN_WINDOW_MERCHANT": {
           "1.14.4": "SMerchantOffersPacket",
@@ -4857,7 +5051,8 @@
           "1.21.11": "ClientboundMerchantOffersPacket",
           "26.1.2": "ClientboundMerchantOffersPacket",
           "26.2": "ClientboundMerchantOffersPacket",
-          "26.3": "ClientboundMerchantOffersPacket"
+          "26.3": "ClientboundMerchantOffersPacket",
+          "26.4": "ClientboundMerchantOffersPacket"
         },
         "PING": {
           "1.17.1": "ClientboundPingPacket",
@@ -4882,7 +5077,8 @@
           "1.21.11": "ClientboundPingPacket",
           "26.1.2": "ClientboundPingPacket",
           "26.2": "ClientboundPingPacket",
-          "26.3": "ClientboundPingPacket"
+          "26.3": "ClientboundPingPacket",
+          "26.4": "ClientboundPingPacket"
         },
         "PLAYER_COMBAT_END": {
           "1.17.1": "ClientboundPlayerCombatEndPacket",
@@ -4907,7 +5103,8 @@
           "1.21.11": "ClientboundPlayerCombatEndPacket",
           "26.1.2": "ClientboundPlayerCombatEndPacket",
           "26.2": "ClientboundPlayerCombatEndPacket",
-          "26.3": "ClientboundPlayerCombatEndPacket"
+          "26.3": "ClientboundPlayerCombatEndPacket",
+          "26.4": "ClientboundPlayerCombatEndPacket"
         },
         "PLAYER_COMBAT_ENTER": {
           "1.17.1": "ClientboundPlayerCombatEnterPacket",
@@ -4932,7 +5129,8 @@
           "1.21.11": "ClientboundPlayerCombatEnterPacket",
           "26.1.2": "ClientboundPlayerCombatEnterPacket",
           "26.2": "ClientboundPlayerCombatEnterPacket",
-          "26.3": "ClientboundPlayerCombatEnterPacket"
+          "26.3": "ClientboundPlayerCombatEnterPacket",
+          "26.4": "ClientboundPlayerCombatEnterPacket"
         },
         "PLAYER_COMBAT_KILL": {
           "1.17.1": "ClientboundPlayerCombatKillPacket",
@@ -4957,7 +5155,8 @@
           "1.21.11": "ClientboundPlayerCombatKillPacket",
           "26.1.2": "ClientboundPlayerCombatKillPacket",
           "26.2": "ClientboundPlayerCombatKillPacket",
-          "26.3": "ClientboundPlayerCombatKillPacket"
+          "26.3": "ClientboundPlayerCombatKillPacket",
+          "26.4": "ClientboundPlayerCombatKillPacket"
         },
         "PLAYER_INFO": {
           "1.8.9": "S38PacketPlayerListItem",
@@ -4991,7 +5190,8 @@
           "1.21.11": "ClientboundPlayerInfoUpdatePacket",
           "26.1.2": "ClientboundPlayerInfoUpdatePacket",
           "26.2": "ClientboundPlayerInfoUpdatePacket",
-          "26.3": "ClientboundPlayerInfoUpdatePacket"
+          "26.3": "ClientboundPlayerInfoUpdatePacket",
+          "26.4": "ClientboundPlayerInfoUpdatePacket"
         },
         "PLAYER_INFO_REMOVE": {
           "1.19.4": "ClientboundPlayerInfoRemovePacket",
@@ -5014,7 +5214,8 @@
           "1.21.11": "ClientboundPlayerInfoRemovePacket",
           "26.1.2": "ClientboundPlayerInfoRemovePacket",
           "26.2": "ClientboundPlayerInfoRemovePacket",
-          "26.3": "ClientboundPlayerInfoRemovePacket"
+          "26.3": "ClientboundPlayerInfoRemovePacket",
+          "26.4": "ClientboundPlayerInfoRemovePacket"
         },
         "PLAYER_LIST_HEADER_FOOTER": {
           "1.8.9": "S47PacketPlayerListHeaderFooter",
@@ -5048,7 +5249,8 @@
           "1.21.11": "ClientboundTabListPacket",
           "26.1.2": "ClientboundTabListPacket",
           "26.2": "ClientboundTabListPacket",
-          "26.3": "ClientboundTabListPacket"
+          "26.3": "ClientboundTabListPacket",
+          "26.4": "ClientboundTabListPacket"
         },
         "PLAYER_ROTATION": {
           "1.21.2": "ClientboundPlayerRotationPacket",
@@ -5063,7 +5265,8 @@
           "1.21.11": "ClientboundPlayerRotationPacket",
           "26.1.2": "ClientboundPlayerRotationPacket",
           "26.2": "ClientboundPlayerRotationPacket",
-          "26.3": "ClientboundPlayerRotationPacket"
+          "26.3": "ClientboundPlayerRotationPacket",
+          "26.4": "ClientboundPlayerRotationPacket"
         },
         "PONG_RESPONSE": {
           "1.20.2": "ClientboundPongResponsePacket",
@@ -5083,7 +5286,8 @@
           "1.21.11": "ClientboundPongResponsePacket",
           "26.1.2": "ClientboundPongResponsePacket",
           "26.2": "ClientboundPongResponsePacket",
-          "26.3": "ClientboundPongResponsePacket"
+          "26.3": "ClientboundPongResponsePacket",
+          "26.4": "ClientboundPongResponsePacket"
         },
         "POSITION": {
           "1.8.9": "S08PacketPlayerPosLook",
@@ -5117,10 +5321,12 @@
           "1.21.11": "ClientboundPlayerPositionPacket",
           "26.1.2": "ClientboundPlayerPositionPacket",
           "26.2": "ClientboundPlayerPositionPacket",
-          "26.3": "ClientboundPlayerPositionPacket"
+          "26.3": "ClientboundPlayerPositionPacket",
+          "26.4": "ClientboundPlayerPositionPacket"
         },
         "POST_EFFECTS": {
-          "26.3": "ClientboundPostEffectsPacket"
+          "26.3": "ClientboundPostEffectsPacket",
+          "26.4": "ClientboundPostEffectsPacket"
         },
         "PROJECTILE_POWER": {
           "1.20.5": "ClientboundProjectilePowerPacket",
@@ -5138,7 +5344,8 @@
           "1.21.11": "ClientboundProjectilePowerPacket",
           "26.1.2": "ClientboundProjectilePowerPacket",
           "26.2": "ClientboundProjectilePowerPacket",
-          "26.3": "ClientboundProjectilePowerPacket"
+          "26.3": "ClientboundProjectilePowerPacket",
+          "26.4": "ClientboundProjectilePowerPacket"
         },
         "RECIPES": {
           "1.12.2": "SPacketRecipeBook",
@@ -5170,7 +5377,8 @@
           "1.21.11": "ClientboundRecipeBookAddPacket",
           "26.1.2": "ClientboundRecipeBookAddPacket",
           "26.2": "ClientboundRecipeBookAddPacket",
-          "26.3": "ClientboundRecipeBookAddPacket"
+          "26.3": "ClientboundRecipeBookAddPacket",
+          "26.4": "ClientboundRecipeBookAddPacket"
         },
         "RECIPE_BOOK_REMOVE": {
           "1.21.2": "ClientboundRecipeBookRemovePacket",
@@ -5185,7 +5393,8 @@
           "1.21.11": "ClientboundRecipeBookRemovePacket",
           "26.1.2": "ClientboundRecipeBookRemovePacket",
           "26.2": "ClientboundRecipeBookRemovePacket",
-          "26.3": "ClientboundRecipeBookRemovePacket"
+          "26.3": "ClientboundRecipeBookRemovePacket",
+          "26.4": "ClientboundRecipeBookRemovePacket"
         },
         "RECIPE_BOOK_SETTINGS": {
           "1.21.2": "ClientboundRecipeBookSettingsPacket",
@@ -5200,7 +5409,8 @@
           "1.21.11": "ClientboundRecipeBookSettingsPacket",
           "26.1.2": "ClientboundRecipeBookSettingsPacket",
           "26.2": "ClientboundRecipeBookSettingsPacket",
-          "26.3": "ClientboundRecipeBookSettingsPacket"
+          "26.3": "ClientboundRecipeBookSettingsPacket",
+          "26.4": "ClientboundRecipeBookSettingsPacket"
         },
         "RECIPE_UPDATE": {
           "1.13.2": "SPacketUpdateRecipes",
@@ -5229,7 +5439,8 @@
           "1.21.11": "ClientboundUpdateRecipesPacket",
           "26.1.2": "ClientboundUpdateRecipesPacket",
           "26.2": "ClientboundUpdateRecipesPacket",
-          "26.3": "ClientboundUpdateRecipesPacket"
+          "26.3": "ClientboundUpdateRecipesPacket",
+          "26.4": "ClientboundUpdateRecipesPacket"
         },
         "REL_ENTITY_MOVE": {
           "1.8.9": "S14PacketEntity.S15PacketEntityRelMove",
@@ -5263,7 +5474,8 @@
           "1.21.11": "ClientboundMoveEntityPacket.Pos",
           "26.1.2": "ClientboundMoveEntityPacket.Pos",
           "26.2": "ClientboundMoveEntityPacket.Pos",
-          "26.3": "ClientboundMoveEntityPacket.Pos"
+          "26.3": "ClientboundMoveEntityPacket.Pos",
+          "26.4": "ClientboundMoveEntityPacket.Pos"
         },
         "REL_ENTITY_MOVE_LOOK": {
           "1.8.9": "S14PacketEntity.S17PacketEntityLookMove",
@@ -5297,7 +5509,8 @@
           "1.21.11": "ClientboundMoveEntityPacket.PosRot",
           "26.1.2": "ClientboundMoveEntityPacket.PosRot",
           "26.2": "ClientboundMoveEntityPacket.PosRot",
-          "26.3": "ClientboundMoveEntityPacket.PosRot"
+          "26.3": "ClientboundMoveEntityPacket.PosRot",
+          "26.4": "ClientboundMoveEntityPacket.PosRot"
         },
         "REMOVE_ENTITY_EFFECT": {
           "1.8.9": "S1EPacketRemoveEntityEffect",
@@ -5331,7 +5544,8 @@
           "1.21.11": "ClientboundRemoveMobEffectPacket",
           "26.1.2": "ClientboundRemoveMobEffectPacket",
           "26.2": "ClientboundRemoveMobEffectPacket",
-          "26.3": "ClientboundRemoveMobEffectPacket"
+          "26.3": "ClientboundRemoveMobEffectPacket",
+          "26.4": "ClientboundRemoveMobEffectPacket"
         },
         "REPORT_DETAILS": {
           "1.21.1": "ClientboundCustomReportDetailsPacket",
@@ -5347,7 +5561,8 @@
           "1.21.11": "ClientboundCustomReportDetailsPacket",
           "26.1.2": "ClientboundCustomReportDetailsPacket",
           "26.2": "ClientboundCustomReportDetailsPacket",
-          "26.3": "ClientboundCustomReportDetailsPacket"
+          "26.3": "ClientboundCustomReportDetailsPacket",
+          "26.4": "ClientboundCustomReportDetailsPacket"
         },
         "RESET_SCORE": {
           "1.20.4": "ClientboundResetScorePacket",
@@ -5366,7 +5581,8 @@
           "1.21.11": "ClientboundResetScorePacket",
           "26.1.2": "ClientboundResetScorePacket",
           "26.2": "ClientboundResetScorePacket",
-          "26.3": "ClientboundResetScorePacket"
+          "26.3": "ClientboundResetScorePacket",
+          "26.4": "ClientboundResetScorePacket"
         },
         "RESOURCE_PACK_POP": {
           "1.20.4": "ClientboundResourcePackPopPacket",
@@ -5385,7 +5601,8 @@
           "1.21.11": "ClientboundResourcePackPopPacket",
           "26.1.2": "ClientboundResourcePackPopPacket",
           "26.2": "ClientboundResourcePackPopPacket",
-          "26.3": "ClientboundResourcePackPopPacket"
+          "26.3": "ClientboundResourcePackPopPacket",
+          "26.4": "ClientboundResourcePackPopPacket"
         },
         "RESOURCE_PACK_PUSH": {
           "1.8.9": "S48PacketResourcePackSend",
@@ -5419,7 +5636,8 @@
           "1.21.11": "ClientboundResourcePackPushPacket",
           "26.1.2": "ClientboundResourcePackPushPacket",
           "26.2": "ClientboundResourcePackPushPacket",
-          "26.3": "ClientboundResourcePackPushPacket"
+          "26.3": "ClientboundResourcePackPushPacket",
+          "26.4": "ClientboundResourcePackPushPacket"
         },
         "RESPAWN": {
           "1.8.9": "S07PacketRespawn",
@@ -5453,7 +5671,8 @@
           "1.21.11": "ClientboundRespawnPacket",
           "26.1.2": "ClientboundRespawnPacket",
           "26.2": "ClientboundRespawnPacket",
-          "26.3": "ClientboundRespawnPacket"
+          "26.3": "ClientboundRespawnPacket",
+          "26.4": "ClientboundRespawnPacket"
         },
         "SCOREBOARD_DISPLAY_OBJECTIVE": {
           "1.8.9": "S3DPacketDisplayScoreboard",
@@ -5487,7 +5706,8 @@
           "1.21.11": "ClientboundSetDisplayObjectivePacket",
           "26.1.2": "ClientboundSetDisplayObjectivePacket",
           "26.2": "ClientboundSetDisplayObjectivePacket",
-          "26.3": "ClientboundSetDisplayObjectivePacket"
+          "26.3": "ClientboundSetDisplayObjectivePacket",
+          "26.4": "ClientboundSetDisplayObjectivePacket"
         },
         "SCOREBOARD_OBJECTIVE": {
           "1.8.9": "S3BPacketScoreboardObjective",
@@ -5521,7 +5741,8 @@
           "1.21.11": "ClientboundSetObjectivePacket",
           "26.1.2": "ClientboundSetObjectivePacket",
           "26.2": "ClientboundSetObjectivePacket",
-          "26.3": "ClientboundSetObjectivePacket"
+          "26.3": "ClientboundSetObjectivePacket",
+          "26.4": "ClientboundSetObjectivePacket"
         },
         "SCOREBOARD_SCORE": {
           "1.8.9": "S3CPacketUpdateScore",
@@ -5555,7 +5776,8 @@
           "1.21.11": "ClientboundSetScorePacket",
           "26.1.2": "ClientboundSetScorePacket",
           "26.2": "ClientboundSetScorePacket",
-          "26.3": "ClientboundSetScorePacket"
+          "26.3": "ClientboundSetScorePacket",
+          "26.4": "ClientboundSetScorePacket"
         },
         "SCOREBOARD_TEAM": {
           "1.8.9": "S3EPacketTeams",
@@ -5589,7 +5811,8 @@
           "1.21.11": "ClientboundSetPlayerTeamPacket",
           "26.1.2": "ClientboundSetPlayerTeamPacket",
           "26.2": "ClientboundSetPlayerTeamPacket",
-          "26.3": "ClientboundSetPlayerTeamPacket"
+          "26.3": "ClientboundSetPlayerTeamPacket",
+          "26.4": "ClientboundSetPlayerTeamPacket"
         },
         "SELECT_ADVANCEMENT_TAB": {
           "1.12.2": "SPacketSelectAdvancementsTab",
@@ -5619,7 +5842,8 @@
           "1.21.11": "ClientboundSelectAdvancementsTabPacket",
           "26.1.2": "ClientboundSelectAdvancementsTabPacket",
           "26.2": "ClientboundSelectAdvancementsTabPacket",
-          "26.3": "ClientboundSelectAdvancementsTabPacket"
+          "26.3": "ClientboundSelectAdvancementsTabPacket",
+          "26.4": "ClientboundSelectAdvancementsTabPacket"
         },
         "SERVER_DATA": {
           "1.19.4": "ClientboundServerDataPacket",
@@ -5642,7 +5866,8 @@
           "1.21.11": "ClientboundServerDataPacket",
           "26.1.2": "ClientboundServerDataPacket",
           "26.2": "ClientboundServerDataPacket",
-          "26.3": "ClientboundServerDataPacket"
+          "26.3": "ClientboundServerDataPacket",
+          "26.4": "ClientboundServerDataPacket"
         },
         "SERVER_DIFFICULTY": {
           "1.8.9": "S41PacketServerDifficulty",
@@ -5676,7 +5901,8 @@
           "1.21.11": "ClientboundChangeDifficultyPacket",
           "26.1.2": "ClientboundChangeDifficultyPacket",
           "26.2": "ClientboundChangeDifficultyPacket",
-          "26.3": "ClientboundChangeDifficultyPacket"
+          "26.3": "ClientboundChangeDifficultyPacket",
+          "26.4": "ClientboundChangeDifficultyPacket"
         },
         "SERVER_LINKS": {
           "1.21.1": "ClientboundServerLinksPacket",
@@ -5692,7 +5918,8 @@
           "1.21.11": "ClientboundServerLinksPacket",
           "26.1.2": "ClientboundServerLinksPacket",
           "26.2": "ClientboundServerLinksPacket",
-          "26.3": "ClientboundServerLinksPacket"
+          "26.3": "ClientboundServerLinksPacket",
+          "26.4": "ClientboundServerLinksPacket"
         },
         "SET_ACTION_BAR_TEXT": {
           "1.17.1": "ClientboundSetActionBarTextPacket",
@@ -5717,7 +5944,8 @@
           "1.21.11": "ClientboundSetActionBarTextPacket",
           "26.1.2": "ClientboundSetActionBarTextPacket",
           "26.2": "ClientboundSetActionBarTextPacket",
-          "26.3": "ClientboundSetActionBarTextPacket"
+          "26.3": "ClientboundSetActionBarTextPacket",
+          "26.4": "ClientboundSetActionBarTextPacket"
         },
         "SET_BORDER_CENTER": {
           "1.17.1": "ClientboundSetBorderCenterPacket",
@@ -5742,7 +5970,8 @@
           "1.21.11": "ClientboundSetBorderCenterPacket",
           "26.1.2": "ClientboundSetBorderCenterPacket",
           "26.2": "ClientboundSetBorderCenterPacket",
-          "26.3": "ClientboundSetBorderCenterPacket"
+          "26.3": "ClientboundSetBorderCenterPacket",
+          "26.4": "ClientboundSetBorderCenterPacket"
         },
         "SET_BORDER_LERP_SIZE": {
           "1.17.1": "ClientboundSetBorderLerpSizePacket",
@@ -5767,7 +5996,8 @@
           "1.21.11": "ClientboundSetBorderLerpSizePacket",
           "26.1.2": "ClientboundSetBorderLerpSizePacket",
           "26.2": "ClientboundSetBorderLerpSizePacket",
-          "26.3": "ClientboundSetBorderLerpSizePacket"
+          "26.3": "ClientboundSetBorderLerpSizePacket",
+          "26.4": "ClientboundSetBorderLerpSizePacket"
         },
         "SET_BORDER_SIZE": {
           "1.17.1": "ClientboundSetBorderSizePacket",
@@ -5792,7 +6022,8 @@
           "1.21.11": "ClientboundSetBorderSizePacket",
           "26.1.2": "ClientboundSetBorderSizePacket",
           "26.2": "ClientboundSetBorderSizePacket",
-          "26.3": "ClientboundSetBorderSizePacket"
+          "26.3": "ClientboundSetBorderSizePacket",
+          "26.4": "ClientboundSetBorderSizePacket"
         },
         "SET_BORDER_WARNING_DELAY": {
           "1.17.1": "ClientboundSetBorderWarningDelayPacket",
@@ -5817,7 +6048,8 @@
           "1.21.11": "ClientboundSetBorderWarningDelayPacket",
           "26.1.2": "ClientboundSetBorderWarningDelayPacket",
           "26.2": "ClientboundSetBorderWarningDelayPacket",
-          "26.3": "ClientboundSetBorderWarningDelayPacket"
+          "26.3": "ClientboundSetBorderWarningDelayPacket",
+          "26.4": "ClientboundSetBorderWarningDelayPacket"
         },
         "SET_BORDER_WARNING_DISTANCE": {
           "1.17.1": "ClientboundSetBorderWarningDistancePacket",
@@ -5842,7 +6074,8 @@
           "1.21.11": "ClientboundSetBorderWarningDistancePacket",
           "26.1.2": "ClientboundSetBorderWarningDistancePacket",
           "26.2": "ClientboundSetBorderWarningDistancePacket",
-          "26.3": "ClientboundSetBorderWarningDistancePacket"
+          "26.3": "ClientboundSetBorderWarningDistancePacket",
+          "26.4": "ClientboundSetBorderWarningDistancePacket"
         },
         "SET_COMPRESSION": {
           "1.8.9": "S46PacketSetCompressionLevel"
@@ -5878,7 +6111,8 @@
           "1.21.11": "ClientboundCooldownPacket",
           "26.1.2": "ClientboundCooldownPacket",
           "26.2": "ClientboundCooldownPacket",
-          "26.3": "ClientboundCooldownPacket"
+          "26.3": "ClientboundCooldownPacket",
+          "26.4": "ClientboundCooldownPacket"
         },
         "SET_CURSOR_ITEM": {
           "1.21.2": "ClientboundSetCursorItemPacket",
@@ -5893,7 +6127,8 @@
           "1.21.11": "ClientboundSetCursorItemPacket",
           "26.1.2": "ClientboundSetCursorItemPacket",
           "26.2": "ClientboundSetCursorItemPacket",
-          "26.3": "ClientboundSetCursorItemPacket"
+          "26.3": "ClientboundSetCursorItemPacket",
+          "26.4": "ClientboundSetCursorItemPacket"
         },
         "SET_PLAYER_INVENTORY": {
           "1.21.2": "ClientboundSetPlayerInventoryPacket",
@@ -5908,7 +6143,8 @@
           "1.21.11": "ClientboundSetPlayerInventoryPacket",
           "26.1.2": "ClientboundSetPlayerInventoryPacket",
           "26.2": "ClientboundSetPlayerInventoryPacket",
-          "26.3": "ClientboundSetPlayerInventoryPacket"
+          "26.3": "ClientboundSetPlayerInventoryPacket",
+          "26.4": "ClientboundSetPlayerInventoryPacket"
         },
         "SET_SLOT": {
           "1.8.9": "S2FPacketSetSlot",
@@ -5942,7 +6178,8 @@
           "1.21.11": "ClientboundContainerSetSlotPacket",
           "26.1.2": "ClientboundContainerSetSlotPacket",
           "26.2": "ClientboundContainerSetSlotPacket",
-          "26.3": "ClientboundContainerSetSlotPacket"
+          "26.3": "ClientboundContainerSetSlotPacket",
+          "26.4": "ClientboundContainerSetSlotPacket"
         },
         "SET_SUBTITLE_TEXT": {
           "1.17.1": "ClientboundSetSubtitleTextPacket",
@@ -5967,7 +6204,8 @@
           "1.21.11": "ClientboundSetSubtitleTextPacket",
           "26.1.2": "ClientboundSetSubtitleTextPacket",
           "26.2": "ClientboundSetSubtitleTextPacket",
-          "26.3": "ClientboundSetSubtitleTextPacket"
+          "26.3": "ClientboundSetSubtitleTextPacket",
+          "26.4": "ClientboundSetSubtitleTextPacket"
         },
         "SET_TITLES_ANIMATION": {
           "1.17.1": "ClientboundSetTitlesAnimationPacket",
@@ -5992,7 +6230,8 @@
           "1.21.11": "ClientboundSetTitlesAnimationPacket",
           "26.1.2": "ClientboundSetTitlesAnimationPacket",
           "26.2": "ClientboundSetTitlesAnimationPacket",
-          "26.3": "ClientboundSetTitlesAnimationPacket"
+          "26.3": "ClientboundSetTitlesAnimationPacket",
+          "26.4": "ClientboundSetTitlesAnimationPacket"
         },
         "SET_TITLE_TEXT": {
           "1.17.1": "ClientboundSetTitleTextPacket",
@@ -6017,7 +6256,8 @@
           "1.21.11": "ClientboundSetTitleTextPacket",
           "26.1.2": "ClientboundSetTitleTextPacket",
           "26.2": "ClientboundSetTitleTextPacket",
-          "26.3": "ClientboundSetTitleTextPacket"
+          "26.3": "ClientboundSetTitleTextPacket",
+          "26.4": "ClientboundSetTitleTextPacket"
         },
         "SHOW_DIALOG": {
           "1.21.6": "ClientboundShowDialogPacket",
@@ -6028,7 +6268,8 @@
           "1.21.11": "ClientboundShowDialogPacket",
           "26.1.2": "ClientboundShowDialogPacket",
           "26.2": "ClientboundShowDialogPacket",
-          "26.3": "ClientboundShowDialogPacket"
+          "26.3": "ClientboundShowDialogPacket",
+          "26.4": "ClientboundShowDialogPacket"
         },
         "SPAWN_ENTITY": {
           "1.8.9": "S0EPacketSpawnObject",
@@ -6062,7 +6303,8 @@
           "1.21.11": "ClientboundAddEntityPacket",
           "26.1.2": "ClientboundAddEntityPacket",
           "26.2": "ClientboundAddEntityPacket",
-          "26.3": "ClientboundAddEntityPacket"
+          "26.3": "ClientboundAddEntityPacket",
+          "26.4": "ClientboundAddEntityPacket"
         },
         "SPAWN_ENTITY_EXPERIENCE_ORB": {
           "1.8.9": "S11PacketSpawnExperienceOrb",
@@ -6156,7 +6398,8 @@
           "1.21.11": "ClientboundSetDefaultSpawnPositionPacket",
           "26.1.2": "ClientboundSetDefaultSpawnPositionPacket",
           "26.2": "ClientboundSetDefaultSpawnPositionPacket",
-          "26.3": "ClientboundSetDefaultSpawnPositionPacket"
+          "26.3": "ClientboundSetDefaultSpawnPositionPacket",
+          "26.4": "ClientboundSetDefaultSpawnPositionPacket"
         },
         "START_CONFIGURATION": {
           "1.20.2": "ClientboundStartConfigurationPacket",
@@ -6176,7 +6419,8 @@
           "1.21.11": "ClientboundStartConfigurationPacket",
           "26.1.2": "ClientboundStartConfigurationPacket",
           "26.2": "ClientboundStartConfigurationPacket",
-          "26.3": "ClientboundStartConfigurationPacket"
+          "26.3": "ClientboundStartConfigurationPacket",
+          "26.4": "ClientboundStartConfigurationPacket"
         },
         "STATISTICS": {
           "1.8.9": "S37PacketStatistics",
@@ -6210,7 +6454,8 @@
           "1.21.11": "ClientboundAwardStatsPacket",
           "26.1.2": "ClientboundAwardStatsPacket",
           "26.2": "ClientboundAwardStatsPacket",
-          "26.3": "ClientboundAwardStatsPacket"
+          "26.3": "ClientboundAwardStatsPacket",
+          "26.4": "ClientboundAwardStatsPacket"
         },
         "STOP_SOUND": {
           "1.13.2": "SPacketStopSound",
@@ -6239,7 +6484,8 @@
           "1.21.11": "ClientboundStopSoundPacket",
           "26.1.2": "ClientboundStopSoundPacket",
           "26.2": "ClientboundStopSoundPacket",
-          "26.3": "ClientboundStopSoundPacket"
+          "26.3": "ClientboundStopSoundPacket",
+          "26.4": "ClientboundStopSoundPacket"
         },
         "STORE_COOKIE": {
           "1.20.5": "ClientboundStoreCookiePacket",
@@ -6257,10 +6503,12 @@
           "1.21.11": "ClientboundStoreCookiePacket",
           "26.1.2": "ClientboundStoreCookiePacket",
           "26.2": "ClientboundStoreCookiePacket",
-          "26.3": "ClientboundStoreCookiePacket"
+          "26.3": "ClientboundStoreCookiePacket",
+          "26.4": "ClientboundStoreCookiePacket"
         },
         "SWING_ANIMATION": {
-          "26.3": "ClientboundSwingAnimationPacket"
+          "26.3": "ClientboundSwingAnimationPacket",
+          "26.4": "ClientboundSwingAnimationPacket"
         },
         "SYSTEM_CHAT": {
           "1.19.4": "ClientboundSystemChatPacket",
@@ -6283,7 +6531,8 @@
           "1.21.11": "ClientboundSystemChatPacket",
           "26.1.2": "ClientboundSystemChatPacket",
           "26.2": "ClientboundSystemChatPacket",
-          "26.3": "ClientboundSystemChatPacket"
+          "26.3": "ClientboundSystemChatPacket",
+          "26.4": "ClientboundSystemChatPacket"
         },
         "TAB_COMPLETE": {
           "1.8.9": "S3APacketTabComplete",
@@ -6317,7 +6566,8 @@
           "1.21.11": "ClientboundCommandSuggestionsPacket",
           "26.1.2": "ClientboundCommandSuggestionsPacket",
           "26.2": "ClientboundCommandSuggestionsPacket",
-          "26.3": "ClientboundCommandSuggestionsPacket"
+          "26.3": "ClientboundCommandSuggestionsPacket",
+          "26.4": "ClientboundCommandSuggestionsPacket"
         },
         "TAGS": {
           "1.13.2": "SPacketTagsList",
@@ -6346,7 +6596,8 @@
           "1.21.11": "ClientboundUpdateTagsPacket",
           "26.1.2": "ClientboundUpdateTagsPacket",
           "26.2": "ClientboundUpdateTagsPacket",
-          "26.3": "ClientboundUpdateTagsPacket"
+          "26.3": "ClientboundUpdateTagsPacket",
+          "26.4": "ClientboundUpdateTagsPacket"
         },
         "TEST_INSTANCE_BLOCK_STATUS": {
           "1.21.5": "ClientboundTestInstanceBlockStatus",
@@ -6358,7 +6609,8 @@
           "1.21.11": "ClientboundTestInstanceBlockStatus",
           "26.1.2": "ClientboundTestInstanceBlockStatus",
           "26.2": "ClientboundTestInstanceBlockStatus",
-          "26.3": "ClientboundTestInstanceBlockStatus"
+          "26.3": "ClientboundTestInstanceBlockStatus",
+          "26.4": "ClientboundTestInstanceBlockStatus"
         },
         "TICKING_STATE": {
           "1.20.4": "ClientboundTickingStatePacket",
@@ -6377,7 +6629,8 @@
           "1.21.11": "ClientboundTickingStatePacket",
           "26.1.2": "ClientboundTickingStatePacket",
           "26.2": "ClientboundTickingStatePacket",
-          "26.3": "ClientboundTickingStatePacket"
+          "26.3": "ClientboundTickingStatePacket",
+          "26.4": "ClientboundTickingStatePacket"
         },
         "TICKING_STEP_STATE": {
           "1.20.4": "ClientboundTickingStepPacket",
@@ -6396,7 +6649,8 @@
           "1.21.11": "ClientboundTickingStepPacket",
           "26.1.2": "ClientboundTickingStepPacket",
           "26.2": "ClientboundTickingStepPacket",
-          "26.3": "ClientboundTickingStepPacket"
+          "26.3": "ClientboundTickingStepPacket",
+          "26.4": "ClientboundTickingStepPacket"
         },
         "TILE_ENTITY_DATA": {
           "1.8.9": "S35PacketUpdateTileEntity",
@@ -6430,7 +6684,8 @@
           "1.21.11": "ClientboundBlockEntityDataPacket",
           "26.1.2": "ClientboundBlockEntityDataPacket",
           "26.2": "ClientboundBlockEntityDataPacket",
-          "26.3": "ClientboundBlockEntityDataPacket"
+          "26.3": "ClientboundBlockEntityDataPacket",
+          "26.4": "ClientboundBlockEntityDataPacket"
         },
         "TITLE": {
           "1.8.9": "S45PacketTitle",
@@ -6452,7 +6707,8 @@
           "1.21.11": "ClientboundTrackedWaypointPacket",
           "26.1.2": "ClientboundTrackedWaypointPacket",
           "26.2": "ClientboundTrackedWaypointPacket",
-          "26.3": "ClientboundTrackedWaypointPacket"
+          "26.3": "ClientboundTrackedWaypointPacket",
+          "26.4": "ClientboundTrackedWaypointPacket"
         },
         "TRANSACTION": {
           "1.8.9": "S32PacketConfirmTransaction",
@@ -6481,7 +6737,8 @@
           "1.21.11": "ClientboundTransferPacket",
           "26.1.2": "ClientboundTransferPacket",
           "26.2": "ClientboundTransferPacket",
-          "26.3": "ClientboundTransferPacket"
+          "26.3": "ClientboundTransferPacket",
+          "26.4": "ClientboundTransferPacket"
         },
         "UNLOAD_CHUNK": {
           "1.9": "SPacketUnloadChunk",
@@ -6514,7 +6771,8 @@
           "1.21.11": "ClientboundForgetLevelChunkPacket",
           "26.1.2": "ClientboundForgetLevelChunkPacket",
           "26.2": "ClientboundForgetLevelChunkPacket",
-          "26.3": "ClientboundForgetLevelChunkPacket"
+          "26.3": "ClientboundForgetLevelChunkPacket",
+          "26.4": "ClientboundForgetLevelChunkPacket"
         },
         "UPDATE_ATTRIBUTES": {
           "1.8.9": "S20PacketEntityProperties",
@@ -6548,7 +6806,8 @@
           "1.21.11": "ClientboundUpdateAttributesPacket",
           "26.1.2": "ClientboundUpdateAttributesPacket",
           "26.2": "ClientboundUpdateAttributesPacket",
-          "26.3": "ClientboundUpdateAttributesPacket"
+          "26.3": "ClientboundUpdateAttributesPacket",
+          "26.4": "ClientboundUpdateAttributesPacket"
         },
         "UPDATE_ENABLED_FEATURES": {
           "1.19.4": "ClientboundUpdateEnabledFeaturesPacket",
@@ -6590,7 +6849,8 @@
           "1.21.11": "ClientboundSetHealthPacket",
           "26.1.2": "ClientboundSetHealthPacket",
           "26.2": "ClientboundSetHealthPacket",
-          "26.3": "ClientboundSetHealthPacket"
+          "26.3": "ClientboundSetHealthPacket",
+          "26.4": "ClientboundSetHealthPacket"
         },
         "UPDATE_SIGN": {
           "1.8.9": "S33PacketUpdateSign",
@@ -6618,7 +6878,8 @@
           "1.21.11": "ClientboundSetSimulationDistancePacket",
           "26.1.2": "ClientboundSetSimulationDistancePacket",
           "26.2": "ClientboundSetSimulationDistancePacket",
-          "26.3": "ClientboundSetSimulationDistancePacket"
+          "26.3": "ClientboundSetSimulationDistancePacket",
+          "26.4": "ClientboundSetSimulationDistancePacket"
         },
         "UPDATE_TIME": {
           "1.8.9": "S03PacketTimeUpdate",
@@ -6652,7 +6913,8 @@
           "1.21.11": "ClientboundSetTimePacket",
           "26.1.2": "ClientboundSetTimePacket",
           "26.2": "ClientboundSetTimePacket",
-          "26.3": "ClientboundSetTimePacket"
+          "26.3": "ClientboundSetTimePacket",
+          "26.4": "ClientboundSetTimePacket"
         },
         "VEHICLE_MOVE": {
           "1.9": "SPacketMoveVehicle",
@@ -6685,7 +6947,8 @@
           "1.21.11": "ClientboundMoveVehiclePacket",
           "26.1.2": "ClientboundMoveVehiclePacket",
           "26.2": "ClientboundMoveVehiclePacket",
-          "26.3": "ClientboundMoveVehiclePacket"
+          "26.3": "ClientboundMoveVehiclePacket",
+          "26.4": "ClientboundMoveVehiclePacket"
         },
         "VIEW_CENTRE": {
           "1.14.4": "SUpdateChunkPositionPacket",
@@ -6713,7 +6976,8 @@
           "1.21.11": "ClientboundSetChunkCacheCenterPacket",
           "26.1.2": "ClientboundSetChunkCacheCenterPacket",
           "26.2": "ClientboundSetChunkCacheCenterPacket",
-          "26.3": "ClientboundSetChunkCacheCenterPacket"
+          "26.3": "ClientboundSetChunkCacheCenterPacket",
+          "26.4": "ClientboundSetChunkCacheCenterPacket"
         },
         "VIEW_DISTANCE": {
           "1.14.4": "SUpdateViewDistancePacket",
@@ -6741,7 +7005,8 @@
           "1.21.11": "ClientboundSetChunkCacheRadiusPacket",
           "26.1.2": "ClientboundSetChunkCacheRadiusPacket",
           "26.2": "ClientboundSetChunkCacheRadiusPacket",
-          "26.3": "ClientboundSetChunkCacheRadiusPacket"
+          "26.3": "ClientboundSetChunkCacheRadiusPacket",
+          "26.4": "ClientboundSetChunkCacheRadiusPacket"
         },
         "WINDOW_DATA": {
           "1.8.9": "S31PacketWindowProperty",
@@ -6775,7 +7040,8 @@
           "1.21.11": "ClientboundContainerSetDataPacket",
           "26.1.2": "ClientboundContainerSetDataPacket",
           "26.2": "ClientboundContainerSetDataPacket",
-          "26.3": "ClientboundContainerSetDataPacket"
+          "26.3": "ClientboundContainerSetDataPacket",
+          "26.4": "ClientboundContainerSetDataPacket"
         },
         "WINDOW_ITEMS": {
           "1.8.9": "S30PacketWindowItems",
@@ -6809,7 +7075,8 @@
           "1.21.11": "ClientboundContainerSetContentPacket",
           "26.1.2": "ClientboundContainerSetContentPacket",
           "26.2": "ClientboundContainerSetContentPacket",
-          "26.3": "ClientboundContainerSetContentPacket"
+          "26.3": "ClientboundContainerSetContentPacket",
+          "26.4": "ClientboundContainerSetContentPacket"
         },
         "WORLD_BORDER": {
           "1.8.9": "S44PacketWorldBorder",
@@ -6854,7 +7121,8 @@
           "1.21.11": "ClientboundLevelEventPacket",
           "26.1.2": "ClientboundLevelEventPacket",
           "26.2": "ClientboundLevelEventPacket",
-          "26.3": "ClientboundLevelEventPacket"
+          "26.3": "ClientboundLevelEventPacket",
+          "26.4": "ClientboundLevelEventPacket"
         },
         "WORLD_PARTICLES": {
           "1.8.9": "S2APacketParticles",
@@ -6888,7 +7156,11 @@
           "1.21.11": "ClientboundLevelParticlesPacket",
           "26.1.2": "ClientboundLevelParticlesPacket",
           "26.2": "ClientboundLevelParticlesPacket",
-          "26.3": "ClientboundLevelParticlesPacket"
+          "26.3": "ClientboundLevelParticlesPacket",
+          "26.4": "ClientboundLevelParticlesPacket"
+        },
+        "ADD_ENTITY_MOTION": {
+          "26.4": "ClientboundAddEntityMotionPacket"
         }
       }
     }

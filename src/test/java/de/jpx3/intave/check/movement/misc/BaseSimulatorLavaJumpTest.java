@@ -35,6 +35,7 @@ import java.util.UUID;
 
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_15;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_16;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 final class BaseSimulatorLavaJumpTest {
@@ -70,6 +71,13 @@ final class BaseSimulatorLavaJumpTest {
 		Simulation simulation = simulateLavaJump(VER_1_16, false, 0.4D);
 
 		assertJumpMotion(simulation, LIQUID_JUMP_Y, 0.0D);
+	}
+
+	@Test
+	void combinedFluidJumpUsesTheGroundThresholdOnlyWhileGrounded() {
+		assertJumpMotion(simulateLavaJump(VER_26_4, true, 0.4D), GROUND_JUMP_Y, SPRINT_JUMP_IMPULSE);
+		assertJumpMotion(simulateLavaJump(VER_26_4, true, Math.nextUp(0.4D)), LIQUID_JUMP_Y, 0.0D);
+		assertJumpMotion(simulateLavaJump(VER_26_4, false, 0.01D), LIQUID_JUMP_Y, 0.0D);
 	}
 
 	@Test
@@ -117,6 +125,7 @@ final class BaseSimulatorLavaJumpTest {
 		);
 		environment.setBaseMotion(0.0D, BASE_MOTION_Y, 0.0D);
 		environment.setJumpMotion(GROUND_JUMP_Y);
+		environment.setHeight(1.8F);
 		environment.setOnGround(onGround);
 		environment.setLastOnGround(onGround);
 		environment.setInWater(false);

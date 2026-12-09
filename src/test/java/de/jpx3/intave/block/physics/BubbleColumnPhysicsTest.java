@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.block.physics;
 
+import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.Motion;
@@ -61,6 +63,7 @@ final class BubbleColumnPhysicsTest {
   }
 
   private static ProtocolMetadata protocol(int protocolVersion) {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_5);
     User user = UserFactory.createFallback();
     user.meta().protocol().setProtocolVersion(protocolVersion);
     return user.meta().protocol();

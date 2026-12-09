@@ -113,7 +113,7 @@ public final class PhysicsTestRecorder extends Module {
 	@OnReceive(stage = AFTER)
 	public void recordItemRelease(User user, BlockDigPacket packet) {
 		MovementRecording recording = recordingSessionOf(user);
-		if (recording == null || packet.action() != PlayerDigAction.RELEASE_USE_ITEM
+		if (recording == null || (packet.action() != PlayerDigAction.RELEASE_USE_ITEM && packet.action() != PlayerDigAction.CANCEL_USE_ITEM)
 			|| !packet.isCanonicalItemUseRelease()) {
 			return;
 		}

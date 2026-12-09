@@ -895,9 +895,8 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     World world = interaction.world();
     Player player = interaction.player();
     MovingObjectPosition raycastResult;
-    double eyeHeight;
     try {
-      eyeHeight = user.meta().movement().eyeHeight(pose);
+      double eyeHeight = user.meta().movement().eyeHeight(pose);
       raycastResult = Raytracing.blockRayTrace(player, playerLocation, playerLocation,
         Raytracing.blockReachDistanceOf(user), eyeHeight, 1.0F);
     } catch (Exception exception) {
@@ -907,9 +906,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     BlockPosition raycastVector = hitMiss ? BlockPosition.ORIGIN : raycastResult.getBlockPos();
     Location raycastLocation = raycastVector.toLocation(world);
     Location targetLocation = interaction.targetBlock().toLocation(world);
-    boolean allowOppositeFace = user.meta().protocol().oppositeBlockVectorBehavior() && interaction.targetBlock().equals(
-      new BlockPosition(playerLocation.getX(), playerLocation.getY() + eyeHeight, playerLocation.getZ()));
-    return new RaytraceEvaluation(allowOppositeFace, interaction, raycastResult, hitMiss, raycastLocation, targetLocation);
+    return new RaytraceEvaluation(interaction, raycastResult, hitMiss, raycastLocation, targetLocation);
   }
 
   private void forwardInteractionToServer(

@@ -33,7 +33,7 @@ final class ComponentItemStackCodecTest {
 
 	@Test
 	void decodesAndReencodesFixturesProducedByVanillaComponentCodecs() throws IOException {
-		for (int protocol = 767; protocol <= 777; protocol++) {
+		for (int protocol = 767; protocol <= 778; protocol++) {
 			StreamCodec<ByteBuf, ByteBuf, ItemStack> codec = ItemStack.codecFor(protocol);
 			InputStream resource = getClass().getResourceAsStream("/item-components/" + protocol + ".tsv");
 			assertNotNull(resource);

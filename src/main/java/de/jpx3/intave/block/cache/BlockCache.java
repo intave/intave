@@ -16,11 +16,16 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.PositionedBlockState;
+import de.jpx3.intave.world.WorldHeight;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.jetbrains.annotations.NotNull;
 
 public interface BlockCache {
+  default WorldHeight.Bounds heightBounds() {
+    return WorldHeight.Bounds.UNBOUNDED;
+  }
+
   /**
    * Returns an already-resolved state without loading world data or mutating this cache.
    * A {@code null} result means that the position has not been resolved.

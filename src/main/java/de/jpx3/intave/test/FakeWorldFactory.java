@@ -38,6 +38,16 @@ import java.util.UUID;
 import java.util.function.BiFunction;
 
 public final class FakeWorldFactory {
+	public static World createWorld(int minimumY, int maximumExclusiveY) {
+		return createWorld((method, arguments) -> {
+			switch (method) {
+				case "getMinHeight": return minimumY;
+				case "getMaxHeight": return maximumExclusiveY;
+				default: return null;
+			}
+		});
+	}
+
 	public static World createWorld(BiFunction<String, Object[], Object> methodReturn) {
 		List<BiFunction<String, Object[], Object>> methods = new ArrayList<>();
 //    methods.add(FakePlayerFactory::identity);

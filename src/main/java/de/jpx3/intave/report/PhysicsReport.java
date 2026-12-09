@@ -247,12 +247,13 @@ public final class PhysicsReport implements Report {
       .grow(1);
     int minX = floor(region.minX);
     int maxX = floor(region.maxX);
-    int minY = clampWorldY(floor(region.minY) - 1);
-    int maxY = clampWorldY(floor(region.maxY));
+    BlockCache blockCache = user.blockCache();
+    WorldHeight.Bounds bounds = blockCache.heightBounds();
+    int minY = bounds.clamp(floor(region.minY) - 1);
+    int maxY = bounds.clamp(floor(region.maxY));
     int minZ = floor(region.minZ);
     int maxZ = floor(region.maxZ);
 
-    BlockCache blockCache = user.blockCache();
     List<PositionedBlockState> nonAirBlocks = new ArrayList<>();
     int visited = 0;
     boolean complete = true;
@@ -304,13 +305,6 @@ public final class PhysicsReport implements Report {
       }
     }
     return sweep;
-  }
-
-  private static int clampWorldY(int positionY) {
-    return Math.max(
-      WorldHeight.LOWER_WORLD_LIMIT,
-      Math.min(positionY, WorldHeight.UPPER_WORLD_LIMIT)
-    );
   }
 
   private static JsonObject protocolToJson(ProtocolMetadata protocol) {

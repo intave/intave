@@ -34,7 +34,7 @@ public final class BlockDigWirePacket {
 			Protocol47.class,
 			Protocol477.class,
 			Protocol759.class,
-			Protocol777.class
+			Protocol777.class, Protocol778.class
 		));
 	}
 
@@ -121,6 +121,7 @@ public final class BlockDigWirePacket {
 		@Override
 		public void setAction(PlayerDigAction value) {
 			markMutated();
+			if (value == PlayerDigAction.CANCEL_USE_ITEM) throw new IllegalArgumentException("Cancel item use requires 26.4");
 			if (value == PlayerDigAction.CHANGE_DESTROY_DIRECTION) {
 				throw new IllegalArgumentException("Direction changes require 26.3");
 			} else {
@@ -162,6 +163,7 @@ public final class BlockDigWirePacket {
 		@Override
 		public void setAction(PlayerDigAction value) {
 			markMutated();
+			if (value == PlayerDigAction.CANCEL_USE_ITEM) throw new IllegalArgumentException("Cancel item use requires 26.4");
 			if (value == PlayerDigAction.CHANGE_DESTROY_DIRECTION) {
 				throw new IllegalArgumentException("Direction changes require 26.3");
 			} else {
@@ -209,6 +211,7 @@ public final class BlockDigWirePacket {
 		@Override
 		public void setAction(PlayerDigAction value) {
 			markMutated();
+			if (value == PlayerDigAction.CANCEL_USE_ITEM) throw new IllegalArgumentException("Cancel item use requires 26.4");
 			if (value == PlayerDigAction.CHANGE_DESTROY_DIRECTION) {
 				throw new IllegalArgumentException("Direction changes require 26.3");
 			} else {
@@ -245,7 +248,7 @@ public final class BlockDigWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 777;
+			return protocolVersion == 777;
 		}
 
 		@Override
@@ -258,11 +261,57 @@ public final class BlockDigWirePacket {
 		@Override
 		public void setAction(PlayerDigAction value) {
 			markMutated();
+			if (value == PlayerDigAction.CANCEL_USE_ITEM) throw new IllegalArgumentException("Cancel item use requires 26.4");
 			if (value == PlayerDigAction.CHANGE_DESTROY_DIRECTION) {
 				actionId = 1;
 			} else {
 				actionId = value.ordinal() + ((value.ordinal() >= 1) ? 1 : 0);
 			}
+		}
+	}
+
+	static final class Protocol778 extends Protocol759 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.VARINT, Protocol778::actionId,
+				BlockPosition.WIRE_STREAM_CODEC, Protocol778::blockPosition,
+				ByteBufStreamCodecs.enumCodec(Direction.values(), ByteBufStreamCodecs.UNSIGNED_BYTE), Protocol778::direction,
+				ByteBufStreamCodecs.VARINT, Protocol778::sequence,
+				Protocol778::new
+			);
+
+		public Protocol778() {
+			super();
+		}
+
+		public Protocol778(
+			int actionId, BlockPosition blockPosition,
+			Direction direction, int sequence
+		) {
+			super(actionId, blockPosition, direction, sequence);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 778;
+		}
+
+		private static final List<PlayerDigAction> ACTIONS = Arrays.asList(
+			PlayerDigAction.START_DESTROY_BLOCK, PlayerDigAction.CHANGE_DESTROY_DIRECTION,
+			PlayerDigAction.ABORT_DESTROY_BLOCK, PlayerDigAction.STOP_DESTROY_BLOCK,
+			PlayerDigAction.DROP_ALL_ITEMS, PlayerDigAction.DROP_ITEM, PlayerDigAction.RELEASE_USE_ITEM,
+			PlayerDigAction.CANCEL_USE_ITEM, PlayerDigAction.SWAP_HELD_ITEMS, PlayerDigAction.STAB
+		);
+
+		@Override
+		public PlayerDigAction action() {
+			return actionId >= 0 && actionId < ACTIONS.size() ? ACTIONS.get(actionId) : null;
+		}
+
+		@Override
+		public void setAction(PlayerDigAction value) {
+			actionId = ACTIONS.indexOf(java.util.Objects.requireNonNull(value));
+			markMutated();
 		}
 	}
 }

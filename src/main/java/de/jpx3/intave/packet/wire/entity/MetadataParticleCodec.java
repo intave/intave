@@ -275,19 +275,35 @@ final class MetadataParticleCodec {
 				.with(Payload.TRAIL, 56)
 				.with(Payload.SHRIEK, 112);
 		}
-		// 26.3.
+		if (protocol < 778) {
+			// 26.3.
+			return new Registry(128)
+				.with(Payload.BLOCK, 1, 2, 36, 121, 125)
+				.with(Payload.GEYSER, 7, 10)
+				.with(Payload.GEYSER_BASE, 8, 9)
+				.with(Payload.DUST, 21)
+				.with(Payload.TRANSITION, 22)
+				.with(Payload.COLOR, 28, 46, 52)
+				.with(Payload.POWER, 15, 48)
+				.with(Payload.SPELL, 23, 56)
+				.with(Payload.ITEM, 57)
+				.with(Payload.VIBRATION, 58)
+				.with(Payload.TRAIL, 59)
+				.with(Payload.SHRIEK, 115);
+		}
+		// 26.4.
 		return new Registry(128)
-			.with(Payload.BLOCK, 1, 2, 36, 121, 125)
+			.with(Payload.BLOCK, 1, 2, 37, 121, 125)
 			.with(Payload.GEYSER, 7, 10)
 			.with(Payload.GEYSER_BASE, 8, 9)
 			.with(Payload.DUST, 21)
 			.with(Payload.TRANSITION, 22)
-			.with(Payload.COLOR, 28, 46, 52)
-			.with(Payload.POWER, 15, 48)
-			.with(Payload.SPELL, 23, 56)
-			.with(Payload.ITEM, 57)
-			.with(Payload.VIBRATION, 58)
-			.with(Payload.TRAIL, 59)
+			.with(Payload.COLOR, 28, 47, 53)
+			.with(Payload.POWER, 15, 49)
+			.with(Payload.SPELL, 23, 57)
+			.with(Payload.ITEM, 58)
+			.with(Payload.VIBRATION, 59)
+			.with(Payload.TRAIL, 60)
 			.with(Payload.SHRIEK, 115);
 	}
 

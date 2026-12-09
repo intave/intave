@@ -21,7 +21,6 @@ import static de.jpx3.intave.check.interaction.raytrace.InteractionType.EMPTY_IN
 import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
 
 public class RaytraceEvaluation {
-  private final boolean allowOppositeFace;
   private final BlockInteraction origin;
   private final MovingObjectPosition raycastResult;
   private final boolean airHit;
@@ -29,14 +28,12 @@ public class RaytraceEvaluation {
   private final Location targetLocation;
 
   public RaytraceEvaluation(
-    boolean allowOppositeFace,
     BlockInteraction origin,
     MovingObjectPosition raycastResult,
     boolean airHit,
     Location raycastLocation,
     Location targetLocation
   ) {
-    this.allowOppositeFace = allowOppositeFace;
     this.origin = origin;
     this.raycastResult = raycastResult;
     this.airHit = airHit;
@@ -94,11 +91,6 @@ public class RaytraceEvaluation {
     int sentIndex = interaction.targetDirectionIndex();
     int computedIndex = rayTraceResult == null ? sentIndex : rayTraceResult.sideHit.getIndex();
 
-    if (allowOppositeFace && rayTraceResult != null
-      && sentIndex == rayTraceResult.sideHit.getOpposite().getIndex()) {
-      return false;
-    }
-
     // they don't send a block face here, don't make unnecessary adjustments
     if (interaction.digType() == ABORT_DESTROY_BLOCK && sentIndex == 0) {
       return false;
@@ -146,7 +138,7 @@ public class RaytraceEvaluation {
 
     RaytraceEvaluation that = (RaytraceEvaluation) o;
 
-    if (airHit != that.airHit || allowOppositeFace != that.allowOppositeFace) return false;
+    if (airHit != that.airHit) return false;
     if (!Objects.equals(origin, that.origin)) return false;
     if (!Objects.equals(raycastResult, that.raycastResult)) return false;
     if (!Objects.equals(raycastLocation, that.raycastLocation))
@@ -161,7 +153,6 @@ public class RaytraceEvaluation {
     int result = origin != null ? origin.hashCode() : 0;
     result = 31 * result + (raycastResult != null ? raycastResult.hashCode() : 0);
     result = 31 * result + (airHit ? 1 : 0);
-    result = 31 * result + (allowOppositeFace ? 1 : 0);
     result = 31 * result + (raycastLocation != null ? raycastLocation.hashCode() : 0);
     result = 31 * result + (targetLocation != null ? targetLocation.hashCode() : 0);
     result = 31 * result + (invalidCache != null ? invalidCache.hashCode() : 0);

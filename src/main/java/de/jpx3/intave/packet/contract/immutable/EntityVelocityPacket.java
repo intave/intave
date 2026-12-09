@@ -18,7 +18,6 @@ import de.jpx3.intave.share.Motion;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_VELOCITY;
 
 public interface EntityVelocityPacket extends Packet, SingleEntityAddressed, MotionUpdate {
-	/** An independent copy for listeners observing the final velocity. */
 	default Motion motionSnapshot() { return motion().copy(); }
 
 	@Override

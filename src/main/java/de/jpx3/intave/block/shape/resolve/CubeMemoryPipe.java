@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.shape.resolve;
 
 import de.jpx3.intave.block.shape.BlockShape;
@@ -23,7 +34,9 @@ final class CubeMemoryPipe implements ShapeResolverPipeline {
   public void preloadBlocks() {
     for (Material type : Material.values()) {
       String typeName = type.name();
-      if (typeName.contains("SLAB") /* can be doubled */) {
+      // Doubled slabs and retracted pistons can be full cubes for only some states.
+      if (typeName.contains("SLAB") || typeName.equals("PISTON") || typeName.equals("STICKY_PISTON")
+        || typeName.equals("PISTON_BASE") || typeName.equals("PISTON_STICKY_BASE")) {
         collisionCubeMemory.rememberNonCubic(type);
         outlineCubeMemory.rememberNonCubic(type);
       }

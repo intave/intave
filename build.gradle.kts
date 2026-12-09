@@ -105,7 +105,6 @@ repositories {
   maven { url = uri("https://oss.sonatype.org/content/repositories/central") }
   maven("https://repo.opencollab.dev/maven-snapshots")
   maven("https://repo.opencollab.dev/maven-releases")
-  maven("https://repo.codemc.io/repository/maven-releases/")
 }
 
 val viaRunPlugins = configurations.create("viaRunPlugins") {
@@ -145,9 +144,6 @@ dependencies {
   compileOnly("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
   compileOnly("org.jetbrains:annotations:23.1.0")
   compileOnly("org.geysermc.floodgate:api:2.2.5-SNAPSHOT")
-  compileOnly("com.github.retrooper:packetevents-spigot:2.13.0") {
-    exclude(group = "io.netty", module = "netty-all")
-  }
   compileOnly("io.netty:netty-handler:4.1.142.Final")
 
   constraints {
@@ -250,7 +246,7 @@ bukkit {
 
   main = "de.jpx3.intave.IntavePlugin"
   apiVersion = "1.13"
-  softDepend = listOf("packetevents", "ViaVersion")
+  softDepend = listOf("ViaVersion")
 
   commands { register("intave") { aliases = listOf("iac") } }
 
@@ -481,6 +477,7 @@ val paperRunConfigs = mapOf(
   Pair("26.1.2", 25),
   Pair("26.2", 25),
   Pair("26.3", 25),
+  Pair("26.4", 25),
 )
 
 // CI reads the same version list used to register the native server test tasks.
@@ -565,12 +562,13 @@ val mcpRebornClientConfigs = mapOf(
   mcpClient("1.21.11", "96335c336964e51c7c4392afb33790b045630078", "20251209.095502", mcpJvm21),
   mcpClient("26.1.2", "84820b4daefaf79ec6238840e4be9fb736196398", "20260409.101008", mcpJvm25),
   mcpClient("26.2", "727d72ffc66bcdf1a8c16ee92b120db2eaa46e26", "20260616.103818", mcpJvm25),
+  mcpClient("26.3", "04f64be1b49cd74a7aa5ee646dd2abcb7dc24c68", "20260918.230105", mcpJvm25),
+  mcpClient("26.4", "ae3eabe7be50eb66e1b39379b95598871d10b495", "20261208.100910", mcpJvm25),
 )
 
 run {
   val clientVersions = paperRunConfigs.keys.filter(::supportsMcpRebornClient)
-  // MCP-Reborn has no 26.3 source template yet; its official client is already unobfuscated.
-  val missingClientConfigs = clientVersions.filterNot { it == "26.3" || it in mcpRebornClientConfigs }
+  val missingClientConfigs = clientVersions.filterNot { it in mcpRebornClientConfigs }
   check(missingClientConfigs.isEmpty()) {
     "Missing MCP-Reborn client configuration for: ${missingClientConfigs.joinToString()}"
   }
@@ -1017,17 +1015,6 @@ fun registerLeafRunTask(
 java {
   toolchain.languageVersion = JavaLanguageVersion.of(25)
   disableAutoTargetJvm()
-}
-
-// The standalone JVM check can also run directly from either plugin JAR on Java 7.
-val runtimeCheck = sourceSets.create("runtimeCheck")
-val compileRuntimeCheck = tasks.named<JavaCompile>(runtimeCheck.compileJavaTaskName) {
-  javaCompiler.set(javaToolchains.compilerFor { languageVersion.set(JavaLanguageVersion.of(17)) })
-  options.release.set(7)
-}
-sourceSets.main {
-  compileClasspath += runtimeCheck.output
-  output.dir(compileRuntimeCheck.flatMap { it.destinationDirectory })
 }
 
 apply(from = "gradle/packaging.gradle.kts")

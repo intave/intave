@@ -86,6 +86,11 @@ final class MergeBlockShape implements BlockShape {
   }
 
   @Override
+  public boolean clip(BlockClip ray) {
+    return firstShape.clip(ray) || secondShape.clip(ray);
+  }
+
+  @Override
   public BlockRaytrace raytrace(Position origin, Position target) {
     BlockRaytrace raytraceA = firstShape.raytrace(origin, target);
     BlockRaytrace raytraceB = secondShape.raytrace(origin, target);

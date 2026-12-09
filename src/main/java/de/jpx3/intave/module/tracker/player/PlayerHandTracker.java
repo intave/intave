@@ -279,7 +279,7 @@ public class PlayerHandTracker extends Module {
 
     if (!packet.hasBlockPosition()) return;
 
-    if (digType == PlayerDigAction.RELEASE_USE_ITEM) {
+    if (digType == PlayerDigAction.RELEASE_USE_ITEM || digType == PlayerDigAction.CANCEL_USE_ITEM) {
       // Every supported vanilla client releases item use with BlockPos.ZERO
       // and DOWN. Spoofed positions/faces must not clear slowdown state.
       if (!packet.isCanonicalItemUseRelease()) {
@@ -296,6 +296,7 @@ public class PlayerHandTracker extends Module {
     }
 
     switch (digType) {
+      case CANCEL_USE_ITEM:
       case RELEASE_USE_ITEM:
       case DROP_ALL_ITEMS:
       case DROP_ITEM: {

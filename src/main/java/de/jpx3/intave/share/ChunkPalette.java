@@ -40,7 +40,7 @@ public final class ChunkPalette {
 	});
 
 	public enum Kind {
-		BLOCK_STATES(4096, 4, 8), BIOMES(64, 1, 3);
+		BLOCK_STATES(4096, 4, 8), BIOMES(64, 1, 3), BLOCK_RESOLUTION_BIOMES(4096, 1, 8);
 		private final int size, minimumBits, maximumLocalBits;
 
 		Kind(int size, int minimumBits, int maximumLocalBits) {
@@ -51,6 +51,10 @@ public final class ChunkPalette {
 
 		public int size() {
 			return size;
+		}
+
+		public static Kind biomesForProtocol(int protocol) {
+			return protocol >= 778 ? BLOCK_RESOLUTION_BIOMES : BIOMES;
 		}
 	}
 
@@ -131,7 +135,7 @@ public final class ChunkPalette {
 	}
 
 	public int value(int x, int y, int z) {
-		int side = kind == Kind.BLOCK_STATES ? 16 : 4;
+		int side = kind == Kind.BIOMES ? 4 : 16;
 		checkIndex(x, side);
 		checkIndex(y, side);
 		checkIndex(z, side);
@@ -180,7 +184,7 @@ public final class ChunkPalette {
 	}
 
 	public static StreamCodec<ByteBuf, ByteBuf, ChunkPalette> streamCodec(Kind kind, int protocol) {
-		if (protocol < 107 || kind == Kind.BIOMES && protocol < 757)
+		if (protocol < 107 || kind != Kind.BLOCK_STATES && (protocol < 757 || kind != Kind.biomesForProtocol(protocol)))
 			throw new IllegalArgumentException("Palettes are absent in this protocol");
 		boolean padded = protocol >= 735;
 		boolean lengthPrefixed = protocol < 770;

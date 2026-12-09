@@ -20,6 +20,7 @@ import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.cleanup.GarbageCollector;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.world.WorldHeight;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -32,8 +33,6 @@ import org.jetbrains.annotations.NotNull;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import static de.jpx3.intave.world.WorldHeight.LOWER_WORLD_LIMIT;
 
 public final class VolatileBlockAccess {
   public static void setup() {
@@ -128,17 +127,9 @@ public final class VolatileBlockAccess {
   private static Block fallbackBlock(World world) {
     Location spawnLocation = world.getSpawnLocation();
     if (!isInLoadedChunk(world, spawnLocation.getBlockX(), spawnLocation.getBlockZ())) {
-      // too expensive
-//      try {
-//        Chunk[] loadedChunks = world.getLoadedChunks();
-//        if (loadedChunks.length > 0) {
-//          Chunk anyChunk = loadedChunks[0];
-//          return world.getBlockAt(anyChunk.getX() << 4, LOWER_WORLD_LIMIT - 1, anyChunk.getZ() << 4);
-//        }
-//      } catch (ConcurrentModificationException ignored) {}
       return EMERGENCY_FALLBACK_BLOCKS.computeIfAbsent(world, FakeFallbackBlock::new);
     }
-    return world.getBlockAt(spawnLocation.getBlockX(), LOWER_WORLD_LIMIT - 1, spawnLocation.getBlockZ());
+    return world.getBlockAt(spawnLocation.getBlockX(), WorldHeight.minimum(world) - 1, spawnLocation.getBlockZ());
   }
 
 

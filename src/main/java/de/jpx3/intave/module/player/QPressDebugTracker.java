@@ -27,6 +27,7 @@ import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.AddEntityMotionWirePacket;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.MessageChannel;
@@ -124,8 +125,11 @@ public final class QPressDebugTracker extends Module {
 		MutableExplosionPacket packet = WirePackets.createPlayPacket(PacketType.Server.EXPLOSION, protocol);
 		packet.setPosition(location.getX(), location.getY(), location.getZ());
 		packet.setPower(radius);
-		packet.setMotion(motion);
+		if (protocol < 778) packet.setMotion(motion);
 		packet.setDefaultEffects(protocol);
 		PacketSender.send(user, packet);
+		if (protocol >= 778 && motion != null) {
+			PacketSender.send(user, new AddEntityMotionWirePacket(player.getEntityId(), motion));
+		}
 	}
 }

@@ -20,10 +20,12 @@ import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.doubles.DoubleSet;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public interface BlockShape {
@@ -65,9 +67,42 @@ public interface BlockShape {
 
   @Nullable
   BlockRaytrace raytrace(Position origin, Position target);
+
+  @Nullable
+  default MovingObjectPosition clip(Position from, Position to, BlockPosition block, boolean oppositeInsideFace) {
+    return BlockClip.clipShape(this, from, to, block, oppositeInsideFace);
+  }
+
+  default boolean clip(BlockClip ray) {
+    for (BoundingBox box : elementaryBoxes()) {
+      if (box.clip(ray)) return true;
+    }
+    return false;
+  }
+
   BoundingBox outline();
 
   List<BoundingBox> elementaryBoxes();
+
+  default boolean hasFullDownFace() {
+    if (isEmpty()) return false;
+    if (isCubic()) return true;
+
+    List<BoundingBox> face = null;
+    for (BoundingBox box : elementaryBoxes()) {
+      if (box.minY <= 1.0E-7 && box.maxY > 1.0E-7) {
+        if (face == null) {
+          face = new ArrayList<>();
+        }
+        face.add(BoundingBox.originFrom(box.minX, 0, box.minZ, box.maxX, 1, box.maxZ));
+      }
+    }
+    if (face == null) {
+      return false;
+    }
+    return BlockShapes.optimizedMerge(face).isCubic();
+  }
+
   boolean isEmpty();
   boolean isCubic();
 

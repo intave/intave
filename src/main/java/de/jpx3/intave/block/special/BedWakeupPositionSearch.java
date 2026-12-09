@@ -23,7 +23,6 @@ import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.world.WorldHeight;
 
 import java.util.Optional;
 
@@ -80,7 +79,8 @@ public final class BedWakeupPositionSearch {
 
 		int groundY = candidateY;
 		BlockShape groundShape = candidateShape;
-		while (groundY >= WorldHeight.LOWER_WORLD_LIMIT
+		int minimumY = blockCache.heightBounds().minimum;
+		while (groundY > minimumY
 			&& candidateY - groundY <= 2
 			&& groundShape.isEmpty()) {
 			groundShape = blockCache.collisionShapeAt(candidateX, --groundY, candidateZ);

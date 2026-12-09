@@ -106,6 +106,17 @@ final class EntityPositionWirePacketTest {
 	}
 
 	@Test
+	void positionSyncKeepsIndependentHeadYawWhenBodyRotationChanges() {
+		EntityPositionSyncWirePacket.Protocol778 packet = roundTrip(EntityPositionSyncWirePacket.Protocol778.STREAM_CODEC, buffer ->
+			buffer.writeByte(42).writeByte(0).writeDouble(1).writeDouble(2).writeDouble(3)
+				.writeFloat(90).writeFloat(45).writeFloat(-123.75f).writeBoolean(true));
+		packet.setRotation(new Rotation(-90, -45));
+		assertEncoding(EntityPositionSyncWirePacket.Protocol778.STREAM_CODEC, packet, buffer ->
+			buffer.writeByte(42).writeByte(0).writeDouble(1).writeDouble(2).writeDouble(3)
+				.writeFloat(-90).writeFloat(-45).writeFloat(-123.75f).writeBoolean(true));
+	}
+
+	@Test
 	void steppedSyncPreservesEarlierStepsAndTickOffsetsWhenItsEndpointChanges() {
 		EntityPositionSyncWirePacket.Protocol777 packet = roundTrip(EntityPositionSyncWirePacket.Protocol777.STREAM_CODEC, buffer ->
 			buffer.writeByte(42).writeByte(1).writeByte(2)

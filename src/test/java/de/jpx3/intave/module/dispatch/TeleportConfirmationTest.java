@@ -88,6 +88,23 @@ class TeleportConfirmationTest {
   }
 
   @Test
+  void combinedAcceptUnlocksMovementOn26_4() {
+    setup(ProtocolMetadata.VER_26_4);
+    controller.movementCorrection(user, PositionMoveRotation.withoutRotation(TARGET, Motion.newEmpty()));
+    Teleport correction = movement.pendingTeleports.get().getFirst();
+    assertFalse(controller.forwardMovementPackets(user));
+
+    Rotation view = new Rotation(90, 15);
+    controller.receiveTeleportAccept(user, correction.id().getAsInt(), new PositionAndRotation(TARGET, view));
+    controller.afterTeleportTransactionReceive(user, correction);
+
+    assertTrue(correction.wasAccepted());
+    assertTrue(controller.forwardMovementPackets(user));
+    assertEquals(TARGET, movement.verifiedLastPosition());
+    assertEquals(view, movement.rotation());
+  }
+
+  @Test
   void confirmingMovementPacketDoesNotAgeTeleportMetric() {
     setup(774);
     controller.teleport(user, PositionMoveRotation.withoutMotion(TARGET, new Rotation(270, 20)), EnumSet.noneOf(Relative.class));

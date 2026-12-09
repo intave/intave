@@ -58,16 +58,19 @@ final class v13Fluidflow implements FluidFlow {
     Motion waterFlowTotal = null;
     int countedWaterCollisions = 0;
     boolean doublePrecision = user.meta().protocol().fluidHeightUsesDoublePrecision();
+    boolean combined = user.meta().protocol().usesCombinedFluidInteraction();
+    double depthBaseY = combined ? boundingBox.minY : wrappedBoundingBox.minY;
 
     for (int x = minX; x < maxX; ++x) {
       for (int y = minY; y < maxY; ++y) {
         for (int z = minZ; z < maxZ; ++z) {
           Fluid fluid = VolatileBlockAccess.fluidAccess(user, x, y, z);
           if (fluid.isOfWater()) {
-            double fluidSurfaceY = fluidSurfaceY(y, fluid.height(), doublePrecision);
+            float height = combined ? fluid.heightAt(user, x, y, z) : fluid.height();
+            double fluidSurfaceY = fluidSurfaceY(y, height, doublePrecision);
             if (fluidSurfaceY >= wrappedBoundingBox.minY) {
               inWater = true;
-              largestFluidDepth = Math.max(fluidSurfaceY - wrappedBoundingBox.minY, largestFluidDepth);
+              largestFluidDepth = Math.max(fluidSurfaceY - depthBaseY, largestFluidDepth);
               Motion pushMotion = pushMotionAt(user, x, y, z);
               if (largestFluidDepth < 0.4) {
                 pushMotion.multiply(largestFluidDepth);
@@ -83,24 +86,19 @@ final class v13Fluidflow implements FluidFlow {
       }
     }
 
-    if (applyFlow && waterFlowTotal != null && waterFlowTotal.length() > 0.0D) {
-      if (countedWaterCollisions > 0) {
-        waterFlowTotal.multiply(1.0D / (double) countedWaterCollisions);
-      }
-
-      double d2 = 0.014d;
-      waterFlowTotal.multiply(d2);
-
-      if (Math.abs(baseMotion.motionX) < 0.003D &&
+    if (applyFlow && waterFlowTotal != null && (combined
+      ? waterFlowTotal.lengthSquared() >= (double) 1.0E-5F : waterFlowTotal.length() > 0.0D)) {
+      waterFlowTotal.multiply(1.0D / countedWaterCollisions);
+      waterFlowTotal.multiply(0.014D);
+      if (!combined && Math.abs(baseMotion.motionX) < 0.003D &&
         Math.abs(baseMotion.motionZ) < 0.003D &&
         waterFlowTotal.length() < 0.0045000000000000005D
       ) {
         waterFlowTotal.normalize().multiply(0.0045000000000000005D);
       }
 
-      // add is in-place
-	    baseMotion.add(waterFlowTotal);
-	    environment.activeTick(WATERFLOW_PUSH);
+      baseMotion.add(waterFlowTotal);
+      environment.activeTick(WATERFLOW_PUSH);
     }
     return inWater;
   }
@@ -128,7 +126,7 @@ final class v13Fluidflow implements FluidFlow {
     int maxZ = ceil(wrappedBoundingBox.maxZ);
 
     boolean doublePrecision = user.meta().protocol().fluidHeightUsesDoublePrecision();
-    double depthBaseY = user.meta().protocol().refreshesFluidStateAfterMove()
+    double depthBaseY = doublePrecision
       ? boundingBox.minY
       : wrappedBoundingBox.minY;
     double largestFluidDepth = 0.0D;
@@ -144,8 +142,7 @@ final class v13Fluidflow implements FluidFlow {
             continue;
           }
 
-          Fluid fluidAbove = VolatileBlockAccess.fluidAccess(user, x, y + 1, z);
-          float fluidHeight = fluid.similarTo(fluidAbove) ? 1.0F : fluid.height();
+          float fluidHeight = fluid.heightAt(user, x, y, z);
           double fluidSurfaceY = doublePrecision
             ? y + (double) fluidHeight
             : (double) ((float) y + fluidHeight);
@@ -173,13 +170,13 @@ final class v13Fluidflow implements FluidFlow {
     }
 
     if (applyFlow && lavaFlowTotal != null && countedLavaCollisions > 0) {
-      boolean currentPresent = user.meta().protocol().refreshesFluidStateAfterMove()
+      boolean currentPresent = doublePrecision
         ? lavaFlowTotal.lengthSquared() >= (double) 1.0E-5F
         : lavaFlowTotal.length() > 0.0D;
       if (currentPresent) {
         lavaFlowTotal.multiply(1.0D / (double) countedLavaCollisions);
         lavaFlowTotal.multiply(lavaFlowScale(user.player().getWorld()));
-        if (Math.abs(baseMotion.motionX) < 0.003D
+        if (!user.meta().protocol().usesCombinedFluidInteraction() && Math.abs(baseMotion.motionX) < 0.003D
           && Math.abs(baseMotion.motionZ) < 0.003D
           && lavaFlowTotal.length() < 0.0045000000000000005D) {
           lavaFlowTotal.normalize().multiply(0.0045000000000000005D);
@@ -195,6 +192,8 @@ final class v13Fluidflow implements FluidFlow {
     double largestFluidDepth = 0;
     boolean doublePrecision = user.meta().protocol().fluidHeightUsesDoublePrecision();
     BoundingBox wrappedBoundingBox = boundingBox.shrink(0.001D);
+    boolean combined = user.meta().protocol().usesCombinedFluidInteraction();
+    double depthBaseY = combined ? boundingBox.minY : wrappedBoundingBox.minY;
     int minX = floor(wrappedBoundingBox.minX);
     int minY = floor(wrappedBoundingBox.minY);
     int minZ = floor(wrappedBoundingBox.minZ);
@@ -206,9 +205,10 @@ final class v13Fluidflow implements FluidFlow {
         for (int z = minZ; z < maxZ; ++z) {
           Fluid fluid = VolatileBlockAccess.fluidAccess(user, x, y, z);
           if (fluid.isOfWater()) {
-            double fluidSurfaceY = fluidSurfaceY(y, fluid.height(), doublePrecision);
+            float height = combined ? fluid.heightAt(user, x, y, z) : fluid.height();
+            double fluidSurfaceY = fluidSurfaceY(y, height, doublePrecision);
             if (fluidSurfaceY >= wrappedBoundingBox.minY) {
-              largestFluidDepth = Math.max(fluidSurfaceY - wrappedBoundingBox.minY, largestFluidDepth);
+              largestFluidDepth = Math.max(fluidSurfaceY - depthBaseY, largestFluidDepth);
             }
           }
         }
@@ -276,7 +276,7 @@ final class v13Fluidflow implements FluidFlow {
   private static boolean blocksMovement(User user, BlockPosition position) {
     Material type = VolatileBlockAccess.typeAccess(user, user.player().getWorld(), position.x(), position.y(), position.z());
     if (user.meta().protocol().fluidFlowBlockingTag()) {
-      return FluidFlowBlocking.contains(type);
+      return FluidFlowBlocking.contains(type, user.protocolVersion());
     }
     return MaterialMagic.blocksMovement(type);
   }

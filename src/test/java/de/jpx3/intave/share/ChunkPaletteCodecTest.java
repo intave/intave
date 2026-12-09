@@ -23,21 +23,25 @@ import static de.jpx3.intave.share.ChunkPalette.Kind.BLOCK_STATES;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ChunkPaletteCodecTest {
+	private static ChunkPalette.Kind[] kindsFor(int protocol) {
+		return protocol < 757 ? new ChunkPalette.Kind[]{BLOCK_STATES}
+			: new ChunkPalette.Kind[]{BLOCK_STATES, ChunkPalette.Kind.biomesForProtocol(protocol)};
+	}
+
 	@Test
 	void indirectPalettesResolveEveryEntryAndPreservePaddingAcrossFormats() {
-		for (int protocol : new int[] {107, 340, 393, 477, 573, 735, 755, 757, 769, 770, 775, 777}) {
-			for (ChunkPalette.Kind kind : ChunkPalette.Kind.values()) {
-				if (kind == BIOMES && protocol < 757) continue;
+		for (int protocol : new int[] {107, 340, 393, 477, 573, 735, 755, 757, 769, 770, 775, 777, 778}) {
+			for (ChunkPalette.Kind kind : kindsFor(protocol)) {
 				ByteBuf input = Unpooled.buffer(), encoded = Unpooled.buffer();
 				try {
-					palette(input, protocol, kind == BIOMES);
+					palette(input, protocol, kind != BLOCK_STATES);
 					if (protocol >= 735) {
 						// The final padded word has unused high bits that must survive an unmodified round trip.
 						input.setByte(input.writerIndex() - 8, input.getByte(input.writerIndex() - 8) | 0x80);
 					}
 					StreamCodec<ByteBuf, ByteBuf, ChunkPalette> codec = ChunkPalette.streamCodec(kind, protocol);
 					ChunkPalette decoded = codec.decode(input.duplicate());
-					for (int i = 0; i < kind.size(); i++) assertEquals(kind == BIOMES ? i % 7 + 200 : i % 17 * 16, decoded.value(i));
+					for (int i = 0; i < kind.size(); i++) assertEquals(kind == BLOCK_STATES ? i % 17 * 16 : 200 + i % (protocol < 778 ? 7 : 17), decoded.value(i));
 					codec.encode(encoded, decoded);
 					assertEquals(input, encoded, "Protocol " + protocol + " " + kind);
 					assertEquals(decoded.value(kind == BIOMES ? 45 : 561), decoded.value(1, 2, 3));
@@ -51,8 +55,8 @@ final class ChunkPaletteCodecTest {
 
 	@Test
 	void singleValuePalettesOmitStorageAndOnlyOlderProtocolsCarryItsZeroLength() {
-		for (int protocol : new int[] {757, 769, 770, 775}) {
-			for (ChunkPalette.Kind kind : ChunkPalette.Kind.values()) {
+		for (int protocol : new int[] {757, 769, 770, 775, 778}) {
+			for (ChunkPalette.Kind kind : kindsFor(protocol)) {
 				ByteBuf input = Unpooled.buffer(), encoded = Unpooled.buffer();
 				try {
 					input.writeByte(0);
@@ -74,10 +78,9 @@ final class ChunkPaletteCodecTest {
 
 	@Test
 	void directPalettesHaveNoLocalIdsAndUseTheCorrectLegacyDummyLength() {
-		for (int protocol : new int[] {107, 340, 393, 573, 735, 757, 769, 770, 775}) {
-			for (ChunkPalette.Kind kind : ChunkPalette.Kind.values()) {
-				if (kind == BIOMES && protocol < 757) continue;
-				int bits = kind == BLOCK_STATES ? 13 : 6;
+		for (int protocol : new int[] {107, 340, 393, 573, 735, 757, 769, 770, 775, 778}) {
+			for (ChunkPalette.Kind kind : kindsFor(protocol)) {
+				int bits = kind == BLOCK_STATES ? 13 : protocol < 778 ? 6 : 9;
 				int[] values = new int[kind.size()];
 				for (int i = 0; i < values.length; i++) values[i] = i & ((1 << bits) - 1);
 				ByteBuf expected = Unpooled.buffer(), encoded = Unpooled.buffer();

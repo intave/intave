@@ -42,6 +42,11 @@ final class EmptyBlockShape implements BlockShape {
   }
 
   @Override
+  public boolean clip(BlockClip ray) {
+    return false;
+  }
+
+  @Override
   public BlockRaytrace raytrace(Position origin, Position target) {
     return BlockRaytrace.none();
   }
@@ -99,6 +104,11 @@ final class EmptyBlockShape implements BlockShape {
   @Override
   public int hashCode() {
     return 0;
+  }
+
+  @Override
+  public boolean hasFullDownFace() {
+    return false;
   }
 
   @Override

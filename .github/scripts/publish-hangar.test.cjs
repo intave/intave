@@ -67,7 +67,7 @@ for (const [tag, version, channel] of [
     assert.equal(metadata.version, version);
     assert.equal(metadata.channel, channel);
     assert.equal(metadata.description, 'GitHub release notes');
-    assert.deepEqual(metadata.platformDependencies, { PAPER: ['1.8.8-26.3'] });
+    assert.deepEqual(metadata.platformDependencies, { PAPER: ['1.8.8-26.4'] });
     assert.deepEqual(metadata.files, [{ platforms: ['PAPER'] }]);
     assert.equal(form.get('files').name, 'Intave.jar');
     assert.equal(await form.get('files').text(), 'minimal-jar-bytes');

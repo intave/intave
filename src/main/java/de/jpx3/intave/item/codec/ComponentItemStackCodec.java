@@ -56,7 +56,7 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 	}
 
 	public ComponentItemStackCodec(int protocol, boolean delimitedComponents) {
-		if (protocol < 766 || protocol > 777)
+		if (protocol < 766 || protocol > 778)
 			throw new IllegalArgumentException("Unsupported component item protocol " + protocol);
 		this.protocol = protocol;
 		this.delimitedComponents = delimitedComponents;
@@ -279,14 +279,15 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 			fields("effects", list(effects), "probability", FLOAT_VALUE), fields("effects", holders), UNIT,
 			fields("diameter", FLOAT_VALUE), fields("sound", sound)
 		);
-		put(fields("consume_seconds", FLOAT_VALUE, "animation", mappedId(protocol < 769 ? 10 : protocol < 774 ? 11 : 12), "sound", sound, "has_consume_particles", BOOL,
+		put(fields("consume_seconds", FLOAT_VALUE, "animation", mappedId(protocol < 769 ? 10 : protocol < 774 ? 11 : 12), "sound", protocol >= 778 ? optional(sound) : sound, "has_consume_particles", BOOL,
 			"on_consume_effects", list(consumeEffect)), "consumable");
 		put(list(consumeEffect), "death_protection");
 		put(fields("seconds", FLOAT_VALUE, "cooldown_group", optional(TEXT)), "use_cooldown");
-		put(fields("slot", mappedId(protocol < 770 ? 7 : 8), "equip_sound", sound, "asset_id", optional(TEXT), "camera_overlay", optional(TEXT),
+		ValueCodec equipmentSound = protocol >= 778 ? optional(sound) : sound;
+		put(fields("slot", mappedId(protocol < 770 ? 7 : 8), "equip_sound", equipmentSound, "asset_id", optional(TEXT), "camera_overlay", optional(TEXT),
 			"allowed_entities", optional(holders), "dispensable", BOOL, "swappable", BOOL, "damage_on_hurt", BOOL,
 			"equip_on_interact", protocol >= 770 ? BOOL : null, "can_be_sheared", protocol >= 771 ? BOOL : null,
-			"shearing_sound", protocol >= 771 ? sound : null), "equippable");
+			"shearing_sound", protocol >= 771 ? equipmentSound : null), "equippable");
 		put(protocol < 769 ? INT : fields("floats", list(FLOAT_VALUE), "flags", list(BOOL), "strings", list(TEXT), "colors", list(FIXED_INT)), "custom_model_data");
 		if (protocol >= 770) {
 			defineModernComponents(sound, holders);
@@ -303,7 +304,7 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 
 	private void defineModernComponents(ValueCodec sound, ValueCodec holders) {
 		put(UNIT, "unbreakable", "waxed");
-		put(fields("hide_tooltip", BOOL, "hidden_components", list(INT)), "tooltip_display");
+		put(fields("split_lines", protocol >= 778 ? BOOL : null, "hide_tooltip", BOOL, "hidden_components", list(INT)), "tooltip_display");
 		put(fields("item_damage_per_attack", INT, "disable_blocking_for_seconds", FLOAT_VALUE), "weapon");
 		put(FLOAT_VALUE, "potion_duration_scale", "minimum_attack_charge");
 		put(sound, "break_sound");
@@ -353,6 +354,7 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 		if (protocol >= 776) {
 			put(itemTemplate(), "sulfur_cube_content");
 		}
+		if (protocol >= 778) put(NBT, "dispense_behavior");
 		if (protocol >= 777) {
 			put(INT, "block_transformer", "provides_pottery_pattern", "villager_food");
 			put(fields("targeting_entity_types", holders, "visibility", FLOAT_VALUE), "mob_visibility");

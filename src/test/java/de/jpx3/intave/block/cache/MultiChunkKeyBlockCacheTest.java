@@ -18,11 +18,20 @@ import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
 import de.jpx3.intave.block.cache.store.BlockStore;
 import de.jpx3.intave.block.cache.store.CopyOnWriteArrayLocalBlockStore;
+import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
+import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockCacheEntry;
+import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
@@ -52,6 +61,59 @@ class MultiChunkKeyBlockCacheTest {
   @BeforeEach
   void setupVersion() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+  }
+
+  @Test
+  void landsAndWalksNearLowerWorldLimit() {
+    assertLandsAndWalksOnFloor(-3000);
+  }
+
+  @Test
+  void landsAndWalksNearUpperWorldLimit() {
+    assertLandsAndWalksOnFloor(3000);
+  }
+
+  private static void assertLandsAndWalksOnFloor(int floorY) {
+    World world = FakeWorldFactory.createWorld(-3000, 3001);
+    Location start = new Location(world, 0.625, floorY + 1.25, 0.5);
+    Player player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+      case "getWorld" -> world;
+      case "getLocation" -> start.clone();
+      default -> null;
+    });
+    BlockCache cache = BlockCaches.cacheForPlayerWithResolver(player, SHAPE_RESOLVER);
+    User user = UserFactory.createTestUserFor(player, (u, key) -> switch (key) {
+      case "blockCache" -> cache;
+      case "protocolVersion" -> ProtocolMetadata.VER_1_21_7;
+      default -> null;
+    });
+    for (int x = 0; x <= 1; x++) {
+      for (int y = floorY - 1; y <= floorY + 3; y++) {
+        cache.override(world, x, y, 0, y == floorY ? Material.STONE : Material.AIR, 0, "test floor");
+      }
+    }
+
+    MockSimulationEnvironment environment = new MockSimulationEnvironment(user);
+    BoundingBox box = BoundingBox.fromBounds(start.getX() - 0.3, start.getY(), 0.2,
+      start.getX() + 0.3, start.getY() + 1.8, 0.8);
+    environment.setBoundingBox(box);
+    SimulationResult landing = user.collider().collide(user, environment, new Motion(0, -0.5, 0),
+      start.getX(), start.getY(), start.getZ(), false);
+    assertTrue(landing.onGround(), "Expected to land on the floor at " + floorY);
+    assertEquals(-0.25, landing.offsetMotion().motionY());
+    box = box.offset(0, landing.offsetMotion().motionY(), 0);
+    environment.setOnGround(landing.onGround());
+
+    for (int step = 0; step < 4; step++) {
+      environment.setBoundingBox(box);
+      SimulationResult walk = user.collider().collide(user, environment, new Motion(0.25, -0.08, 0),
+        start.getX() + step * 0.25, box.minY, start.getZ(), false);
+      assertTrue(walk.onGround());
+      assertEquals(0.0, walk.offsetMotion().motionY());
+      assertEquals(0.25, walk.offsetMotion().motionX());
+      box = box.offset(walk.offsetMotion().motionX(), walk.offsetMotion().motionY(), 0);
+    }
+    assertEquals(floorY + 1.0, box.minY);
   }
 
   @Test
@@ -249,17 +311,18 @@ class MultiChunkKeyBlockCacheTest {
 
   private static Fixture fixture() {
     TrackingBlockStore store = new TrackingBlockStore();
-    MultiChunkKeyBlockCache cache = new MultiChunkKeyBlockCache(
-      FakePlayerFactory.createPlayer(), SHAPE_RESOLVER, store
-    );
-    return new Fixture(cache, store);
+    World world = FakeWorldFactory.createWorld(-64, 320);
+    Player player = FakePlayerFactory.createPlayer((method, args) -> "getWorld".equals(method) ? world : null);
+    return new Fixture(world, new MultiChunkKeyBlockCache(player, SHAPE_RESOLVER, store), store);
   }
 
   private static final class Fixture {
+    private final World world;
     private final MultiChunkKeyBlockCache cache;
     private final TrackingBlockStore store;
 
-    private Fixture(MultiChunkKeyBlockCache cache, TrackingBlockStore store) {
+    private Fixture(World world, MultiChunkKeyBlockCache cache, TrackingBlockStore store) {
+      this.world = world;
       this.cache = cache;
       this.store = store;
     }
@@ -271,7 +334,7 @@ class MultiChunkKeyBlockCacheTest {
     }
 
     private void overrideWithAir(int x, int y, int z) {
-      cache.override(null, x, y, z, Material.AIR, 0, "TEST");
+      cache.override(world, x, y, z, Material.AIR, 0, "TEST");
     }
 
     private void put(int x, int y, int z, BlockCacheEntry state) {

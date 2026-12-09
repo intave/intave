@@ -72,7 +72,7 @@ final class EntityInspectionOverlay implements DebugOverlay.Ticking {
       }
     }
 
-    if (target == null || !RAYTRACER.hasClearLoadedPath(user.blockCache(), user.player().getWorld(), eyes, nearestHit.toPosition())) {
+    if (target == null || !RAYTRACER.hasClearLoadedPath(user, eyes, nearestHit.toPosition())) {
       if (frame != null) {
         destroy.accept(entityIds().toArray());
         frame = null;

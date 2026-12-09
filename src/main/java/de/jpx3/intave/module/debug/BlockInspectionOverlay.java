@@ -53,7 +53,7 @@ final class BlockInspectionOverlay implements DebugOverlay.Ticking {
     Position eyes = movement.position().add(0, movement.eyeHeight(), 0);
     Position end = eyes.add(RawVector3d.fromBukkit(movement.lookVector()).scale(Raytracing.blockReachDistanceOf(user)));
     BlockCache cache = user.blockCache();
-    MovingObjectPosition hit = RAYTRACER.raytraceLoaded(cache, user.player().getWorld(), eyes, end);
+    MovingObjectPosition hit = RAYTRACER.raytraceLoaded(user, eyes, end);
     if (hit == null) {
       if (label != null) {
         destroy.accept(entityIds().toArray());

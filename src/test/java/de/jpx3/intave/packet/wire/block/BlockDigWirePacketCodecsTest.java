@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 final class BlockDigWirePacketCodecsTest {
 	@Test
 	void blockPositionPackingAndDigActionIndicesFollowTheClientVersion() {
-		for (int protocol : new int[] {47, 477, 759, 777}) {
+		for (int protocol : new int[] {47, 477, 759, 777, 778}) {
 			BlockDigWirePacket.Base packet =
 					roundTrip(
 							SERVERBOUND,
@@ -43,5 +43,20 @@ final class BlockDigWirePacketCodecsTest {
 			assertEquals(19, packet.blockPosition().getZ());
 			assertEquals(PlayerDigAction.ABORT_DESTROY_BLOCK, packet.action());
 		}
+	}
+
+	@Test
+	void cancelUseShiftsSwapAndStabIn26_4() {
+		assertEquals(PlayerDigAction.SWAP_HELD_ITEMS, action(777, 7));
+		assertEquals(PlayerDigAction.STAB, action(777, 8));
+		assertEquals(PlayerDigAction.CANCEL_USE_ITEM, action(778, 7));
+		assertEquals(PlayerDigAction.SWAP_HELD_ITEMS, action(778, 8));
+		assertEquals(PlayerDigAction.STAB, action(778, 9));
+	}
+
+	private PlayerDigAction action(int protocol, int id) {
+		BlockDigWirePacket.Base packet = roundTrip(SERVERBOUND, PacketType.Client.BLOCK_DIG, protocol,
+			buffer -> buffer.writeByte(id).writeLong(0).writeByte(0).writeByte(0));
+		return packet.action();
 	}
 }

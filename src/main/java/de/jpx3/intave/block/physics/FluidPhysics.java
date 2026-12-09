@@ -44,7 +44,7 @@ final class FluidPhysics implements BlockPhysic {
   @Override
   public Motion entityInside(User user, SimulationEnvironment environment, BlockPosition location, Position from, Motion motion, boolean insideBlockOrTooFast) {
     ProtocolMetadata protocol = user.meta().protocol();
-    if (protocol.aquaticUpdate()) {
+    if (protocol.aquaticUpdate() && !protocol.usesCombinedFluidInteraction()) {
       Fluid fluid = VolatileBlockAccess.fluidAccess(user, location);
       if (fluid.isOfLava()) {
         if (protocol.fluidHeightBasedLavaMovement()) {

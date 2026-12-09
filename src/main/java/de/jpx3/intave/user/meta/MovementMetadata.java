@@ -186,6 +186,8 @@ public final class MovementMetadata implements SimulationEnvironment {
   public volatile int teleportResendCountdown = Integer.MAX_VALUE;
 
   public AtomicReference<Deque<Teleport>> pendingTeleports = new AtomicReference<>(new ElasticRingDeque<>(16));
+  public final Map<Long, Teleport> expectedTeleportPositionReplies = new LinkedHashMap<>();
+  public long splitTeleportAcceptPacketNumber;
   public volatile boolean inRecovery;
   public volatile boolean sentTeleportIdBefore = false;
   public volatile int lastTeleportAcceptId = -1;

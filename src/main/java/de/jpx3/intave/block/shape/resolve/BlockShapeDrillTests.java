@@ -17,10 +17,12 @@ import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
+import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.test.*;
 import de.jpx3.intave.user.User;
@@ -237,6 +239,27 @@ public final class BlockShapeDrillTests extends IntegrationTests {
           }
         }
       }
+    }
+  }
+
+  @Test(testCode = "PISTON-FACE", severity = Severity.ERROR)
+  public void testDownwardPistonFaceAfterCachingRetractedShape() {
+    if (!MinecraftVersions.VER26_4.atOrAbove()) return;
+    ShapeResolverPipeline pipeline = ShapeResolver.createPipelineFor(drill);
+    for (String name : new String[]{"PISTON", "STICKY_PISTON"}) {
+      Material material = Material.valueOf(name);
+      int checked = 0;
+      for (boolean extended : new boolean[]{false, true}) {
+        for (int id : BlockVariantRegister.variantIdsOf(material)) {
+          BlockVariant state = BlockVariantRegister.variantOf(material, id);
+          if (state.enumProperty(Direction.class, "facing") != Direction.DOWN
+            || !Boolean.valueOf(extended).equals(state.propertyOf("extended"))) continue;
+          BlockShape shape = pipeline.collisionShapeOf(block.getWorld(), user, material, id, 0, 64, 0);
+          assertEquals(!extended, shape.normalized(0, 64, 0).hasFullDownFace());
+          checked++;
+        }
+      }
+      assertEquals(2, checked);
     }
   }
 

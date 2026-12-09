@@ -12,6 +12,7 @@
 package de.jpx3.intave.packet.wire.chunk;
 
 import com.viaversion.nbt.tag.CompoundTag;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableMapChunkPacket;
@@ -21,6 +22,12 @@ import de.jpx3.intave.share.ChunkData;
 import de.jpx3.intave.share.ChunkLightData;
 import io.netty.buffer.ByteBuf;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.function.Supplier;
 
@@ -44,7 +51,7 @@ public final class MapChunkWirePacket {
 			Protocol764.class,
 			Protocol770.class,
 			Protocol775.class,
-			Protocol777.class
+			Protocol777.class, Protocol778.class
 		));
 	}
 
@@ -234,6 +241,7 @@ public final class MapChunkWirePacket {
 		}
 
 		protected final void read(ByteBuf input) {
+			int payloadStart = input.readerIndex();
 			x = input.readInt();
 			z = input.readInt();
 			if (format.fullChunk) {
@@ -277,7 +285,15 @@ public final class MapChunkWirePacket {
 					biomeIds[i] = format.biomeFormat == 1024 ? input.readInt() : ByteBufStreamCodecs.VARINT.decode(input);
 				}
 			}
-			chunkData = sectionCodec().decode(input);
+			chunkData = ChunkData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk(), (detail, bytesToEnd) -> {
+				int payloadOffset = input.readerIndex() - payloadStart - bytesToEnd;
+				String location = detail + ", chunk=(" + x + ", " + z + "), payloadOffset=" + payloadOffset;
+				try {
+					return new IllegalArgumentException(location + ", " + capturePayload(input, payloadStart));
+				} catch (IOException | RuntimeException writeFailure) {
+					return new IllegalArgumentException(location + ", could not save payload (" + writeFailure + ")", writeFailure);
+				}
+			}).decode(input);
 			if (format.packedBlockEntities) {
 				blockEntities = readList(input, entityCodec(), 5);
 			} else if (format.blockEntities) {
@@ -289,6 +305,32 @@ public final class MapChunkWirePacket {
 			if (format.light) {
 				lightData = lightCodec().decode(input);
 			}
+		}
+
+		Path dumpDirectory() {
+			return IntavePlugin.singletonInstance().dataFolder().toPath().resolve("dumps");
+		}
+
+		private String capturePayload(ByteBuf input, int payloadStart) throws IOException {
+			Path directory = Files.createDirectories(dumpDirectory());
+			Path file = directory.resolve("chunk-section-count-" + format.minimumProtocol + ".bin");
+			OutputStream stream;
+			try {
+				stream = Files.newOutputStream(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+			} catch (FileAlreadyExistsException existing) {
+				return "earlier payload already at " + file;
+			}
+			try (OutputStream output = stream) {
+				input.getBytes(payloadStart, output, input.writerIndex() - payloadStart);
+			} catch (IOException | RuntimeException failure) {
+				try {
+					Files.deleteIfExists(file);
+				} catch (IOException cleanupFailure) {
+					failure.addSuppressed(cleanupFailure);
+				}
+				throw failure;
+			}
+			return "payload saved to " + file;
 		}
 
 		protected final void write(ByteBuf output) {
@@ -334,7 +376,7 @@ public final class MapChunkWirePacket {
 					}
 				}
 			}
-			sectionCodec().encode(output, chunkData);
+			ChunkData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).encode(output, chunkData);
 			if (format.packedBlockEntities) {
 				writeList(output, blockEntities, entityCodec());
 			} else if (format.blockEntities) {
@@ -397,12 +439,12 @@ public final class MapChunkWirePacket {
 			return Collections.unmodifiableMap(copy);
 		}
 
-		protected StreamCodec<ByteBuf, ByteBuf, ChunkData> sectionCodec() {
+		private int sectionCount() {
 			int count = 0;
 			for (long word : sectionMask) {
 				count += Long.bitCount(word);
 			}
-			return ChunkData.streamCodec(format.minimumProtocol, format.maskWidth == 0 ? -1 : count, fullChunk());
+			return format.maskWidth == 0 ? -1 : count;
 		}
 
 		protected static int scalarMask(long[] mask) {
@@ -545,16 +587,28 @@ public final class MapChunkWirePacket {
 		}
 	}
 
-	static final class Protocol777 extends Base {
+	static class Protocol777 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC = streamCodec(Protocol777::new);
 
 		Protocol777() {
 			super(MapChunkFormat.BYTE_LIGHT_MASKS);
 		}
 
+		Protocol777(MapChunkFormat format) {
+			super(format);
+		}
+
 		@Override
 		protected StreamCodec<ByteBuf, ByteBuf, ChunkLightData> lightCodec() {
 			return ChunkLightData.BYTE_MASK_STREAM_CODEC;
+		}
+	}
+
+	static final class Protocol778 extends Protocol777 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = streamCodec(Protocol778::new);
+
+		Protocol778() {
+			super(MapChunkFormat.BLOCK_RESOLUTION_BIOMES);
 		}
 	}
 }

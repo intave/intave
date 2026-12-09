@@ -312,7 +312,7 @@ public enum Direction {
   public static Direction getFacingFromVector(float p_176737_0_, float p_176737_1_, float p_176737_2_) {
     Direction enumfacing = NORTH;
     float f = Float.MIN_VALUE;
-    for (Direction enumfacing1 : values()) {
+    for (Direction enumfacing1 : VALUES) {
       float f1 = p_176737_0_ * (float) enumfacing1.directionVec.x + p_176737_1_ * (float) enumfacing1.directionVec.y + p_176737_2_ * (float) enumfacing1.directionVec.z;
       if (f1 > f) {
         f = f1;

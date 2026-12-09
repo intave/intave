@@ -32,6 +32,11 @@ public abstract class BlockInsideCheck {
 		List<EntityMovement> movements
 	);
 
+	public boolean checkInsideBlocksAndWater(User user, SimulationEnvironment environment, Motion motion, List<EntityMovement> movements) {
+		checkInsideBlocks(user, environment, motion, movements);
+		return false;
+	}
+
 	protected final void applyBlockEffect(
 		User user,
 		SimulationEnvironment environment,

@@ -71,7 +71,7 @@ module.exports = async function publishHangar({ core, context, github }, {
     version,
     channel,
     description: release.body || `Release [${version}](${release.html_url}).`,
-    platformDependencies: { PAPER: ['1.8.8-26.3'] },
+    platformDependencies: { PAPER: ['1.8.8-26.4'] },
     pluginDependencies: { PAPER: [] },
     files: [{ platforms: ['PAPER'] }],
   })], { type: 'application/json' }));

@@ -30,7 +30,7 @@ public final class EntityEffectWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class, Protocol758.class, Protocol759.class, Protocol764.class, Protocol766.class
+			Protocol47.class, Protocol758.class, Protocol759.class, Protocol764.class, Protocol766.class, Protocol778.class
 		));
 	}
 
@@ -232,7 +232,30 @@ public final class EntityEffectWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 766;
+			return protocolVersion >= 766 && protocolVersion < 778;
+		}
+	}
+
+	static final class Protocol778 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.VARINT, Protocol778::entityId,
+			EffectTypeRegistry.V26_4.codec(ByteBufStreamCodecs.VARINT), Protocol778::effectType,
+			ByteBufStreamCodecs.VARINT, Protocol778::effectAmplifier,
+			ByteBufStreamCodecs.VARINT, Protocol778::effectDuration,
+			ByteBufStreamCodecs.BYTE, Protocol778::flags,
+			Protocol778::new
+		);
+
+		public Protocol778() {
+		}
+
+		Protocol778(int entityId, MinecraftKey effectType, int amplifier, int duration, byte flags) {
+			super(entityId, effectType, amplifier, duration, flags);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 778;
 		}
 	}
 }

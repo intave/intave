@@ -176,7 +176,7 @@ public final class EntityMetadataWirePacket {
 			Protocol764.class, Protocol765.class, Protocol766.class, Protocol767.class,
 			Protocol768.class, Protocol769.class, Protocol770.class, Protocol771.class,
 			Protocol772.class, Protocol773.class, Protocol774.class, Protocol775.class,
-			Protocol776.class, Protocol777.class
+			Protocol776.class, Protocol777.class, Protocol778.class
 		));
 	}
 
@@ -759,6 +759,14 @@ public final class EntityMetadataWirePacket {
 
 		Protocol777() {
 			super(MetadataLayout.V26_3);
+		}
+	}
+
+	static final class Protocol778 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = codec(Protocol778::new);
+
+		Protocol778() {
+			super(MetadataLayout.V26_4);
 		}
 	}
 }

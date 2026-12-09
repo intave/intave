@@ -163,7 +163,7 @@ final class PacketTypeRegistryTest {
     assertEquals(-1, registry.idOf(PLAY, PacketType.Server.POSITION, 47));
     assertNull(registry.typeOf(PLAY, -1, 777));
     assertNull(registry.typeOf(PLAY, Integer.MAX_VALUE, 777));
-    for (int unsupported : new int[]{-1, 0, 5, 48, 111, 778, 1073742165}) {
+    for (int unsupported : new int[]{-1, 0, 5, 48, 111, 779, 1073742165}) {
       assertThrows(IllegalArgumentException.class, () -> registry.idOf(PLAY, PacketType.Client.LOOK, unsupported));
       assertThrows(IllegalArgumentException.class, () -> registry.typeOf(PLAY, 0, unsupported));
     }

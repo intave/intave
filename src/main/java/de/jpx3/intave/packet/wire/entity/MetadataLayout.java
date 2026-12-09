@@ -62,7 +62,8 @@ enum MetadataLayout {
 	V1_21_11(774, 774),
 	V26_1(775, 775),
 	V26_2(776, 776),
-	V26_3(777, Integer.MAX_VALUE);
+	V26_3(777, 777),
+	V26_4(778, Integer.MAX_VALUE);
 
 	static final int MAX_INSPECTION_BYTES = 1024;
 	private final int protocol;

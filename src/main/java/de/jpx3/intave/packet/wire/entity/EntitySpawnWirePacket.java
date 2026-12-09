@@ -68,7 +68,7 @@ public final class EntitySpawnWirePacket {
       Protocol477.class, Protocol573.class, Protocol735.class, Protocol751.class, Protocol755.class,
       Protocol757.class, Protocol759.class, Protocol761.class, Protocol762.class, Protocol763.class,
       Protocol765.class, Protocol766.class, Protocol768.class, Protocol769.class, Protocol770.class,
-      Protocol771.class, Protocol773.class, Protocol774.class, Protocol775.class, Protocol777.class
+      Protocol771.class, Protocol773.class, Protocol774.class, Protocol775.class, Protocol777.class, Protocol778.class
     ));
   }
 
@@ -412,7 +412,7 @@ public final class EntitySpawnWirePacket {
     @Override public boolean appliesTo(int protocol) { return protocol >= 775 && protocol < 777; }
   }
 
-  static final class Protocol777 extends Base implements EntitySpawnPacket, Rotated {
+  abstract static class RotatedSpawn extends Base implements EntitySpawnPacket, Rotated {
     private Rotation rotation = Rotation.zero();
 
     @Override void readSpawnRotation(ByteBuf input) {
@@ -424,11 +424,24 @@ public final class EntitySpawnWirePacket {
 
     @Override public Rotation rotation() { return rotation.copy(); }
 
+    RotatedSpawn(String version, int protocol) { super(version, VARINT, protocol); }
+  }
+
+  static final class Protocol777 extends RotatedSpawn {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol777::new);
 
-    Protocol777() { super("26.3", VARINT, 777); }
+    Protocol777() { super("26.3", 777); }
     private Protocol777(ByteBuf input) { this(); read(input); }
-    @Override public boolean appliesTo(int protocol) { return protocol >= 777; }
+    @Override public boolean appliesTo(int protocol) { return protocol == 777; }
+  }
+
+  static final class Protocol778 extends RotatedSpawn {
+    static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC =
+      StreamCodec.of((out, packet) -> packet.write(out), Protocol778::new);
+
+    Protocol778() { super("26.4", 778); }
+    private Protocol778(ByteBuf input) { this(); read(input); }
+    @Override public boolean appliesTo(int protocol) { return protocol >= 778; }
   }
 }

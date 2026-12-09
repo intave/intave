@@ -27,6 +27,7 @@ import de.jpx3.intave.packet.contract.immutable.TeleportAcceptPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.ActionBar;
@@ -117,6 +118,7 @@ public class TeleportController implements PacketEventSubscriber {
 				);
 			} else {
 				teleport.allow();
+				expectPositionReply(user, teleport);
 			}
 			movementData.trackTeleport(teleport);
 		} finally {
@@ -125,13 +127,47 @@ public class TeleportController implements PacketEventSubscriber {
 	}
 
 	@OnReceive
-	public void receiveTeleportAccept(User user, Cancellable cancellable, TeleportAcceptPacket packet) {
+	public void receiveTeleportAccept(User user, Cancellable cancellable, TeleportAcceptPacket packet, PacketReceiveEvent event) {
 		if (cancellable.isCancelled()) {
 			return;
+		}
+		if (!packet.hasPositionAndRotation() && user.meta().protocol().sendsClientTickEnd()) {
+			recordSplitAcknowledgement(user, packet.teleportId(), event.incomingPacketNumber());
 		}
 		if (!receiveTeleportAccept(user, packet.teleportId(), packet.positionAndRotation())) {
 			cancellable.setCancelled(true);
 		}
+	}
+
+	// Called with the feedback and teleport lock held when the client can respond to this transmission.
+	private void expectPositionReply(User user, Teleport teleport) {
+		ProtocolMetadata protocol = user.meta().protocol();
+		if (protocol.sendsClientTickEnd() && !protocol.teleportAcceptIncludesPositionAndRotation() && teleport.id().isPresent()) {
+			// A retry reopens one reply for the same logical teleport.
+			user.meta().movement().expectedTeleportPositionReplies.put(teleport.uniqueId(), teleport);
+		}
+	}
+
+	private void recordSplitAcknowledgement(User user, int id, long packetNumber) {
+		MovementMetadata movement = user.meta().movement();
+		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
+		lock.lock();
+		try {
+			for (Teleport transmission : movement.expectedTeleportPositionReplies.values()) {
+				if (transmission.matchesId(id)) {
+					movement.splitTeleportAcceptPacketNumber = packetNumber;
+					finishPositionReply(movement, transmission);
+					return;
+				}
+			}
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	// The acknowledgement or trailing feedback proves that all earlier transmissions reached the client.
+	private void finishPositionReply(MovementMetadata movement, Teleport transmission) {
+		movement.expectedTeleportPositionReplies.values().removeIf(reply -> reply == transmission || reply.uniqueId() < transmission.uniqueId());
 	}
 
 	boolean receiveTeleportAccept(User user, int teleportId, PositionAndRotation acceptedState) {
@@ -458,6 +494,8 @@ public class TeleportController implements PacketEventSubscriber {
 		MovementMetadata movement = user.meta().movement();
 		user.meta().connection().feedbackAndTeleportLock.lock();
 		try {
+			// A resend may already own validation while this transmission is still reaching the client.
+			expectPositionReply(user, teleport);
 			if (movement.pendingTeleports.get().stream().noneMatch(pending -> pending == teleport)) {
 				return;
 			}
@@ -471,6 +509,7 @@ public class TeleportController implements PacketEventSubscriber {
 		MovementMetadata movement = user.meta().movement();
 		user.meta().connection().feedbackAndTeleportLock.lock();
 		try {
+			finishPositionReply(movement, teleport);
 			// A confirmation or retry may have retired this request already.
 			if (movement.pendingTeleports.get().stream().noneMatch(pending -> pending == teleport)) {
 				return;

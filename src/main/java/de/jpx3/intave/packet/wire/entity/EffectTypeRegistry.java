@@ -26,17 +26,22 @@ final class EffectTypeRegistry {
 		"invisibility", "blindness", "night_vision", "hunger", "weakness", "poison", "wither",
 		"health_boost", "absorption", "saturation", "glowing", "levitation", "luck", "unluck",
 		"slow_falling", "conduit_power", "dolphins_grace", "bad_omen", "hero_of_the_village", "darkness",
-		"trial_omen", "raid_omen", "wind_charged", "weaving", "oozing", "infested", "breath_of_the_nautilus"
+		"trial_omen", "raid_omen", "wind_charged", "weaving", "oozing", "infested", "breath_of_the_nautilus", "freezing"
 	};
 	static final EffectTypeRegistry LEGACY = new EffectTypeRegistry(1);
 	static final EffectTypeRegistry MODERN = new EffectTypeRegistry(0);
+	static final EffectTypeRegistry V26_4 = new EffectTypeRegistry(0, NAMES.length);
 
 	private final List<MinecraftKey> keys = new ArrayList<>();
 	private final int firstId;
 
 	private EffectTypeRegistry(int firstId) {
+		this(firstId, NAMES.length - 1);
+	}
+
+	private EffectTypeRegistry(int firstId, int count) {
 		this.firstId = firstId;
-		for (String name : NAMES) keys.add(MinecraftKey.withDefaultNamespace(name));
+		for (int i = 0; i < count; i++) keys.add(MinecraftKey.withDefaultNamespace(NAMES[i]));
 	}
 
 	StreamCodec<ByteBuf, ByteBuf, MinecraftKey> codec(StreamCodec<ByteBuf, ByteBuf, Integer> ids) {

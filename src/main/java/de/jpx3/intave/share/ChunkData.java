@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiFunction;
 
 /**
  * Sections in ascending mask-bit order, or ascending Y from the dimension's minimum section for 1.18+.
@@ -69,6 +70,11 @@ public final class ChunkData {
 	 * sectionCount is -1 for modern packets without a section mask.
 	 */
 	public static StreamCodec<ByteBuf, ByteBuf, ChunkData> streamCodec(int protocol, int sectionCount, boolean fullChunk) {
+		return streamCodec(protocol, sectionCount, fullChunk, (detail, remaining) -> new IllegalArgumentException(detail));
+	}
+
+	public static StreamCodec<ByteBuf, ByteBuf, ChunkData> streamCodec(int protocol, int sectionCount, boolean fullChunk,
+			BiFunction<String, Integer, IllegalArgumentException> invalidCounts) {
 		checkCount(sectionCount);
 		if (protocol < 47 || protocol < 757 && sectionCount < 0) {
 			throw new IllegalArgumentException("This chunk format requires a section count");
@@ -77,18 +83,18 @@ public final class ChunkData {
 			writeBody(output, data, protocol, sectionCount, fullChunk, data.skyLight());
 		}, input -> {
 			if (protocol >= 477 || sectionCount == 0) {
-				return readBody(input, protocol, sectionCount, fullChunk, false);
+				return readBody(input, protocol, sectionCount, fullChunk, false, invalidCounts);
 			}
 			// Old packets omit the dimension's sky-light flag. Only accept a layout that consumes the entire bounded payload.
 			ChunkData withoutSky = null, withSky = null;
 			RuntimeException firstFailure = null;
 			try {
-				withoutSky = readBody(input.duplicate(), protocol, sectionCount, fullChunk, false);
+				withoutSky = readBody(input.duplicate(), protocol, sectionCount, fullChunk, false, invalidCounts);
 			} catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
 				firstFailure = failure;
 			}
 			try {
-				withSky = readBody(input.duplicate(), protocol, sectionCount, fullChunk, true);
+				withSky = readBody(input.duplicate(), protocol, sectionCount, fullChunk, true, invalidCounts);
 			} catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
 				if (firstFailure != null) {
 					failure.addSuppressed(firstFailure);
@@ -123,11 +129,12 @@ public final class ChunkData {
 			if (length > input.readableBytes()) {
 				throw new IllegalArgumentException("Truncated bulk chunk");
 			}
-			return readBody(input.readSlice(length), 47, sectionCount, true, skyLight);
+			return readBody(input.readSlice(length), 47, sectionCount, true, skyLight, (detail, remaining) -> new IllegalArgumentException(detail));
 		});
 	}
 
-	private static ChunkData readBody(ByteBuf input, int protocol, int count, boolean full, boolean sky) {
+	private static ChunkData readBody(ByteBuf input, int protocol, int count, boolean full, boolean sky,
+			BiFunction<String, Integer, IllegalArgumentException> invalidCounts) {
 		if (protocol < 107 && count == 0 && full && !input.isReadable()) {
 			return EMPTY; // 1.8 unload
 		}
@@ -146,7 +153,8 @@ public final class ChunkData {
 				sections.add(new ChunkSection(-1, -1, blocks.get(i), null, light.get(i), skyData));
 			}
 		} else {
-			StreamCodec<ByteBuf, ByteBuf, ChunkSection> codec = ChunkSection.streamCodec(protocol, sky);
+			StreamCodec<ByteBuf, ByteBuf, ChunkSection> codec = ChunkSection.streamCodec(protocol, sky,
+				(detail, remaining) -> invalidCounts.apply(detail + ", sectionIndex=" + sections.size(), remaining));
 			while (count < 0 ? input.isReadable() : sections.size() < count) {
 				if (sections.size() >= MAX_SECTIONS) {
 					throw new IllegalArgumentException("Too many chunk sections");

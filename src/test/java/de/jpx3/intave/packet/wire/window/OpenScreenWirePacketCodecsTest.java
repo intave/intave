@@ -47,9 +47,8 @@ final class OpenScreenWirePacketCodecsTest {
 						buf.writeByte(54);
 					} else {
 						ByteBufStreamCodecs.VARINT.encode(buf, containerId);
-						int beaconId = protocol < 765 ? 8 : 9;
-						// Exercise both adjacent registry entries across the crafter boundary.
-						buf.writeByte(beacon ? beaconId : (protocol < 765 ? 9 : 8));
+						int beaconId = protocol < 765 ? 8 : protocol < 778 ? 9 : 10;
+						buf.writeByte(beacon ? beaconId : (protocol < 765 ? 9 : beaconId - 1));
 						if (protocol < 765) {
 							ByteBufStreamCodecs.VARINT_STRING.encode(buf, title);
 						} else {
@@ -74,6 +73,8 @@ final class OpenScreenWirePacketCodecsTest {
 		assertEquals("minecraft:smithing", menuType(735, 20));
 		assertEquals("minecraft:anvil", menuType(764, 7));
 		assertEquals("minecraft:crafter_3x3", menuType(765, 7));
+		assertEquals("minecraft:anvil", menuType(777, 8));
+		assertEquals("minecraft:jukebox", menuType(778, 8));
 		assertEquals("unknown", menuType(777, 100));
 	}
 

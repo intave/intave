@@ -35,7 +35,7 @@ public final class OpenScreenWirePacket {
 			Protocol477.class,
 			Protocol573.class,
 			Protocol735.class,
-			Protocol765.class
+			Protocol765.class, Protocol778.class
 		));
 	}
 
@@ -264,14 +264,18 @@ public final class OpenScreenWirePacket {
 		}
 	}
 
-	static final class Protocol765 extends Base {
+	static class Protocol765 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol765> STREAM_CODEC =
-			StreamCodec.compound(
+			codec(Protocol765::new);
+
+		static <T extends Protocol765> StreamCodec<ByteBuf, ByteBuf, T> codec(TriFunction<Integer, Integer, Tag, T> factory) {
+			return StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol765::containerId,
 				ByteBufStreamCodecs.VARINT, Protocol765::menuId,
-				ByteBufStreamCodecs.TRUSTED_TAG, packet -> packet.title,
-				Protocol765::new
+				ByteBufStreamCodecs.TRUSTED_TAG, Protocol765::title,
+				factory
 			);
+		}
 
 		// The crafter was inserted before the beacon in the 1.20.3 menu registry.
 		private static final int BEACON_MENU_ID = 9;
@@ -308,7 +312,36 @@ public final class OpenScreenWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 765;
+			return protocolVersion >= 765 && protocolVersion < 778;
+		}
+	}
+
+	static final class Protocol778 extends Protocol765 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = codec(Protocol778::new);
+		private static final List<String> MENUS = new ArrayList<>(MENUS_765);
+		static {
+			MENUS.add(8, "jukebox");
+		}
+
+		Protocol778() {}
+
+		Protocol778(int containerId, int menuId, Tag title) {
+			super(containerId, menuId, title);
+		}
+
+		@Override
+		public String menuType() {
+			return menuName(MENUS, menuId());
+		}
+
+		@Override
+		public boolean isBeaconMenu() {
+			return menuId() == 10;
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol >= 778;
 		}
 	}
 }

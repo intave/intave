@@ -70,7 +70,7 @@ final class WindowItemsWirePacketTest {
 
 	@Test
 	void emptyCursorIsKnownFrom1171AndEnchantmentsEndAtTheNextSlot() {
-		for (int protocol = 766; protocol <= 777; protocol++) {
+		for (int protocol = 766; protocol <= 778; protocol++) {
 			final int version = protocol;
 			WindowBulkItemsPacket packet = roundTrip(CLIENTBOUND, WINDOW_ITEMS, protocol, out -> {
 				header(out, version, 2);

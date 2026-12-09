@@ -89,6 +89,7 @@ public final class Menu {
 			case "chest":
 			case "generic_9x1":
 			case "generic_9x2":
+			case "jukebox":
 			case "generic_9x3":
 			case "generic_9x4":
 			case "generic_9x5":

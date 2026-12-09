@@ -131,7 +131,9 @@ public final class ChunkPacketFixtures {
 	}
 
 	public static void palette(ByteBuf output, int protocol, boolean biome) {
-		int bits = biome ? 3 : 5, size = biome ? 64 : 4096, paletteSize = biome ? 7 : 17;
+		int bits = biome && protocol < 778 ? 3 : 5;
+		int size = biome && protocol < 778 ? 64 : 4096;
+		int paletteSize = bits == 3 ? 7 : 17;
 		output.writeByte(bits);
 		varInt(output, paletteSize);
 		for (int i = 0; i < paletteSize; i++) varInt(output, biome ? i + 200 : i * 16);

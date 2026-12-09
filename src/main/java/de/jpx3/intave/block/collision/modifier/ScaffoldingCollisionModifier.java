@@ -57,7 +57,7 @@ final class ScaffoldingCollisionModifier extends CollisionModifier {
 
   private boolean bottomProperty(User user, World world, int posX, int posY, int posZ) {
     Block block = VolatileBlockAccess.blockAccess(world, posX, posY, posZ);
-    if (block.getY() < WorldHeight.LOWER_WORLD_LIMIT) {
+    if (!WorldHeight.contains(world, block.getY())) {
       return false;
     }
     BlockVariant blockVariant = VolatileBlockAccess.variantAccess(user, world, posX, posY, posZ);

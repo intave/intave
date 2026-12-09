@@ -36,7 +36,7 @@ public final class BlockActionWirePacket {
 			Protocol393.class, Protocol401.class, Protocol477.class, Protocol573.class, Protocol735.class,
 			Protocol755.class, Protocol759.class, Protocol761.class, Protocol762.class, Protocol763.class,
 			Protocol765.class, Protocol766.class, Protocol768.class, Protocol769.class, Protocol770.class,
-			Protocol771.class, Protocol773.class, Protocol775.class, Protocol776.class, Protocol777.class
+			Protocol771.class, Protocol773.class, Protocol775.class, Protocol776.class, Protocol777.class, Protocol778.class
 		));
 	}
 
@@ -582,7 +582,26 @@ public final class BlockActionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 777;
+			return protocol == 777;
+		}
+	}
+
+	static final class Protocol778 extends Base {
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC =
+			StreamCodec.ofMember(Base::write, Protocol778::new);
+
+		Protocol778() {
+			super(778);
+		}
+
+		private Protocol778(ByteBuf input) {
+			this();
+			read(input);
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol >= 778;
 		}
 	}
 }

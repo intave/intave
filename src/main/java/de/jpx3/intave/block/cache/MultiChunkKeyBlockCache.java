@@ -71,8 +71,13 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   }
 
   @Override
+  public WorldHeight.Bounds heightBounds() {
+    return WorldHeight.bounds(player.getWorld());
+  }
+
+  @Override
   public BlockCacheEntry peekStateAt(int posX, int posY, int posZ) {
-    if (posY < WorldHeight.LOWER_WORLD_LIMIT || WorldHeight.UPPER_WORLD_LIMIT < posY) {
+    if (!heightBounds().contains(posY)) {
       return BlockCacheEntry.empty();
     }
     BlockCacheEntry replacement = replacementCache.byKey(bigKey(posX, posY, posZ));
@@ -81,7 +86,9 @@ final class MultiChunkKeyBlockCache implements BlockCache {
 
   @Override
   public @NotNull BlockCacheEntry stateAt(int posX, int posY, int posZ) {
-    if (posY < WorldHeight.LOWER_WORLD_LIMIT || WorldHeight.UPPER_WORLD_LIMIT < posY) {
+    World world = player.getWorld();
+    WorldHeight.Bounds bounds = WorldHeight.bounds(world);
+    if (!bounds.contains(posY)) {
       return BlockCacheEntry.empty();
     }
     int chunkX = posX >> 4, chunkY = posY >> 4, chunkZ = posZ >> 4;
@@ -115,10 +122,12 @@ final class MultiChunkKeyBlockCache implements BlockCache {
     }
     blockCacheEntry = blockCache.get(posX, posY, posZ);
     if (blockCacheEntry == null) {
-      World world = player.getWorld();
       Block block = VolatileBlockAccess.blockAccess(world, posX, posY, posZ);
+      if (!bounds.contains(block.getY())) {
+        return BlockCacheEntry.empty();
+      }
       blockCacheEntry = resolveStateAt(world, block, posX, posY, posZ);
-      if (!DISABLE_BLOCK_CACHING_ENTIRELY && block.getY() >= WorldHeight.LOWER_WORLD_LIMIT) {
+      if (!DISABLE_BLOCK_CACHING_ENTIRELY) {
         blockCache.put(posX, posY, posZ, blockCacheEntry);
       }
     }
@@ -134,7 +143,7 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   public void setClientSpeculationValue(World world, int posX, int posY, int posZ, Material type, int variant, int seq) {
     User user = UserRepository.userOf(player);
     BlockCacheEntry blockCacheEntry;
-    if (type == Material.AIR || posY < WorldHeight.LOWER_WORLD_LIMIT) {
+    if (type == Material.AIR || !WorldHeight.contains(world, posY)) {
       blockCacheEntry = BlockCacheEntry.empty();
     } else {
       BlockShape outlineShape = shapeResolver.outlineShapeOf(world, user, type, variant, posX, posY, posZ);
@@ -159,7 +168,7 @@ final class MultiChunkKeyBlockCache implements BlockCache {
       return false;
     }
     BlockCacheEntry blockCacheEntry;
-    if (type == Material.AIR || posY < WorldHeight.LOWER_WORLD_LIMIT) {
+    if (type == Material.AIR || !WorldHeight.contains(world, posY)) {
       blockCacheEntry = BlockCacheEntry.empty();
     } else {
       BlockShape outlineShape = shapeResolver.outlineShapeOf(world, user, type, variant, posX, posY, posZ);
@@ -204,9 +213,6 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   }
 
   private BlockCacheEntry resolveStateAt(World world, Block block, int posX, int posY, int posZ) {
-    if (block.getY() < WorldHeight.LOWER_WORLD_LIMIT) {
-      return BlockCacheEntry.empty();
-    }
     User user = UserRepository.userOf(player);
     Material type = BlockTypeAccess.typeAccess(block, user);
     if (type == Material.AIR) {
@@ -243,7 +249,7 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   public void override(World world, int posX, int posY, int posZ, Material type, int variant, String reason) {
     User user = UserRepository.userOf(player);
     BlockCacheEntry blockCacheEntry;
-    if (type == Material.AIR || posY < WorldHeight.LOWER_WORLD_LIMIT) {
+    if (type == Material.AIR || !WorldHeight.contains(world, posY)) {
       blockCacheEntry = BlockCacheEntry.empty();
     } else {
       BlockShape outlineShape = shapeResolver.outlineShapeOf(world, user, type, variant, posX, posY, posZ);

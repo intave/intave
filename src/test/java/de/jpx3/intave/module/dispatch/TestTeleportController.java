@@ -19,12 +19,12 @@ import de.jpx3.intave.user.User;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
-final class TestTeleportController extends TeleportController {
+public final class TestTeleportController extends TeleportController {
   private final Executor scheduler;
   private final Consumer<Teleport> onSend;
   private final Consumer<TeleportEvent> onEvent;
 
-  TestTeleportController(Executor scheduler, Consumer<Teleport> onSend) {
+  public TestTeleportController(Executor scheduler, Consumer<Teleport> onSend) {
     this(scheduler, onSend, event -> {});
   }
 
@@ -49,5 +49,13 @@ final class TestTeleportController extends TeleportController {
 
   @Override void emitTeleport(User user, TeleportEvent event) {
     onEvent.accept(event);
+  }
+
+  @Override public void beforeTeleportTransactionReceive(User user, Teleport teleport) {
+    super.beforeTeleportTransactionReceive(user, teleport);
+  }
+
+  @Override public void afterTeleportTransactionReceive(User user, Teleport teleport) {
+    super.afterTeleportTransactionReceive(user, teleport);
   }
 }

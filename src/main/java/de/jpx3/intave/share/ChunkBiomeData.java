@@ -22,6 +22,7 @@ import java.util.List;
 /** Biome palettes in ascending section Y; packed chunk positions put Z before X on the wire. */
 public final class ChunkBiomeData {
 	public static final StreamCodec<ByteBuf, ByteBuf, ChunkBiomeData> STREAM_CODEC = streamCodec(770);
+	public static final StreamCodec<ByteBuf, ByteBuf, ChunkBiomeData> BLOCK_RESOLUTION_STREAM_CODEC = streamCodec(778);
 	public static final StreamCodec<ByteBuf, ByteBuf, ChunkBiomeData> LENGTH_PREFIXED_STORAGE_STREAM_CODEC = streamCodec(762);
 
 	private final int x, z;
@@ -30,7 +31,7 @@ public final class ChunkBiomeData {
 	public ChunkBiomeData(int x, int z, List<ChunkPalette> sections) {
 		if (sections.size() > ChunkData.MAX_SECTIONS) throw new IllegalArgumentException("Too many biome sections");
 		List<ChunkPalette> copy = new ArrayList<>(sections);
-		for (ChunkPalette palette : copy) if (palette.kind() != ChunkPalette.Kind.BIOMES) throw new IllegalArgumentException("Expected biome palette");
+		for (ChunkPalette palette : copy) if (palette.kind() == ChunkPalette.Kind.BLOCK_STATES) throw new IllegalArgumentException("Expected biome palette");
 		this.x = x;
 		this.z = z;
 		this.sections = Collections.unmodifiableList(copy);
@@ -41,7 +42,7 @@ public final class ChunkBiomeData {
 	public List<ChunkPalette> sections() { return sections; }
 
 	private static StreamCodec<ByteBuf, ByteBuf, ChunkBiomeData> streamCodec(int protocol) {
-		StreamCodec<ByteBuf, ByteBuf, ChunkPalette> palette = ChunkPalette.streamCodec(ChunkPalette.Kind.BIOMES, protocol);
+		StreamCodec<ByteBuf, ByteBuf, ChunkPalette> palette = ChunkPalette.streamCodec(ChunkPalette.Kind.biomesForProtocol(protocol), protocol);
 		StreamCodec<ByteBuf, ByteBuf, List<ChunkPalette>> sections = ByteBufStreamCodecs.lengthDelimited(StreamCodec.of((output, values) -> {
 			for (ChunkPalette value : values) palette.encode(output, value);
 		}, input -> {

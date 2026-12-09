@@ -32,7 +32,8 @@ public final class EntityPositionSyncWirePacket {
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
 			Protocol768.class,
-			Protocol777.class
+			Protocol777.class,
+			Protocol778.class
 		));
 	}
 
@@ -76,26 +77,17 @@ public final class EntityPositionSyncWirePacket {
 		}
 	}
 
-	static final class Protocol777 extends AbstractMutable implements MutableEntityPositionSyncPacket, EntityPositionPath.AbsoluteMovement {
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
-			StreamCodec.compound(
-				ByteBufStreamCodecs.VARINT, Protocol777::entityId,
-				EntityPositionPath.STREAM_CODEC, Protocol777::path,
-				Rotation.STREAM_CODEC, Protocol777::rotation,
-				ByteBufStreamCodecs.BOOLEAN, Protocol777::onGround,
-				Protocol777::new
-			);
-
+	static abstract class PathSync extends AbstractMutable implements MutableEntityPositionSyncPacket, EntityPositionPath.AbsoluteMovement {
 		private int entityId;
 		private EntityPositionPath path;
 		private Rotation rotation;
 		private boolean onGround;
 
-		public Protocol777() {
+		PathSync() {
 			this(0, EntityPositionPath.linear(new Position()), Rotation.zero(), false);
 		}
 
-		public Protocol777(int entityId, EntityPositionPath path, Rotation rotation, boolean onGround) {
+		PathSync(int entityId, EntityPositionPath path, Rotation rotation, boolean onGround) {
 			this.entityId = entityId;
 			this.path = path;
 			this.rotation = rotation;
@@ -177,10 +169,55 @@ public final class EntityPositionSyncWirePacket {
 			markMutated();
 			onGround = value;
 		}
+	}
+
+	static final class Protocol777 extends PathSync {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.VARINT, Protocol777::entityId,
+				EntityPositionPath.STREAM_CODEC, Protocol777::path,
+				Rotation.STREAM_CODEC, Protocol777::rotation,
+				ByteBufStreamCodecs.BOOLEAN, Protocol777::onGround,
+				Protocol777::new
+			);
+
+		Protocol777() {}
+
+		Protocol777(int entityId, EntityPositionPath path, Rotation rotation, boolean onGround) {
+			super(entityId, path, rotation, onGround);
+		}
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 777;
+			return protocolVersion == 777;
+		}
+	}
+
+	static final class Protocol778 extends PathSync {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.VARINT, Protocol778::entityId,
+				EntityPositionPath.STREAM_CODEC, Protocol778::path,
+				Rotation.STREAM_CODEC, Protocol778::rotation,
+				ByteBufStreamCodecs.FLOAT, packet -> packet.headYaw,
+				ByteBufStreamCodecs.BOOLEAN, Protocol778::onGround,
+				Protocol778::new
+			);
+
+		private final float headYaw;
+
+		Protocol778() {
+			headYaw = 0.0F;
+		}
+
+		Protocol778(int entityId, EntityPositionPath path, Rotation rotation, float headYaw, boolean onGround) {
+			super(entityId, path, rotation, onGround);
+			this.headYaw = headYaw;
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 778;
 		}
 	}
 }

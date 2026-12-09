@@ -28,7 +28,7 @@ public final class ChunksBiomesWirePacket {
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
 			Protocol762.class,
-			Protocol770.class
+			Protocol770.class, Protocol778.class
 		));
 	}
 
@@ -110,6 +110,16 @@ public final class ChunksBiomesWirePacket {
 		}
 
 		@Override
-		public boolean appliesTo(int protocolVersion) { return protocolVersion >= 770; }
+		public boolean appliesTo(int protocolVersion) { return protocolVersion >= 770 && protocolVersion < 778; }
+	}
+
+	static final class Protocol778 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = streamCodec(ChunkBiomeData.BLOCK_RESOLUTION_STREAM_CODEC, Protocol778::new);
+
+		Protocol778() {}
+		Protocol778(List<ChunkBiomeData> chunks) { super(chunks); }
+
+		@Override
+		public boolean appliesTo(int protocol) { return protocol >= 778; }
 	}
 }

@@ -13,6 +13,7 @@ package de.jpx3.intave.share;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
+import de.jpx3.intave.block.shape.BlockClip;
 import de.jpx3.intave.block.shape.BlockRaytrace;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -767,58 +768,17 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     double maxX, double maxY, double maxZ,
     Position from, Position to
   ) {
-    double[] t = new double[]{1.0};
-    double dX = to.getX() - from.getX();
-    double dY = to.getY() - from.getY();
-    double dZ = to.getZ() - from.getZ();
-    Direction direction = getDirection(minX, minY, minZ, maxX, maxY, maxZ, from, t, null, dX, dY, dZ);
-    if (direction == null) {
-      return Optional.empty();
-    } else {
-      double scale = t[0];
-      return Optional.of(from.add(dX * scale, dY * scale, dZ * scale));
-    }
+    return Optional.ofNullable(BlockClip.clipEntryPosition(from, to, minX, minY, minZ, maxX, maxY, maxZ));
   }
 
-  private static Direction getDirection(
-    double minX, double minY, double minZ,
-    double maxX, double maxY, double maxZ,
-    Position from, double[] t, Direction direction, double dX, double dY, double dZ
-  ) {
-    if (dX > 0.0000001) {
-      direction = clipPoint(t, direction, dX, dY, dZ, minX, minY, maxY, minZ, maxZ, Direction.WEST, from.getX(), from.getY(), from.getZ());
-    } else if (dX < -0.0000001) {
-      direction = clipPoint(t, direction, dX, dY, dZ, maxX, minY, maxY, minZ, maxZ, Direction.EAST, from.getX(), from.getY(), from.getZ());
-    }
-
-    if (dY > 0.0000001) {
-      direction = clipPoint(t, direction, dY, dZ, dX, minY, minZ, maxZ, minX, maxX, Direction.DOWN, from.getY(), from.getZ(), from.getX());
-    } else if (dY < -0.0000001) {
-      direction = clipPoint(t, direction, dY, dZ, dX, maxY, minZ, maxZ, minX, maxX, Direction.UP, from.getY(), from.getZ(), from.getX());
-    }
-
-    if (dZ > 0.0000001) {
-      direction = clipPoint(t, direction, dZ, dX, dY, minZ, minX, maxX, minY, maxY, Direction.NORTH, from.getZ(), from.getX(), from.getY());
-    } else if (dZ < -0.0000001) {
-      direction = clipPoint(t, direction, dZ, dX, dY, maxZ, minX, maxX, minY, maxY, Direction.SOUTH, from.getZ(), from.getX(), from.getY());
-    }
-    return direction;
+  @Override
+  public MovingObjectPosition clip(Position from, Position to, BlockPosition block, boolean oppositeInsideFace) {
+    return isEmpty() ? null : BlockClip.clipBox(from, to, block, oppositeInsideFace, minX, minY, minZ, maxX, maxY, maxZ);
   }
 
-  private static Direction clipPoint(
-    double[] t, Direction direction, double d0, double d1, double d2,
-    double minA, double minB, double maxB, double minC, double maxC,
-    Direction faceDirection, double vecAComp, double vecBComp, double vecCComp
-  ) {
-    double scale = (minA - vecAComp) / d0;
-    double newB = vecBComp + scale * d1;
-    double newC = vecCComp + scale * d2;
-    if (0.0 < scale && scale < t[0] && minB - 0.0000001 < newB && newB < maxB + 0.0000001 && minC - 0.0000001 < newC && newC < maxC + 0.0000001) {
-      t[0] = scale;
-      return faceDirection;
-    } else {
-      return direction;
-    }
+  @Override
+  public boolean clip(BlockClip ray) {
+    return !isEmpty() && ray.clipBox(minX, minY, minZ, maxX, maxY, maxZ);
   }
 
   public double nearestDistanceTo(RawVector3d fieldPoint) {

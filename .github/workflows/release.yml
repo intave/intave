@@ -219,7 +219,7 @@ jobs:
             paper
             purpur
             folia
-          game-versions: '>=1.8 <=26.3'
+          game-versions: '>=1.8 <=26.4'
 
       - name: Publish to Hangar
         # Attempt Hangar even if Modrinth failed, but only after a successful GitHub release.

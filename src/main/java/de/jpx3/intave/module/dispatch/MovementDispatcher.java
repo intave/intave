@@ -46,6 +46,7 @@ import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.packet.contract.immutable.AddEntityMotionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -748,26 +749,34 @@ public final class MovementDispatcher extends Module {
   @OnSend(priority = LAST)
   public void sentExplosion(User user, MutableExplosionPacket packet, PacketSendEvent event) {
     if (user == null || event.isCancelled()) return;
-    MovementMetadata movement = user.meta().movement();
     Motion knockback = packet.motion();
-    if (knockback != null) {
-      movement.pendingVelocityPackets.incrementAndGet();
-      user.meta().connection().feedbackAndTeleportLock.lock();
-      try {
-        MotionUpdate update = MotionUpdate.pendingAddition(knockback);
-        movement.trackVelocity(update);
-        Modules.feedback().doubleSynchronize(user, event,
-          () -> {
-            update.activate(movement);
-          },
-          () -> {
-            update.canNotRunAfterThisTick(movement);
-            movement.pendingVelocityPackets.decrementAndGet();
-          }
-        );
-      } finally {
-        user.meta().connection().feedbackAndTeleportLock.unlock();
-      }
+    if (knockback != null) trackAdditiveMotion(user, event, knockback);
+  }
+
+  @OnSend(priority = LAST)
+  public void sentAddEntityMotion(User user, AddEntityMotionPacket packet, PacketSendEvent event) {
+    if (user == null || event.isCancelled() || packet.entityId() != user.player().getEntityId()) return;
+    trackAdditiveMotion(user, event, packet.motion());
+  }
+
+  private void trackAdditiveMotion(User user, PacketSendEvent event, Motion knockback) {
+    MovementMetadata movement = user.meta().movement();
+    movement.pendingVelocityPackets.incrementAndGet();
+    user.meta().connection().feedbackAndTeleportLock.lock();
+    try {
+      MotionUpdate update = MotionUpdate.pendingAddition(knockback);
+      movement.trackVelocity(update);
+      Modules.feedback().doubleSynchronize(user, event,
+        () -> {
+          update.activate(movement);
+        },
+        () -> {
+          update.canNotRunAfterThisTick(movement);
+          movement.pendingVelocityPackets.decrementAndGet();
+        }
+      );
+    } finally {
+      user.meta().connection().feedbackAndTeleportLock.unlock();
     }
   }
 

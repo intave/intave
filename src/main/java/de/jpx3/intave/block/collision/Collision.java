@@ -97,8 +97,8 @@ public final class Collision {
     int maxY = floor(playerBox.maxY);
     int minZ = floor(playerBox.minZ);
     int maxZ = floor(playerBox.maxZ);
-    int ystart = Math.max(minY - 1, WorldHeight.LOWER_WORLD_LIMIT);
-	  BlockCache stateAccess = user.blockCache();
+    BlockCache stateAccess = user.blockCache();
+    int ystart = Math.max(minY - 1, stateAccess.heightBounds().minimum);
     int collisionLimitAdjusted = scaleAdjustedCollisionLimitOf(user);
     int collisionChecksRemaining = collisionLimitAdjusted;
     int collisionsRemaining = Math.min(collisionLimit, collisionLimitAdjusted);
@@ -227,8 +227,10 @@ public final class Collision {
     int maxY = floor(playerBox.maxY);
     int minZ = floor(playerBox.minZ);
     int maxZ = floor(playerBox.maxZ);
-    int ystart = Math.max(minY - 1, WorldHeight.LOWER_WORLD_LIMIT);
     BlockCache stateAccess = user.blockCache();
+    WorldHeight.Bounds bounds = stateAccess.heightBounds();
+    int ystart = Math.max(minY - 1, bounds.minimum);
+    maxY = Math.min(maxY, bounds.maximumExclusive - 1);
     int collisionLimitAdjusted = scaleAdjustedCollisionLimitOf(user);
     int blocksRemaining = collisionLimitAdjusted;
     int collisionsRemaining = Math.min(collisionLimit, collisionLimitAdjusted);
@@ -273,7 +275,9 @@ public final class Collision {
     int maxY = floor(playerBox.maxY);
     int minZ = floor(playerBox.minZ);
     int maxZ = floor(playerBox.maxZ);
-    int ystart = Math.max(minY - 1, WorldHeight.LOWER_WORLD_LIMIT);
+    WorldHeight.Bounds bounds = WorldHeight.bounds(world);
+    int ystart = Math.max(minY - 1, bounds.minimum);
+    maxY = Math.min(maxY, bounds.maximumExclusive - 1);
     int blockRemaining = scaleAdjustedCollisionLimitOf(user);
     exit:
     for (int x = minX; x <= maxX; ++x) {
@@ -318,7 +322,6 @@ public final class Collision {
     int maxY = floor(playerBoundingBox.maxY + 1.0D);
     int minZ = floor(playerBoundingBox.minZ);
     int maxZ = floor(playerBoundingBox.maxZ + 1.0D);
-    int ystart = Math.max(minY - 1, WorldHeight.LOWER_WORLD_LIMIT);
     List<BoundingBox> resolvedBoundingBoxes = null;
     MovementMetadata movementData = user.meta().movement();
     boolean outsideBorderLast = movementData.outsideBorder;
@@ -330,6 +333,7 @@ public final class Collision {
     }
     BlockCache stateAccess = user.blockCache();
     World world = user.player().getWorld();
+    int ystart = Math.max(minY - 1, WorldHeight.minimum(world));
     int blockRemaining = scaleAdjustedCollisionLimitOf(user);
     exit:
     // this looks 1000x slower than it actually is

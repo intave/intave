@@ -84,6 +84,16 @@ final class BaseSimulatorAquaticsTest {
 	}
 
 	@Test
+	void combinedCurrentUsesTheResultingHorizontalSpeedForTheMinimumPush() {
+		TestContext context = context(VER_26_4, true, new Motion(0.002, 0, 0), new MockFullBlockStaticPlane());
+		Motion fromRest = Simulators.PLAYER.simulatePreTick(context.user, Motion.newEmpty(), context.environment);
+		assertEquals(0.0045D, fromRest.motionX, EPSILON);
+
+		Motion moving = Simulators.PLAYER.simulatePreTick(context.user, new Motion(0.002, 0, 0), context.environment);
+		assertEquals(0.004D, moving.motionX, EPSILON);
+	}
+
+	@Test
 	void leavingWaterWhileSneakingUsesRefreshedWaterState() {
 		TestContext context = context(VER_1_17, false, Motion.newEmpty(), new MockFullBlockStaticPlane());
 		context.environment.setInWater(true);
@@ -168,7 +178,7 @@ final class BaseSimulatorAquaticsTest {
 
 	@Test
 	void flyingPlayerDetectsWaterWithoutReceivingFlowAcrossVersions() {
-		for (int protocolVersion : new int[] {VER_1_8, VER_1_15, VER_1_15_2, VER_26_3}) {
+		for (int protocolVersion : new int[] {VER_1_8, VER_1_15, VER_1_15_2, VER_26_3, VER_26_4}) {
 			TestContext context = context(
 				protocolVersion, true, new Motion(0.02, 0.0, 0.0),
 				new MockFullBlockStaticPlane()

@@ -18,12 +18,14 @@ import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.dispatch.TeleportController;
+import de.jpx3.intave.module.dispatch.TestTeleportController;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
 import de.jpx3.intave.module.tracker.player.SettingsTracker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket.MainHand;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
@@ -32,9 +34,12 @@ import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableTeleportAcceptPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableVehicleMovePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.*;
@@ -57,7 +62,9 @@ import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.OptionalInt;
 
 import static de.jpx3.intave.adapter.MinecraftVersions.VER1_8_0;
 import static de.jpx3.intave.adapter.MinecraftVersions.VER26_3;
@@ -70,6 +77,8 @@ import static org.junit.jupiter.api.Assertions.*;
 final class ProtocolScannerPacketTest {
   private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
   private final EmbeddedChannel channel = new EmbeddedChannel();
+  private final TestTeleportController teleports = new TestTeleportController(Runnable::run, sent -> {});
+  private long incomingPacketNumber;
   private Protocol check;
   private Binding binding;
   private MinecraftVersion savedVersion;
@@ -200,6 +209,137 @@ final class ProtocolScannerPacketTest {
   }
 
   @Test
+  void boatExitReplyDoesNotCountAsMovementOnProtocol774() throws Exception {
+    checkBoatExitReply(774);
+  }
+
+  @Test
+  void boatExitReplyDoesNotCountAsMovementOnProtocol776() throws Exception {
+    checkBoatExitReply(776);
+  }
+
+  private void checkBoatExitReply(int protocol) throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.21.11"));
+    User user = userWithTeleportChecks(protocol);
+
+    var movement = user.meta().movement();
+    var seat = new Position(0, 64, 0);
+    var shore = new Position(1, 65, 0);
+    movement.setVerifiedLastPosition(seat, "boat seat");
+    var pending = trackServerTeleport(user, 42, shore);
+    teleports.beforeTeleportTransactionReceive(user, pending);
+
+    MutablePlayerPositionLookPacket reply = packet(user, POSITION_LOOK);
+    reply.setPosition(seat);
+    reply.setRotation(Rotation.zero());
+    assertFalse(acknowledge(user, 42).isCancelled());
+    receive(user, POSITION_LOOK, reply);
+    assertFalse(receive(user, LOOK).isCancelled(), "The rider look is the first tick movement");
+    assertEquals(0, reports);
+    assertSame(pending, movement.pendingTeleports.get().peekFirst());
+    assertFalse(pending.wasAccepted());
+    assertEquals(seat, movement.verifiedLastPosition());
+
+    // The native server already received this ID. The retry still has its own reply.
+    teleports.afterTeleportTransactionReceive(user, pending);
+    var retry = movement.pendingTeleports.get().getFirst();
+    assertNotSame(pending, retry);
+    assertEquals(pending.id(), retry.id());
+    teleports.beforeTeleportTransactionReceive(user, retry);
+    assertTrue(acknowledge(user, 42).isCancelled());
+    receive(user, POSITION_LOOK, reply);
+    assertEquals(0, reports);
+    assertFalse(retry.wasAccepted());
+
+    // Repeating the acknowledgement cannot exempt a second movement for this transmission.
+    assertTrue(acknowledge(user, 42).isCancelled());
+    assertTrue(receive(user, POSITION_LOOK, reply).isCancelled());
+    assertEquals(1, reports);
+    receive(user, CLIENT_TICK_END);
+    teleports.afterTeleportTransactionReceive(user, retry);
+    var finalRetry = movement.pendingTeleports.get().getFirst();
+    teleports.beforeTeleportTransactionReceive(user, finalRetry);
+    assertTrue(acknowledge(user, 42).isCancelled());
+    reply.setPosition(shore);
+    assertFalse(receive(user, POSITION_LOOK, reply).isCancelled());
+    assertTrue(finalRetry.wasAccepted());
+    assertTrue(movement.pendingTeleports.get().isEmpty());
+    assertEquals(shore, movement.verifiedLastPosition());
+  }
+
+  @Test
+  void lateOriginalReplyKeepsItsOwnWindowAfterResend() throws Exception {
+    User user = userWithTeleportChecks(774);
+    var movement = user.meta().movement();
+    var original = trackServerTeleport(user, 42, new Position(1, 65, 0));
+    teleports.onResendTimeout(user);
+    var retry = movement.pendingTeleports.get().getFirst();
+    assertNotSame(original, retry);
+
+    MutablePlayerPositionLookPacket seat = packet(user, POSITION_LOOK);
+    seat.setPosition(movement.verifiedLastPosition());
+    assertFalse(receive(user, LOOK).isCancelled());
+    teleports.beforeTeleportTransactionReceive(user, original);
+    assertFalse(acknowledge(user, 42).isCancelled());
+    assertFalse(receive(user, POSITION_LOOK, seat).isCancelled());
+    teleports.afterTeleportTransactionReceive(user, original);
+    teleports.beforeTeleportTransactionReceive(user, retry);
+    assertTrue(acknowledge(user, 42).isCancelled());
+    assertFalse(receive(user, POSITION_LOOK, seat).isCancelled());
+    assertSame(retry, movement.pendingTeleports.get().peekFirst());
+    assertFalse(retry.wasAccepted());
+    assertEquals(0, reports);
+  }
+
+  @Test
+  void unrelatedOrDelayedPositionLookStillCounts() throws Exception {
+    User user = userWithTeleportChecks(776);
+    field(TeleportController.class, "teleportFeedbackSyncEnforcement").setBoolean(teleports, false);
+    MutablePlayerTeleportPacket outgoing = WirePackets.createPlayPacket(PacketType.Server.POSITION, user.protocolVersion());
+    outgoing.setPosition(new Position(1, 65, 0));
+    outgoing.setTeleportId(42);
+    teleports.onOutgoingTeleport(user, outgoing, new PacketSendEvent(user, outgoing));
+    MutablePlayerPositionLookPacket seat = packet(user, POSITION_LOOK);
+    seat.setPosition(user.meta().movement().verifiedLastPosition());
+    assertFalse(receive(user, LOOK).isCancelled());
+    acknowledge(user, 41);
+    assertTrue(receive(user, POSITION_LOOK, seat).isCancelled());
+
+    acknowledge(user, 42);
+    assertFalse(receive(user, POSITION_LOOK, seat).isCancelled());
+    outgoing.setTeleportId(43);
+    teleports.onOutgoingTeleport(user, outgoing, new PacketSendEvent(user, outgoing));
+    acknowledge(user, 43);
+    receive(user, CLIENT_TICK_END);
+    assertFalse(receive(user, LOOK).isCancelled());
+    assertTrue(receive(user, POSITION_LOOK, seat).isCancelled());
+    assertEquals(2, reports);
+  }
+
+  private User userWithTeleportChecks(int protocol) throws Exception {
+    User user = user(protocol);
+    linker.linkSubscriptionsIn(new MoveTickLimit(user, check));
+    linker.linkSubscriptionsIn(teleports);
+    linkMovementFilter();
+    return user;
+  }
+
+  private PacketReceiveEvent acknowledge(User user, int id) {
+    MutableTeleportAcceptPacket accept = packet(user, TELEPORT_ACCEPT);
+    accept.setTeleportId(id);
+    return receive(user, TELEPORT_ACCEPT, accept);
+  }
+
+  private static Teleport trackServerTeleport(User user, int id, Position destination) {
+    var movement = user.meta().movement();
+    var teleport = new Teleport(movement.teleportSequence++, OptionalInt.of(id),
+      PositionMoveRotation.withoutRotation(destination, Motion.newEmpty()), EnumSet.noneOf(Relative.class));
+    movement.expectServerTeleport(teleport.id());
+    movement.trackTeleport(teleport);
+    return teleport;
+  }
+
+  @Test
   void itemUsePositionLookIsIgnoredEvenWhenNoClickFollows() throws Exception {
     linkMovementFilter();
     var user = user(766);
@@ -231,7 +371,7 @@ final class ProtocolScannerPacketTest {
 
   private void linkMovementFilter() throws Exception {
     var dispatcher = new MovementDispatcher();
-    field(MovementDispatcher.class, "teleportController").set(dispatcher, new TeleportController());
+    field(MovementDispatcher.class, "teleportController").set(dispatcher, teleports);
     linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
       "classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
     linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
@@ -302,18 +442,18 @@ final class ProtocolScannerPacketTest {
     return WirePackets.createPlayPacket(type, user.protocolVersion());
   }
 
-  private static PacketReceiveEvent receive(User user, Client type) {
+  private PacketReceiveEvent receive(User user, Client type) {
     return receive(user, type, packet(user, type));
   }
 
-  private static PacketReceiveEvent receive(User user, Client type, Packet packet) {
+  private PacketReceiveEvent receive(User user, Client type, Packet packet) {
     assertSame(type, packet.type());
     var bytes = Unpooled.buffer();
     try {
       var state = user.binding().connectionState();
       WirePackets.encodePacket(state, packet, user.protocolVersion(), bytes);
       var decoded = WirePackets.decodeServerboundPacket(state, user.protocolVersion(), bytes);
-      var event = new PacketReceiveEvent(user, decoded);
+      var event = new PacketReceiveEvent(user, decoded, false, ++incomingPacketNumber);
       PacketEventBus.dispatch(event);
       return event;
     } finally {

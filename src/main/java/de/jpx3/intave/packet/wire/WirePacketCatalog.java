@@ -47,6 +47,7 @@ final class WirePacketCatalog {
 
 	static List<Class<? extends Packet>> packetClasses() {
 		List<Class<?>> packets = new ArrayList<>(Arrays.<Class<?>>asList(
+			AddEntityMotionWirePacket.class,
 			BundleDelimiterWirePacket.class,
 			ClientTickEndWirePacket.class,
 			PlayerLoadedWirePacket.class,

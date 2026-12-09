@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.version;
 
 import de.jpx3.intave.resource.ClasspathResource;
@@ -37,7 +48,7 @@ class ProtocolVersionFallbackTest {
       @Override
       public InputStream read() {
         return new InputStream() {
-          private final InputStream prefix = new ByteArrayInputStream("up to 778 is 26.4\n".getBytes(UTF_8));
+          private final InputStream prefix = new ByteArrayInputStream("up to 779 is 26.5\n".getBytes(UTF_8));
 
           @Override
           public int read() throws IOException {
@@ -67,10 +78,10 @@ class ProtocolVersionFallbackTest {
   @Test
   void prefersMappingsFromTheServiceOrCache() {
     MemoryResource downloaded = new MemoryResource();
-    downloaded.write("up to 777 is 26.3\nup to 778 is 26.4\n");
+    downloaded.write("up to 777 is 26.3\nup to 779 is 26.5\n");
     ProtocolVersionRanges ranges = ProtocolVersionConverter.loadRanges(() -> downloaded);
-    assertEquals("26.4", ranges.byProtocolVersion(778));
-    assertEquals(778, ranges.nearestProtocolVersion("26.4"));
+    assertEquals("26.5", ranges.byProtocolVersion(779));
+    assertEquals(779, ranges.nearestProtocolVersion("26.5"));
   }
 
   @Test
@@ -89,9 +100,9 @@ class ProtocolVersionFallbackTest {
   void newerRemoteRangesRetainPreciseBundledReleases() {
     MemoryResource downloaded = new MemoryResource();
     // Future release/protocol values here are test fixtures, not shipping version declarations.
-    downloaded.write("up to 46 is 1.8\nup to 777 is 26.3\nup to 1234 is 26.4\n");
+    downloaded.write("up to 46 is 1.8\nup to 777 is 26.3\nup to 1234 is 26.5\n");
     ProtocolVersionRanges ranges = ProtocolVersionConverter.loadRanges(() -> downloaded);
-    assertEquals(1234, exact(ranges, "26.4"));
+    assertEquals(1234, exact(ranges, "26.5"));
     assertEquals(47, exact(ranges, "1.8"));
     assertEquals(770, exact(ranges, "1.21.5"));
     assertEquals(775, exact(ranges, "26.1.2"));
@@ -100,14 +111,14 @@ class ProtocolVersionFallbackTest {
   @Test
   void remoteExplicitReleasesOverrideBundledDeclarations() {
     MemoryResource downloaded = new MemoryResource();
-    downloaded.write("up to 777 is 26.3\nrelease 1234 is 26.3\n");
+    downloaded.write("up to 778 is 26.4\nrelease 1234 is 26.3\n");
     assertEquals(1234, exact(ProtocolVersionConverter.loadRanges(() -> downloaded), "26.3"));
   }
 
   @Test
   void unlistedAndDevelopmentReleasesDoNotSelectNearestProtocol() {
     ProtocolVersionRanges ranges = ProtocolVersionConverter.loadRanges(Resources::memoryResource);
-    for (String version : new String[]{"1.8.10", "1.22", "26.4", "26.3.1", "26.3-rc-3"}) {
+    for (String version : new String[]{"1.8.10", "1.22", "26.5", "26.3.1", "26.3-rc-3"}) {
       assertEquals(-1, exact(ranges, version), version);
     }
   }
@@ -118,7 +129,7 @@ class ProtocolVersionFallbackTest {
       "release 1234 is 26.3.0.1", "release 1234 is 26.3-rc-3",
       "release 1234 is 26.3\nrelease 1235 is 26.3"}) {
       MemoryResource downloaded = new MemoryResource();
-      downloaded.write("up to 777 is 26.3\n" + declaration + "\n");
+      downloaded.write("up to 778 is 26.4\n" + declaration + "\n");
       assertBundledMappings(ProtocolVersionConverter.loadRanges(() -> downloaded));
     }
   }
@@ -129,6 +140,8 @@ class ProtocolVersionFallbackTest {
 
   private static void assertBundledMappings(ProtocolVersionRanges ranges) {
     assertEquals(770, exact(ranges, "1.21.5"));
+    assertEquals(778, exact(ranges, "26.4"));
+    assertEquals("26.4", ranges.byProtocolVersion(778));
     assertEquals(777, exact(ranges, "26.3"));
     assertEquals("26.3", ranges.byProtocolVersion(777));
     assertEquals(777, ranges.nearestProtocolVersion("26.3.0"));

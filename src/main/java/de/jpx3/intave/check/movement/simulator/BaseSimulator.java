@@ -14,6 +14,7 @@ package de.jpx3.intave.check.movement.simulator;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.inside.BlockInsideChecks;
+import de.jpx3.intave.block.inside.BlockInsideCheck;
 import de.jpx3.intave.block.inside.EntityMovement;
 import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.block.physics.BlockProperties;
@@ -147,8 +148,19 @@ class BaseSimulator extends Simulator {
     SimulationEnvironment environment,
     boolean afterMove
   ) {
-    updateInWater(user, baseMotion, environment);
-    updateInLava(user, baseMotion, environment, afterMove);
+    boolean combined = user.meta().protocol().usesCombinedFluidInteraction();
+    Motion fluidMotion = combined ? Motion.newEmpty() : baseMotion;
+    updateInWater(user, fluidMotion, environment);
+    updateInLava(user, fluidMotion, environment, afterMove);
+    if (combined) {
+      double x = baseMotion.motionX + fluidMotion.motionX;
+      double z = baseMotion.motionZ + fluidMotion.motionZ;
+      double magnitude = fluidMotion.length();
+      if (x * x + z * z < 9.0E-6D && magnitude > 1.0E-5F && magnitude < 0.0045000000000000005D) {
+        fluidMotion.normalize().multiply(0.0045000000000000005D);
+      }
+      baseMotion.add(fluidMotion);
+    }
     if (!afterMove) {
       environment.updateEyesInWater();
     } else if (user.meta().protocol().refreshesFluidStateAfterMove()) {
@@ -227,6 +239,16 @@ class BaseSimulator extends Simulator {
 
     ProtocolMetadata protocol = user.meta().protocol();
     boolean inWater = environment.inWater();
+    if (protocol.usesCombinedFluidInteraction()) {
+      double threshold = environment.lastOnGround() && environment.eyeHeight() >= 0.4D ? 0.4D : 0.0D;
+      if (environment.lavaDepth() > threshold
+        || (inWater && user.fluidflow().fluidDepthAt(user, environment.boundingBox()) > threshold)) {
+        motion.motionY += 0.04F;
+      } else if (environment.lastOnGround()) {
+        simulateGroundJump(user, motion, environment, configuration);
+      }
+      return;
+    }
     boolean allowJumpInLiquid = false;
     if (
       protocol.aquaticUpdate() && inWater &&
@@ -585,7 +607,9 @@ class BaseSimulator extends Simulator {
       environment.compileSpecialBlocks();
     }
 
-    updateFallStateAfter(user, environment, motion, environment.onGround());
+    if (!protocol.usesCombinedFluidInteraction()) {
+      updateFallStateAfter(user, environment, motion, environment.onGround());
+    }
 
     if (movementAttributes) {
       restituteMovementAfterCollisions(user, environment, result, motion, gravity, airDragModifier, storedVelocityCleared);
@@ -615,7 +639,7 @@ class BaseSimulator extends Simulator {
     }
 
     if (user.meta().protocol().newBlockEntityIntersectionLogic()) {
-      environment.aquaticUpdateLavaReset();
+      if (!protocol.usesCombinedFluidInteraction()) environment.aquaticUpdateLavaReset();
       applyEffectsFromBlocks(user, environment, configuration, motion);
     }
 
@@ -828,12 +852,19 @@ class BaseSimulator extends Simulator {
     Position to = environment.position();
     Motion intermittentResult = result.intermittentResult();
     List<EntityMovement> movements = Collections.singletonList(EntityMovement.of(from, to, intermittentResult));
-    BlockInsideChecks.select(
-      user, user.blockInsideChecks(),
-      configuration
-    ).checkInsideBlocks(
-      user, environment, motion, movements
-    );
+    BlockInsideCheck check = BlockInsideChecks.select(user, user.blockInsideChecks(), configuration);
+    if (user.meta().protocol().usesCombinedFluidInteraction()) {
+      boolean touchedWater = check.checkInsideBlocksAndWater(user, environment, motion, movements);
+      if (environment.onGround() || environment.inWater() || touchedWater) {
+        environment.resetFallDistance();
+      } else {
+        double dy = to.getY() - from.getY();
+        if (dy < 0.0D) environment.addFallDistance(-dy);
+        if (environment.inLava()) environment.addFallDistance(-environment.fallDistance() * 0.5D);
+      }
+    } else {
+      check.checkInsideBlocks(user, environment, motion, movements);
+    }
   }
 
   private void simulateWaterAfter(
@@ -875,19 +906,18 @@ class BaseSimulator extends Simulator {
       }
     }
 
-    if (environment.collidedHorizontally()) {
-      double liquidMotionY;
-      if (user.meta().protocol().aquaticUpdate()) {
-        liquidMotionY = motion.motionY + 0.6f - environment.positionY() + environment.verifiedLastPositionY();
-      } else {
-        liquidMotionY = motion.motionY + 0.3f;
-      }
-      boolean offsetPositionInLiquid = MovementCharacteristics.isOffsetPositionInLiquid(
-        user, environment, environment.boundingBox(), motion.motionX, liquidMotionY, motion.motionZ
-      );
-      if (offsetPositionInLiquid) {
-        motion.motionY = 0.30000001192092896D;
-      }
+    jumpOutOfFluid(user, environment, configuration, motion);
+  }
+
+  private void jumpOutOfFluid(User user, SimulationEnvironment environment, MovementConfiguration configuration, Motion motion) {
+    if (!environment.collidedHorizontally()) return;
+    if (user.meta().protocol().usesCombinedFluidInteraction() && !configuration.isJumping() && !environment.isSwimming()) return;
+
+    double offsetY = user.meta().protocol().aquaticUpdate()
+      ? motion.motionY + 0.6F - environment.positionY() + environment.verifiedLastPositionY()
+      : motion.motionY + 0.3F;
+    if (MovementCharacteristics.isOffsetPositionInLiquid(user, environment, environment.boundingBox(), motion.motionX, offsetY, motion.motionZ)) {
+      motion.motionY = 0.3F;
     }
   }
 
@@ -959,20 +989,7 @@ class BaseSimulator extends Simulator {
 
     motion.motionY -= protocol.aquaticUpdate() ? gravity / 4.0D : 0.02D;
 
-    if (environment.collidedHorizontally()) {
-      double liquidMotionY;
-      if (protocol.aquaticUpdate()) {
-        liquidMotionY = motion.motionY + 0.6f - environment.positionY() + environment.verifiedLastPositionY();
-      } else {
-        liquidMotionY = motion.motionY + 0.3f;
-      }
-      boolean offsetPositionInLiquid = MovementCharacteristics.isOffsetPositionInLiquid(
-        user, environment, environment.boundingBox(), motion.motionX, liquidMotionY, motion.motionZ
-      );
-      if (offsetPositionInLiquid) {
-        motion.motionY = 0.30000001192092896D;
-      }
-    }
+    jumpOutOfFluid(user, environment, configuration, motion);
   }
 
   private void simulateNormalAfter(

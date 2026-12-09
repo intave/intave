@@ -24,6 +24,7 @@ import org.bukkit.entity.Player;
 import static de.jpx3.intave.entity.position.RotationTarget.*;
 
 public final class ProtocolMetadata {
+  public static final int VER_26_4 = 778;
   public static int VER_26_3 = 777; // 26.3
   public static int VER_26_2 = 776; // 26.2
   public static int VER_26_1_1 = 775; // 26.1 - 26.1.1
@@ -162,7 +163,7 @@ public final class ProtocolMetadata {
   }
 
   public boolean teleportAcceptIncludesPositionAndRotation() {
-    return protocolVersion == VER_26_3;
+    return protocolVersion >= VER_26_3;
   }
 
   public boolean legacyTeleportRelativeMotionBehavior() {
@@ -198,7 +199,11 @@ public final class ProtocolMetadata {
   }
 
   public boolean refreshesFluidStateAfterMove() {
-    return protocolVersion >= VER_26_1_1;
+    return protocolVersion >= VER_26_1_1 && protocolVersion < VER_26_4;
+  }
+
+  public boolean usesCombinedFluidInteraction() {
+    return protocolVersion >= VER_26_4;
   }
 
   public boolean canUseElytra() {

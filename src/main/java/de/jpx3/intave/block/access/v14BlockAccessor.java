@@ -51,8 +51,7 @@ public final class v14BlockAccessor implements BlockAccessor {
   @Override
   @PatchyAutoTranslation
   public Material typeOf(Block block) {
-    int blockY = block.getY();
-    if (blockY < WorldHeight.LOWER_WORLD_LIMIT || blockY > WorldHeight.UPPER_WORLD_LIMIT) {
+    if (!WorldHeight.contains(block.getWorld(), block.getY())) {
       return Material.AIR;
     }
     WorldServer worldServer = ((CraftWorld) block.getWorld()).getHandle();
@@ -68,8 +67,7 @@ public final class v14BlockAccessor implements BlockAccessor {
   @Override
   @PatchyAutoTranslation
   public int variantIndexOf(Block block) {
-    int blockY = block.getY();
-    if (blockY < WorldHeight.LOWER_WORLD_LIMIT || blockY > WorldHeight.UPPER_WORLD_LIMIT) {
+    if (!WorldHeight.contains(block.getWorld(), block.getY())) {
       return 0;
     }
     Material type = typeOf(block);
@@ -88,8 +86,7 @@ public final class v14BlockAccessor implements BlockAccessor {
   @Override
   @PatchyAutoTranslation
   public Object nativeVariantOf(Block block) {
-    int blockY = block.getY();
-    if (blockY < WorldHeight.LOWER_WORLD_LIMIT || blockY > WorldHeight.UPPER_WORLD_LIMIT) {
+    if (!WorldHeight.contains(block.getWorld(), block.getY())) {
       return Blocks.AIR.getBlockData();
     }
     WorldServer worldServer = ((CraftWorld) block.getWorld()).getHandle();

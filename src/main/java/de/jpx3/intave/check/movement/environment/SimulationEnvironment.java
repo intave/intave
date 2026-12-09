@@ -567,6 +567,18 @@ public interface SimulationEnvironment {
 
     int fluidBlockY = floor(yPos);
     Fluid fluid = VolatileBlockAccess.fluidAccess(user(), positionX, fluidBlockY, positionZ);
+    if (protocol.usesCombinedFluidInteraction()) {
+      int x = floor(positionX), z = floor(positionZ);
+      if (fluid.isOfWater() && yPos <= fluidBlockY + (double) fluid.heightForCamera(user(), x, fluidBlockY, z)) {
+        setInteractingFluid(fluid);
+      } else if (yPos == fluidBlockY && yPos > boundingBox().minY + 0.001D) {
+        Fluid below = VolatileBlockAccess.fluidAccess(user(), x, fluidBlockY - 1, z);
+        if (below.isOfWater() && below.heightForCamera(user(), x, fluidBlockY - 1, z) == 1.0F) {
+          setInteractingFluid(below);
+        }
+      }
+      return;
+    }
     if (fluid.isOfWater()) {
       Fluid fluidAbove = VolatileBlockAccess.fluidAccess(user(), positionX, fluidBlockY + 1, positionZ);
       float fluidHeight = fluid.similarTo(fluidAbove) ? 1.0F : fluid.height();
@@ -800,7 +812,9 @@ public interface SimulationEnvironment {
       return;
     }
 
-    boolean underWater = areEyesInWater() && inWater();
+    boolean underWater = protocol.usesCombinedFluidInteraction()
+      ? interactingFluid() != null && interactingFluid().isOfWater()
+      : areEyesInWater() && inWater();
     if (!sprinting || !underWater) {
       setSwimming(false);
       return;

@@ -49,6 +49,7 @@ up to 774 is 1.21.11
 up to 775 is 26.1.1
 up to 776 is 26.2
 up to 777 is 26.3
+up to 778 is 26.4
 
 # Exact released versions for native packet decoding; the display ranges above can group releases.
 # Format: release <protocol> is <comma-separated versions>. No nearest-version guessing.
@@ -102,3 +103,4 @@ release 774 is 1.21.11
 release 775 is 26.1,26.1.1,26.1.2
 release 776 is 26.2
 release 777 is 26.3
+release 778 is 26.4
