@@ -29,7 +29,8 @@ public final class ItemUsePacketAction extends Action {
 		RELEASE_USE_ITEM,
 		HELD_ITEM_SLOT,
 		MOVEMENT_SYNC, // Retained for decoding older recordings.
-		INACTIVE_HAND_METADATA
+		INACTIVE_HAND_METADATA,
+		COMPLETE_ITEM_USE
 	}
 
 	private static final StreamCodec<ByteBuf, ByteBuf, Packet> PACKET_CODEC =
@@ -68,6 +69,10 @@ public final class ItemUsePacketAction extends Action {
 
 	public static ItemUsePacketAction inactiveHandMetadata(long tick) {
 		return new ItemUsePacketAction(Packet.INACTIVE_HAND_METADATA, -1, oneTick(tick));
+	}
+
+	public static ItemUsePacketAction completeItemUse(long tick) {
+		return new ItemUsePacketAction(Packet.COMPLETE_ITEM_USE, -1, oneTick(tick));
 	}
 
 	public static ItemUsePacketAction heldItemSlot(int slot, long tick) {

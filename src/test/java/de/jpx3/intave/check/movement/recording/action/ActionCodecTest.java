@@ -100,7 +100,8 @@ class ActionCodecTest {
 			ItemUsePacketAction.useItem(PlayerHand.MAIN_HAND, 4),
 			ItemUsePacketAction.useItem(PlayerHand.OFF_HAND, 5),
 			ItemUsePacketAction.releaseUseItem(6),
-			ItemUsePacketAction.heldItemSlot(7, 7)
+			ItemUsePacketAction.heldItemSlot(7, 7),
+			ItemUsePacketAction.completeItemUse(8)
 		};
 		for (ItemUsePacketAction action : actions) {
 			ByteBuf buffer = Unpooled.buffer();

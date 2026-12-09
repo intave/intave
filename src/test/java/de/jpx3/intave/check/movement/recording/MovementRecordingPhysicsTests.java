@@ -1789,6 +1789,7 @@ final class MovementRecordingPhysicsTests {
 				inventory.deactivateHand();
 				break;
 			case INACTIVE_HAND_METADATA:
+			case COMPLETE_ITEM_USE:
 				inventory.deactivateHandFromServer();
 				break;
 			case HELD_ITEM_SLOT:

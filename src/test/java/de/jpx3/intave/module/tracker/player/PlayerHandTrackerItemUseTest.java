@@ -16,6 +16,15 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.test.record.action.ItemUsePacketAction;
+import de.jpx3.intave.packet.contract.immutable.UseItemPacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
@@ -33,8 +42,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
+import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ITEM;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setOffhandItem;
 import static org.junit.jupiter.api.Assertions.*;
@@ -580,20 +591,50 @@ final class PlayerHandTrackerItemUseTest {
   }
 
   @Test
-  void modernConsumeEndsWhenItsInventoryUpdateReachesTheClient() {
-    User user = user(ProtocolMetadata.VER_1_14);
-    setHotbarItem(user, 0, "golden_apple");
-    user.meta().inventory().setHeldItemSlot(0);
-    user.meta().inventory().activateHand(PlayerHand.MAIN_HAND);
-    long useSequence = user.meta().inventory().activeItemUseSequence();
+  void consecutiveGoldenApplesKeepTheSecondUseAcrossCompletionFeedback() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      MinecraftVersion.setCurrent(new MinecraftVersion("1.21.11"));
+      feedback.linker.linkSubscriptionsIn(new PlayerHandTracker());
+      var recorder = Modules.physicsTestRecorder();
+      feedback.linker.linkSubscriptionsIn(recorder);
+      User user = user(ProtocolMetadata.VER_1_21_11);
+      recorder.setRecordingStatus(user, true);
+      var recording = recorder.recordingSessionOf(user);
+      var inventory = user.meta().inventory();
+      setHotbarItem(user, 7, "golden_apple");
+      inventory.setHeldItemSlot(7);
+      UseItemPacket use = WirePackets.createPlayPacket(USE_ITEM, user.protocolVersion());
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
+      var status = new EntityStatusWirePacket(user.player().getEntityId(), (byte) 9);
+      for (boolean acknowledgeFirst : new boolean[]{true, false}) {
+        long firstUse = inventory.activeItemUseSequence();
+        for (int tick = 0; tick < 32; tick++) inventory.tickComplete();
+        inventory.clearItemUseTickTransitions();
 
-    user.meta().inventory().markServerItemUseCompleted();
-    assertTrue(user.meta().inventory().handActive());
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, status));
+        assertEquals(2, sent.size());
+        var acknowledgement = NativeFeedbackTestSupport.acknowledgement(user, sent.getLast());
+        assertTrue(inventory.handActive());
+        if (acknowledgeFirst) {
+          PacketEventBus.dispatch(acknowledgement);
+          assertFalse(inventory.handActive());
+        }
 
-    user.meta().inventory().applyClientActiveItemReplacement(
-      useSequence, Material.GOLDEN_APPLE
-    );
-    assertFalse(user.meta().inventory().handActive());
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
+        assertNotEquals(firstUse, inventory.activeItemUseSequence());
+        assertFalse(inventory.repeatedItemUseRequestThisTick());
+        assertFalse(inventory.suspiciousNoSlowdownPacketPatternThisTick());
+        if (!acknowledgeFirst) PacketEventBus.dispatch(acknowledgement);
+        assertFalse(inventory.applyClientItemUseFlags(firstUse, false));
+        assertFalse(inventory.applyClientActiveItemReplacement(firstUse, Material.GOLDEN_APPLE));
+        assertTrue(inventory.applyClientActiveItemReplacement(inventory.activeItemUseSequence(), Material.GOLDEN_APPLE));
+        assertTrue(inventory.handActive());
+        assertEquals(0.2F, inventory.activeItemUseSpeedMultiplier());
+      }
+      var start = ItemUsePacketAction.useItem(PlayerHand.MAIN_HAND, 0);
+      var finish = ItemUsePacketAction.completeItemUse(0);
+      assertEquals(List.of(start, finish, start, finish, start), recording.actions());
+    }
   }
 
   @Test

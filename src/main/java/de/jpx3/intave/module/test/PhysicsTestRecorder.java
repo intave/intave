@@ -197,6 +197,11 @@ public final class PhysicsTestRecorder extends Module {
 		if (recording != null) recording.insertAction(ItemUsePacketAction.inactiveHandMetadata(recording.ticks()));
 	}
 
+	public void recordItemUseCompletion(User user) {
+		MovementRecording recording = recordingSessionOf(user);
+		if (recording != null) recording.insertAction(ItemUsePacketAction.completeItemUse(recording.ticks()));
+	}
+
 	public static final class VelocityCapture {
 		private final MovementRecording recording;
 		private final MovementRecording.VelocityToken velocity;

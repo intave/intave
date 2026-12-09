@@ -73,7 +73,7 @@ public final class InventoryMetadata {
   private volatile PlayerHand activeHand;
   private volatile long activeItemUseSequence;
   private long clientConfirmedItemUseSequence = -1;
-  private long serverCompletedItemUseSequence = -1;
+  private volatile long serverCompletedItemUseSequence = -1;
   private final Lock handActiveLock = new ReentrantLock();
   private Material activeItemType;
   private @Nullable MinecraftKey activeWireItem;
@@ -150,6 +150,10 @@ public final class InventoryMetadata {
     return activeItemUseSequence;
   }
 
+  public long serverCompletedItemUseSequence() {
+    return serverCompletedItemUseSequence;
+  }
+
   public int activeClientInventorySlot(int windowId) {
     if (!handActive()) {
       return -1;
@@ -182,7 +186,7 @@ public final class InventoryMetadata {
         ? activeWireItem.equals(replacementKey) : activeItemType == type && type != Material.AIR;
       // 1.8-1.13 retain the exact ItemStack object captured at use start, so
       // any clientbound replacement ends use. 1.14+ compare only the item type.
-      if (serverCompletedItemUseSequence == expectedSequence || user.protocolVersion() < ProtocolMetadata.VER_1_14 || !sameItem) {
+      if (user.protocolVersion() < ProtocolMetadata.VER_1_14 || !sameItem) {
         deactivateHand();
       }
       return true;
@@ -191,12 +195,11 @@ public final class InventoryMetadata {
     }
   }
 
-  public void markServerItemUseCompleted() {
+  public long markServerItemUseCompleted() {
     handActiveLock.lock();
     try {
-      if (handActive) {
-        serverCompletedItemUseSequence = activeItemUseSequence;
-      }
+      serverCompletedItemUseSequence = handActive ? activeItemUseSequence : -1;
+      return serverCompletedItemUseSequence;
     } finally {
       handActiveLock.unlock();
     }

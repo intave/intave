@@ -48,6 +48,7 @@ import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public class PlayerHandTracker extends Module {
   private static final MinecraftKey AIR = MinecraftKey.withDefaultNamespace("air");
+  private static final byte ITEM_USE_FINISHED = 9;
 //  @BukkitEventSubscription
 //  public void itemConsume(FoodLevelChangeEvent event) {
 //    if (!(event.getEntity() instanceof Player)) {
@@ -73,14 +74,9 @@ public class PlayerHandTracker extends Module {
     InventoryMetadata inventoryData = user.meta().inventory();
     int foodLevel = event.getFoodLevel();
 
-    if (foodLevel >= 20 && inventoryData.handActive() && inventoryData.foodItem()) {
-      if (!inventoryData.activeFoodConsumable()) {
-        if (user.meta().protocol().combatUpdate()) {
-          inventoryData.markServerItemUseCompleted();
-        } else {
-          inventoryData.deactivateHand();
-        }
-      }
+    if (!user.meta().protocol().combatUpdate() && foodLevel >= 20 && inventoryData.handActive()
+      && inventoryData.foodItem() && !inventoryData.activeFoodConsumable()) {
+      inventoryData.deactivateHand();
     }
   }
 
@@ -88,11 +84,27 @@ public class PlayerHandTracker extends Module {
   public void receiveItemConsume(PlayerItemConsumeEvent event) {
     Player player = event.getPlayer();
     User user = UserRepository.userOf(player);
-    InventoryMetadata inventoryData = user.meta().inventory();
-    if (user.meta().protocol().combatUpdate()) {
-      inventoryData.markServerItemUseCompleted();
-    } else {
-      inventoryData.deactivateHand();
+    if (!user.meta().protocol().combatUpdate()) {
+      user.meta().inventory().deactivateHand();
+    }
+  }
+
+  @OnSend(stage = AFTER, priority = LAST)
+  public void sentItemUseCompletion(User user, EntityStatusPacket packet, PacketSendEvent event) {
+    Byte status = packet.status();
+    if (event.isCancelled() || status == null || status != ITEM_USE_FINISHED || packet.entityId() != user.player().getEntityId()
+      || !user.meta().protocol().combatUpdate()) return;
+
+    InventoryMetadata inventory = user.meta().inventory();
+    long sequence = inventory.markServerItemUseCompleted();
+    if (sequence >= 0) {
+      Modules.feedback().synchronize(user, event, () -> finishItemUse(user, sequence));
+    }
+  }
+
+  private void finishItemUse(User user, long sequence) {
+    if (sequence >= 0 && user.meta().inventory().applyClientItemUseFlags(sequence, false)) {
+      Modules.physicsTestRecorder().recordItemUseCompletion(user);
     }
   }
 
@@ -267,6 +279,8 @@ public class PlayerHandTracker extends Module {
       }
     }
 
+    // A held use key can start the next item after entity status 9 and before its feedback arrives.
+    finishItemUse(user, inventoryData.serverCompletedItemUseSequence());
     inventoryData.activateHandIfUsable(hand, useOnBlock);
   }
 
