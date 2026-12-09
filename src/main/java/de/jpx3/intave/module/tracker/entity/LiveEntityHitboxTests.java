@@ -31,6 +31,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Ageable;
@@ -67,10 +68,11 @@ public final class LiveEntityHitboxTests extends IntegrationTests {
   @Test(testCode = "server-hitboxes", severity = Severity.ERROR)
   public void compareServerHitboxes() throws ReflectiveOperationException {
     int protocol = ServerProtocolVersion.current();
-    Location location = new Location(Bukkit.getWorlds().get(0), 8.5, 90, 8.5);
+    World world = Bukkit.getWorlds().get(0);
+    Location location = new Location(world, 8.5, 90, 8.5);
     for (EntityType type : EntityType.values()) {
-      if (!ENTITY_TYPES.contains(type.name())) continue;
-      org.bukkit.entity.Entity server = location.getWorld().spawnEntity(location, type);
+      if (!shouldTest(type, world)) continue;
+      org.bukkit.entity.Entity server = world.spawnEntity(location, type);
       try {
         EntityTypeData data = resolver.entityTypeDataOfBukkitEntity(server, protocol);
         if (data == null) fail("Missing Intave entity type for " + type + " on protocol " + protocol);
@@ -81,6 +83,17 @@ public final class LiveEntityHitboxTests extends IntegrationTests {
         server.remove();
       }
     }
+  }
+
+  private boolean shouldTest(EntityType type, World world) throws ReflectiveOperationException {
+    String name = type.name();
+    if (!ENTITY_TYPES.contains(name)) return false;
+    if (MinecraftVersions.VER1_20.below() && (name.equals("CAMEL") || name.equals("SNIFFER"))) {
+      // These mobs required the 1.20 experiment. Bukkit added the world feature check in 1.19.4.
+      return MinecraftVersions.VER1_19_4.atOrAbove()
+        && (boolean) EntityType.class.getMethod("isEnabledByFeature", World.class).invoke(type, world);
+    }
+    return true;
   }
 
   private void compareStates(org.bukkit.entity.Entity server, Entity tracked, int protocol) throws ReflectiveOperationException {
