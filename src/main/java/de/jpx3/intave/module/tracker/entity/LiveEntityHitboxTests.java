@@ -84,8 +84,22 @@ public final class LiveEntityHitboxTests extends IntegrationTests {
   }
 
   private void compareStates(org.bukkit.entity.Entity server, Entity tracked, int protocol) throws ReflectiveOperationException {
-    applyServerMetadata(server, tracked, protocol, true);
-    checkBox(server, tracked, protocol, "spawn");
+    if (MinecraftVersions.VER1_13_0.atOrAbove() && server instanceof PufferFish) {
+      PufferFish fish = (PufferFish) server;
+      int initialPuff = fish.getPuffState();
+      checkBox(server, tracked.boundingBox(), protocol, "spawn before metadata");
+      applyServerMetadata(server, tracked, protocol, true);
+      BoundingBox initialMetadataBox = tracked.boundingBox();
+      for (int puff : new int[]{1, 2, initialPuff}) {
+        fish.setPuffState(puff);
+        checkServerUpdate(server, tracked, protocol, "puff state " + puff);
+      }
+      // Full spawn metadata refreshes the legacy client box. The server refreshes when the puff state changes.
+      checkBox(server, initialMetadataBox, protocol, "initial metadata at puff state " + initialPuff);
+    } else {
+      applyServerMetadata(server, tracked, protocol, true);
+      checkBox(server, tracked.boundingBox(), protocol, "spawn");
+    }
     if (server instanceof Ageable || server instanceof Zombie) {
       for (boolean baby : new boolean[]{true, false}) {
         if (server instanceof Ageable) {
@@ -118,16 +132,9 @@ public final class LiveEntityHitboxTests extends IntegrationTests {
       ((AreaEffectCloud) server).setRadius(1.25F);
       checkServerUpdate(server, tracked, protocol, "radius 1.25");
     }
-    if (MinecraftVersions.VER1_13_0.atOrAbove()) {
-      if (server instanceof PufferFish) {
-        for (int puff : new int[]{1, 2, 0}) {
-          ((PufferFish) server).setPuffState(puff);
-          checkServerUpdate(server, tracked, protocol, "puff state " + puff);
-        }
-      } else if (server instanceof Phantom) {
-        ((Phantom) server).setSize(4);
-        checkServerUpdate(server, tracked, protocol, "size 4");
-      }
+    if (MinecraftVersions.VER1_13_0.atOrAbove() && server instanceof Phantom) {
+      ((Phantom) server).setSize(4);
+      checkServerUpdate(server, tracked, protocol, "size 4");
     }
     if (MinecraftVersions.VER1_19_4.atOrAbove() && server instanceof Interaction) {
       Interaction interaction = (Interaction) server;
@@ -162,7 +169,7 @@ public final class LiveEntityHitboxTests extends IntegrationTests {
   private void checkServerUpdate(org.bukkit.entity.Entity server, Entity tracked, int protocol, String state)
     throws ReflectiveOperationException {
     applyServerMetadata(server, tracked, protocol, false);
-    checkBox(server, tracked, protocol, state);
+    checkBox(server, tracked.boundingBox(), protocol, state);
   }
 
   /** Feed the server's own metadata encoding to the same decoder and tracked entity used for a viewer. */
@@ -213,7 +220,7 @@ public final class LiveEntityHitboxTests extends IntegrationTests {
     }
   }
 
-  private void checkBox(org.bukkit.entity.Entity server, Entity tracked, int protocol, String state)
+  private void checkBox(org.bukkit.entity.Entity server, BoundingBox tracked, int protocol, String state)
     throws ReflectiveOperationException {
     double x, y, z;
     if (MinecraftVersions.VER1_13_0.atOrAbove()) {
@@ -230,8 +237,7 @@ public final class LiveEntityHitboxTests extends IntegrationTests {
       y = type.getField("e").getDouble(box) - type.getField("b").getDouble(box);
       z = type.getField("f").getDouble(box) - type.getField("c").getDouble(box);
     }
-    BoundingBox box = tracked.boundingBox();
-    double width = box.maxX - box.minX, height = box.maxY - box.minY, depth = box.maxZ - box.minZ;
+    double width = tracked.maxX - tracked.minX, height = tracked.maxY - tracked.minY, depth = tracked.maxZ - tracked.minZ;
     double epsilon = 1.0E-6;
     if (!(Math.abs(x - width) <= epsilon && Math.abs(y - height) <= epsilon && Math.abs(z - depth) <= epsilon)) {
       fail(server.getType() + " (" + state + ") on " + Bukkit.getBukkitVersion() + " (protocol " + protocol + ") server "

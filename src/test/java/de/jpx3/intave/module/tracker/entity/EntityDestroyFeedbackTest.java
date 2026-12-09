@@ -726,6 +726,33 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
+  void pufferfishSpawnSizeChangesOnTheClientsFirstSizeRefresh() throws Exception {
+    for (int protocol : new int[]{393, 498, 578, 754, 755, 776}) {
+      try (Client client = new Client(protocol)) {
+        Entity fish = client.trackType(15, "pufferfish", true);
+        float spawn = protocol < 755 ? 0.7F : 0.35F;
+        assertEquals(spawn, fish.boundingBox().width(), "spawn on " + protocol);
+        fish.onUpdate();
+        assertEquals(spawn, fish.boundingBox().width(), "tick before metadata on " + protocol);
+        client.write(Server.ENTITY_METADATA, client.metadata(15));
+        assertEquals(spawn, fish.boundingBox().height(), "empty metadata on " + protocol);
+        client.field(fish, "entity_flags", "byte", out -> out.writeByte(0));
+        assertEquals(protocol < 477 ? 0.35F : spawn, fish.boundingBox().width(), "flags on " + protocol);
+        if (protocol >= 477) {
+          client.field(fish, "pose", "pose", out -> VARINT.encode(out, 0));
+          assertEquals(0.35F, fish.boundingBox().width(), "standing pose on " + protocol);
+        }
+        fish = client.trackType(16, "pufferfish", true);
+        for (int puff : new int[]{0, 1, 2, 0}) {
+          client.field(fish, "puff_state", "int", out -> VARINT.encode(out, puff));
+          float width = 0.7F * (puff == 0 ? 0.5F : puff == 1 ? 0.7F : 1);
+          assertEquals(width, fish.boundingBox().width(), "puff state " + puff + " on " + protocol);
+        }
+      }
+    }
+  }
+
+  @Test
   void legacyFlagsAndModernPosesUseTheViewersPlayerHeight() throws Exception {
     for (int protocol : new int[]{47, 107, 393, 477, 776}) {
       try (Client client = new Client(protocol)) {

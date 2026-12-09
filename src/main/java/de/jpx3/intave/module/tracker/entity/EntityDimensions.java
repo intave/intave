@@ -43,12 +43,14 @@ final class EntityDimensions {
   private int standTicks, previousStandTicks;
   private float peek, targetPeek;
   private Direction attachFace = Direction.DOWN;
-  private boolean dirty = true;
+  private boolean dirty;
 
   EntityDimensions(EntityTypeData spawn, int protocol) {
     this.spawn = spawn;
     this.protocol = protocol;
     kind = spawn.name().replace("_", "").toLowerCase(Locale.ROOT);
+    // Pufferfish refresh their dimensions in the constructor starting in 1.17.
+    dirty = !kind.equals("pufferfish") || protocol >= VER_1_17;
     if (kind.equals("salmon")) variant = 1;
     if (isCube()) size = 1;
   }
@@ -106,7 +108,10 @@ final class EntityDimensions {
   }
 
   void update(Field field, Object value) {
-    if (field == null || value == null) return;
+    if (field == null) return;
+    // In 1.13 any synced entry refreshes a pufferfish. Later clients react to pose and puff state.
+    if (protocol < VER_1_14 && kind.equals("pufferfish")) dirty = true;
+    if (value == null) return;
     switch (field.key) {
       case "baby":
         if (value instanceof Boolean) baby = (boolean) value;
