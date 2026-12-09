@@ -106,20 +106,20 @@ public final class Raytracing {
   ) {
     return doubleMDFBlockConstraintEntityRaytrace(
       player, entity.reachHitbox(alternativePositionY), lastPositionX, lastPositionY, lastPositionZ,
-      lastRotationYaw, rotationYaw, rotationPitch, expandHitbox, withoutMouseDelayFix, attackReachDistance
+      lastRotationYaw, rotationYaw, rotationPitch, expandHitbox, withoutMouseDelayFix, attackReachDistance, null
     );
   }
 
   public static Raytrace doubleMDFBlockConstraintEntityRaytrace(
     Player player, BoundingBox hitbox, double lastPositionX, double lastPositionY, double lastPositionZ,
     float lastRotationYaw, float rotationYaw, float rotationPitch,
-    double expandHitbox, boolean withoutMouseDelayFix, double attackReachDistance
+    double expandHitbox, boolean withoutMouseDelayFix, double attackReachDistance, Pose attackPose
   ) {
     Raytrace distanceOfResult = entityRaytrace(
       player, hitbox, 0,
       lastPositionX, lastPositionY, lastPositionZ,
       rotationYaw, rotationPitch,
-      expandHitbox, EntityRaytraceBlockConstraint.ACCEPT_BLOCKS, attackReachDistance
+      expandHitbox, EntityRaytraceBlockConstraint.ACCEPT_BLOCKS, attackReachDistance, attackPose
     );
     if (withoutMouseDelayFix && distanceOfResult.reach() > attackReachDistance && rotationYaw != lastRotationYaw) {
       // normal
@@ -127,7 +127,7 @@ public final class Raytracing {
         player, hitbox, 0,
         lastPositionX, lastPositionY, lastPositionZ,
         lastRotationYaw, rotationPitch,
-        expandHitbox, EntityRaytraceBlockConstraint.ACCEPT_BLOCKS, attackReachDistance
+        expandHitbox, EntityRaytraceBlockConstraint.ACCEPT_BLOCKS, attackReachDistance, attackPose
       );
     }
 
@@ -223,6 +223,24 @@ public final class Raytracing {
     EntityRaytraceBlockConstraint rayTraceBlocks,
     double attackReachDistance
   ) {
+    return entityRaytrace(
+      player, entityBoundingBox, alternativeYDifference,
+      prevPosX, prevPosY, prevPosZ, prevYaw, pitch,
+      boundingBoxExpansion, rayTraceBlocks, attackReachDistance, null
+    );
+  }
+
+  public static Raytrace entityRaytrace(
+    Player player,
+    BoundingBox entityBoundingBox,
+    double alternativeYDifference,
+    double prevPosX, double prevPosY, double prevPosZ,
+    float prevYaw, float pitch,
+    double boundingBoxExpansion,
+    EntityRaytraceBlockConstraint rayTraceBlocks,
+    double attackReachDistance,
+    Pose attackPose
+  ) {
     Timings.SERVICE_RAYTRACER_ENTITY.start();
     double traceDistance = Math.max(6.0D, attackReachDistance);
     double lastReach = Raytrace.MISS_DISTANCE;
@@ -230,18 +248,20 @@ public final class Raytracing {
     RawVector3d lastEyeVector = null;
 
     User user = UserRepository.userOf(player);
-    Pose assumedPose = user.meta().movement().pose();
+    Pose currentPose = user.meta().movement().pose();
+    Pose assumedPose = attackPose == null ? currentPose : attackPose;
     boolean sneakUncertainty = user.meta().protocol().delayedSneak() &&
       user.meta().movement().ticksPast(SNEAKING) <= 2 &&
       assumedPose == Pose.STANDING;
+    Pose[] candidatePoses = {
+      assumedPose,
+      currentPose != assumedPose ? currentPose : null,
+      sneakUncertainty && currentPose != Pose.CROUCHING ? Pose.CROUCHING : null
+    };
 
-    for (int i = 0; i < 2; i++) {
-      Pose selectedPose;
-      if (i == 0) {
-        selectedPose = assumedPose;
-      } else if (sneakUncertainty && lastReach >= attackReachDistance) {
-        selectedPose = Pose.CROUCHING;
-      } else {
+    for (int i = 0; i < candidatePoses.length; i++) {
+      Pose selectedPose = candidatePoses[i];
+      if (selectedPose == null || (i > 0 && lastReach < attackReachDistance)) {
         continue;
       }
 

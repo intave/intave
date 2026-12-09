@@ -852,7 +852,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       return Raytracing.doubleMDFBlockConstraintEntityRaytrace(
         user.player(), hitbox, from.getX(), from.getY(), from.getZ(),
         movement.lastRotationYaw % 360f, movement.rotationYaw % 360f, movement.rotationPitch,
-        Math.max(expansion, hitboxMargin), user.protocolVersion() < 314, maximumReach
+        Math.max(expansion, hitboxMargin), user.protocolVersion() < 314, maximumReach, playerPose
       );
     }
 

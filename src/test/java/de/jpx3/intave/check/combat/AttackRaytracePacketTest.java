@@ -20,6 +20,7 @@ import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
 import de.jpx3.intave.check.interaction.raytrace.InteractionType;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -146,6 +147,41 @@ final class AttackRaytracePacketTest {
       assertEquals(new Position(0, 64, 5.25), target.position.toPosition());
       assertEquals(2.95, attack.raytrace(user, 0).reach(), 1e-6);
       assertEquals(4.95, target.reachHitbox(false).minZ, 1e-6);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void queuedAttacksTraceFromTheEyesOfThePoseTheClientPickedWith() throws ReflectiveOperationException {
+    User user = user(775);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      var movement = user.meta().movement();
+      movement.positionX = 0;
+      movement.positionY = 64;
+      movement.positionZ = 0;
+      movement.rotationYaw = movement.lastRotationYaw = 0;
+      movement.rotationPitch = 0;
+      Entity target = user.meta().connection().entityBy(42);
+
+      target.setPositionAndRotationSpawnMob(0, 65.4, 3, 65.4);
+      for (Pose after : new Pose[]{Pose.CROUCHING, Pose.FALL_FLYING}) {
+        movement.setPose(Pose.STANDING);
+        var attack = new Hitbox.Attack(42, 0, movement.pose(), user);
+        movement.setPose(after);
+        assertEquals(2.7, attack.raytrace(user, 0).reach(), 1e-6, after.name());
+      }
+
+      target.setPositionAndRotationSpawnMob(0, 62.7, 3, 62.7);
+      movement.setPose(Pose.FALL_FLYING);
+      var glidingAttack = new Hitbox.Attack(42, 0, movement.pose(), user);
+      movement.setPose(Pose.STANDING);
+      assertEquals(2.7, glidingAttack.raytrace(user, 0).reach(), 1e-6);
+      assertTrue(new Hitbox.Attack(42, 0, Pose.STANDING, user).raytrace(user, 0).missed());
+
+      target.setPositionAndRotationSpawnMob(0, 65.4, 3, 65.4);
+      assertEquals(2.7, glidingAttack.raytrace(user, 0).reach(), 1e-6);
     } finally {
       UserRepository.unregisterUser(user.player());
     }
