@@ -13,7 +13,7 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.contract.immutable.EntitySpawnPacket;
+import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.share.MinecraftKey;
@@ -81,7 +81,7 @@ class BlockDisplayWirePacketTest {
       ByteBuf buf = Unpooled.buffer();
       try {
         WirePackets.encodePacket(PLAY, EntitySpawnWirePacket.itemDisplay(protocol, -7, UUID.randomUUID(), Position.of(1, 2, 3)), protocol, buf);
-        EntitySpawnPacket spawn = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, buf);
+        EntitySpawnData spawn = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, buf);
         assertEquals("item_display", spawn.entityType().path());
         buf.clear();
         WirePackets.encodePacket(PLAY, EntityMetadataWirePacket.billboardItem(protocol, -7, stack, -0.5f, 0.25f, -1.5f, 0.15f), protocol, buf);
@@ -129,7 +129,7 @@ class BlockDisplayWirePacketTest {
       ByteBuf buf = Unpooled.buffer();
       try {
         WirePackets.encodePacket(PLAY, EntitySpawnWirePacket.textDisplay(protocol, -99, UUID.randomUUID(), Position.of(1, 2, 3)), protocol, buf);
-        EntitySpawnPacket spawn = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, buf);
+        EntitySpawnData spawn = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, buf);
         assertEquals("text_display", spawn.entityType().path());
         assertEquals(-99, spawn.entityId());
         buf.clear();

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.packet.wire;
 
+import com.google.common.reflect.TypeToken;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
@@ -48,6 +49,22 @@ import static de.jpx3.intave.share.ClientCommand.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class WirePacketCodecsTest {
+	@Test
+	void eachPacketContractIdentifiesOnePacketType() {
+		Map<Class<?>, PacketType> typeByContract = new HashMap<>();
+		for (Class<? extends Packet> implementation : WirePacketCatalog.packetClasses()) {
+			PacketType type = WirePacketDefinition.from(implementation).createEmpty().type();
+			for (Class<?> contract : TypeToken.of(implementation).getTypes().interfaces().rawTypes()) {
+				if (contract == Packet.class || !contract.getName().startsWith("de.jpx3.intave.packet.contract.")) continue;
+				boolean definesPacket = Packet.class.isAssignableFrom(contract);
+				assertEquals(definesPacket, contract.getSimpleName().endsWith("Packet"), contract::getName);
+				if (definesPacket) {
+					assertSame(typeByContract.computeIfAbsent(contract, ignored -> type), type, contract::getName);
+				}
+			}
+		}
+	}
+
 	@Test
 	void everyRegistrationMatchesItsDirectionStateTypeAndProtocol() {
 		for (PacketDirection direction : PacketDirection.values()) {
@@ -120,7 +137,12 @@ final class WirePacketCodecsTest {
 	void keepAliveHasADistinctTypeInEachDirectionAcrossStates() {
 		for (PacketType type : Arrays.asList(PacketType.Client.KEEP_ALIVE_IN, PacketType.Server.KEEP_ALIVE_OUT)) {
 			for (ConnectionState state : Arrays.asList(ConnectionState.CONFIGURATION, PLAY)) {
-				KeepAlivePacket packet = WirePackets.createPacket(state, type, 768);
+				Packet packet = WirePackets.createPacket(state, type, 768);
+				if (type == PacketType.Client.KEEP_ALIVE_IN) {
+					assertInstanceOf(KeepAliveInPacket.class, packet);
+				} else {
+					assertInstanceOf(KeepAliveOutPacket.class, packet);
+				}
 				assertSame(type, packet.type());
 				assertTrue(packet.appliesTo(state));
 				assertFalse(packet.appliesTo(ConnectionState.LOGIN));
@@ -197,9 +219,9 @@ final class WirePacketCodecsTest {
 
 	@Test
 	void theSameCanonicalNameUsesDirectionSpecificFields() {
-		HeldItemSlotPacket received =
+		var received = (Packet & HeldItemSlot)
 				roundTrip(SERVERBOUND, PacketType.Client.HELD_ITEM_SLOT_IN, 768, b -> b.writeShort(7));
-		HeldItemSlotPacket sent =
+		var sent = (Packet & HeldItemSlot)
 				roundTrip(CLIENTBOUND, PacketType.Server.HELD_ITEM_SLOT_OUT, 768, b -> b.writeByte(7));
 		assertEquals(7, received.slot());
 		assertEquals(7, sent.slot());
@@ -290,9 +312,9 @@ final class WirePacketCodecsTest {
 
 	@Test
 	void menuAndWindowIdsRetainTheirVersionSpecificWidths() {
-		WindowClosePacket oldClose =
+		WindowClose oldClose =
 				roundTrip(SERVERBOUND, PacketType.Client.CLOSE_WINDOW, 767, b -> b.writeByte(255));
-		WindowClosePacket newClose =
+		WindowClose newClose =
 				roundTrip(
 						SERVERBOUND,
 						PacketType.Client.CLOSE_WINDOW,

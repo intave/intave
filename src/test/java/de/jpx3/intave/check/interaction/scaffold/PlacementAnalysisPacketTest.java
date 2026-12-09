@@ -24,9 +24,10 @@ import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinke
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
-import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableItemUseRequest;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerActionPacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -148,7 +149,7 @@ final class PlacementAnalysisPacketTest {
   void distinguishesLegacyAirClicksFromSeparateModernItemUse() throws Exception {
     User legacy = user(47);
     User modern = user(776);
-    MutableBlockInteractionPacket air = WirePackets.createPlayPacket(USE_ITEM_ON, 47);
+    MutableUseItemOnPacket air = WirePackets.createPlayPacket(USE_ITEM_ON, 47);
     air.clearDirection();
     air.setBlockPosition(new BlockPosition(-1, -1, -1));
     receive(legacy, USE_ITEM_ON, air, false);
@@ -173,7 +174,7 @@ final class PlacementAnalysisPacketTest {
     linker.linkSubscriptionsIn(part(RotationFlick.class, legacy));
     linker.linkSubscriptionsIn(part(Stability.class, legacy));
     linker.linkSubscriptionsIn(new Facing(check));
-    MutableBlockInteractionPacket placement = WirePackets.createPlayPacket(USE_ITEM_ON, 47);
+    MutableUseItemOnPacket placement = WirePackets.createPlayPacket(USE_ITEM_ON, 47);
     placement.setDirection(Direction.NORTH);
     placement.setHitPosition(new RawVector3d(0, 0.5, 1));
     receive(legacy, USE_ITEM_ON, placement, true);
@@ -203,7 +204,7 @@ final class PlacementAnalysisPacketTest {
         MinecraftVersion.setCurrent(version);
         for (int protocol : new int[]{47, 404, 477, 777}) {
           var user = user(protocol);
-          MutableBlockInteractionPacket packet = WirePackets.createPlayPacket(USE_ITEM_ON, protocol);
+          MutableUseItemOnPacket packet = WirePackets.createPlayPacket(USE_ITEM_ON, protocol);
           packet.setDirection(Direction.NORTH);
           assertCursorReport(user, packet, new RawVector3d(0, 0.5, 1), false);
           assertCursorReport(user, packet, new RawVector3d(0.5, 1.5, 1), protocol < 477);
@@ -226,7 +227,7 @@ final class PlacementAnalysisPacketTest {
     }
   }
 
-  private void assertCursorReport(User user, MutableBlockInteractionPacket packet, RawVector3d cursor, boolean expected) {
+  private <P extends Packet & MutableItemUseRequest> void assertCursorReport(User user, P packet, RawVector3d cursor, boolean expected) {
     int before = reports;
     packet.setHitPosition(cursor);
     receive(user, USE_ITEM_ON, packet, false);
@@ -275,7 +276,7 @@ final class PlacementAnalysisPacketTest {
   }
 
   private void look(User user, Client type, float yaw, boolean cancelled) {
-    MutablePlayerMovePacket packet = WirePackets.createPlayPacket(type, user.protocolVersion());
+    var packet = (Packet & MutablePlayerMovement) WirePackets.createPlayPacket(type, user.protocolVersion());
     packet.setRotation(new Rotation(yaw, 15));
     receive(user, type, packet, cancelled);
   }

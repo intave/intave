@@ -17,8 +17,8 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
-import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.user.User;
 
 import java.util.ArrayList;
@@ -41,7 +41,7 @@ public final class PacketOrder extends PlayerCheckPart<Scaffold> {
 	}
 
 	@OnReceive(stage = AFTER, priority = EARLY)
-	public void receiveMovement(User user, PlayerMovePacket packet) {
+	public void receiveMovement(User user, PlayerMovement packet) {
 		if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) {
 			return;
 		}
@@ -49,7 +49,7 @@ public final class PacketOrder extends PlayerCheckPart<Scaffold> {
 	}
 
 	@OnReceive(stage = BEFORE)
-	public void checkPlacementPacketOrder(User user, BlockInteractionPacket packet) {
+	public void checkPlacementPacketOrder(User user, ItemUseRequest packet) {
 		long now = System.currentTimeMillis();
 		if (!packet.hasDirection() || user.meta().protocol().combatUpdate()) {
 			return;

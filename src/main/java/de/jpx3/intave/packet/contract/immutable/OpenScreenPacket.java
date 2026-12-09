@@ -14,9 +14,7 @@ package de.jpx3.intave.packet.contract.immutable;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-public interface OpenScreenPacket extends Packet, WindowAddressed {
-	String menuType();
-
+public interface OpenScreenPacket extends Packet, WindowOpen {
 	boolean isBeaconMenu();
 
 	@Override

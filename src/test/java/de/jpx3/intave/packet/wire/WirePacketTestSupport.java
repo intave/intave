@@ -15,8 +15,9 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.PacketDirection;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.KeepAliveInPacket;
+import de.jpx3.intave.packet.contract.immutable.KeepAliveOutPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableKeepAlivePacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.registry.PacketTypeRegistry;
 import de.jpx3.intave.share.Motion;
@@ -33,11 +34,11 @@ import static org.junit.jupiter.api.Assertions.*;
 public final class WirePacketTestSupport {
 	private WirePacketTestSupport() {}
 
-	public static MutableKeepAlivePacket keepAlive(long id) {
+	public static KeepAliveOutPacket keepAlive(long id) {
 		return roundTrip(CLIENTBOUND, PacketType.Server.KEEP_ALIVE_OUT, 777, output -> output.writeLong(id));
 	}
 
-	public static MutableKeepAlivePacket keepAliveResponse(long id) {
+	public static KeepAliveInPacket keepAliveResponse(long id) {
 		return roundTrip(SERVERBOUND, PacketType.Client.KEEP_ALIVE_IN, 777, output -> output.writeLong(id));
 	}
 

@@ -18,9 +18,7 @@ import java.util.OptionalInt;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.OPEN_WINDOW_HORSE;
 
-public interface WindowOpenPacket extends Packet, WindowAddressed, EntityAddressed {
-	String menuType();
-
+public interface WindowOpenPacket extends Packet, WindowOpen, EntityAddressed {
 	int slots();
 
 	OptionalInt optionalEntityId();

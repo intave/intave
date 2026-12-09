@@ -20,8 +20,8 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.PlayerRotation;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
@@ -43,7 +43,7 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
   }
 
   @OnReceive(stage = BEFORE)
-  public void evaluateFightAccuracy(User user, EntityUsePacket packet) {
+  public void evaluateFightAccuracy(User user, EntityInteraction packet) {
     if (packet.action() != ATTACK) return;
     Entity target = user.player().isDead() ? null : user.meta().connection().entityBy(packet.entityId());
     if (canSample(user.meta().attack(), target)) {
@@ -54,7 +54,7 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
   }
 
   @OnReceive(stage = BEFORE)
-  public void evaluateSwingAccuracy(User user, ArmAnimationPacket packet) {
+  public void evaluateSwingAccuracy(User user, ArmSwing packet) {
     if (canSample(user.meta().attack(), null)) {
       metaOf(user).swings++;
     }

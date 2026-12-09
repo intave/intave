@@ -19,7 +19,7 @@ import de.jpx3.intave.packet.contract.PacketType;
 import static de.jpx3.intave.packet.ConnectionState.*;
 import static de.jpx3.intave.packet.contract.PacketType.Client.COOKIE_RESPONSE;
 
-public interface CookieResponsePacket extends Packet, CookiePacket {
+public interface CookieResponsePacket extends Packet, CookieKey {
 	@Nullable
 	byte[] payload();
 

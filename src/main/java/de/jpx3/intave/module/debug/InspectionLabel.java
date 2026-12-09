@@ -12,17 +12,14 @@
 package de.jpx3.intave.module.debug;
 
 import de.jpx3.intave.packet.PacketSender;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
-import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataWirePacket;
+import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 
 import java.util.UUID;
-
-import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_TELEPORT;
 
 final class InspectionLabel {
   final int entityId;
@@ -41,10 +38,7 @@ final class InspectionLabel {
       PacketSender.sendSilently(user, EntityMetadataWirePacket.textDisplay(protocol, entityId, component));
     } else {
       if (!position.equals(nextPosition)) {
-        MutableEntityPositionPacket move = WirePackets.createPlayPacket(ENTITY_TELEPORT, protocol);
-        move.setEntityId(entityId);
-        move.setPosition(nextPosition);
-        PacketSender.sendSilently(user, move);
+        PacketSender.sendSilently(user, EntityPositionWirePacket.teleport(protocol, entityId, nextPosition));
       }
       if (!text.equals(nextText)) {
         PacketSender.sendSilently(user, EntityMetadataWirePacket.textDisplayContent(protocol, entityId, component));

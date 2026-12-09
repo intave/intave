@@ -16,9 +16,10 @@ import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.StringTag;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.ConnectionState;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
-import de.jpx3.intave.packet.contract.immutable.ActionBarPacket;
-import de.jpx3.intave.packet.contract.immutable.ChatOutPacket;
+import de.jpx3.intave.packet.contract.immutable.ActionBarDisplay;
+import de.jpx3.intave.packet.contract.immutable.OutboundChat;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
@@ -104,7 +105,7 @@ final class ActionBarDisplayerTest {
       if (protocol >= 755) assertDelivery(protocol, SET_ACTION_BAR_TEXT, true, out -> component(out, protocol));
       if (protocol < 759) continue;
       var signedChat = WirePackets.createPlayPacket(CHAT_OUT, protocol);
-      assertFalse(signedChat instanceof ActionBarPacket);
+      assertFalse(signedChat instanceof ActionBarDisplay);
       target = TARGET;
       assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(receiver, signedChat)).size());
       for (boolean overlay : new boolean[]{false, true}) {
@@ -129,7 +130,7 @@ final class ActionBarDisplayerTest {
   }
 
   private void assertDelivery(int protocol, Server type, boolean overlay, Consumer<ByteBuf> payload) {
-    ActionBarPacket packet = roundTrip(CLIENTBOUND, type, protocol, payload);
+    var packet = (Packet & ActionBarDisplay) roundTrip(CLIENTBOUND, type, protocol, payload);
     assertEquals(overlay, packet.isActionBar());
     target = TARGET;
     assertEquals(overlay, PacketEventBus.dispatch(new PacketSendEvent(receiver, packet)).isEmpty(), type + " " + protocol);
@@ -173,7 +174,7 @@ final class ActionBarDisplayerTest {
           try {
             Server type = protocol < 755 ? CHAT_OUT : SET_ACTION_BAR_TEXT;
             assertEquals(PacketTypeRegistries.clientbound().idOf(PLAY, type, protocol), VARINT.decode(bytes.duplicate()));
-            ChatOutPacket sent = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
+            OutboundChat sent = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
             assertEquals(new JsonPrimitive(text).toString(), sent.lineJson(0));
             assertTrue(sent.isActionBar());
           } finally {

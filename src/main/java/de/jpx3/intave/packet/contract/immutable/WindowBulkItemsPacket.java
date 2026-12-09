@@ -20,7 +20,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-public interface WindowBulkItemsPacket extends Packet, WindowItemsPacket {
+public interface WindowBulkItemsPacket extends Packet, WindowItemUpdates {
 	default List<ItemStack> items() {
 		Map<Integer, ItemStack> slots = itemMap();
 		List<ItemStack> result = new ArrayList<>(slots.size());

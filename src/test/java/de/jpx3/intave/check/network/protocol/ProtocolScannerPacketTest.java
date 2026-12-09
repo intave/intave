@@ -26,11 +26,13 @@ import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket.MainHand;
-import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotPacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotInPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableVehicleMovePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.injection.Binding;
@@ -126,19 +128,19 @@ final class ProtocolScannerPacketTest {
       User user = user(protocol);
       for (Client type : new Client[]{LOOK, POSITION_LOOK}) {
         for (float pitch : new float[]{90, -90, 91, -91}) {
-          MutablePlayerMovePacket look = packet(user, type);
+          var look = (Packet & MutablePlayerMovement) packet(user, type);
           look.setRotation(new Rotation(23, pitch));
           var event = receive(user, type, look);
           boolean corrected = Math.abs(pitch) > 90;
           assertEquals(corrected, event.dirty());
-          var rotation = ((MutablePlayerMovePacket) event.packet()).rotation();
+          var rotation = ((MutablePlayerMovement) event.packet()).rotation();
           assertEquals(23f, rotation.yaw());
           assertEquals(corrected ? 0f : pitch, rotation.pitch());
         }
       }
     }
     var modern = user(776);
-    MutablePlayerMovePacket vehicle = packet(modern, VEHICLE_MOVE);
+    MutableVehicleMovePacket vehicle = packet(modern, VEHICLE_MOVE);
     vehicle.setRotation(new Rotation(0, 91));
     assertFalse(receive(modern, VEHICLE_MOVE, vehicle).dirty());
     assertEquals(8, reports);
@@ -165,7 +167,7 @@ final class ProtocolScannerPacketTest {
   void reportsRepeatedPositiveSlots() {
     User user = user(47);
     linker.linkSubscriptionsIn(new SentSlotTwice(user, check));
-    MutableHeldItemSlotPacket slot = packet(user, HELD_ITEM_SLOT_IN);
+    MutableHeldItemSlotInPacket slot = packet(user, HELD_ITEM_SLOT_IN);
     for (int value : new int[]{0, 0, 1, 2, 3, 4, 4}) {
       slot.setSlot(value);
       receive(user, HELD_ITEM_SLOT_IN, slot);
@@ -181,11 +183,11 @@ final class ProtocolScannerPacketTest {
     User user = user(776);
     linker.linkSubscriptionsIn(new MoveTickLimit(user, check));
     linkMovementFilter();
-    MutablePlayerMovePacket vehicle = packet(user, VEHICLE_MOVE);
+    MutableVehicleMovePacket vehicle = packet(user, VEHICLE_MOVE);
     vehicle.setPosition(user.meta().movement().verifiedLastPosition());
     assertFalse(receive(user, VEHICLE_MOVE, vehicle).isCancelled());
     assertFalse(receive(user, FLYING).isCancelled());
-    MutablePlayerMovePacket stationary = packet(user, POSITION_LOOK);
+    MutablePlayerPositionLookPacket stationary = packet(user, POSITION_LOOK);
     stationary.setPosition(user.meta().movement().verifiedLastPosition());
     assertTrue(receive(user, POSITION_LOOK, stationary).isCancelled());
     assertTrue(receive(user, LOOK).isCancelled());
@@ -204,17 +206,18 @@ final class ProtocolScannerPacketTest {
     var movement = user.meta().movement();
     var position = new Position(0, 64, 0);
     movement.setVerifiedLastPosition(position, "test");
-    MutablePlayerMovePacket sync = packet(user, POSITION_LOOK);
+    MutablePlayerPositionLookPacket sync = packet(user, POSITION_LOOK);
     sync.setPosition(position);
     sync.setRotation(new Rotation(15, 30));
     var event = receive(user, POSITION_LOOK, sync);
     assertFalse(event.isCancelled());
-    assertTrue(movement.ignoresMovement(event.packet()));
-    assertFalse(movement.countsAsClientTick((MutablePlayerMovePacket) event.packet()));
+    MutablePlayerMovement decoded = (MutablePlayerMovement) event.packet();
+    assertTrue(movement.ignoresMovement(decoded));
+    assertFalse(movement.countsAsClientTick(decoded));
     assertEquals(new Rotation(15, 30), movement.interactionFacing());
     assertEquals(0, movement.rotationYaw);
     var next = receive(user, LOOK);
-    assertTrue(movement.countsAsClientTick((MutablePlayerMovePacket) next.packet()));
+    assertTrue(movement.countsAsClientTick((MutablePlayerMovement) next.packet()));
     MinecraftVersion.setCurrent(VER1_8_0);
     assertTrue(receive(user, POSITION_LOOK, sync).isCancelled());
   }
@@ -230,9 +233,9 @@ final class ProtocolScannerPacketTest {
     var dispatcher = new MovementDispatcher();
     field(MovementDispatcher.class, "teleportController").set(dispatcher, new TeleportController());
     linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
-      "classifyMovement", User.class, PlayerMovePacket.class, PacketReceiveEvent.class));
+      "classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
     linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
-      "filterMovement", User.class, MutablePlayerMovePacket.class, Cancellable.class));
+      "filterMovement", User.class, MutablePlayerMovement.class, Cancellable.class));
   }
 
   @Test

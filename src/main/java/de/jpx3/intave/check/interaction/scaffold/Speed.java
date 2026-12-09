@@ -19,7 +19,7 @@ import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.EffectMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -52,7 +52,7 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 	}
 
 	@OnReceive(stage = BEFORE)
-	public void receivePlacementPacket(BlockInteractionPacket packet) {
+	public void receivePlacementPacket(ItemUseRequest packet) {
 		if (packet.hasBlockPosition() && packet.isDirectItemUseRequest()) {
 			lastHardFaultClick = System.currentTimeMillis();
 		}

@@ -16,7 +16,7 @@ import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.contract.immutable.HeldItemSlotPacket;
+import de.jpx3.intave.packet.contract.immutable.HeldItemSlot;
 import de.jpx3.intave.user.User;
 
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
@@ -32,7 +32,7 @@ public final class SentSlotTwice extends PlayerCheckPart<Protocol> {
   }
 
   @OnReceive(stage = BEFORE)
-  public void receiveSlotSwitch(User user, HeldItemSlotPacket packet) {
+  public void receiveSlotSwitch(User user, HeldItemSlot packet) {
     if (vl == 0) {
       return;
     }

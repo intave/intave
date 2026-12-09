@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.EntityUseAction;
@@ -100,10 +99,6 @@ public final class EntityUseWirePacket {
 		@Override
 		public abstract void setHand(PlayerHand value);
 
-		@Override
-		public PacketType type() {
-			return PacketType.Client.USE_ENTITY;
-		}
 	}
 
 	static final class Protocol47 extends Base {

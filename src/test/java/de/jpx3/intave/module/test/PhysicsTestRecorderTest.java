@@ -20,7 +20,7 @@ import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.TickRange;
 import de.jpx3.intave.module.test.record.action.*;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -169,7 +169,7 @@ final class PhysicsTestRecorderTest {
 		var linker = new PacketPerfectSubscriptionLinker();
 		linker.linkSubscriptionsIn(recorder);
 		try {
-			MutableBlockInteractionPacket use = WirePackets.createPlayPacket(USE_ITEM, user.protocolVersion());
+			MutableUseItemPacket use = WirePackets.createPlayPacket(USE_ITEM, user.protocolVersion());
 			use.setHand(PlayerHand.OFF_HAND);
 			PacketEventBus.dispatch(new PacketReceiveEvent(user, use, true));
 			PacketEventBus.dispatch(new PacketReceiveEvent(user, use));

@@ -21,7 +21,6 @@ import java.lang.annotation.RetentionPolicy;
 
 @Retention(RetentionPolicy.RUNTIME)
 public @interface OnReceive {
-	/** Limits delivery to the listed states. An empty list accepts every state. */
 	ConnectionState[] state() default {};
 	ListenerPriority priority() default ListenerPriority.NORMAL;
 	ListenerStage stage() default ListenerStage.AUTOMATIC;

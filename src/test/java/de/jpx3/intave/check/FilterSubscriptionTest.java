@@ -282,7 +282,7 @@ final class FilterSubscriptionTest {
         if (client >= 766) assertEquals("intavecommandforward", text(receiveCommand(CHAT_COMMAND, "iac", false)));
         assertEquals("intavecommandforward", text(receiveCommand(signedType, "iac", false)));
         assertFalse(receiveCommand(signedType, "msg Alice hello", true).dirty());
-        MutableChatPacket chat = WirePackets.createPlayPacket(CHAT_IN, client);
+        MutableChatInPacket chat = WirePackets.createPlayPacket(CHAT_IN, client);
         chat.setText("/iac");
         PacketEventBus.dispatch(new PacketReceiveEvent(user, chat));
         assertEquals("/iac", chat.text());

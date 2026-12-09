@@ -18,8 +18,8 @@ import de.jpx3.intave.check.combat.killaura.HeuristicsClassicType;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -33,7 +33,7 @@ public final class AccuracyLongTermHeuristic extends ClassicHeuristic<AccuracyLo
   }
 
   @OnReceive(stage = BEFORE)
-  public void evaluateFightAccuracy(User user, EntityUsePacket packet) {
+  public void evaluateFightAccuracy(User user, EntityInteraction packet) {
     if (packet.action() != ATTACK
       || !user.meta().protocol().sendsAttackSwingPackets()) return;
     Entity target = user.player().isDead() ? null : user.meta().connection().entityBy(packet.entityId());
@@ -53,7 +53,7 @@ public final class AccuracyLongTermHeuristic extends ClassicHeuristic<AccuracyLo
   }
 
   @OnReceive(stage = BEFORE)
-  public void evaluateSwingAccuracy(User user, ArmAnimationPacket packet) {
+  public void evaluateSwingAccuracy(User user, ArmSwing packet) {
     if (!user.meta().protocol().sendsAttackSwingPackets()) return;
     if (canSample(user.meta().attack(), null)) metaOf(user).swings++;
   }

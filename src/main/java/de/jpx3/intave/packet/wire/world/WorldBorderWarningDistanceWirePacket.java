@@ -13,15 +13,16 @@ package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.WorldBorderWarningDistancePacket;
+import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
 
-public final class WorldBorderWarningDistanceWirePacket extends WorldBorderWirePacket {
+public final class WorldBorderWarningDistanceWirePacket extends AbstractWorldBorderWirePacket implements WorldBorderWarningDistancePacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, WorldBorderWarningDistanceWirePacket> STREAM_CODEC =
 		StreamCodec.compound(
-			ByteBufStreamCodecs.VARINT, WorldBorderWirePacket::warningDistance,
+			ByteBufStreamCodecs.VARINT, WorldBorderWarningDistanceWirePacket::warningDistance,
 			WorldBorderWarningDistanceWirePacket::new
 		);
 
@@ -32,11 +33,6 @@ public final class WorldBorderWarningDistanceWirePacket extends WorldBorderWireP
 	public WorldBorderWarningDistanceWirePacket(int warningDistance) {
 		this();
 		this.warningDistance = warningDistance;
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Server.SET_BORDER_WARNING_DISTANCE;
 	}
 
 	@Override

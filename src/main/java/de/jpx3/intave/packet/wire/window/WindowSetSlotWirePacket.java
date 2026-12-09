@@ -13,7 +13,7 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.contract.immutable.WindowItemsPacket;
+import de.jpx3.intave.packet.contract.immutable.WindowItemUpdates;
 import de.jpx3.intave.packet.contract.immutable.WindowSetSlotPacket;
 import io.netty.buffer.ByteBuf;
 
@@ -43,7 +43,7 @@ public final class WindowSetSlotWirePacket {
 		));
 	}
 
-	static abstract class Base extends SlotItemWirePacket implements WindowSetSlotPacket, WindowItemsPacket {
+	static abstract class Base extends SlotItemWirePacket implements WindowSetSlotPacket, WindowItemUpdates {
 		protected int containerId;
 		protected int stateId;
 		protected int slot;

@@ -13,8 +13,9 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutableWindowClosePacket;
+import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.mutable.MutableWindowClose;
+import de.jpx3.intave.packet.contract.mutable.MutableWindowCloseInPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
 
@@ -33,7 +34,7 @@ public final class WindowCloseWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableWindowClosePacket {
+	static abstract class Base extends AbstractMutable implements Packet, MutableWindowClose {
 		protected int containerId;
 
 		protected Base(int containerId) {
@@ -52,7 +53,7 @@ public final class WindowCloseWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol47 extends Base implements MutableWindowCloseInPacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.UNSIGNED_BYTE, Base::containerId,
@@ -68,17 +69,12 @@ public final class WindowCloseWirePacket {
 		}
 
 		@Override
-		public PacketType type() {
-			return PacketType.Client.CLOSE_WINDOW;
-		}
-
-		@Override
 		public boolean appliesTo(int protocolVersion) {
 			return protocolVersion >= 47 && protocolVersion < 768;
 		}
 	}
 
-	static final class Protocol768 extends Base {
+	static final class Protocol768 extends Base implements MutableWindowCloseInPacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol768::containerId,
@@ -91,11 +87,6 @@ public final class WindowCloseWirePacket {
 
 		public Protocol768(int containerId) {
 			super(containerId);
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Client.CLOSE_WINDOW;
 		}
 
 		@Override

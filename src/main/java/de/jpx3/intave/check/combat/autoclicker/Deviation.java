@@ -14,7 +14,7 @@ package de.jpx3.intave.check.combat.autoclicker;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -37,7 +37,7 @@ public final class Deviation extends MetaCheckPart<Autoclicker, Deviation.Deviat
 	}
 
 	@OnReceive(stage = BEFORE)
-	public void receiveSwing(User user, ArmAnimationPacket packet) {
+	public void receiveSwing(User user, ArmSwing packet) {
 		DeviationMeta meta = metaOf(user);
 
 		// Calculating when the last swing was

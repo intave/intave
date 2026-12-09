@@ -12,8 +12,8 @@
 package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType.Server;
-import de.jpx3.intave.packet.contract.immutable.EntitySpawnPacket;
+import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
+import de.jpx3.intave.packet.contract.immutable.NamedEntitySpawnPacket;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Arrays;
@@ -23,7 +23,7 @@ import java.util.List;
 public final class NamedEntitySpawnWirePacket {
   private NamedEntitySpawnWirePacket() {}
 
-  public interface WithLivingFlags extends EntitySpawnPacket {
+  public interface WithLivingFlags extends EntitySpawnData {
     byte initialLivingFlags(int protocol);
   }
 
@@ -33,20 +33,20 @@ public final class NamedEntitySpawnWirePacket {
     ));
   }
 
-  static final class Protocol47 extends EntitySpawnWirePacket.Base {
+  static final class Protocol47 extends EntitySpawnWirePacket.Base implements NamedEntitySpawnPacket {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol47::new);
 
-    Protocol47() { super(Server.NAMED_ENTITY_SPAWN, null, null, 47); }
+    Protocol47() { super(null, null, 47); }
     private Protocol47(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 47 && protocol < 107; }
   }
 
-  static final class Protocol107 extends EntitySpawnWirePacket.Base implements WithLivingFlags {
+  static final class Protocol107 extends EntitySpawnWirePacket.Base implements NamedEntitySpawnPacket, WithLivingFlags {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol107> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol107::new);
 
-    Protocol107() { super(Server.NAMED_ENTITY_SPAWN, null, null, 107); }
+    Protocol107() { super(null, null, 107); }
     private Protocol107(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 107 && protocol < 573; }
 
@@ -58,11 +58,11 @@ public final class NamedEntitySpawnWirePacket {
     }
   }
 
-  static final class Protocol573 extends EntitySpawnWirePacket.Base {
+  static final class Protocol573 extends EntitySpawnWirePacket.Base implements NamedEntitySpawnPacket {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol573> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol573::new);
 
-    Protocol573() { super(Server.NAMED_ENTITY_SPAWN, null, null, 573); }
+    Protocol573() { super(null, null, 573); }
     private Protocol573(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 573 && protocol < 764; }
   }

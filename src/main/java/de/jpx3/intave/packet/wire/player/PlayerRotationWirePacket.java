@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.player;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.Position;
@@ -79,11 +78,6 @@ public final class PlayerRotationWirePacket {
 		public void setRotation(Rotation value) {
 			markMutated();
 			this.rotation = value;
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Client.LOOK;
 		}
 
 		@Override

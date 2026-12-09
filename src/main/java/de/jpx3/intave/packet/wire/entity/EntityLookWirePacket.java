@@ -12,8 +12,7 @@
 package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.immutable.EntityRelativeMovePacket;
+import de.jpx3.intave.packet.contract.immutable.EntityLookPacket;
 import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.contract.mutable.MutableSingleEntityAddressed;
 import de.jpx3.intave.packet.wire.AbstractMutable;
@@ -35,7 +34,7 @@ public final class EntityLookWirePacket {
 		return Collections.unmodifiableList(Arrays.asList(Protocol47.class, Protocol777.class));
 	}
 
-	static abstract class Base extends AbstractMutable implements EntityRelativeMovePacket, MutableSingleEntityAddressed {
+	static abstract class Base extends AbstractMutable implements EntityLookPacket, MutableSingleEntityAddressed {
 		private int entityId;
 		final byte yaw, pitch;
 		final boolean onGround;
@@ -63,10 +62,6 @@ public final class EntityLookWirePacket {
 			return Collections.emptyList();
 		}
 
-		@Override
-		public PacketType type() {
-			return PacketType.Server.ENTITY_LOOK;
-		}
 	}
 
 	static final class Protocol47 extends Base {

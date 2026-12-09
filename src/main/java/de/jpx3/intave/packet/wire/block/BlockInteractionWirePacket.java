@@ -14,9 +14,8 @@ package de.jpx3.intave.packet.wire.block;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.CarriedItem;
-import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
@@ -44,7 +43,7 @@ public final class BlockInteractionWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableBlockInteractionPacket {
+	static abstract class Base extends AbstractMutable implements MutableUseItemOnPacket {
 		protected BlockPosition blockPosition;
 		protected int directionId;
 		protected PlayerHand hand;
@@ -63,11 +62,6 @@ public final class BlockInteractionWirePacket {
 			this.directionId = directionId;
 			this.hand = hand;
 			this.hitPosition = hitPosition;
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Client.USE_ITEM_ON;
 		}
 
 		@Override

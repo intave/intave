@@ -11,23 +11,7 @@
 
 package de.jpx3.intave.packet.contract.mutable;
 
-import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.contract.immutable.ScoreboardScorePacket;
 
-public interface MutableScoreboardScorePacket extends ScoreboardScorePacket, MutableObjectiveAddressed, Mutable {
-	void setOwner(String owner);
-
-	void setRemoved(boolean removed);
-
-	void setValue(int value);
-
-	void setDisplayNameJson(@Nullable String json);
-
-	default void clearDisplayNameJson() {
-		setDisplayNameJson(null);
-	}
-
-	default void removeFromAllObjectives() {
-		setObjectiveName(null);
-	}
+public interface MutableScoreboardScorePacket extends ScoreboardScorePacket, MutableScoreboardScoreUpdate {
 }

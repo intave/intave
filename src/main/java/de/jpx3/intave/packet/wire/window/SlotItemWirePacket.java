@@ -12,10 +12,11 @@
 package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.contract.mutable.MutableSlotItemPacket;
+import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.mutable.MutableSlotItem;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 
-abstract class SlotItemWirePacket extends AbstractMutable implements MutableSlotItemPacket {
+abstract class SlotItemWirePacket extends AbstractMutable implements Packet, MutableSlotItem {
 	protected ItemStack item;
 
 	@Override

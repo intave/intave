@@ -14,7 +14,7 @@ package de.jpx3.intave.check.interaction.inventory;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
-import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -52,7 +52,7 @@ public final class PacketDelayAnalyzer extends MetaCheckPart<Inventory, PacketDe
 //  }
 
   @OnReceive(stage = AFTER, priority = EARLY)
-  public void receiveMovement(User user, PlayerMovePacket packet) {
+  public void receiveMovement(User user, PlayerMovement packet) {
     if (!user.meta().movement().ignoresMovement(packet) && !packet.isVehicleMove()) {
       metaOf(user).lastMovementTimestamps = user.meta().movement().movementReceivedAt();
     }

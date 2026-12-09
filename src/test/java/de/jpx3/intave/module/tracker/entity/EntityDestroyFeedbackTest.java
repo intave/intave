@@ -25,7 +25,7 @@ import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
@@ -155,7 +155,7 @@ final class EntityDestroyFeedbackTest {
   void pendingRelativeTeleportsUseTheRecoveredBaseAndSnapshotEachPacket() throws Exception {
     try (Client client = new Client(776)) {
       client.provideServerEntity();
-      MutableEntityPositionPacket offset = roundTrip(CLIENTBOUND, Server.ENTITY_TELEPORT, 776, out -> {
+      var offset = (Packet & MutableEntityPositionUpdate) roundTrip(CLIENTBOUND, Server.ENTITY_TELEPORT, 776, out -> {
         VARINT.encode(out, 34);
         out.writeDouble(2).writeDouble(64).writeDouble(0).writeZero(24 + 8);
         out.writeInt(1).writeBoolean(false); // Relative X.
@@ -890,8 +890,8 @@ final class EntityDestroyFeedbackTest {
       });
     }
 
-    MutableEntityPositionPacket position(Server type, int id, double x) {
-      MutableEntityPositionPacket packet = WirePackets.createPlayPacket(type, user.protocolVersion());
+    Packet position(Server type, int id, double x) {
+      var packet = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(type, user.protocolVersion());
       packet.setEntityId(id);
       packet.setPosition(new Position(x, 64, 0));
       return packet;

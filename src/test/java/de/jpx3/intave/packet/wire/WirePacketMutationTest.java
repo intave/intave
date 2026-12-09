@@ -25,6 +25,7 @@ import de.jpx3.intave.packet.wire.block.BlockBreakAckWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
 import de.jpx3.intave.packet.wire.payload.PayloadInWirePacket;
+import de.jpx3.intave.packet.wire.payload.PayloadOutWirePacket;
 import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
 import de.jpx3.intave.packet.wire.world.WorldBorderSetCenterWirePacket;
 import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket;
@@ -47,7 +48,7 @@ final class WirePacketMutationTest {
 	@Test
 	void scalarPacketsStayCleanUntilASetterIsCalled() {
 		TransactionWirePacket packet = new TransactionWirePacket(3, (short) 7, true);
-		MutableTransactionPacket mutable = packet;
+		MutableWindowTransaction mutable = packet;
 		assertFalse(mutable.couldHaveBeenMutated());
 		assertEquals(3, packet.containerId());
 		assertEquals(7, packet.actionNumber());
@@ -79,10 +80,10 @@ final class WirePacketMutationTest {
 
 	@Test
 	void absentPositionsStayCleanAndAreNotCreatedForEditing() {
-		MutablePlayerMovePacket ground = WirePackets.createPlayPacket(PacketType.Client.FLYING, 768);
+		MutablePlayerMovement ground = WirePackets.createPlayPacket(PacketType.Client.FLYING, 768);
 		assertNull(ground.mutablePosition());
 		assertFalse(ground.couldHaveBeenMutated());
-		MutablePlayerMovePacket rotation = WirePackets.createPlayPacket(PacketType.Client.LOOK, 768);
+		MutablePlayerMovement rotation = WirePackets.createPlayPacket(PacketType.Client.LOOK, 768);
 		assertNull(rotation.mutablePosition());
 		assertFalse(rotation.couldHaveBeenMutated());
 
@@ -124,14 +125,14 @@ final class WirePacketMutationTest {
 	@Test
 	void sameValueScoreSettersAreConservativelyMarked() {
 		for (int protocol : new int[]{47, 765}) {
-			MutableScoreboardScorePacket score = WirePackets.createPlayPacket(PacketType.Server.SCOREBOARD_SCORE, protocol);
+			MutableScoreboardScoreUpdate score = WirePackets.createPlayPacket(PacketType.Server.SCOREBOARD_SCORE, protocol);
 			score.setRemoved(false);
 			assertTrue(score.couldHaveBeenMutated());
 			score = WirePackets.createPlayPacket(PacketType.Server.SCOREBOARD_SCORE, protocol);
 			score.setDisplayNameJson(null);
 			assertTrue(score.couldHaveBeenMutated());
 		}
-		MutableScoreboardScorePacket reset = WirePackets.createPlayPacket(PacketType.Server.RESET_SCORE, 765);
+		MutableScoreboardScoreUpdate reset = WirePackets.createPlayPacket(PacketType.Server.RESET_SCORE, 765);
 		reset.setRemoved(true);
 		assertTrue(reset.couldHaveBeenMutated());
 		reset = WirePackets.createPlayPacket(PacketType.Server.RESET_SCORE, 765);
@@ -176,6 +177,29 @@ final class WirePacketMutationTest {
 			assertTrue(packet.couldHaveBeenMutated());
 		} finally {
 			output.release();
+		}
+	}
+
+	@Test
+	void copiedPayloadBytesAreDetachedInBothDirections() {
+		ByteBuf input = Unpooled.buffer();
+		try {
+			encodePayload(new PayloadInWirePacket("test", new byte[]{1, 2}), input);
+			List<MutableCustomPayload> payloads = List.of(
+				decodePayload(PayloadInWirePacket.class, input.duplicate()),
+				decodePayload(PayloadOutWirePacket.class, input));
+			for (MutableCustomPayload payload : payloads) {
+				byte[] copy = payload.copyPayload();
+				copy[0] = 9;
+				assertArrayEquals(new byte[]{1, 2}, payload.copyPayload());
+				assertFalse(payload.couldHaveBeenMutated());
+
+				payload.setPayload(copy);
+				assertArrayEquals(new byte[]{9, 2}, payload.copyPayload());
+				assertTrue(payload.couldHaveBeenMutated());
+			}
+		} finally {
+			input.release();
 		}
 	}
 

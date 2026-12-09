@@ -14,7 +14,7 @@ package de.jpx3.intave.packet.wire;
 import de.jpx3.intave.packet.PacketDirection;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.*;
-import de.jpx3.intave.packet.contract.mutable.MutableKeepAlivePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableKeepAliveOutPacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.registry.PacketTypeRegistry;
 import io.netty.buffer.ByteBuf;
@@ -46,13 +46,13 @@ final class WirePacketsTestWrap {
 			WirePackets.createPlayPacket(PacketDirection.SERVERBOUND, PacketType.Server.ABILITIES_OUT, 47));
 		assertThrows(IllegalArgumentException.class, () ->
 			WirePackets.createPlayPacket(PacketDirection.CLIENTBOUND, PacketType.Client.ABILITIES_IN, 47));
-		MutableKeepAlivePacket packet = WirePackets.createPlayPacket(PacketType.Server.KEEP_ALIVE_OUT, 107);
+		MutableKeepAliveOutPacket packet = WirePackets.createPlayPacket(PacketType.Server.KEEP_ALIVE_OUT, 107);
 		packet.setId(300);
 		ByteBuf output = Unpooled.buffer();
 		try {
 			WirePackets.encodePacket(PLAY, packet, 107, output);
 			assertEquals(0x1f, output.getUnsignedByte(0));
-			KeepAlivePacket decoded = WirePackets.decodePacket(PacketDirection.CLIENTBOUND, PLAY, 107, output);
+			KeepAlive decoded = WirePackets.decodePacket(PacketDirection.CLIENTBOUND, PLAY, 107, output);
 			assertEquals(300, decoded.id());
 		} finally {
 			output.release();
@@ -63,7 +63,7 @@ final class WirePacketsTestWrap {
 	void rejectsUnimplementedPacketsAndIdsFromOtherStates() {
 		assertThrows(IllegalArgumentException.class, () -> WirePackets.createServerboundPacket(LOGIN, 0, 768));
 		assertThrows(IllegalArgumentException.class, () -> WirePackets.createServerboundPacket(STATUS, 0, 768));
-		assertInstanceOf(KeepAlivePacket.class, WirePackets.createPacket(PLAY, PacketType.Client.KEEP_ALIVE_IN, 768));
+		assertInstanceOf(KeepAlive.class, WirePackets.createPacket(PLAY, PacketType.Client.KEEP_ALIVE_IN, 768));
 		assertThrows(IllegalArgumentException.class, () -> WirePackets.createPacket(HANDSHAKING, PacketType.Client.START, 768));
 		assertThrows(IllegalArgumentException.class, () -> WirePackets.createPacket(PLAY, PacketType.Client.START, 768));
 		assertInstanceOf(ConfigurationAckPacket.class, WirePackets.createPacket(PLAY, PacketType.Client.CONFIGURATION_ACK, 768));

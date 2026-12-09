@@ -13,8 +13,7 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionSyncPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
@@ -37,7 +36,7 @@ public final class EntityPositionSyncWirePacket {
 		));
 	}
 
-	static final class Protocol768 extends EntityPositionWirePacket.Base {
+	static final class Protocol768 extends EntityPositionWirePacket.Base implements MutableEntityPositionSyncPacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, EntityPositionWirePacket.Base::entityId,
@@ -72,17 +71,12 @@ public final class EntityPositionSyncWirePacket {
 		}
 
 		@Override
-		public PacketType type() {
-			return PacketType.Server.ENTITY_POSITION_SYNC;
-		}
-
-		@Override
 		public boolean appliesTo(int protocolVersion) {
 			return protocolVersion >= 768 && protocolVersion < 777;
 		}
 	}
 
-	static final class Protocol777 extends AbstractMutable implements MutableEntityPositionPacket, EntityPositionPath.AbsoluteMovement {
+	static final class Protocol777 extends AbstractMutable implements MutableEntityPositionSyncPacket, EntityPositionPath.AbsoluteMovement {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol777::entityId,
@@ -182,11 +176,6 @@ public final class EntityPositionSyncWirePacket {
 		public void setOnGround(boolean value) {
 			markMutated();
 			onGround = value;
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Server.ENTITY_POSITION_SYNC;
 		}
 
 		@Override

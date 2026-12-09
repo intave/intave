@@ -21,8 +21,8 @@ import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
-import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
@@ -51,7 +51,7 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
   }
 
   @OnReceive(priority = LATER, cancellationPolicy = RECEIVE_CANCELLED)
-  public void attackEntity(User user, Cancellable cancellable, EntityUsePacket packet) {
+  public void attackEntity(User user, Cancellable cancellable, EntityInteraction packet) {
     ClickSpeedLimiterMeta meta = metaOf(user);
     if (packet.action() == ATTACK) {
       if (user.protocolVersion() <= ProtocolMetadata.VER_1_8) {
@@ -67,7 +67,7 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
   }
 
   @OnReceive(stage = AFTER, priority = EARLY)
-  public void clientMovementUpdate(User user, PacketReceiveEvent event, PlayerMovePacket packet) {
+  public void clientMovementUpdate(User user, PacketReceiveEvent event, PlayerMovement packet) {
     if (!user.meta().movement().countsAsClientTick(packet)) return;
     clientTickUpdate(user, event.packetId(), packet);
   }
@@ -77,7 +77,7 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
     clientTickUpdate(user, CLIENT_TICK_END, null);
   }
 
-  private void clientTickUpdate(User user, Client pt, @Nullable PlayerMovePacket packet) {
+  private void clientTickUpdate(User user, Client pt, @Nullable PlayerMovement packet) {
     // TODO: Check rod right click spam
     ClickSpeedLimiterMeta meta = metaOf(user);
     ProtocolMetadata protocol = user.meta().protocol();
@@ -146,7 +146,7 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
   }
 
   private boolean isPositionReminderPacket(
-    PlayerMovePacket packet, ClickSpeedLimiterMeta meta, ProtocolMetadata protocol
+    PlayerMovement packet, ClickSpeedLimiterMeta meta, ProtocolMetadata protocol
   ) {
     Position position = packet.position();
     if (position == null) {

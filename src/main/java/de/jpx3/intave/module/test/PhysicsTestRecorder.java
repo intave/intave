@@ -21,10 +21,10 @@ import de.jpx3.intave.module.test.record.action.ClientTickEndAction;
 import de.jpx3.intave.module.test.record.action.ItemCooldownAction;
 import de.jpx3.intave.module.test.record.action.ItemUsePacketAction;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
-import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
-import de.jpx3.intave.packet.contract.immutable.HeldItemSlotPacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.HeldItemSlot;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
@@ -53,7 +53,7 @@ public final class PhysicsTestRecorder extends Module {
 	private final UserLocal<MovementRecording> recordingData = UserLocal.withInitial(MovementRecording::createFor);
 
 	@OnReceive(stage = MUTABLE, priority = LATER)
-	public void on(User user, MutablePlayerMovePacket packet) {
+	public void on(User user, MutablePlayerMovement packet) {
 		MovementRecording movementRecording = recordingSessionOf(user);
 		if (movementRecording == null) return;
 		MovementMetadata movement = user.meta().movement();
@@ -97,7 +97,7 @@ public final class PhysicsTestRecorder extends Module {
 	}
 
 	@OnReceive(stage = AFTER)
-	public void recordItemUse(User user, BlockInteractionPacket packet) {
+	public void recordItemUse(User user, ItemUseRequest packet) {
 		MovementRecording recording = recordingSessionOf(user);
 		if (recording == null || !packet.isItemUseRequest() || !packet.hasHand()) {
 			return;
@@ -121,7 +121,7 @@ public final class PhysicsTestRecorder extends Module {
 	}
 
 	@OnReceive(stage = AFTER)
-	public void recordHeldItemSlot(User user, HeldItemSlotPacket packet) {
+	public void recordHeldItemSlot(User user, HeldItemSlot packet) {
 		MovementRecording recording = recordingSessionOf(user);
 		if (recording == null) return;
 		int slot = packet.slot();

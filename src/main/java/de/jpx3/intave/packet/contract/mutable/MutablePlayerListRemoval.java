@@ -23,14 +23,14 @@ import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.PLAYER_INFO;
 import static de.jpx3.intave.packet.contract.PacketType.Server.PLAYER_INFO_REMOVE;
 
-public interface MutablePlayerListRemoval extends Packet, Mutable {
+public interface MutablePlayerListRemoval extends Mutable {
 	void setRemovedPlayerIds(List<UUID> ids);
 
 	static Packet create(int protocol, List<UUID> ids) {
 		Server type = PacketTypeRegistries.clientbound().packetIds(PLAY, protocol)
 			.containsKey(PLAYER_INFO_REMOVE) ? PLAYER_INFO_REMOVE : PLAYER_INFO;
-		MutablePlayerListRemoval packet = WirePackets.createPlayPacket(type, protocol);
-		packet.setRemovedPlayerIds(ids);
+		Packet packet = WirePackets.createPlayPacket(type, protocol);
+		((MutablePlayerListRemoval) packet).setRemovedPlayerIds(ids);
 		return packet;
 	}
 }

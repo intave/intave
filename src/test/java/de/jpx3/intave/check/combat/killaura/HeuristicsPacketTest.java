@@ -104,7 +104,7 @@ final class HeuristicsPacketTest {
       assertFalse(required.metaOf(user).didAttack);
 
       Client attackType = protocol == 47 ? USE_ENTITY : ATTACK_ENTITY;
-      MutableEntityUsePacket attack = WirePackets.createPlayPacket(attackType, protocol);
+      var attack = (Packet & MutableEntityInteraction) WirePackets.createPlayPacket(attackType, protocol);
       attack.setAction(EntityUseAction.ATTACK);
       assertEquals(0, counts.attacksThisTick);
       assertEquals(0, counts.swingsThisTick);
@@ -199,7 +199,7 @@ final class HeuristicsPacketTest {
           assertEquals(0, requiredMeta.lastFlag, "Idle tick must not repeat a swing");
 
           Client attackType = protocol < 775 ? USE_ENTITY : ATTACK_ENTITY;
-          MutableEntityUsePacket hit = WirePackets.createPlayPacket(attackType, protocol);
+          var hit = (Packet & MutableEntityInteraction) WirePackets.createPlayPacket(attackType, protocol);
           hit.setAction(EntityUseAction.ATTACK);
           hit.setEntityId(target.entityId());
           receive(user, attackType, hit, false);
@@ -258,7 +258,7 @@ final class HeuristicsPacketTest {
       target.ticksAlive = nextTarget.ticksAlive = 200;
       field(attack.getClass(), "lastAttackedEntity").set(attack, target);
       Client type = protocol == 47 ? USE_ENTITY : ATTACK_ENTITY;
-      MutableEntityUsePacket hit = WirePackets.createPlayPacket(type, protocol);
+      var hit = (Packet & MutableEntityInteraction) WirePackets.createPlayPacket(type, protocol);
       hit.setAction(EntityUseAction.ATTACK);
       hit.setEntityId(target.entityId());
       receive(user, ARM_ANIMATION);
@@ -300,7 +300,7 @@ final class HeuristicsPacketTest {
     var meta = longTerm.metaOf(user);
     var attack = user.meta().attack();
     var target = trackTarget(user, 3);
-    MutableEntityUsePacket hit = WirePackets.createPlayPacket(ATTACK_ENTITY, 776);
+    MutableAttackEntityPacket hit = WirePackets.createPlayPacket(ATTACK_ENTITY, 776);
     hit.setEntityId(target.entityId());
     target.ticksAlive = 199;
     field(attack.getClass(), "lastAttack").setLong(attack, System.currentTimeMillis());
@@ -332,7 +332,7 @@ final class HeuristicsPacketTest {
     target.ticksAlive = 200;
     var attack = user.meta().attack();
     field(attack.getClass(), "lastAttackedEntity").set(attack, target);
-    MutableEntityUsePacket hit = WirePackets.createPlayPacket(ATTACK_ENTITY, 777);
+    MutableAttackEntityPacket hit = WirePackets.createPlayPacket(ATTACK_ENTITY, 777);
     hit.setEntityId(target.entityId());
     receive(user, ATTACK_ENTITY, hit, false);
     assertEquals(1, longTerm.metaOf(user).attacks);
@@ -411,9 +411,9 @@ final class HeuristicsPacketTest {
     movement.positionX = movement.positionZ = 0;
     movement.setRotation(10, 5);
 
-    MutablePlayerMovePacket look = WirePackets.createPlayPacket(LOOK, 768);
+    MutablePlayerLookPacket look = WirePackets.createPlayPacket(LOOK, 768);
     look.setRotation(new Rotation(40, 15));
-    MutablePlayerMovePacket moveLook = WirePackets.createPlayPacket(POSITION_LOOK, 768);
+    MutablePlayerPositionLookPacket moveLook = WirePackets.createPlayPacket(POSITION_LOOK, 768);
     moveLook.setPosition(new Position(10, 0, 10));
     moveLook.setRotation(new Rotation(65, 15));
     var lookEvent = decodedEvent(user, LOOK, look, true);
@@ -464,7 +464,7 @@ final class HeuristicsPacketTest {
       var preMeta = pre.metaOf(user);
       var requiredMeta = required.metaOf(user);
       preMeta.ticksSinceFishingRodItemSwitch = requiredMeta.ticksSinceFishingRodItemSwitch = 7;
-      MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, protocol);
+      MutableHeldItemSlotInPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, protocol);
       for (int index : new int[]{0, 9, -1}) {
         slot.setSlot(index);
         PacketEventBus.dispatch(decodedEvent(user, HELD_ITEM_SLOT_IN, slot, false));
@@ -615,7 +615,7 @@ final class HeuristicsPacketTest {
   }
 
   private static void selectSlot(User user, int index) {
-    MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, user.protocolVersion());
+    MutableHeldItemSlotInPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, user.protocolVersion());
     slot.setSlot(index);
     receive(user, HELD_ITEM_SLOT_IN, slot, false);
   }
@@ -638,7 +638,7 @@ final class HeuristicsPacketTest {
     User user = user(47);
     var meta = tool.metaOf(user);
     meta.ticksSinceLastStop = 5;
-    MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, 47);
+    MutableHeldItemSlotInPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, 47);
     slot.setSlot(3);
     receive(user, HELD_ITEM_SLOT_IN, slot, false);
     assertEquals(3, user.meta().inventory().handSlot());

@@ -13,8 +13,8 @@ package de.jpx3.intave.module.debug;
 
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityPositionPacket;
-import de.jpx3.intave.packet.contract.immutable.EntitySpawnPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityPositionUpdate;
+import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
@@ -74,7 +74,7 @@ class DebugWireframeTest {
     Map<Integer, Position> origins = new HashMap<>();
     for (int i = 0; i < packets.size(); i += 2) {
       assertEquals(SPAWN_ENTITY, packets.get(i).type());
-      EntitySpawnPacket spawn = (EntitySpawnPacket) packets.get(i);
+      EntitySpawnData spawn = (EntitySpawnData) packets.get(i);
       assertNull(origins.put(spawn.entityId(), spawn.position()));
       assertEquals(ENTITY_METADATA, packets.get(i + 1).type());
       assertEquals(spawn.entityId(), ((EntityMetadataPacket) packets.get(i + 1)).entityId());
@@ -88,7 +88,7 @@ class DebugWireframeTest {
     assertEquals(12, packets.size());
     assertTrue(packets.stream().allMatch(packet -> packet.type() == ENTITY_TELEPORT));
     for (var entry : packets) {
-      var move = (EntityPositionPacket) entry;
+      var move = (EntityPositionUpdate) entry;
       assertEquals(origins.get(move.entityId()).add(-3, 0.5, 1), move.position());
     }
     packets.clear();

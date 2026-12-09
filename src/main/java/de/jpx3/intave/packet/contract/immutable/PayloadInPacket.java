@@ -21,13 +21,9 @@ import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CUSTOM_PAYLOAD_IN;
 
-public interface PayloadInPacket extends Packet {
-	String tag();
-
+public interface PayloadInPacket extends Packet, CustomPayload {
 	/** Exposes the live bytes for mutation. Observers should use {@link #copyPayload()}. */
 	byte[] payload();
-
-	byte[] copyPayload();
 
 	Optional<String> clientBrand();
 

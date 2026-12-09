@@ -11,10 +11,11 @@
 
 package de.jpx3.intave.packet.wire.window;
 
-import de.jpx3.intave.packet.contract.mutable.MutableTransactionPacket;
+import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.mutable.MutableWindowTransaction;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 
-abstract class AbstractTransactionWirePacket extends AbstractMutable implements MutableTransactionPacket {
+abstract class AbstractTransactionWirePacket extends AbstractMutable implements Packet, MutableWindowTransaction {
 	private int containerId;
 	private short actionNumber;
 	private boolean accepted;

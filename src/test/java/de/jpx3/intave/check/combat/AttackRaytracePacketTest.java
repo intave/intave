@@ -26,8 +26,11 @@ import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinke
 import de.jpx3.intave.module.nayoro.PacketEventDispatch;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
-import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableItemUseRequest;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -254,7 +257,7 @@ final class AttackRaytracePacketTest {
       var inventory = user.meta().inventory();
       var connection = user.meta().connection();
       connection.simulatedBlockAckNum = 14;
-      MutableBlockInteractionPacket use = WirePackets.createPlayPacket(USE_ITEM, protocol);
+      MutableUseItemPacket use = WirePackets.createPlayPacket(USE_ITEM, protocol);
       if (protocol >= 759) use.setSequenceNumber(83);
       PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
       assertEquals(protocol >= 759 ? 83 : 14, inventory.lastBlockSequenceNumber);
@@ -267,7 +270,7 @@ final class AttackRaytracePacketTest {
 
     User legacy = user(315);
     legacy.meta().protocol().setProtocolVersion(315);
-    MutableBlockInteractionPacket place = WirePackets.createPlayPacket(USE_ITEM_ON, 315);
+    MutableUseItemOnPacket place = WirePackets.createPlayPacket(USE_ITEM_ON, 315);
     place.setHitPosition(new RawVector3d(0.5, Float.NaN, 0));
     var invalid = new PacketReceiveEvent(legacy, place);
     PacketEventBus.dispatch(invalid);
@@ -288,7 +291,7 @@ final class AttackRaytracePacketTest {
         ByteBuf input = placementBytes(protocol, original, Direction.UP);
         ByteBuf expected = placementBytes(protocol, retarget ? corrected : original, retarget ? Direction.WEST : Direction.UP);
         try {
-          MutableBlockInteractionPacket place = WirePackets.decodeServerboundPacket(PLAY, protocol, input);
+          var place = (Packet & MutableItemUseRequest) WirePackets.decodeServerboundPacket(PLAY, protocol, input);
           interaction.holdPlacement(binding, place);
           place.setHitPosition(RawVector3d.ZERO);
           if (retarget) interaction.replay(corrected, Direction.WEST);

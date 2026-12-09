@@ -13,8 +13,7 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.immutable.WindowSingleItemPacket;
+import de.jpx3.intave.packet.contract.immutable.SetCursorItemPacket;
 import io.netty.buffer.ByteBuf;
 
 import java.util.*;
@@ -28,18 +27,13 @@ public final class SetCursorItemWirePacket {
 			Protocol773.class, Protocol774.class, Protocol775.class, Protocol776.class, Protocol777.class);
 	}
 
-	static abstract class Base extends SlotItemWirePacket implements WindowSingleItemPacket {
+	static abstract class Base extends SlotItemWirePacket implements SetCursorItemPacket {
 		@Override public int containerId() { return -1; }
 		@Override public int slot() { return -1; }
 		@Override public OptionalInt revision() { return OptionalInt.empty(); }
 		@Override public Map<Integer, ItemStack> itemMap() { return Collections.emptyMap(); }
 		@Override public boolean hasCarriedItem() { return true; }
 		@Override public ItemStack carriedItem() { return item(); }
-
-		@Override
-		public PacketType type() {
-			return PacketType.Server.SET_CURSOR_ITEM;
-		}
 
 		static <P extends Base> StreamCodec<ByteBuf, ByteBuf, P> codec(int protocol, Supplier<P> factory) {
 			StreamCodec<ByteBuf, ByteBuf, ItemStack> items = ItemStack.codecFor(protocol);

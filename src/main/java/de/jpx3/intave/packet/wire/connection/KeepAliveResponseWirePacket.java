@@ -13,7 +13,7 @@ package de.jpx3.intave.packet.wire.connection;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutableKeepAliveInPacket;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Arrays;
@@ -31,7 +31,7 @@ public final class KeepAliveResponseWirePacket {
 		));
 	}
 
-	static final class Protocol47 extends KeepAliveWirePacket.Base {
+	static final class Protocol47 extends KeepAliveWirePacket.Base implements MutableKeepAliveInPacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT.beforeAndAfter(Integer::longValue, Math::toIntExact), KeepAliveWirePacket.Base::id,
@@ -47,17 +47,12 @@ public final class KeepAliveResponseWirePacket {
 		}
 
 		@Override
-		public PacketType type() {
-			return PacketType.Client.KEEP_ALIVE_IN;
-		}
-
-		@Override
 		public boolean appliesTo(int protocolVersion) {
 			return protocolVersion >= 47 && protocolVersion < 340;
 		}
 	}
 
-	static final class Protocol340 extends KeepAliveWirePacket.Base {
+	static final class Protocol340 extends KeepAliveWirePacket.Base implements MutableKeepAliveInPacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol340> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.LONG, Protocol340::id,
@@ -70,11 +65,6 @@ public final class KeepAliveResponseWirePacket {
 
 		public Protocol340(long id) {
 			super(id);
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Client.KEEP_ALIVE_IN;
 		}
 
 		@Override

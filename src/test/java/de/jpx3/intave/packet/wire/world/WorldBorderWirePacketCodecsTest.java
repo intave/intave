@@ -13,6 +13,10 @@ package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.WorldBorderLerpSizePacket;
+import de.jpx3.intave.packet.contract.immutable.WorldBorderSetCenterPacket;
+import de.jpx3.intave.packet.contract.immutable.WorldBorderUpdate;
+import de.jpx3.intave.packet.contract.mutable.MutableWorldBorderUpdate;
 import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
@@ -23,7 +27,7 @@ final class WorldBorderWirePacketCodecsTest {
 	@Test
 	void worldBorderInitializationPreservesWarningsAndLerpTime() {
 		for (int protocol : new int[] {47, 755, 777}) {
-			WorldBorderWirePacket border =
+			WorldBorderUpdate border =
 					roundTrip(
 							CLIENTBOUND,
 							protocol < 755 ? PacketType.Server.WORLD_BORDER : PacketType.Server.INITIALIZE_BORDER,
@@ -47,18 +51,18 @@ final class WorldBorderWirePacketCodecsTest {
 
 	@Test
 	void modernWorldBorderPacketsContainOnlyTheirOwnActionPayload() {
-		WorldBorderWirePacket size =
+		MutableWorldBorderUpdate size =
 				roundTrip(CLIENTBOUND, PacketType.Server.SET_BORDER_SIZE, 777, b -> b.writeDouble(400));
 		assertEquals(400.0, size.size());
 		assertNull(size.center());
-		WorldBorderWirePacket center =
+		WorldBorderSetCenterPacket center =
 				roundTrip(
 						CLIENTBOUND,
 						PacketType.Server.SET_BORDER_CENTER,
 						777,
 						b -> b.writeDouble(12).writeDouble(24));
 		assertEquals(24, center.center().getZ());
-		WorldBorderWirePacket lerp =
+		WorldBorderLerpSizePacket lerp =
 				roundTrip(
 						CLIENTBOUND,
 						PacketType.Server.SET_BORDER_LERP_SIZE,

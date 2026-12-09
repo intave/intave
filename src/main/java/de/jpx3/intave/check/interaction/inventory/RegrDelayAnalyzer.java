@@ -118,7 +118,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
   }
 
   @OnReceive
-  public void closeWindowPacket(User user, WindowClosePacket packet) {
+  public void closeWindowPacket(User user, WindowClose packet) {
     ClickDelayMeta meta = metaOf(user);
 
     finishQuickMove(meta);

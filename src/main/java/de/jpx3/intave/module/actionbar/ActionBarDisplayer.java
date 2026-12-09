@@ -16,7 +16,7 @@ import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
-import de.jpx3.intave.packet.contract.immutable.ActionBarPacket;
+import de.jpx3.intave.packet.contract.immutable.ActionBarDisplay;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.user.User;
@@ -39,7 +39,7 @@ public final class ActionBarDisplayer extends Module {
   }
 
   @OnSend(priority = LATER)
-  public void suppressActionBar(User receiver, Cancellable cancellation, ActionBarPacket packet) {
+  public void suppressActionBar(User receiver, Cancellable cancellation, ActionBarDisplay packet) {
     if (packet.isActionBar() && inSubscription(receiver)) {
       cancellation.setCancelled(true);
     }

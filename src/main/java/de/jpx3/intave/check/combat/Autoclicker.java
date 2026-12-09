@@ -18,7 +18,7 @@ import de.jpx3.intave.check.combat.autoclicker.*;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.user.User;
 import org.bukkit.entity.Player;
 
@@ -59,7 +59,7 @@ public final class Autoclicker extends Check {
   }
 
   @OnReceive(priority = EARLY, stage = BEFORE)
-  public void receiveSwing(User user, ArmAnimationPacket packet) {
+  public void receiveSwing(User user, ArmSwing packet) {
     decrementer.decrement(user, (MAX_VL_DEDUCTION_PER_MINUTE / 32) / 60d);
   }
 

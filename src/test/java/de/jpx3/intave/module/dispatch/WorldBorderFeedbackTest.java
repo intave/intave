@@ -12,9 +12,9 @@
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
-import de.jpx3.intave.packet.contract.immutable.WorldBorderPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableWorldBorderPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableWorldBorderUpdate;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -48,7 +48,7 @@ final class WorldBorderFeedbackTest {
         var initialize = send(border(user, INITIALIZE_BORDER, 3, b -> b.writeDouble(5).writeDouble(15)
           .writeDouble(40).writeDouble(160).writeByte(100).writeByte(70).writeByte(5).writeByte(15)));
         var center = border(user, SET_BORDER_CENTER, 2, b -> b.writeDouble(55).writeDouble(-6));
-        Position mutableCenter = ((MutableWorldBorderPacket) center.packet()).mutableCenter();
+        Position mutableCenter = ((MutableWorldBorderUpdate) center.packet()).mutableCenter();
         var recenter = send(center);
         mutableCenter.setX(-55);
         var resize = send(border(user, SET_BORDER_SIZE, 0, b -> b.writeDouble(20.25)));
@@ -100,7 +100,7 @@ final class WorldBorderFeedbackTest {
   private static PacketSendEvent border(User user, Server modernType, int legacyAction, Consumer<ByteBuf> payload, boolean cancelled) {
     int protocol = user.protocolVersion();
     Server type = protocol < 755 ? WORLD_BORDER : modernType;
-    WorldBorderPacket packet = roundTrip(CLIENTBOUND, type, protocol, b -> {
+    Packet packet = roundTrip(CLIENTBOUND, type, protocol, b -> {
       if (protocol < 755) b.writeByte(legacyAction);
       payload.accept(b);
     });

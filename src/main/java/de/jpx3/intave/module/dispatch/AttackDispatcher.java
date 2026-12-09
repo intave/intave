@@ -93,7 +93,7 @@ public final class AttackDispatcher extends Module {
   }
 
   @OnReceive(stage = BEFORE)
-  public void receiveSwing(User user, ArmAnimationPacket packet, PacketReceiveEvent event) {
+  public void receiveSwing(User user, ArmSwing packet, PacketReceiveEvent event) {
     if (!user.meta().protocol().hasAttackCooldown() || packet.hand() != MAIN_HAND) return;
     long digNumber = user.meta().attack().lastDigStartOrStopPacketNumber;
     if (digNumber != 0 && event.incomingPacketNumber() == digNumber + 1) return;
@@ -101,7 +101,7 @@ public final class AttackDispatcher extends Module {
   }
 
   @OnReceive(priority = EARLY)
-  public void receiveUseEntity(User user, Cancellable cancellable, EntityUsePacket packet) {
+  public void receiveUseEntity(User user, Cancellable cancellable, EntityInteraction packet) {
     Player player = user.player();
     if (player.isDead()) {
       cancellable.setCancelled(true);

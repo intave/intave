@@ -20,8 +20,8 @@ import de.jpx3.intave.packet.CancellationPolicy;
 import de.jpx3.intave.packet.ListenerPriority;
 import de.jpx3.intave.packet.ListenerStage;
 import de.jpx3.intave.packet.PacketDirection;
-import de.jpx3.intave.packet.contract.immutable.KeepAlivePacket;
-import de.jpx3.intave.packet.contract.mutable.MutableKeepAlivePacket;
+import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.mutable.MutableKeepAlive;
 import de.jpx3.intave.packet.event.*;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
@@ -142,9 +142,9 @@ final class ConnectionTrackerSubscriptionTest {
   void observesRewrittenIdsAfterPacketMutationsInBothDirections() {
     User user = client(777);
     addObserver(CLIENTBOUND, ListenerStage.MUTABLE, ListenerPriority.LAST,
-      event -> ((MutableKeepAlivePacket) event.packet()).setId(42));
+      event -> ((MutableKeepAlive) event.packet()).setId(42));
     addObserver(SERVERBOUND, ListenerStage.MUTABLE, ListenerPriority.LAST,
-      event -> ((MutableKeepAlivePacket) event.packet()).setId(42));
+      event -> ((MutableKeepAlive) event.packet()).setId(42));
     send(user, 11, false);
     assertEquals(Collections.singleton(42L), user.meta().connection().pendingKeepAliveIdentifiers());
     receive(user, 12, false);
@@ -220,7 +220,7 @@ final class ConnectionTrackerSubscriptionTest {
     return user;
   }
 
-  private static KeepAlivePacket packet(PacketDirection direction, int protocol, long id) {
+  private static Packet packet(PacketDirection direction, int protocol, long id) {
     return roundTrip(direction, direction == CLIENTBOUND ? KEEP_ALIVE_OUT : KEEP_ALIVE_IN, protocol, out -> {
       if (protocol < 340) VARINT.encode(out, Math.toIntExact(id));
       else out.writeLong(id);

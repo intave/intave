@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.EntityUseAction;
@@ -88,11 +87,6 @@ public class InteractEntityWirePacket extends AbstractMutable implements Mutable
 	public void setSecondary(boolean value) {
 		markMutated();
 		secondary = value;
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Client.USE_ENTITY;
 	}
 
 	@Override

@@ -12,13 +12,14 @@
 package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.WorldBorderSetCenterPacket;
+import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
 
-public final class WorldBorderSetCenterWirePacket extends WorldBorderWirePacket {
+public final class WorldBorderSetCenterWirePacket extends AbstractWorldBorderWirePacket implements WorldBorderSetCenterPacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, WorldBorderSetCenterWirePacket> STREAM_CODEC =
 		StreamCodec.of(
 			(output, packet) -> {
@@ -37,11 +38,6 @@ public final class WorldBorderSetCenterWirePacket extends WorldBorderWirePacket 
 	public WorldBorderSetCenterWirePacket(Position center) {
 		this();
 		this.center = center;
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Server.SET_BORDER_CENTER;
 	}
 
 	@Override

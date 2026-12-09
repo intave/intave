@@ -138,7 +138,7 @@ public final class EntityTracker extends Module {
   }
 
   @OnSend(priority = LATER)
-  public void sendEntitySpawn(User user, EntitySpawnPacket packet, PacketSendEvent event) {
+  public void sendEntitySpawn(User user, EntitySpawnData packet, PacketSendEvent event) {
     if (event.isCancelled()) {
 	    return;
     }
@@ -275,7 +275,7 @@ public final class EntityTracker extends Module {
   }
 
   @OnSend(priority = LATER)
-  public void receiveEntityMovement(User user, EntityRelativeMovePacket packet, PacketSendEvent event) {
+  public void receiveEntityMovement(User user, EntityRelativeMovement packet, PacketSendEvent event) {
     if (event.isCancelled()) {
 	    return;
     }
@@ -306,7 +306,7 @@ public final class EntityTracker extends Module {
   }
 
   @OnSend(priority = LATER)
-  public void receiveEntityPosition(User user, EntityPositionPacket packet, PacketSendEvent event) {
+  public void receiveEntityPosition(User user, EntityPositionUpdate packet, PacketSendEvent event) {
     if (event.isCancelled()) {
 	    return;
     }

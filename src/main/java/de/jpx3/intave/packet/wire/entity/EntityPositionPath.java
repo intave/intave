@@ -13,8 +13,8 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.immutable.EntityPositionPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityRelativeMovePacket;
+import de.jpx3.intave.packet.contract.immutable.EntityPositionUpdate;
+import de.jpx3.intave.packet.contract.immutable.EntityRelativeMovement;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
@@ -28,7 +28,7 @@ import java.util.function.UnaryOperator;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.count;
 
 public final class EntityPositionPath {
-	public interface TimedDeltas extends EntityRelativeMovePacket {
+	public interface TimedDeltas extends EntityRelativeMovement {
 		boolean stepped();
 		int tickOffset(int index);
 
@@ -40,7 +40,7 @@ public final class EntityPositionPath {
 		}
 	}
 
-	public interface AbsoluteMovement extends EntityPositionPacket {
+	public interface AbsoluteMovement extends EntityPositionUpdate {
 		default EntityPositionPath snapshotPath() {
 			return null;
 		}

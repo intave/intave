@@ -19,8 +19,8 @@ import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
 import de.jpx3.intave.check.interaction.raytrace.InteractionType;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableArmAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockChangedAckPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -121,7 +121,7 @@ public final class NativePacketTests extends IntegrationTests {
       Interaction check = IntavePlugin.singletonInstance().checks().searchCheck(Interaction.class);
       // 26.2 sends a swing after successful placement. 26.3 proceeds without one.
       if (MinecraftVersions.VER26_3.below()) {
-        ArmAnimationPacket swing = WirePackets.createPlayPacket(ARM_ANIMATION, user.protocolVersion());
+        MutableArmAnimationPacket swing = WirePackets.createPlayPacket(ARM_ANIMATION, user.protocolVersion());
         check.receiveSwingContext(user, swing, new PacketReceiveEvent(user, swing));
       }
       check.receivePong(user, new PongWirePacket(0));

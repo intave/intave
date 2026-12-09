@@ -47,7 +47,7 @@ import static de.jpx3.intave.share.PlayerDigAction.*;
 
 public final class BlockUpdateTracker extends Module {
   @OnSend(priority = LATER)
-  public void chunkUpdate(User user, ChunkLoadPacket packet, PacketSendEvent event) {
+  public void chunkUpdate(User user, ChunkLoad packet, PacketSendEvent event) {
     if (event.isCancelled() || !packet.hasChunks()) {
       return;
     }
@@ -109,7 +109,7 @@ public final class BlockUpdateTracker extends Module {
   }
 
   @OnReceive(priority = FIRST)
-  public void checkPlaceTarget(User user, BlockInteractionPacket packet, Cancellable cancellable) {
+  public void checkPlaceTarget(User user, ItemUseRequest packet, Cancellable cancellable) {
     if (!packet.isDirectItemUseRequest() && !cancellable.isCancelled()) {
       checkInteractionTarget(user, packet.blockPosition(), cancellable);
     }

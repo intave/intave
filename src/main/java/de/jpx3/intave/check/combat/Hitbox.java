@@ -35,11 +35,12 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
@@ -89,7 +90,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   }
 
   @OnReceive(priority = LAST)
-  public void receiveUseEntityPacket(User user, Cancellable cancellable, EntityUsePacket packet) {
+  public <P extends EntityInteraction & Packet> void receiveUseEntityPacket(User user, Cancellable cancellable, P packet) {
     if (packet.action() == ATTACK) {
       AbilityMetadata abilities = user.meta().abilities();
       MovementMetadata movement = user.meta().movement();
@@ -219,7 +220,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   }
 
   @OnReceive(priority = LAST)
-  public void receiveArmAnimationPacket(User user, Cancellable cancellable, ArmAnimationPacket packet) {
+  public <P extends ArmSwing & Packet> void receiveArmAnimationPacket(User user, Cancellable cancellable, P packet) {
     HitboxMeta meta = metaOf(user);
     List<Action> pendingActions = meta.queuedActions;
 
@@ -236,7 +237,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   }
 
   @OnReceive(stage = MUTABLE, priority = LATER)
-  public void receiveMovementPacket(User user, MutablePlayerMovePacket packet) {
+  public void receiveMovementPacket(User user, MutablePlayerMovement packet) {
     if (!user.meta().movement().countsAsClientTick(packet)) return;
     processQueuedAttacks(user, !packet.hasPosition());
   }

@@ -13,14 +13,13 @@ package de.jpx3.intave.packet.wire.scoreboard;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutableScoreboardScorePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableResetScorePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
 
-public final class ResetScoreWirePacket extends AbstractMutable implements MutableScoreboardScorePacket {
+public final class ResetScoreWirePacket extends AbstractMutable implements MutableResetScorePacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, ResetScoreWirePacket> STREAM_CODEC = StreamCodec.compound(
 		ByteBufStreamCodecs.VARINT_STRING, ResetScoreWirePacket::owner,
 		ByteBufStreamCodecs.optionalCodecOf(ByteBufStreamCodecs.VARINT_STRING), ResetScoreWirePacket::objectiveName,
@@ -91,11 +90,6 @@ public final class ResetScoreWirePacket extends AbstractMutable implements Mutab
 	public void setDisplayNameJson(String value) {
 		if (value != null) throw new UnsupportedOperationException("Reset scores have no display name");
 		markMutated();
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Server.RESET_SCORE;
 	}
 
 	@Override

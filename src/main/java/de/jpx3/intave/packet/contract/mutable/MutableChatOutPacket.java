@@ -13,28 +13,5 @@ package de.jpx3.intave.packet.contract.mutable;
 
 import de.jpx3.intave.packet.contract.immutable.ChatOutPacket;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-
-public interface MutableChatOutPacket extends ChatOutPacket, Mutable {
-	void setLinesJson(List<String> lines);
-
-	void setChannel(Channel channel);
-
-	default void setLineJson(int index, String line) {
-		List<String> lines = new ArrayList<>(linesJson());
-		lines.set(index, line);
-		setLinesJson(lines);
-	}
-
-	default void setLineJson(String line) {
-		setLinesJson(Collections.singletonList(line));
-	}
-
-	default void addLineJson(String line) {
-		List<String> lines = new ArrayList<>(linesJson());
-		lines.add(line);
-		setLinesJson(lines);
-	}
+public interface MutableChatOutPacket extends ChatOutPacket, MutableOutboundChat {
 }

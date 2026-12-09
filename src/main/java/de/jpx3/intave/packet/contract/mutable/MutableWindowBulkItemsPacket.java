@@ -13,5 +13,5 @@ package de.jpx3.intave.packet.contract.mutable;
 
 import de.jpx3.intave.packet.contract.immutable.WindowBulkItemsPacket;
 
-public interface MutableWindowBulkItemsPacket extends WindowBulkItemsPacket, MutableWindowItemsPacket, Mutable {
+public interface MutableWindowBulkItemsPacket extends WindowBulkItemsPacket, MutableWindowItemUpdates, Mutable {
 }

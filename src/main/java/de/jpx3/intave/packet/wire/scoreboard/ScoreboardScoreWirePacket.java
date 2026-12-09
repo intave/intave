@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.scoreboard;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableScoreboardScorePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.ChatComponent;
@@ -43,10 +42,6 @@ public final class ScoreboardScoreWirePacket {
 		@Override public void setOwner(String value) { markMutated(); owner = Objects.requireNonNull(value); }
 		@Override public void setObjectiveName(String value) { markMutated(); objective = value; }
 		@Override public void setValue(int value) { markMutated(); this.value = value; }
-		@Override
-		public PacketType type() {
-			return PacketType.Server.SCOREBOARD_SCORE;
-		}
 	}
 
 	static final class Protocol47 extends Base {

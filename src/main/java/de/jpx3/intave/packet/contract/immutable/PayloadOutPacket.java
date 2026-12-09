@@ -19,11 +19,7 @@ import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.CUSTOM_PAYLOAD_OUT;
 
-public interface PayloadOutPacket extends Packet {
-	String tag();
-
-	byte[] copyPayload();
-
+public interface PayloadOutPacket extends Packet, CustomPayload {
 	@Override
 	default PacketType type() {
 		return CUSTOM_PAYLOAD_OUT;

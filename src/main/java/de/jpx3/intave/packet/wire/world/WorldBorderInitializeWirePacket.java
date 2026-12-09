@@ -13,13 +13,14 @@ package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.WorldBorderInitializePacket;
+import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
 
-public final class WorldBorderInitializeWirePacket extends WorldBorderWirePacket {
+public final class WorldBorderInitializeWirePacket extends AbstractWorldBorderWirePacket implements WorldBorderInitializePacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, WorldBorderInitializeWirePacket>
 		STREAM_CODEC =
 		StreamCodec.of(
@@ -73,11 +74,6 @@ public final class WorldBorderInitializeWirePacket extends WorldBorderWirePacket
 		this.absoluteMaxSize = absoluteMaxSize;
 		this.warningDistance = warningDistance;
 		this.warningDelay = warningDelay;
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Server.INITIALIZE_BORDER;
 	}
 
 	@Override

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.packet.contract.mutable;
 
-/** Player look and position-look packets both carry an editable player rotation. */
-public interface MutablePlayerLookPacket extends MutablePlayerMovePacket, MutablePlayerRotation {
+import de.jpx3.intave.packet.contract.immutable.PlayerLookPacket;
+
+public interface MutablePlayerLookPacket extends PlayerLookPacket, MutablePlayerLook {
 }

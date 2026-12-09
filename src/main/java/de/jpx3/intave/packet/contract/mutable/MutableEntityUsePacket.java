@@ -11,17 +11,7 @@
 
 package de.jpx3.intave.packet.contract.mutable;
 
-import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
-import de.jpx3.intave.share.EntityUseAction;
-import de.jpx3.intave.share.RawVector3d;
 
-public interface MutableEntityUsePacket extends EntityUsePacket, MutableSingleEntityAddressed, MutableHanded, Mutable {
-	void setAction(EntityUseAction action);
-
-	void setHitPosition(@Nullable RawVector3d hitPosition);
-
-	default void clearHitPosition() {
-		setHitPosition(null);
-	}
+public interface MutableEntityUsePacket extends EntityUsePacket, MutableEntityInteraction {
 }

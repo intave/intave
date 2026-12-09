@@ -11,49 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.share.Position;
-import de.jpx3.intave.world.border.WorldBorder;
+import de.jpx3.intave.packet.contract.PacketType;
 
-import java.util.function.UnaryOperator;
-
-public interface WorldBorderPacket extends Packet {
-	/** Captures a change to apply to the acknowledged border. Warning packets have no geometry update. */
-	@Nullable
-	UnaryOperator<WorldBorder> snapshotBorderUpdate();
-
-	@Nullable
-	Position center();
-
-	@Nullable
-	Double size();
-
-	@Nullable
-	Double oldSize();
-
-	@Nullable
-	Double newSize();
-
-	@Nullable
-	Long lerpTime();
-
-	@Nullable
-	Integer absoluteMaxSize();
-
-	default boolean updatesCenter() {
-		return center() != null;
-	}
-
-	default boolean updatesSize() {
-		return size() != null;
-	}
-
-	default boolean updatesLerp() {
-		return oldSize() != null && newSize() != null && lerpTime() != null;
-	}
-
-	default boolean updatesAbsoluteMaxSize() {
-		return absoluteMaxSize() != null;
+public interface WorldBorderPacket extends Packet, WorldBorderUpdate {
+	@Override
+	default PacketType type() {
+		return PacketType.Server.WORLD_BORDER;
 	}
 }

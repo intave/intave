@@ -12,7 +12,7 @@
 package de.jpx3.intave.packet.wire.scoreboard;
 
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.packet.contract.mutable.MutableScoreboardScorePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableScoreboardScoreUpdate;
 import de.jpx3.intave.packet.contract.mutable.MutableScoreboardTeamPacket;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -50,7 +50,7 @@ final class ScoreboardWirePacketCodecsTest {
 			assertTrue(display(protocol, 1, null).clearsDisplaySlot());
 			for (int format = -1; format <= (protocol >= 765 ? 2 : -1); format++) {
 				for (String text : Arrays.asList(null, "Custom")) {
-					var score = score(protocol, "owner", "objective", -1234, text, format);
+					var score = (Packet & MutableScoreboardScoreUpdate) score(protocol, "owner", "objective", -1234, text, format);
 					assertEquals(-1234, score.value());
 					assertFalse(score.removed());
 					assertEquals(protocol >= 765 && text != null, score.hasDisplayNameJson());
@@ -59,7 +59,7 @@ final class ScoreboardWirePacketCodecsTest {
 				}
 			}
 			for (String objective : Arrays.asList(null, "objective")) {
-				var reset = reset(protocol, "owner", objective);
+				var reset = (MutableScoreboardScoreUpdate) reset(protocol, "owner", objective);
 				assertTrue(reset.removed());
 				assertNull(reset.value());
 				assertNull(reset.displayNameJson());
@@ -110,9 +110,9 @@ final class ScoreboardWirePacketCodecsTest {
 			assertNull(team.prefixJson());
 			assertSamePayload(team(protocol, 1, 12, "", ""), team);
 		}
-		var score = score(777, "owner", "objective", 1, null, 2);
+		var score = (Packet & MutableScoreboardScoreUpdate) score(777, "owner", "objective", 1, null, 2);
 		score.setDisplayNameJson("{\"text\":\"Named\",\"italic\":true}");
-		MutableScoreboardScorePacket edited = roundTrip(CLIENTBOUND, SCOREBOARD_SCORE, 777, out -> encodePayload(score, out));
+		MutableScoreboardScoreUpdate edited = roundTrip(CLIENTBOUND, SCOREBOARD_SCORE, 777, out -> encodePayload(score, out));
 		assertEquals("\u00a7f\u00a7oNamed", edited.displayNameText());
 	}
 

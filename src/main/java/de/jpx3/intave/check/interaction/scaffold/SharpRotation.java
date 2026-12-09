@@ -18,7 +18,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.block.Block;
@@ -45,7 +45,7 @@ public final class SharpRotation extends PlayerCheckPart<Scaffold> {
 	}
 
 	@OnReceive(stage = AFTER, priority = EARLY)
-	public void on(User user, PlayerMovePacket packet) {
+	public void on(User user, PlayerMovement packet) {
 		if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove() || !packet.hasRotation()) {
 			return;
 		}

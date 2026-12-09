@@ -22,7 +22,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.ScoreboardDisplayPacket;
 import de.jpx3.intave.packet.contract.immutable.ScoreboardObjectivePacket;
-import de.jpx3.intave.packet.contract.immutable.ScoreboardScorePacket;
+import de.jpx3.intave.packet.contract.immutable.ScoreboardScoreUpdate;
 import de.jpx3.intave.packet.contract.immutable.ScoreboardTeamPacket;
 import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.share.ScoreboardObjectiveAction;
@@ -81,7 +81,7 @@ public final class PlayerScoreboardRecorder extends Module {
   }
 
   @OnSend(priority = LAST)
-  public void sentScore(User user, ScoreboardScorePacket packet) {
+  public void sentScore(User user, ScoreboardScoreUpdate packet) {
     ClientScoreboard scoreboard = user.meta().connection().clientScoreboard();
     if (packet.removed()) {
       scoreboard.resetScore(packet.owner(), packet.objectiveName());

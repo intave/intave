@@ -13,9 +13,8 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.Rotated;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityRelativeMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityRelativeMoveLookPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.EntityRelativeMoveStep;
 import de.jpx3.intave.share.RawVector3d;
@@ -39,7 +38,7 @@ public final class EntityRelativeMoveLookWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableEntityRelativeMovePacket {
+	static abstract class Base extends AbstractMutable implements MutableEntityRelativeMoveLookPacket {
 		protected int entityId = 0;
 		protected boolean onGround, stepped;
 		protected byte yaw, pitch;
@@ -81,11 +80,6 @@ public final class EntityRelativeMoveLookWirePacket {
 		public void setEntityId(int value) {
 			markMutated();
 			this.entityId = value;
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Server.REL_ENTITY_MOVE_LOOK;
 		}
 
 		@Override

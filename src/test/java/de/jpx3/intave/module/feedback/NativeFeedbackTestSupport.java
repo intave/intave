@@ -20,7 +20,7 @@ import de.jpx3.intave.module.test.PhysicsTestRecorder;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
-import de.jpx3.intave.packet.contract.immutable.TransactionPacket;
+import de.jpx3.intave.packet.contract.immutable.WindowTransaction;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -71,7 +71,7 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 		}
 		assertEquals(PacketType.Server.TRANSACTION_OUT, packet.type());
 		return new PacketReceiveEvent(user,
-			new TransactionAckWirePacket(0, ((TransactionPacket) packet).actionNumber(), true));
+			new TransactionAckWirePacket(0, ((WindowTransaction) packet).actionNumber(), true));
 	}
 
 	public static PacketReceiveEvent queueAcknowledgement(User user, Runnable acknowledged) {

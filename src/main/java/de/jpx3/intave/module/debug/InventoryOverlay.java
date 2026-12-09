@@ -14,9 +14,8 @@ package de.jpx3.intave.module.debug;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.debug.InventoryLayout.Cell;
 import de.jpx3.intave.packet.PacketSender;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
-import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataWirePacket;
+import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.ChatComponent;
@@ -28,8 +27,6 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
-
-import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_TELEPORT;
 
 final class InventoryOverlay implements DebugOverlay.Ticking {
   private static final float PIXEL = 0.0095f;
@@ -70,10 +67,7 @@ final class InventoryOverlay implements DebugOverlay.Ticking {
     } else if (eyes.distanceSquared(anchor) > 0.04 * 0.04) {
       anchor = eyes;
       for (int id : live) {
-        MutableEntityPositionPacket move = WirePackets.createPlayPacket(ENTITY_TELEPORT, user.protocolVersion());
-        move.setEntityId(id);
-        move.setPosition(eyes);
-        PacketSender.sendSilently(user, move);
+        PacketSender.sendSilently(user, EntityPositionWirePacket.teleport(user.protocolVersion(), id, eyes));
       }
     }
 

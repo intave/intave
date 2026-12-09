@@ -42,9 +42,8 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
-import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
-import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.player.Effects;
 import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.PlayerAttributeType;
@@ -177,7 +176,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public enum IgnoredMovement { FORWARD, CANCEL, RESET_POSITION }
 
   // A forwarded teleport confirmation or item-use sync still has to be excluded by later observers.
-  private PlayerMovePacket ignoredMove;
+  private PlayerMovement ignoredMove;
   private IgnoredMovement ignoredMovement;
   private long movementReceivedAt;
   private Rotation itemUseFacing;
@@ -1959,7 +1958,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   @Nullable
-  public IgnoredMovement ignoredMovement(PlayerMovePacket packet) {
+  public IgnoredMovement ignoredMovement(PlayerMovement packet) {
     return ignoredMove == packet ? ignoredMovement : null;
   }
 
@@ -1967,12 +1966,12 @@ public final class MovementMetadata implements SimulationEnvironment {
     return movementReceivedAt;
   }
 
-  public void ignoreMovement(PlayerMovePacket packet, IgnoredMovement reason) {
+  public void ignoreMovement(PlayerMovement packet, IgnoredMovement reason) {
     ignoredMove = packet;
     ignoredMovement = reason;
   }
 
-  public boolean ignoresMovement(Packet packet) {
+  public boolean ignoresMovement(OncePerTick packet) {
     return ignoredMove == packet;
   }
 
@@ -1984,10 +1983,8 @@ public final class MovementMetadata implements SimulationEnvironment {
     return countsAsClientTick(packet) && (user.protocolVersion() >= ProtocolMetadata.VER_26_3 || ticksPast(TELEPORT) != 0);
   }
 
-  public boolean isRiderLook(Packet packet) {
-    if (!(packet instanceof PlayerMovePacket) || !isInVehicle()) return false;
-    PlayerMovePacket move = (PlayerMovePacket) packet;
-    return !move.isVehicleMove() && move.hasRotation() && !move.hasPosition();
+  public boolean isRiderLook(PlayerMovement move) {
+    return isInVehicle() && !move.isVehicleMove() && move.hasRotation() && !move.hasPosition();
   }
 
   public void noteItemUseFacing(Rotation rotation) {

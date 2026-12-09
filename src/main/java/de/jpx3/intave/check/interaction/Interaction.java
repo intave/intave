@@ -41,10 +41,11 @@ import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.packet.ListenerStage;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockBreakAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockChangedAckPacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.ItemProperties;
@@ -116,7 +117,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   }
 
   @OnReceive(priority = LAST)
-  public void receiveInteractionAndPlace(User user, Cancellable cancellable, BlockInteractionPacket packet) {
+  public <P extends ItemUseRequest & Packet> void receiveInteractionAndPlace(User user, Cancellable cancellable, P packet) {
     Player player = user.player();
     InteractionMeta interactionMeta = metaOf(user);
     MetadataBundle meta = user.meta();
@@ -446,7 +447,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   }
 
   @OnReceive(stage = ListenerStage.BEFORE)
-  public void receivePlacementContext(User user, BlockInteractionPacket packet, PacketReceiveEvent event) {
+  public void receivePlacementContext(User user, ItemUseRequest packet, PacketReceiveEvent event) {
     if (!event.isCancelled()) {
       receivedAnyTickContextPacket(user, false, event.packetId().name());
     }
@@ -462,21 +463,21 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   }
 
   @OnReceive(stage = ListenerStage.BEFORE)
-  public void receiveSwingContext(User user, ArmAnimationPacket packet, PacketReceiveEvent event) {
+  public void receiveSwingContext(User user, ArmSwing packet, PacketReceiveEvent event) {
     if (!event.isCancelled()) {
       receivedAnyTickContextPacket(user, event.packetId() == ARM_ANIMATION, event.packetId().name());
     }
   }
 
   @OnReceive(stage = ListenerStage.BEFORE)
-  public void receiveEntityUseContext(User user, EntityUsePacket packet, PacketReceiveEvent event) {
+  public void receiveEntityUseContext(User user, EntityInteraction packet, PacketReceiveEvent event) {
     if (!event.isCancelled() && event.packetId() == USE_ENTITY) {
       receivedAnyTickContextPacket(user, false, USE_ENTITY.name());
     }
   }
 
   @OnReceive(stage = MUTABLE, priority = EARLY)
-  public void receiveMovementContext(User user, MutablePlayerMovePacket packet) {
+  public void receiveMovementContext(User user, MutablePlayerMovement packet) {
     if (packet.isVehicleMove() || user.meta().movement().ignoresMovement(packet)) {
 	    return;
     }
@@ -491,7 +492,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   }
 
   @OnReceive(stage = ListenerStage.BEFORE)
-  public void receiveTransaction(User user, TransactionPacket packet) {
+  public void receiveTransaction(User user, WindowTransaction packet) {
     receivedAnyTickContextPacket(user, false, TRANSACTION_IN.lookupName());
   }
 

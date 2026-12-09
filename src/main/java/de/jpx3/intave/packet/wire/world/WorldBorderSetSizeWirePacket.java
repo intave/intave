@@ -13,15 +13,16 @@ package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.WorldBorderSetSizePacket;
+import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
 
-public final class WorldBorderSetSizeWirePacket extends WorldBorderWirePacket {
+public final class WorldBorderSetSizeWirePacket extends AbstractWorldBorderWirePacket implements WorldBorderSetSizePacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, WorldBorderSetSizeWirePacket> STREAM_CODEC =
 		StreamCodec.compound(
-			ByteBufStreamCodecs.DOUBLE, WorldBorderWirePacket::rawNewSize,
+			ByteBufStreamCodecs.DOUBLE, WorldBorderSetSizeWirePacket::rawNewSize,
 			WorldBorderSetSizeWirePacket::new
 		);
 
@@ -32,11 +33,6 @@ public final class WorldBorderSetSizeWirePacket extends WorldBorderWirePacket {
 	public WorldBorderSetSizeWirePacket(double newSize) {
 		this();
 		this.newSize = newSize;
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Server.SET_BORDER_SIZE;
 	}
 
 	@Override

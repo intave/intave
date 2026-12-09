@@ -15,9 +15,8 @@ import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.packet.PacketSender;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
-import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataWirePacket;
+import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
@@ -30,7 +29,6 @@ import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
-import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_TELEPORT;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
 
 /** The block under one viewer's crosshair, sampled on their connection event loop. */
@@ -114,10 +112,7 @@ final class BlockInspectionOverlay implements DebugOverlay.Ticking {
       PacketSender.sendSilently(user, EntitySpawnWirePacket.blockDisplay(protocol, markerId, UUID.randomUUID(), corner));
       PacketSender.sendSilently(user, EntityMetadataWirePacket.blockDisplay(protocol, markerId, stateId, HIT_SIZE, HIT_SIZE, HIT_SIZE));
     } else {
-      MutableEntityPositionPacket move = WirePackets.createPlayPacket(ENTITY_TELEPORT, protocol);
-      move.setEntityId(markerId);
-      move.setPosition(corner);
-      PacketSender.sendSilently(user, move);
+      PacketSender.sendSilently(user, EntityPositionWirePacket.teleport(protocol, markerId, corner));
     }
     markerPosition = corner;
   }

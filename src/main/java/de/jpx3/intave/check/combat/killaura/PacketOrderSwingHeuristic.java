@@ -15,8 +15,8 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -43,12 +43,12 @@ public final class PacketOrderSwingHeuristic extends ClassicHeuristic<PacketOrde
   }
 
   @OnReceive(stage = BEFORE)
-  public void receiveSwing(User user, ArmAnimationPacket packet) {
+  public void receiveSwing(User user, ArmSwing packet) {
     metaOf(user).swingTick = true;
   }
 
   @OnReceive(stage = BEFORE)
-  public void receiveUseEntity(User user, EntityUsePacket packet) {
+  public void receiveUseEntity(User user, EntityInteraction packet) {
     ProtocolMetadata protocol = user.meta().protocol();
     PacketOrderSwingHeuristicMeta heuristicMeta = metaOf(user);
     if (user.meta().abilities().ignoringMovementPackets()) {

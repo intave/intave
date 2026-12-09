@@ -21,7 +21,7 @@ import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
-import de.jpx3.intave.packet.contract.immutable.TransactionPacket;
+import de.jpx3.intave.packet.contract.immutable.WindowTransaction;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.connection.PingWirePacket;
@@ -90,7 +90,7 @@ public final class FeedbackSender extends Module {
   }
 
   @OnSend(priority = FIRST)
-  public void onTransaction(User user, TransactionPacket packet, Cancellable cancellation) {
+  public void onTransaction(User user, WindowTransaction packet, Cancellable cancellation) {
     cancelSimulatedFeedback(user, cancellation);
   }
 

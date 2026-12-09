@@ -13,7 +13,7 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityInteraction;
 import de.jpx3.intave.share.EntityUseAction;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -83,7 +83,7 @@ final class EntityUseWirePacketCodecsTest {
 		for (int protocol : new int[] {47, 107, 578, 735, 774}) {
 			for (int actionId = 0; actionId < actions.length; actionId++) {
 				final int id = actionId;
-				MutableEntityUsePacket packet =
+				MutableEntityInteraction packet =
 						roundTrip(
 								SERVERBOUND,
 								PacketType.Client.USE_ENTITY,

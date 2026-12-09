@@ -19,7 +19,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.immutable.KeepAlivePacket;
+import de.jpx3.intave.packet.contract.immutable.KeepAlive;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -230,7 +230,7 @@ public final class CheckLinkerTest {
 
     @OnReceive
     @OnSend
-    public void onPacket(KeepAlivePacket packet) {
+    public void onPacket(KeepAlive packet) {
       calls++;
     }
   }
@@ -244,7 +244,7 @@ public final class CheckLinkerTest {
 
     @OnReceive
     @OnSend
-    public void onPacket(KeepAlivePacket packet) {
+    public void onPacket(KeepAlive packet) {
       calls++;
     }
   }
@@ -275,7 +275,7 @@ public final class CheckLinkerTest {
 
     @OnReceive
     @OnSend
-    public void onPacket(KeepAlivePacket packet) {
+    public void onPacket(KeepAlive packet) {
       calls++;
     }
   }

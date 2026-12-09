@@ -13,8 +13,7 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.immutable.WindowSingleItemPacket;
+import de.jpx3.intave.packet.contract.immutable.SetPlayerInventoryPacket;
 import io.netty.buffer.ByteBuf;
 
 import java.util.*;
@@ -31,7 +30,7 @@ public final class SetPlayerInventoryWirePacket {
 			Protocol773.class, Protocol774.class, Protocol775.class, Protocol776.class, Protocol777.class);
 	}
 
-	static abstract class Base extends SlotItemWirePacket implements WindowSingleItemPacket {
+	static abstract class Base extends SlotItemWirePacket implements SetPlayerInventoryPacket {
 		protected int slot;
 
 		@Override
@@ -62,11 +61,6 @@ public final class SetPlayerInventoryWirePacket {
 		@Override
 		public int slot() {
 			return slot;
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Server.SET_PLAYER_INVENTORY;
 		}
 
 		static <P extends Base> StreamCodec<ByteBuf, ByteBuf, P> codec(int protocol, Supplier<P> factory) {

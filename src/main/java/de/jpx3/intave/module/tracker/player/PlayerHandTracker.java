@@ -97,7 +97,7 @@ public class PlayerHandTracker extends Module {
   }
 
   @OnReceive(priority = FIRST)
-  public void receiveSlotSwitch(User user, HeldItemSlotPacket packet) {
+  public void receiveSlotSwitch(User user, HeldItemSlot packet) {
     InventoryMetadata inventoryData = user.meta().inventory();
 
     int slot = packet.slot();
@@ -128,7 +128,7 @@ public class PlayerHandTracker extends Module {
   }
 
   @OnSend
-  public void sentSlotSwitch(User user, HeldItemSlotPacket packet, PacketSendEvent event) {
+  public void sentSlotSwitch(User user, HeldItemSlot packet, PacketSendEvent event) {
     if (event.isCancelled()) {
       return;
     }
@@ -169,7 +169,7 @@ public class PlayerHandTracker extends Module {
 
   @OnReceive(priority = FIRST)
   public void receiveBlockPlace(
-    User user, Cancellable cancellable, BlockInteractionPacket packet
+    User user, Cancellable cancellable, ItemUseRequest packet
   ) {
     if (!cancellable.isCancelled() && packet.isItemUseRequest()) {
       if (packet instanceof Rotated) {

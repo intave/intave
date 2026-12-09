@@ -13,9 +13,12 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityTeleportPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Relative;
@@ -29,6 +32,13 @@ public final class EntityPositionWirePacket {
 	private EntityPositionWirePacket() {
 	}
 
+	public static Packet teleport(int protocol, int entityId, Position position) {
+		Base packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_TELEPORT, protocol);
+		packet.setEntityId(entityId);
+		packet.setPosition(position);
+		return packet;
+	}
+
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
 			Protocol47.class,
@@ -37,7 +47,7 @@ public final class EntityPositionWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableEntityPositionPacket {
+	static abstract class Base extends AbstractMutable implements Packet, MutableEntityPositionUpdate {
 		protected int entityId;
 		protected Position position;
 		protected Rotation rotation;
@@ -101,13 +111,9 @@ public final class EntityPositionWirePacket {
 			onGround = value;
 		}
 
-		@Override
-		public PacketType type() {
-			return PacketType.Server.ENTITY_TELEPORT;
-		}
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol47 extends Base implements MutableEntityTeleportPacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Base::entityId,
@@ -131,7 +137,7 @@ public final class EntityPositionWirePacket {
 		}
 	}
 
-	static final class Protocol107 extends Base {
+	static final class Protocol107 extends Base implements MutableEntityTeleportPacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol107> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol107::entityId,
@@ -155,7 +161,7 @@ public final class EntityPositionWirePacket {
 		}
 	}
 
-	static final class Protocol768 extends Base implements EntityPositionPath.AbsoluteMovement {
+	static final class Protocol768 extends Base implements MutableEntityTeleportPacket, EntityPositionPath.AbsoluteMovement {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Base::entityId,

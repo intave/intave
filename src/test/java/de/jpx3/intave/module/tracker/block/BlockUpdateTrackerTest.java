@@ -248,7 +248,7 @@ final class BlockUpdateTrackerTest {
         dig.setBlockPosition(new BlockPosition(16, 64, 0));
         assertFalse(h.receive(BLOCK_DIG, dig));
       }
-      MutableBlockInteractionPacket place = WirePackets.createPlayPacket(USE_ITEM_ON, protocol);
+      MutableUseItemOnPacket place = WirePackets.createPlayPacket(USE_ITEM_ON, protocol);
       place.setDirection(Direction.UP);
       place.setBlockPosition(new BlockPosition(17, 64, 0));
       assertTrue(h.receive(USE_ITEM_ON, place));

@@ -18,9 +18,9 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
-import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.user.User;
@@ -51,7 +51,7 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public void receiveSwingPacket(User user, ArmAnimationPacket packet) {
+  public void receiveSwingPacket(User user, ArmSwing packet) {
     metaOf(user).lastSwing = System.currentTimeMillis();
   }
 
@@ -64,7 +64,7 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public void receiveAttackPacket(User user, EntityUsePacket packet) {
+  public void receiveAttackPacket(User user, EntityInteraction packet) {
     if (packet.action() == ATTACK) {
       metaOf(user).lastAttack = System.currentTimeMillis();
     }
@@ -91,7 +91,7 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
   }
 
   @OnReceive(stage = AFTER, priority = EARLY)
-  public void receiveMovementPacket(User user, PlayerMovePacket packet) {
+  public void receiveMovementPacket(User user, PlayerMovement packet) {
     if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) return;
     RotationSnapHeuristicMeta meta = metaOf(user);
     if (packet.hasRotation()) meta.rotationPacketCounter++;

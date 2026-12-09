@@ -17,7 +17,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 
@@ -45,7 +45,7 @@ public final class Stability extends PlayerCheckPart<Scaffold> {
 	}
 
 	@OnReceive(stage = BEFORE)
-	public void receiveSwing(User user, BlockInteractionPacket packet) {
+	public void receiveSwing(User user, ItemUseRequest packet) {
 		if (!packet.hasBlockPosition()) {
 			return;
 		}

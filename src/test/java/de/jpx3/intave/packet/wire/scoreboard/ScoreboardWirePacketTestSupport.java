@@ -14,9 +14,9 @@ package de.jpx3.intave.packet.wire.scoreboard;
 import com.google.gson.JsonPrimitive;
 import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.StringTag;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.MutableScoreboardDisplayPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableScoreboardObjectivePacket;
-import de.jpx3.intave.packet.contract.mutable.MutableScoreboardScorePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableScoreboardTeamPacket;
 import io.netty.buffer.ByteBuf;
 
@@ -50,7 +50,7 @@ public final class ScoreboardWirePacketTestSupport {
 		});
 	}
 
-	public static MutableScoreboardScorePacket score(int protocol, String owner, String objective, int value, String display, int format) {
+	public static Packet score(int protocol, String owner, String objective, int value, String display, int format) {
 		return roundTrip(CLIENTBOUND, SCOREBOARD_SCORE, protocol, out -> {
 			VARINT_STRING.encode(out, owner);
 			if (protocol < 765) VARINT.encode(out, 0);
@@ -64,7 +64,7 @@ public final class ScoreboardWirePacketTestSupport {
 		});
 	}
 
-	public static MutableScoreboardScorePacket reset(int protocol, String owner, String objective) {
+	public static Packet reset(int protocol, String owner, String objective) {
 		return roundTrip(CLIENTBOUND, protocol < 765 ? SCOREBOARD_SCORE : RESET_SCORE, protocol, out -> {
 			VARINT_STRING.encode(out, owner);
 			if (protocol < 765) {

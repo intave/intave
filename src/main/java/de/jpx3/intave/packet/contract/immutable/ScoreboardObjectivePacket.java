@@ -11,28 +11,14 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.share.ScoreboardObjectiveAction;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.SCOREBOARD_OBJECTIVE;
 
-public interface ScoreboardObjectivePacket extends Packet, ObjectiveAddressed {
+public interface ScoreboardObjectivePacket extends Packet, ObjectiveAddressed, ScoreboardDisplayName {
 	ScoreboardObjectiveAction action();
-
-	@Nullable
-	String displayNameJson();
-
-	default String displayNameText() {
-		String json = displayNameJson();
-		return json == null ? null : ChatComponent.json(json).legacyText();
-	}
-
-	default boolean hasDisplayNameJson() {
-		return displayNameJson() != null;
-	}
 
 	@Override
 	default PacketType type() {

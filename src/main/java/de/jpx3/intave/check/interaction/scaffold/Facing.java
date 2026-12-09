@@ -17,7 +17,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -36,7 +36,7 @@ public final class Facing extends CheckPart<Scaffold> {
 	}
 
 	@OnReceive(stage = BEFORE)
-	public void checkPlacementVector(User user, BlockInteractionPacket packet) {
+	public void checkPlacementVector(User user, ItemUseRequest packet) {
 		if (!packet.hasDirection()) {
 			return;
 		}

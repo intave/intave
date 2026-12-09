@@ -11,8 +11,9 @@
 
 package de.jpx3.intave.packet.wire.player;
 
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerLook;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerRotation;
 import de.jpx3.intave.packet.event.PacketEvent;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -32,7 +33,7 @@ final class PlayerPositionWirePacketCodecsTest {
 	void playerLookAccessorsStayCleanUntilTheRotationIsReplaced() {
 		for (int protocol : new int[]{47, 768}) {
 			for (PacketType.Client type : new PacketType.Client[]{PacketType.Client.LOOK, PacketType.Client.POSITION_LOOK}) {
-				MutablePlayerLookPacket packet = roundTrip(SERVERBOUND, type, protocol, buf -> {
+				MutablePlayerLook packet = roundTrip(SERVERBOUND, type, protocol, buf -> {
 					if (type == PacketType.Client.POSITION_LOOK) buf.writeDouble(1).writeDouble(2).writeDouble(3);
 					buf.writeFloat(35).writeFloat(-12).writeByte(1);
 				});
@@ -54,7 +55,7 @@ final class PlayerPositionWirePacketCodecsTest {
 	void mutablePlayerRotationEditsReachTheWire() {
 		for (int protocol : new int[]{47, 768}) {
 			for (PacketType.Client type : new PacketType.Client[]{PacketType.Client.LOOK, PacketType.Client.POSITION_LOOK}) {
-				MutablePlayerRotation packet = WirePackets.createPlayPacket(type, protocol);
+				var packet = (Packet & MutablePlayerRotation) WirePackets.createPlayPacket(type, protocol);
 				assertFalse(packet.couldHaveBeenMutated());
 				Rotation live = packet.mutableRotation();
 				assertTrue(packet.couldHaveBeenMutated());
@@ -67,7 +68,7 @@ final class PlayerPositionWirePacketCodecsTest {
 				ByteBuf output = Unpooled.buffer();
 				try {
 					encodePayload(packet, output);
-					MutablePlayerRotation decoded = decodePayload(packet.getClass(), output);
+					MutablePlayerRotation decoded = (MutablePlayerRotation) decodePayload(packet.getClass(), output);
 					assertEquals(new Rotation(35, 8), decoded.rotation());
 				} finally {
 					output.release();

@@ -13,15 +13,16 @@ package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.WorldBorderWarningDelayPacket;
+import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
 
-public final class WorldBorderWarningDelayWirePacket extends WorldBorderWirePacket {
+public final class WorldBorderWarningDelayWirePacket extends AbstractWorldBorderWirePacket implements WorldBorderWarningDelayPacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, WorldBorderWarningDelayWirePacket> STREAM_CODEC =
 		StreamCodec.compound(
-			ByteBufStreamCodecs.VARINT, WorldBorderWirePacket::warningDelay,
+			ByteBufStreamCodecs.VARINT, WorldBorderWarningDelayWirePacket::warningDelay,
 			WorldBorderWarningDelayWirePacket::new
 		);
 
@@ -32,11 +33,6 @@ public final class WorldBorderWarningDelayWirePacket extends WorldBorderWirePack
 	public WorldBorderWarningDelayWirePacket(int warningDelay) {
 		this();
 		this.warningDelay = warningDelay;
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Server.SET_BORDER_WARNING_DELAY;
 	}
 
 	@Override

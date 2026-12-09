@@ -18,7 +18,7 @@ import de.jpx3.intave.packet.contract.PacketType;
 import static de.jpx3.intave.packet.ConnectionState.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.COOKIE_REQUEST;
 
-public interface CookieRequestPacket extends Packet, CookiePacket {
+public interface CookieRequestPacket extends Packet, CookieKey {
 	@Override
 	default PacketType type() {
 		return COOKIE_REQUEST;

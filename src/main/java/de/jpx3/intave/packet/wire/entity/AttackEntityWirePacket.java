@@ -13,15 +13,14 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableAttackEntityPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.RawVector3d;
 import io.netty.buffer.ByteBuf;
 
-public class AttackEntityWirePacket extends AbstractMutable implements MutableEntityUsePacket {
+public class AttackEntityWirePacket extends AbstractMutable implements MutableAttackEntityPacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, AttackEntityWirePacket> STREAM_CODEC =
 		StreamCodec.compound(
 			ByteBufStreamCodecs.VARINT, AttackEntityWirePacket::entityId,
@@ -47,11 +46,6 @@ public class AttackEntityWirePacket extends AbstractMutable implements MutableEn
 	public void setEntityId(int value) {
 		markMutated();
 		this.entityId = value;
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Client.ATTACK_ENTITY;
 	}
 
 	@Override

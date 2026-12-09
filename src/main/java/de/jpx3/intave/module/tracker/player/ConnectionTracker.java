@@ -16,7 +16,8 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
-import de.jpx3.intave.packet.contract.immutable.KeepAlivePacket;
+import de.jpx3.intave.packet.contract.immutable.KeepAliveInPacket;
+import de.jpx3.intave.packet.contract.immutable.KeepAliveOutPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import org.bukkit.entity.Player;
@@ -30,7 +31,7 @@ public final class ConnectionTracker extends Module {
   private static final long MAX_PENDING_AGE = 1000 * 30;
 
   @OnSend(priority = LAST, stage = AFTER)
-  public void processOutgoingPingPackets(User user, KeepAlivePacket packet) {
+  public void processOutgoingPingPackets(User user, KeepAliveOutPacket packet) {
     long id = packet.id();
     long now = System.currentTimeMillis();
     ConnectionMetadata connection = user.meta().connection();
@@ -39,7 +40,7 @@ public final class ConnectionTracker extends Module {
   }
 
   @OnReceive(priority = LAST, stage = AFTER)
-  public void processIncomingPingPackets(User user, KeepAlivePacket packet) {
+  public void processIncomingPingPackets(User user, KeepAliveInPacket packet) {
     Player player = user.player();
     ConnectionMetadata synchronizeData = user.meta().connection();
     long id = packet.id();

@@ -31,8 +31,8 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.packet.contract.immutable.EntityDestroyPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityPositionPacket;
-import de.jpx3.intave.packet.contract.immutable.EntitySpawnPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityPositionUpdate;
+import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerActionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerInputPacket;
@@ -99,7 +99,7 @@ class DebugBoxRendererTest {
         Raytracing.blockRayTrace(player, previous, previous, 3.0, 1.5, 1.0f);
         trace.run();
         tick.run();
-        var ray = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+        var ray = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         assertEquals("block_display", ray.entityType().path());
         assertEquals(Position.of(2.5, 65.5, 0.5), ray.position());
         assertDownwardRay(viewer.wire, ray.entityId(), 4.5);
@@ -110,7 +110,7 @@ class DebugBoxRendererTest {
         assertNull(viewer.wire.readOutbound());
         Raytracing.blockRayTrace(player, current, current, 3.0, 1.5, 1.0f);
         tick.run();
-        var move = assertInstanceOf(EntityPositionPacket.class, read(viewer.wire));
+        var move = assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire));
         assertEquals(ray.entityId(), move.entityId());
         assertEquals(Position.of(3, 65.5, 0.5), move.position());
         assertDownwardRay(viewer.wire, ray.entityId(), 3);
@@ -119,7 +119,7 @@ class DebugBoxRendererTest {
 
         trace.run();
         tick.run();
-        var next = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+        var next = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire));
         command.debug(user, BaseStage.DebugType.HITRAY);
         assertRemoved(viewer.wire, Set.of(next.entityId()));
@@ -229,7 +229,7 @@ class DebugBoxRendererTest {
         command.debug(user, type);
         sample.run();
         Set<Integer> ids = readDisplayIds(viewer.wire);
-        var label = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+        var label = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         assertEquals("text_display", label.entityType().path());
         assertEquals(15.5, label.position().getZ());
         ids.add(label.entityId());
@@ -240,7 +240,7 @@ class DebugBoxRendererTest {
         viewer.meta.connection().markForDeletion(2, new Entity.Destroyed());
         sample.run();
         var moved = new HashSet<Integer>();
-        for (int i = 0; i < ids.size(); i++) moved.add(assertInstanceOf(EntityPositionPacket.class, read(viewer.wire)).entityId());
+        for (int i = 0; i < ids.size(); i++) moved.add(assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire)).entityId());
         assertEquals(ids, moved);
         ByteBuf update = viewer.wire.readOutbound();
         try {
@@ -275,7 +275,7 @@ class DebugBoxRendererTest {
         far.setPosition(0.5, 64, 14.5);
         sample.run();
         ids = readDisplayIds(viewer.wire);
-        ids.add(assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire)).entityId());
+        ids.add(assertInstanceOf(EntitySpawnData.class, read(viewer.wire)).entityId());
         assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire));
         command.debug(user, type);
         assertRemoved(viewer.wire, ids);
@@ -442,9 +442,9 @@ class DebugBoxRendererTest {
         tick.run();
         tick.run();
         assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)); // bow replaces the diamond stack
-        var track = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+        var track = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         float trackWidth = readDurabilityWidth(viewer.wire, track.entityId(), 0xff000000);
-        var fill = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+        var fill = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         float halfWidth = readDurabilityWidth(viewer.wire, fill.entityId(), 0xffebff00);
         assertEquals(7f / 13, halfWidth / trackWidth, 0.0001);
         assertRemoved(viewer.wire, count.keySet());
@@ -561,7 +561,7 @@ class DebugBoxRendererTest {
   private static Map<Integer, String> readInventoryDisplays(EmbeddedChannel wire) {
     Map<Integer, String> displays = new HashMap<>();
     while (!wire.outboundMessages().isEmpty()) {
-      var spawn = assertInstanceOf(EntitySpawnPacket.class, read(wire));
+      var spawn = assertInstanceOf(EntitySpawnData.class, read(wire));
       assertNull(displays.put(spawn.entityId(), spawn.entityType().path()));
       assertEquals(spawn.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(wire)).entityId());
     }
@@ -689,11 +689,11 @@ class DebugBoxRendererTest {
         command.debug(user, type);
         tick.run();
         var frames = readDisplayIds(viewer.wire);
-        var label = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+        var label = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         assertEquals("text_display", label.entityType().path());
         assertEquals(Position.of(0.5, 66.08, 2.5), label.position());
         assertEquals(label.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
-        var marker = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+        var marker = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         assertEquals("block_display", marker.entityType().path());
         assertEquals(2 - 1.0 / 16, marker.position().getZ(), 1e-8);
         assertEquals(marker.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
@@ -727,7 +727,7 @@ class DebugBoxRendererTest {
         tick.run();
         tick.run();
         assertEquals(compact, readInspectionTextUpdate(viewer.wire, label.entityId()));
-        var moved = assertInstanceOf(EntityPositionPacket.class, read(viewer.wire));
+        var moved = assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire));
         assertEquals(marker.entityId(), moved.entityId());
         assertEquals(0.75 - 1.0 / 32, moved.position().getX(), 1e-6);
         selection.add(label.entityId());
@@ -742,7 +742,7 @@ class DebugBoxRendererTest {
         tick.run();
         selection = readDisplayIds(viewer.wire);
         for (String expected : List.of("text_display", "block_display")) {
-          var spawn = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+          var spawn = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
           assertEquals(expected, spawn.entityType().path());
           assertTrue(selection.add(spawn.entityId()));
           assertEquals(spawn.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
@@ -817,7 +817,7 @@ class DebugBoxRendererTest {
         command.debug(user, type);
         assertTrue(user.receives(DEBUG_WATER));
         PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777)));
-        var dot = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+        var dot = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         assertEquals(Position.of(0.5, 0, 0.5), dot.position());
         assertEquals(dot.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
         assertNull(viewer.wire.readOutbound());
@@ -838,7 +838,7 @@ class DebugBoxRendererTest {
       var marker = new WaterFlowMarker(new BlockPosition(20_000_000, 63, -32), -90);
       var retired = new ArrayList<Integer>();
       marker.update(viewer.user, 1, 0.5f, new Motion(), retired::add);
-      var dot = assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire));
+      var dot = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
       assertEquals(Position.of(20_000_000.5, 63, -31.5), dot.position());
       assertEquals(-90, dot.entityId());
       assertEquals(-90, assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
@@ -847,7 +847,7 @@ class DebugBoxRendererTest {
       marker.update(viewer.user, 1, 0.5f, new Motion(1, 0, 0), retired::add);
       assertStroke(viewer.wire, -90, new RawVector3d(-0.3, 0.535, 0), new RawVector3d(0.3, 0.535, 0));
       for (int id : new int[]{-89, -88}) {
-        assertEquals(id, assertInstanceOf(EntitySpawnPacket.class, read(viewer.wire)).entityId());
+        assertEquals(id, assertInstanceOf(EntitySpawnData.class, read(viewer.wire)).entityId());
         assertEquals(id, assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
       }
       marker.update(viewer.user, 1, 0.5f, new Motion(1, 0, 0), retired::add);
@@ -1063,7 +1063,7 @@ class DebugBoxRendererTest {
   private static Set<Integer> readDisplayIds(EmbeddedChannel wire) {
     Set<Integer> ids = new HashSet<>();
     for (int i = 0; i < 12; i++) {
-      EntitySpawnPacket spawn = assertInstanceOf(EntitySpawnPacket.class, read(wire));
+      EntitySpawnData spawn = assertInstanceOf(EntitySpawnData.class, read(wire));
       assertEquals("block_display", spawn.entityType().path());
       assertTrue(spawn.entityId() < 0);
       assertTrue(ids.add(spawn.entityId()));

@@ -13,8 +13,7 @@ package de.jpx3.intave.packet.wire.player;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerGroundPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
@@ -35,7 +34,7 @@ public final class PlayerGroundWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutablePlayerMovePacket {
+	static abstract class Base extends AbstractMutable implements MutablePlayerGroundPacket {
 		protected int flags;
 
 		protected Base() {
@@ -66,11 +65,6 @@ public final class PlayerGroundWirePacket {
 		public void setRotation(Rotation value) {
 			markMutated();
 			throw new UnsupportedOperationException("This packet does not support rotation");
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Client.FLYING;
 		}
 
 		@Override

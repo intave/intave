@@ -16,8 +16,9 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
-import de.jpx3.intave.packet.contract.immutable.PlayerMovePacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -124,9 +125,9 @@ class TeleportConfirmationTest {
     var linker = new PacketPerfectSubscriptionLinker();
     try {
       var provider = new OneForAll<MovementDispatcher, PacketEventSubscriber, User>(dispatcher);
-      linker.linkSubscription(provider, MovementDispatcher.class.getMethod("filterMovement", User.class, MutablePlayerMovePacket.class, Cancellable.class));
-      linker.linkSubscription(provider, MovementDispatcher.class.getMethod("classifyMovement", User.class, PlayerMovePacket.class, PacketReceiveEvent.class));
-      MutablePlayerMovePacket packet = WirePackets.createPlayPacket(POSITION_LOOK, 766);
+      linker.linkSubscription(provider, MovementDispatcher.class.getMethod("filterMovement", User.class, MutablePlayerMovement.class, Cancellable.class));
+      linker.linkSubscription(provider, MovementDispatcher.class.getMethod("classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
+      MutablePlayerPositionLookPacket packet = WirePackets.createPlayPacket(POSITION_LOOK, 766);
       packet.setPosition(target);
       packet.setRotation(new Rotation(20, 10));
       var event = new PacketReceiveEvent(user, packet);

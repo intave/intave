@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityRelativeMovePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.EntityRelativeMoveStep;
@@ -67,11 +66,6 @@ public final class EntityRelativeMoveWirePacket {
 		public void setEntityId(int value) {
 			markMutated();
 			this.entityId = value;
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Server.REL_ENTITY_MOVE;
 		}
 
 		@Override

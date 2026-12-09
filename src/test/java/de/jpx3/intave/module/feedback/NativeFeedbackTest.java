@@ -30,7 +30,8 @@ import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.contract.mutable.MutableClientCommandPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableWindowClosePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableWindowCloseInPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableWindowCloseOutPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -256,7 +257,7 @@ class NativeFeedbackTest {
 		try {
 			int protocol = user.protocolVersion();
 			var type = PacketType.Server.SET_PLAYER_INVENTORY;
-			WindowSingleItemPacket packet = roundTrip(PacketDirection.CLIENTBOUND, type, protocol, out -> {
+			Packet packet = roundTrip(PacketDirection.CLIENTBOUND, type, protocol, out -> {
 				ByteBufStreamCodecs.VARINT.encode(out, 38);
 				ItemStack.codecFor(protocol).encode(out, new ItemStack(MinecraftKey.withDefaultNamespace("elytra"), 1, protocol));
 			});
@@ -303,7 +304,7 @@ class NativeFeedbackTest {
 			assertFalse(user.meta().inventory().inventoryOpen(), "Respawn feedback must close the inventory");
 			assertEquals(0, user.meta().connection().feedbackQueue().size());
 
-			MutableWindowClosePacket receivedClose = WirePackets.createPlayPacket(PacketType.Client.CLOSE_WINDOW, user.protocolVersion());
+			MutableWindowCloseInPacket receivedClose = WirePackets.createPlayPacket(PacketType.Client.CLOSE_WINDOW, user.protocolVersion());
 			var pendingOpen = PacketEventBus.dispatch(new PacketSendEvent(user, open));
 			receivedClose.setContainerId(open.containerId());
 			PacketEventBus.dispatch(new PacketReceiveEvent(user, receivedClose));
@@ -320,7 +321,7 @@ class NativeFeedbackTest {
 				assertEquals(0, user.meta().connection().feedbackQueue().size(), "Client close must not request feedback");
 			}
 
-			MutableWindowClosePacket close = WirePackets.createPlayPacket(PacketType.Server.CLOSE_WINDOW, user.protocolVersion());
+			MutableWindowCloseOutPacket close = WirePackets.createPlayPacket(PacketType.Server.CLOSE_WINDOW, user.protocolVersion());
 			close.setContainerId(1);
 			user.meta().inventory().updateInventoryOpenState(true);
 			PacketSendEvent cancelled = new PacketSendEvent(user, close, true);

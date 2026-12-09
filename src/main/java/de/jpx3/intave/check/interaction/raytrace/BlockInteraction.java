@@ -14,10 +14,10 @@ package de.jpx3.intave.check.interaction.raytrace;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
-import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockAddressed;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableItemUseRequest;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.*;
@@ -87,8 +87,8 @@ public final class BlockInteraction {
     return interactionId;
   }
 
-  public void holdPlacement(Binding binding, BlockInteractionPacket packet) {
-    hold(binding, packet, MutableBlockInteractionPacket::setDirection);
+  public <P extends ItemUseRequest & Packet> void holdPlacement(Binding binding, P packet) {
+    hold(binding, packet, MutableItemUseRequest::setDirection);
   }
 
   public void holdBreak(Binding binding, BlockDigPacket packet) {

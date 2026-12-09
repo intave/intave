@@ -12,9 +12,8 @@
 package de.jpx3.intave.module.debug;
 
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
-import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataWirePacket;
+import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
@@ -22,8 +21,6 @@ import de.jpx3.intave.share.Position;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
-
-import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_TELEPORT;
 
 final class DebugWireframe {
   static final int EDGE_COUNT = 12;
@@ -96,10 +93,7 @@ final class DebugWireframe {
         scaleX, scaleY, scaleZ));
     } else {
       if (moved) {
-        MutableEntityPositionPacket move = WirePackets.createPlayPacket(ENTITY_TELEPORT, protocol);
-        move.setEntityId(id);
-        move.setPosition(origin);
-        send.accept(move);
+        send.accept(EntityPositionWirePacket.teleport(protocol, id, origin));
       }
       if (resize) send.accept(EntityMetadataWirePacket.blockDisplay(protocol, id, stateId, scaleX, scaleY, scaleZ));
     }

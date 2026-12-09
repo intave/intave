@@ -12,7 +12,7 @@
 package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.packet.contract.PacketType.Server;
-import de.jpx3.intave.packet.contract.immutable.EntitySpawnPacket;
+import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import io.netty.buffer.ByteBuf;
 import org.junit.jupiter.api.Test;
@@ -35,7 +35,7 @@ final class EntitySpawnWirePacketTest {
       for (Server kind : new Server[]{SPAWN_ENTITY, SPAWN_ENTITY_LIVING, NAMED_ENTITY_SPAWN}) {
         if (PacketTypeRegistries.clientbound().idOf(PLAY, kind, protocol) < 0) continue;
         int typeId = protocol < 393 ? (kind == SPAWN_ENTITY_LIVING ? 54 : 1) : 1;
-        EntitySpawnPacket packet = spawn(protocol, kind, typeId, false);
+        EntitySpawnData packet = spawn(protocol, kind, typeId, false);
         assertEquals(300, packet.entityId());
         assertEquals(protocol == 47 && kind != NAMED_ENTITY_SPAWN ? null : new UUID(91, -16), packet.entityUuid());
         assertEquals(-0.5, packet.position().getX());
@@ -49,7 +49,7 @@ final class EntitySpawnWirePacketTest {
   @Test
   void readsInlinePlayerMetadataAfterRotationAndTheLegacyHeldItem() {
     for (int protocol : new int[]{47, 107, 477}) {
-      EntitySpawnPacket packet = roundTrip(CLIENTBOUND, NAMED_ENTITY_SPAWN, protocol, out -> {
+      EntitySpawnData packet = roundTrip(CLIENTBOUND, NAMED_ENTITY_SPAWN, protocol, out -> {
         VARINT.encode(out, 5);
         out.writeZero(16 + (protocol == 47 ? 12 : 24));
         out.writeShort(0x1234);
@@ -87,7 +87,7 @@ final class EntitySpawnWirePacketTest {
     assertNull(spawn(777, SPAWN_ENTITY, Integer.MAX_VALUE, false).typeData());
   }
 
-  private EntitySpawnPacket spawn(int protocol, Server kind, int typeId, boolean baby) {
+  private EntitySpawnData spawn(int protocol, Server kind, int typeId, boolean baby) {
     return roundTrip(CLIENTBOUND, kind, protocol, out -> {
       VARINT.encode(out, 300);
       if (protocol != 47 || kind == NAMED_ENTITY_SPAWN) out.writeLong(91).writeLong(-16);

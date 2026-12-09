@@ -13,7 +13,7 @@ package de.jpx3.intave.packet.wire.block;
 
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.CarriedItem;
-import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableItemUseRequest;
 import de.jpx3.intave.share.PlayerHand;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +26,7 @@ final class BlockInteractionWirePacketCodecsTest {
 	void legacyPlacementKeepsItsItemAndOnlyTheAirSentinelStartsItemUse() {
 		for (int face : new int[]{0, 1, 5, 6, 254, 255}) {
 			for (boolean empty : new boolean[]{false, true}) {
-				MutableBlockInteractionPacket packet = roundTrip(SERVERBOUND, PacketType.Client.USE_ITEM_ON, 47, out -> {
+				MutableItemUseRequest packet = roundTrip(SERVERBOUND, PacketType.Client.USE_ITEM_ON, 47, out -> {
 					out.writeLong(-1).writeByte(face);
 					if (empty) out.writeShort(-1);
 					else {
@@ -62,7 +62,7 @@ final class BlockInteractionWirePacketCodecsTest {
 
 	@Test
 	void blockInteractionWorksWithoutTheOldItemStackField() {
-		MutableBlockInteractionPacket old =
+		MutableItemUseRequest old =
 				roundTrip(
 						SERVERBOUND,
 						PacketType.Client.USE_ITEM_ON,
@@ -72,7 +72,7 @@ final class BlockInteractionWirePacketCodecsTest {
 							b.writeByte(8).writeByte(4).writeByte(12);
 						});
 		assertEquals(0.5, old.hitPosition().x());
-		MutableBlockInteractionPacket modern =
+		MutableItemUseRequest modern =
 				roundTrip(
 						SERVERBOUND,
 						PacketType.Client.USE_ITEM_ON,

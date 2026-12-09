@@ -43,13 +43,13 @@ public final class CommandFilter extends CheckPart<Filter> {
   }
 
   @OnReceive(cancellationPolicy = RECEIVE_CANCELLED)
-  public void receiveChat(User user, MutableChatPacket packet) {
+  public void receiveChat(User user, MutableChatInPacket packet) {
     if (user.protocolVersion() >= VER_1_19) return;
     setTextIfChanged(packet, rewriteCommand(user.player(), packet.text()));
   }
 
   @OnReceive(cancellationPolicy = RECEIVE_CANCELLED)
-  public void receiveCommand(User user, MutableChatCommandPacket packet) {
+  public void receiveCommand(User user, MutableChatCommand packet) {
     if (packet.hasSignedArguments()) return;
     rewriteSlashlessCommand(user.player(), packet);
   }

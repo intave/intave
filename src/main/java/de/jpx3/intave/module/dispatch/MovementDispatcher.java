@@ -47,7 +47,7 @@ import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
@@ -216,7 +216,7 @@ public final class MovementDispatcher extends Module {
   }
 
   @OnReceive(stage = BEFORE, priority = FIRST)
-  public void classifyMovement(User user, PlayerMovePacket packet, PacketReceiveEvent event) {
+  public void classifyMovement(User user, PlayerMovement packet, PacketReceiveEvent event) {
     MovementMetadata movement = user.meta().movement();
     movement.beginMovementPacket();
     Player player = user.player();
@@ -294,7 +294,7 @@ public final class MovementDispatcher extends Module {
   }
 
   @OnReceive(stage = MUTABLE, priority = FIRST)
-  public void filterMovement(User user, MutablePlayerMovePacket packet, Cancellable cancellable) {
+  public void filterMovement(User user, MutablePlayerMovement packet, Cancellable cancellable) {
     MovementMetadata movement = user.meta().movement();
     IgnoredMovement reason = movement.ignoredMovement(packet);
     if (reason == IgnoredMovement.CANCEL) {
@@ -305,7 +305,7 @@ public final class MovementDispatcher extends Module {
   }
 
   @OnReceive(stage = MUTABLE, priority = NORMAL)
-  public void receiveMovement(User user, PlayerMovePacket packet, Cancellable cancellable) {
+  public void receiveMovement(User user, PlayerMovement packet, Cancellable cancellable) {
     MetadataBundle meta = user.meta();
     MovementMetadata movement = meta.movement();
     if (movement.ignoresMovement(packet)) {
@@ -524,7 +524,7 @@ public final class MovementDispatcher extends Module {
   @OnReceive(stage = MUTABLE, priority = LAST)
   public void receiveFinalMovement(
     User user,
-    MutablePlayerMovePacket packet,
+    MutablePlayerMovement packet,
     Cancellable cancellable
   ) {
     Player player = user.player();
@@ -569,13 +569,13 @@ public final class MovementDispatcher extends Module {
   }
 
   @OnReceive(stage = AFTER, priority = LATER)
-  public void finishForwardedMovement(User user, PlayerMovePacket packet) {
+  public void finishForwardedMovement(User user, PlayerMovement packet) {
     if (!user.meta().movement().ignoresMovement(packet)) {
       commitMovement(user, packet);
     }
   }
 
-  private void commitMovement(User user, PlayerMovePacket packet) {
+  private void commitMovement(User user, PlayerMovement packet) {
     MovementMetadata movement = user.meta().movement();
     boolean hasMovement = packet.hasPosition();
     boolean hasRotation = !packet.isVehicleMove() && packet.hasRotation();
@@ -641,7 +641,7 @@ public final class MovementDispatcher extends Module {
   }
 
   @OnSend
-  public void sentWorldBorderUpdate(User user, WorldBorderPacket packet, PacketSendEvent event) {
+  public void sentWorldBorderUpdate(User user, WorldBorderUpdate packet, PacketSendEvent event) {
     if (event.isCancelled()) return;
     UnaryOperator<WorldBorder> update = packet.snapshotBorderUpdate();
     if (update == null) return;

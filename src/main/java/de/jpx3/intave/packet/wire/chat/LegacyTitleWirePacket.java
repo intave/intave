@@ -13,8 +13,7 @@ package de.jpx3.intave.packet.wire.chat;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.immutable.ActionBarPacket;
+import de.jpx3.intave.packet.contract.immutable.LegacyTitlePacket;
 import de.jpx3.intave.share.ChatComponent;
 import io.netty.buffer.ByteBuf;
 
@@ -56,7 +55,7 @@ public final class LegacyTitleWirePacket {
 		}
 	}
 
-	abstract static class Base implements ActionBarPacket {
+	abstract static class Base implements LegacyTitlePacket {
 		final Layout layout;
 		final Action action;
 		final ChatComponent text;
@@ -84,10 +83,6 @@ public final class LegacyTitleWirePacket {
 		}
 
 		@Override public boolean isActionBar() { return action == Action.ACTION_BAR; }
-		@Override
-		public PacketType type() {
-			return PacketType.Server.TITLE;
-		}
 	}
 
 	static final class Protocol47 extends Base {

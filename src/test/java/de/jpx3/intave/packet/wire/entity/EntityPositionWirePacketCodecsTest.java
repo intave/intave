@@ -12,7 +12,7 @@
 package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
 import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
@@ -50,7 +50,7 @@ final class EntityPositionWirePacketCodecsTest {
 	@Test
 	void entityPositionSyncKeepsMotionOnlyInTheEarlierFormat() {
 		for (int protocol : new int[] {768, 777}) {
-			MutableEntityPositionPacket packet =
+			MutableEntityPositionUpdate packet =
 					roundTrip(
 							CLIENTBOUND,
 							PacketType.Server.ENTITY_POSITION_SYNC,

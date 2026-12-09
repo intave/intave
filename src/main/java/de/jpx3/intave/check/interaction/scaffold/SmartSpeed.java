@@ -15,7 +15,7 @@ import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
-import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.contract.immutable.PlayerActionPacket;
 import de.jpx3.intave.share.BlockPosition;
@@ -63,7 +63,7 @@ public class SmartSpeed extends PlayerCheckPart<Scaffold> {
 	}
 
 	@OnReceive(stage = BEFORE)
-	public void receivePlacementPacket(User user, BlockInteractionPacket packet) {
+	public void receivePlacementPacket(User user, ItemUseRequest packet) {
 		BlockPosition blockPosition = packet.blockPosition();
 		if (blockPosition != null) {
 			if (packet.isDirectItemUseRequest()) {

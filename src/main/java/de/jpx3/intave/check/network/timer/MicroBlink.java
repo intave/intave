@@ -20,7 +20,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -43,7 +43,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
   }
 
   @OnReceive
-  public void receiveUseEntity(User user, EntityUsePacket packet) {
+  public void receiveUseEntity(User user, EntityInteraction packet) {
     if (packet.action() == ATTACK) {
       metaOf(user).lastAttack = System.currentTimeMillis();
     }

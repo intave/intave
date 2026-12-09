@@ -18,7 +18,7 @@ import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -110,7 +110,7 @@ final class EntityTrackerMovementTest {
       var teleport = absolute(protocol, absoluteType, -4.25);
       var second = send(user, absoluteType, teleport, false);
       assertEquals(-4.25, entity.immediateServerPosition.getX());
-      teleport.setPosition(new Position(99, 99, 99));
+      ((MutableEntityPositionUpdate) teleport).setPosition(new Position(99, 99, 99));
       var third = send(user, REL_ENTITY_MOVE_LOOK, move(protocol, REL_ENTITY_MOVE_LOOK, ID, -1), false);
       double end = -4.25 - 1.0 / scale;
       assertEquals(end, entity.immediateServerPosition.getX());
@@ -262,7 +262,7 @@ final class EntityTrackerMovementTest {
       out.writeFloat(0).writeFloat(0).writeBoolean(false);
     });
     var sent = send(user, ENTITY_POSITION_SYNC, sync, false);
-    ((MutableEntityPositionPacket) sync).setPosition(new Position(99, 99, 99));
+    ((MutableEntityPositionUpdate) sync).setPosition(new Position(99, 99, 99));
     entity.onUpdate();
     assertEquals(new Position(-12.5, 64, 3), entity.position.toPosition());
     acknowledge(user, sent, ENTITY_POSITION_SYNC);
@@ -481,8 +481,8 @@ final class EntityTrackerMovementTest {
     });
   }
 
-  private MutableEntityPositionPacket absolute(int protocol, Server type, double x) {
-    MutableEntityPositionPacket packet = WirePackets.createPlayPacket(type, protocol);
+  private Packet absolute(int protocol, Server type, double x) {
+    var packet = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(type, protocol);
     packet.setEntityId(ID);
     packet.setPosition(new Position(x, 64, 3));
     return packet;

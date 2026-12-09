@@ -30,8 +30,10 @@ import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.EntityAttributesPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableArmAnimationPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableAttackEntityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityEffectPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityInteraction;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -105,7 +107,7 @@ final class AttackDispatcherTest {
             default: return method.invoke(base, args);
           }
         });
-      MutableEntityUsePacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 775);
+      MutableAttackEntityPacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 775);
       attack.setEntityId(99);
       PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
       assertTrue(messages.isEmpty());
@@ -456,7 +458,7 @@ final class AttackDispatcherTest {
       UserRepository.manuallyRegisterUser(user.player(), user);
       try {
         var movement = user.meta().movement();
-        MutableEntityUsePacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 775);
+        MutableAttackEntityPacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 775);
         attack.setEntityId(42);
         for (int tick = 0; tick < 5; tick++) dispatch(user, CLIENT_TICK_END);
         dispatch(user, ARM_ANIMATION);
@@ -516,7 +518,7 @@ final class AttackDispatcherTest {
           out.writeDouble(11.9).writeByte(0);
         });
         var sent = PacketEventBus.dispatch(new PacketSendEvent(user, attributes));
-        MutableEntityUsePacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 775);
+        MutableAttackEntityPacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 775);
         attack.setEntityId(42);
         assertEquals(4.0, user.meta().abilities().attackSpeed());
         dispatch(user, CLIENT_TICK_END);
@@ -553,7 +555,7 @@ final class AttackDispatcherTest {
         assertEquals(4.0, user.meta().abilities().attackSpeed());
 
         var movement = user.meta().movement();
-        MutableEntityUsePacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 777);
+        MutableAttackEntityPacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 777);
         attack.setEntityId(42);
         attackAfterFourTicks(user, attack);
         assertTrue(movement.allTickAmbiguousUpdates().isEmpty());
@@ -590,7 +592,7 @@ final class AttackDispatcherTest {
     PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
   }
 
-  private static void attackAfterFourTicks(User user, MutableEntityUsePacket attack) {
+  private static void attackAfterFourTicks(User user, Packet attack) {
     for (int tick = 0; tick < 4; tick++) dispatch(user, CLIENT_TICK_END);
     PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
   }
@@ -667,7 +669,7 @@ final class AttackDispatcherTest {
         assertEquals(1, cooldown.minimumTicksSinceLastAttack());
 
         Client type = protocol >= 775 ? ATTACK_ENTITY : USE_ENTITY;
-        MutableEntityUsePacket attack = WirePackets.createPlayPacket(type, protocol);
+        var attack = (Packet & MutableEntityInteraction) WirePackets.createPlayPacket(type, protocol);
         attack.setAction(EntityUseAction.ATTACK);
         dead.set(true);
         var cancelled = new PacketReceiveEvent(user, attack);

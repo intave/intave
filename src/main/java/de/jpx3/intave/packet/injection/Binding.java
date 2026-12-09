@@ -126,42 +126,6 @@ public final class Binding implements AutoCloseable {
 		return registries;
 	}
 
-	public Runnable prepareReplay(Packet packet) {
-		if (!eventLoop().inEventLoop() || connectionState != ConnectionState.PLAY) {
-			throw new IllegalStateException("Capture inbound packets on the PLAY connection's event loop");
-		}
-		if (!(packet.type() instanceof PacketType.Client)) {
-			throw new IllegalArgumentException("Expected a serverbound packet, got " + packet.type());
-		}
-		ByteBuf encoded = channel.alloc().buffer();
-		byte[] snapshot;
-		try {
-			WirePackets.encodePacket(ConnectionState.PLAY, packet, protocolVersion, encoded);
-			snapshot = new byte[encoded.readableBytes()];
-			encoded.readBytes(snapshot);
-		} finally {
-			encoded.release();
-		}
-		int session = playSession;
-		return new Runnable() {
-			private boolean consumed;
-
-			@Override
-			public void run() {
-				if (!eventLoop().inEventLoop()) {
-					throw new IllegalStateException("Replay inbound packets on the connection's event loop");
-				}
-				if (consumed) {
-					return;
-				}
-				consumed = true;
-				if (session == playSession && isActivePlayConnection()) {
-					receiver.replay(channel.pipeline(), snapshot);
-				}
-			}
-		};
-	}
-
 	/** The returned future is cancelled if the connection is outside active PLAY at dispatch. */
 	public ChannelFuture send(Packet packet) {
 		Objects.requireNonNull(packet, "packet");
@@ -248,18 +212,23 @@ public final class Binding implements AutoCloseable {
 				if (handshake == null) {
 					return Collections.singletonList(message);
 				}
-				if (!supports(handshake.protocolVersion())) {
-					disconnect(handshake.nextConnectionState(), LOGIN_DISCONNECT_PROTOCOL,
-						"Your client uses Minecraft protocol " + handshake.protocolVersion() + ", which this version of Intave does not support."
-							+ "\nSelect the server's Minecraft version in your launcher and reconnect, or ask server staff to update Intave.");
-					return Collections.emptyList();
+				int advertisedProtocol = handshake.protocolVersion();
+				ConnectionState nextState = handshake.nextConnectionState();
+				// Status probes can advertise -1 and never enter play.
+				if (nextState != ConnectionState.STATUS) {
+					if (!supports(advertisedProtocol)) {
+						disconnect(nextState, LOGIN_DISCONNECT_PROTOCOL,
+							"Your client uses Minecraft protocol " + advertisedProtocol + ", which this version of Intave does not support."
+								+ "\nSelect the server's Minecraft version in your launcher and reconnect, or ask server staff to update Intave.");
+						return Collections.emptyList();
+					}
+					this.bundleDelimiterId = PacketTypeRegistries.clientbound().idOf(ConnectionState.PLAY, PacketType.Server.BUNDLE_DELIMITER, advertisedProtocol);
+					this.bundleDelimiter = bundleDelimiterId >= 0
+						? WirePackets.createPlayPacket(PacketType.Server.BUNDLE_DELIMITER, advertisedProtocol)
+						: null;
 				}
-				this.protocolVersion = handshake.protocolVersion();
-				this.bundleDelimiterId = PacketTypeRegistries.clientbound().idOf(ConnectionState.PLAY, PacketType.Server.BUNDLE_DELIMITER, protocolVersion);
-				this.bundleDelimiter = bundleDelimiterId >= 0
-					? WirePackets.createPlayPacket(PacketType.Server.BUNDLE_DELIMITER, protocolVersion)
-					: null;
-				transitionTo(handshake.nextConnectionState());
+				this.protocolVersion = advertisedProtocol;
+				transitionTo(nextState);
 				return Collections.singletonList(message);
 			}
 
@@ -578,6 +547,42 @@ public final class Binding implements AutoCloseable {
 		) < 0
 			? ConnectionState.PLAY
 			: ConnectionState.LOGIN;
+	}
+
+	public Runnable prepareReplay(Packet packet) {
+		if (!eventLoop().inEventLoop() || connectionState != ConnectionState.PLAY) {
+			throw new IllegalStateException("Capture inbound packets on the PLAY connection's event loop");
+		}
+		if (!(packet.type() instanceof PacketType.Client)) {
+			throw new IllegalArgumentException("Expected a serverbound packet, got " + packet.type());
+		}
+		ByteBuf encoded = channel.alloc().buffer();
+		byte[] snapshot;
+		try {
+			WirePackets.encodePacket(ConnectionState.PLAY, packet, protocolVersion, encoded);
+			snapshot = new byte[encoded.readableBytes()];
+			encoded.readBytes(snapshot);
+		} finally {
+			encoded.release();
+		}
+		int session = playSession;
+		return new Runnable() {
+			private boolean consumed;
+
+			@Override
+			public void run() {
+				if (!eventLoop().inEventLoop()) {
+					throw new IllegalStateException("Replay inbound packets on the connection's event loop");
+				}
+				if (consumed) {
+					return;
+				}
+				consumed = true;
+				if (session == playSession && isActivePlayConnection()) {
+					receiver.replay(channel.pipeline(), snapshot);
+				}
+			}
+		};
 	}
 
 	private static int packetIdFromHeader(ByteBuf message) {

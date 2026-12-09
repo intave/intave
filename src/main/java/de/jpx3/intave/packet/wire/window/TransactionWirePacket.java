@@ -13,10 +13,10 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.TransactionOutPacket;
 import io.netty.buffer.ByteBuf;
 
-public final class TransactionWirePacket extends AbstractTransactionWirePacket {
+public final class TransactionWirePacket extends AbstractTransactionWirePacket implements TransactionOutPacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, TransactionWirePacket> STREAM_CODEC =
 		StreamCodec.compound(
 			ByteBufStreamCodecs.UNSIGNED_BYTE, TransactionWirePacket::containerId,
@@ -29,11 +29,6 @@ public final class TransactionWirePacket extends AbstractTransactionWirePacket {
 
 	public TransactionWirePacket(int containerId, short actionNumber, boolean accepted) {
 		super(containerId, actionNumber, accepted);
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Server.TRANSACTION_OUT;
 	}
 
 	@Override

@@ -13,9 +13,8 @@ package de.jpx3.intave.packet.wire.item;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.Rotated;
-import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.*;
 import io.netty.buffer.ByteBuf;
@@ -37,7 +36,7 @@ public final class UseItemWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableBlockInteractionPacket {
+	static abstract class Base extends AbstractMutable implements MutableUseItemPacket {
 		protected PlayerHand hand;
 
 		protected Base() {
@@ -46,11 +45,6 @@ public final class UseItemWirePacket {
 
 		protected Base(PlayerHand hand) {
 			this.hand = hand;
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Client.USE_ITEM;
 		}
 
 		@Override

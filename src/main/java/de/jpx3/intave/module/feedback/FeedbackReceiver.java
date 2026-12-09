@@ -100,7 +100,7 @@ public final class FeedbackReceiver extends Module {
   }
 
   @OnReceive(priority = FIRST)
-  public void receiveTransaction(User user, TransactionPacket packet, Cancellable cancellable) {
+  public void receiveTransaction(User user, WindowTransaction packet, Cancellable cancellable) {
     if (packet.containerId() != 0) {
       return;
     }
@@ -209,7 +209,7 @@ public final class FeedbackReceiver extends Module {
   }
 
   @OnReceive(priority = FIRST)
-  public void cancelAttacksIfTransactionMissing(User user, Cancellable cancellable, EntityUsePacket packet) {
+  public void cancelAttacksIfTransactionMissing(User user, Cancellable cancellable, EntityInteraction packet) {
     ConnectionMetadata connection = user.meta().connection();
     connection.eligibleForTransactionTimeout = true;
     if (oldestPendingTransaction(user) > TIMEOUT ||
@@ -231,7 +231,7 @@ public final class FeedbackReceiver extends Module {
 
   // Reject timed-out interactions before Interaction can hold one for replay.
   @OnReceive(priority = LATER)
-  public void receiveBlockInteraction(User user, Cancellable cancellable, BlockInteractionPacket packet) {
+  public void receiveBlockInteraction(User user, Cancellable cancellable, ItemUseRequest packet) {
     cancelInteractionsOnTimeout(user, cancellable);
   }
 

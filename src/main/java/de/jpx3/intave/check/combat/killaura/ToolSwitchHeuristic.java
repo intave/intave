@@ -15,7 +15,7 @@ import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
-import de.jpx3.intave.packet.contract.immutable.HeldItemSlotPacket;
+import de.jpx3.intave.packet.contract.immutable.HeldItemSlot;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
@@ -55,7 +55,7 @@ public class ToolSwitchHeuristic extends ClassicHeuristic<ToolSwitchHeuristic.To
 
   // PlayerHandTracker updates handSlot at FIRST in the same stage.
   @OnReceive(priority = LATER)
-  public void receiveHeldItemSlotChange(User user, HeldItemSlotPacket packet) {
+  public void receiveHeldItemSlotChange(User user, HeldItemSlot packet) {
     int currentSlot = user.meta().inventory().handSlot();
     int slot = packet.slot();
     ToolSwitchHeuristicMeta meta = metaOf(user);

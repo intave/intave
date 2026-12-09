@@ -90,7 +90,6 @@ final class WirePacketCatalog {
 			ExperienceWirePacket.class,
 			UpdateHealthWirePacket.class,
 			PlayerInfoRemoveWirePacket.class,
-			UnsignedChatCommandWirePacket.class,
 			TitleAnimationWirePacket.class,
 			ClearTitlesWirePacket.class,
 			TransactionWirePacket.class,
@@ -111,12 +110,14 @@ final class WirePacketCatalog {
 		packets.addAll(BlockBreakAnimationWirePacket.registeredClasses());
 		packets.addAll(BlockDigWirePacket.registeredClasses());
 		packets.addAll(BlockInteractionWirePacket.registeredClasses());
-		packets.addAll(ChatWirePacket.registeredClasses());
+		packets.addAll(ChatInWirePacket.registeredClasses());
 		packets.addAll(ChatOutWirePacket.registeredClasses());
+		packets.addAll(SetActionBarTextWirePacket.registeredClasses());
 		packets.addAll(LegacyTitleWirePacket.registeredClasses());
 		packets.addAll(TitleWirePacket.registeredClasses());
 		packets.addAll(SubtitleWirePacket.registeredClasses());
 		packets.addAll(SystemChatWirePacket.registeredClasses());
+		packets.addAll(ChatCommandWirePacket.registeredClasses());
 		packets.addAll(SignedChatCommandWirePacket.registeredClasses());
 		packets.addAll(PlayerInfoWirePacket.registeredClasses());
 		packets.addAll(ChunksBiomesWirePacket.registeredClasses());

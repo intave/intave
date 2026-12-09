@@ -16,9 +16,9 @@ import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.share.EntityUseAction;
@@ -42,14 +42,14 @@ public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> ext
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public final void clientAttackUpdate(User user, EntityUsePacket packet, PacketReceiveEvent event) {
+  public final void clientAttackUpdate(User user, EntityInteraction packet, PacketReceiveEvent event) {
     if (event.packetId() == USE_ENTITY && packet.action() == EntityUseAction.ATTACK) {
       metaOf(user).attacks++;
     }
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public final void clientSwingUpdate(User user, ArmAnimationPacket packet) {
+  public final void clientSwingUpdate(User user, ArmSwing packet) {
     metaOf(user).clicks++;
   }
 

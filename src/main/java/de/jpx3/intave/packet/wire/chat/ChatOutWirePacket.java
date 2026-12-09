@@ -12,51 +12,27 @@
 package de.jpx3.intave.packet.wire.chat;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.ChatOutPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableChatOutPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.ChatComponent;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.*;
-import static de.jpx3.intave.packet.contract.PacketType.Server.CHAT_OUT;
-import static de.jpx3.intave.packet.contract.PacketType.Server.SET_ACTION_BAR_TEXT;
 import static de.jpx3.intave.share.ChatComponent.JSON_CODEC;
-import static de.jpx3.intave.share.ChatComponent.NBT_CODEC;
 
-/** Clientbound player chat and the dedicated action-bar packet. */
 public final class ChatOutWirePacket {
 	private ChatOutWirePacket() {}
 
 	public static List<Class<?>> registeredClasses() {
-		return Collections.unmodifiableList(Arrays.asList(Protocol47.class, Protocol735.class, Protocol755.class, Protocol759.class, Protocol765.class));
+		return Arrays.asList(Protocol47.class, Protocol735.class, Protocol759.class);
 	}
 
-	abstract static class Base extends AbstractMutable implements MutableChatOutPacket {
-		ChatComponent message;
-
-		Base(ChatComponent message) { this.message = message; }
-
-		@Override public List<String> linesJson() { return Collections.singletonList(message.json()); }
-
-		@Override public void setLinesJson(List<String> lines) {
-			if (lines.size() != 1) throw new IllegalArgumentException("Expected one chat component");
-			setLineJson(lines.get(0));
-		}
-
-		@Override public void setLineJson(String json) {
-			message = ChatComponent.json(json);
-			markMutated();
-		}
-	}
-
-	abstract static class LegacyChat extends Base {
+	abstract static class LegacyChat extends AbstractOutboundChat implements MutableChatOutPacket {
 		int position;
 
 		LegacyChat(ChatComponent message, int position) {
@@ -77,16 +53,11 @@ public final class ChatOutWirePacket {
 			}
 			markMutated();
 		}
-
-		@Override
-		public PacketType type() {
-			return CHAT_OUT;
-		}
 	}
 
 	static final class Protocol47 extends LegacyChat {
 		static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC = StreamCodec.compound(
-			JSON_CODEC, packet -> packet.message, UNSIGNED_BYTE, packet -> packet.position, Protocol47::new);
+			JSON_CODEC, AbstractOutboundChat::message, UNSIGNED_BYTE, packet -> packet.position, Protocol47::new);
 
 		Protocol47() { this(ChatComponent.legacy(""), 0); }
 		Protocol47(ChatComponent message, int position) { super(message, position); }
@@ -95,7 +66,7 @@ public final class ChatOutWirePacket {
 
 	static final class Protocol735 extends LegacyChat {
 		static final StreamCodec<ByteBuf, ByteBuf, Protocol735> STREAM_CODEC = StreamCodec.compound(
-			JSON_CODEC, packet -> packet.message, UNSIGNED_BYTE, packet -> packet.position, UUID, packet -> packet.sender, Protocol735::new);
+			JSON_CODEC, AbstractOutboundChat::message, UNSIGNED_BYTE, packet -> packet.position, UUID, packet -> packet.sender, Protocol735::new);
 		private final UUID sender;
 
 		Protocol735() { this(ChatComponent.legacy(""), 0, new UUID(0, 0)); }
@@ -106,27 +77,8 @@ public final class ChatOutWirePacket {
 		@Override public boolean appliesTo(int protocol) { return protocol >= 735 && protocol < 759; }
 	}
 
-	abstract static class ActionBarText extends Base {
-		ActionBarText(ChatComponent message) { super(message); }
-		@Override public Channel channel() { return Channel.ACTION_BAR; }
-		@Override public void setChannel(Channel channel) {
-			if (channel != Channel.ACTION_BAR) throw new IllegalArgumentException("Dedicated action bar has a fixed channel");
-		}
-		@Override
-		public PacketType type() {
-			return SET_ACTION_BAR_TEXT;
-		}
-	}
-
-	static final class Protocol755 extends ActionBarText {
-		static final StreamCodec<ByteBuf, ByteBuf, Protocol755> STREAM_CODEC = JSON_CODEC.beforeAndAfter(Protocol755::new, packet -> packet.message);
-		Protocol755() { this(ChatComponent.legacy("")); }
-		Protocol755(ChatComponent message) { super(message); }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 755 && protocol < 765; }
-	}
-
 	/** Preserve the complete signed player chat payload when delaying delivery. */
-	static final class Protocol759 extends AbstractMutable implements Packet {
+	static final class Protocol759 extends AbstractMutable implements ChatOutPacket {
 		static final StreamCodec<ByteBuf, ByteBuf, Protocol759> STREAM_CODEC = StreamCodec.of(
 			(output, packet) -> output.writeBytes(packet.payload),
 			input -> new Protocol759(bytes(input, input.readableBytes()))
@@ -135,17 +87,6 @@ public final class ChatOutWirePacket {
 
 		Protocol759() { this(new byte[0]); }
 		private Protocol759(byte[] payload) { this.payload = payload; }
-		@Override
-		public PacketType type() {
-			return CHAT_OUT;
-		}
 		@Override public boolean appliesTo(int protocol) { return protocol >= 759; }
-	}
-
-	static final class Protocol765 extends ActionBarText {
-		static final StreamCodec<ByteBuf, ByteBuf, Protocol765> STREAM_CODEC = NBT_CODEC.beforeAndAfter(Protocol765::new, packet -> packet.message);
-		Protocol765() { this(ChatComponent.legacy("")); }
-		Protocol765(ChatComponent message) { super(message); }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 765; }
 	}
 }

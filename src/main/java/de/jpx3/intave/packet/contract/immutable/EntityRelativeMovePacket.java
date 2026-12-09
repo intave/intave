@@ -12,23 +12,11 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.share.EntityRelativeMoveStep;
-import de.jpx3.intave.share.RawVector3d;
+import de.jpx3.intave.packet.contract.PacketType;
 
-import java.util.List;
-
-public interface EntityRelativeMovePacket extends Packet, SingleEntityAddressed {
-	List<EntityRelativeMoveStep> steps();
-
-	default int stepCount() {
-		return steps().size();
-	}
-
-	default RawVector3d delta(int index) {
-		return steps().get(index).delta();
-	}
-
-	default boolean hasSteps() {
-		return stepCount() != 0;
+public interface EntityRelativeMovePacket extends Packet, EntityRelativeMovement {
+	@Override
+	default PacketType type() {
+		return PacketType.Server.REL_ENTITY_MOVE;
 	}
 }

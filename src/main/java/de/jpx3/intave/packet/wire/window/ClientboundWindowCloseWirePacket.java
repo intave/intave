@@ -13,7 +13,7 @@ package de.jpx3.intave.packet.wire.window;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutableWindowCloseOutPacket;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Arrays;
@@ -31,7 +31,7 @@ public final class ClientboundWindowCloseWirePacket {
 		));
 	}
 
-	static final class Protocol47 extends WindowCloseWirePacket.Base {
+	static final class Protocol47 extends WindowCloseWirePacket.Base implements MutableWindowCloseOutPacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.UNSIGNED_BYTE, WindowCloseWirePacket.Base::containerId,
@@ -47,17 +47,12 @@ public final class ClientboundWindowCloseWirePacket {
 		}
 
 		@Override
-		public PacketType type() {
-			return PacketType.Server.CLOSE_WINDOW;
-		}
-
-		@Override
 		public boolean appliesTo(int protocolVersion) {
 			return protocolVersion >= 47 && protocolVersion < 768;
 		}
 	}
 
-	static final class Protocol768 extends WindowCloseWirePacket.Base {
+	static final class Protocol768 extends WindowCloseWirePacket.Base implements MutableWindowCloseOutPacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol768::containerId,
@@ -70,11 +65,6 @@ public final class ClientboundWindowCloseWirePacket {
 
 		public Protocol768(int containerId) {
 			super(containerId);
-		}
-
-		@Override
-		public PacketType type() {
-			return PacketType.Server.CLOSE_WINDOW;
 		}
 
 		@Override

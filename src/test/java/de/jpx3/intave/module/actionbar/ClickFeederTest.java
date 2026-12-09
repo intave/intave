@@ -19,11 +19,14 @@ import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinke
 import de.jpx3.intave.module.tracker.player.InventoryTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.PunchPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableAttackEntityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableItemUseRequest;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -100,7 +103,7 @@ final class ClickFeederTest {
   void countsDelivered263PunchesAtClientTickEnd() throws Exception {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
     User user = watchedUser(777);
-    ArmAnimationPacket punch = roundTrip(SERVERBOUND, PUNCH, 777, payload -> {});
+    PunchPacket punch = roundTrip(SERVERBOUND, PUNCH, 777, payload -> {});
     assertEquals(PlayerHand.MAIN_HAND, punch.hand());
     PacketEventBus.dispatch(new PacketReceiveEvent(user, punch));
     PacketEventBus.dispatch(new PacketReceiveEvent(user, punch, true));
@@ -129,7 +132,7 @@ final class ClickFeederTest {
 
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
     User modern = watchedUser(776);
-    MutableEntityUsePacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 776);
+    MutableAttackEntityPacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, 776);
     PacketEventBus.dispatch(new PacketReceiveEvent(modern, attack, true));
     receive(modern, ATTACK_ENTITY);
     receive(modern, POSITION);
@@ -144,11 +147,11 @@ final class ClickFeederTest {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
     for (int protocol : new int[]{47, 776}) {
       User user = watchedUser(protocol);
-      MutableBlockInteractionPacket block = WirePackets.createPlayPacket(USE_ITEM_ON, protocol);
+      MutableUseItemOnPacket block = WirePackets.createPlayPacket(USE_ITEM_ON, protocol);
       block.setDirection(Direction.UP);
       PacketEventBus.dispatch(new PacketReceiveEvent(user, block));
       Client directType = protocol == 47 ? USE_ITEM_ON : USE_ITEM;
-      MutableBlockInteractionPacket direct = WirePackets.createPlayPacket(directType, protocol);
+      var direct = (Packet & MutableItemUseRequest) WirePackets.createPlayPacket(directType, protocol);
       if (protocol == 47) direct.clearDirection();
       PacketEventBus.dispatch(new PacketReceiveEvent(user, direct, true));
       PacketEventBus.dispatch(new PacketReceiveEvent(user, direct));
@@ -221,7 +224,7 @@ final class ClickFeederTest {
   void onlyDeliveredPlayerTicksAdvanceThePositionReminderHistory() throws Exception {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
     User user = watchedUser(767);
-    MutablePlayerMovePacket position = WirePackets.createPlayPacket(POSITION, 767);
+    MutablePlayerPositionPacket position = WirePackets.createPlayPacket(POSITION, 767);
     position.setPosition(new Position(1, 64, 1));
     receive(user, ARM_ANIMATION);
     PacketEventBus.dispatch(new PacketReceiveEvent(user, position, true));
@@ -238,8 +241,8 @@ final class ClickFeederTest {
   @Test
   void usesElapsedTimeForLegacyGapsButAdvancesOnceBetweenDistinctPositions() {
     var buffer = new ClickFeeder.ClickBufferData(null);
-    MutablePlayerMovePacket move = WirePackets.createPlayPacket(POSITION, 340);
-    MutablePlayerMovePacket look = WirePackets.createPlayPacket(LOOK, 340);
+    MutablePlayerMovement move = WirePackets.createPlayPacket(POSITION, 340);
+    MutablePlayerMovement look = WirePackets.createPlayPacket(LOOK, 340);
     move.setPosition(new Position(0, 64, 0));
     buffer.finishTick(move, 340, 1_000, true);
 

@@ -39,7 +39,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
 	}
 
   @OnReceive
-  public void receiveSwing(User user, ArmAnimationPacket packet) {
+  public void receiveSwing(User user, ArmSwing packet) {
     updateBlockingWindow(user, false);
   }
 
@@ -86,7 +86,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
   }
 
   @OnReceive
-  public void receiveInteraction(User user, BlockInteractionPacket packet) {
+  public void receiveInteraction(User user, ItemUseRequest packet) {
     if (!(packet instanceof CarriedItem) || !checksLegacyBlocking(user)) return;
 
     BlockingMeta meta = metaOf(user);
@@ -140,7 +140,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
   }
 
   @OnReceive(stage = BEFORE)
-  public void receiveHeldItemSlot(User user, HeldItemSlotPacket packet) {
+  public void receiveHeldItemSlot(User user, HeldItemSlot packet) {
     if (user.meta().abilities().ignoringMovementPackets()) return;
     metaOf(user).heldItemOperations++;
   }

@@ -23,7 +23,7 @@ import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.*;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.player.inventory.PlayerInventory;
@@ -59,13 +59,13 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   }
 
   @OnReceive
-  public void onClick(User user, ArmAnimationPacket packet) {
+  public void onClick(User user, ArmSwing packet) {
     PlayerHand hand = user.protocolVersion() < VER_1_9 ? PlayerHand.MAIN_HAND : packet.hand();
     eventEmitter.accept(user, ClickEvent.create(SampleTypes.hand(hand)));
   }
 
   @OnReceive(stage = BEFORE)
-  public void onEntityUse(User user, EntityUsePacket packet, PacketReceiveEvent event) {
+  public void onEntityUse(User user, EntityInteraction packet, PacketReceiveEvent event) {
     if (event.isCancelled()) return;
     Player player = user.player();
     EntityUseAction useAction = packet.action();
@@ -92,7 +92,7 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   }
 
   @OnReceive(priority = LAST)
-  public void receiveItemUse(User user, BlockInteractionPacket packet) {
+  public void receiveItemUse(User user, ItemUseRequest packet) {
     if (!packet.isItemUseRequest()) {
       return;
     }
@@ -196,7 +196,7 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   }
 
   @OnReceive(stage = MUTABLE, priority = LATER)
-  public void receiveMovement(User user, MutablePlayerMovePacket packet) {
+  public void receiveMovement(User user, MutablePlayerMovement packet) {
     if (user.meta().movement().ignoresMovement(packet) || user.meta().movement().isRiderLook(packet)) return;
     MovementMetadata movement = user.meta().movement();
     double x = movement.positionX;
@@ -235,7 +235,7 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   }
 
   @OnReceive
-  public void receiveHeldItemSlot(User user, HeldItemSlotPacket packet) {
+  public void receiveHeldItemSlot(User user, HeldItemSlot packet) {
     int slot = packet.slot();
     if (slot < 0 || slot >= 9) return;
     Item item = sampledItem(user.meta().inventory().playerInventory(), slot);
@@ -293,7 +293,7 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   }
 
   @OnReceive
-  public void receiveWindowClose(User user, WindowClosePacket packet) {
+  public void receiveWindowClose(User user, WindowClose packet) {
     int containerId = packet.containerId();
     eventEmitter.accept(user, new InventoryCloseEvent(
       containerId, InventoryCloseEvent.Source.CLIENT
@@ -303,7 +303,7 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   }
 
   @OnSend
-  public void sentWindowClose(User user, WindowClosePacket packet) {
+  public void sentWindowClose(User user, WindowClose packet) {
     eventEmitter.accept(user, new InventoryCloseEvent(
       packet.containerId(), InventoryCloseEvent.Source.SERVER
     ));
@@ -312,17 +312,9 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   }
 
   @OnSend(priority = LATER)
-  public void sentWindowOpen(User user, OpenScreenPacket packet) {
+  public void sentWindowOpen(User user, WindowOpen packet) {
+    int containerId = packet.containerId();
     String menuType = packet.menuType();
-    recordWindowOpen(user, packet.containerId(), menuType.isEmpty() ? "unknown" : menuType);
-  }
-
-  @OnSend(priority = LATER)
-  public void sentHorseWindowOpen(User user, WindowOpenPacket packet) {
-    recordWindowOpen(user, packet.containerId(), packet.menuType());
-  }
-
-  private void recordWindowOpen(User user, int containerId, String menuType) {
     if (user.meta().connection().assumeWindowOpen
       && user.meta().connection().assumedWindowId != containerId) {
       eventEmitter.accept(user, new InventoryCloseEvent(
@@ -332,12 +324,12 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
     user.meta().connection().assumeWindowOpen = true;
     user.meta().connection().assumedWindowId = containerId;
     eventEmitter.accept(user, new InventoryOpenEvent(
-      containerId, menuType, false
+      containerId, menuType.isEmpty() ? "unknown" : menuType, false
     ));
   }
 
   @OnSend(priority = LATER)
-  public void sendWindowItems(User user, WindowItemsPacket packet) {
+  public void sendWindowItems(User user, WindowItemUpdates packet) {
     int packetContainer = packet.containerId();
     int container = packetContainer == -1 && user.meta().connection().assumeWindowOpen
       ? user.meta().connection().assumedWindowId

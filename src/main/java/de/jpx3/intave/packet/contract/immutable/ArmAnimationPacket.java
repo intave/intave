@@ -12,6 +12,11 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.PacketType;
 
-public interface ArmAnimationPacket extends Packet, Handed {
+public interface ArmAnimationPacket extends Packet, ArmSwing {
+	@Override
+	default PacketType type() {
+		return PacketType.Client.ARM_ANIMATION;
+	}
 }

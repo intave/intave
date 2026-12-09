@@ -13,8 +13,8 @@ package de.jpx3.intave.player;
 
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.mutable.MutableChatOutPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableSetActionBarTextPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.user.User;
@@ -24,7 +24,7 @@ import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.CHAT_OUT;
 import static de.jpx3.intave.packet.contract.PacketType.Server.SET_ACTION_BAR_TEXT;
-import static de.jpx3.intave.packet.contract.immutable.ChatOutPacket.Channel.ACTION_BAR;
+import static de.jpx3.intave.packet.contract.immutable.OutboundChat.Channel.ACTION_BAR;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
 
 public final class ActionBar {
@@ -44,10 +44,15 @@ public final class ActionBar {
   }
 
   private static Packet displayPacket(int protocol, String text) {
-    Server type = protocol >= VER_1_17 ? SET_ACTION_BAR_TEXT : CHAT_OUT;
-    MutableChatOutPacket packet = WirePackets.createPlayPacket(type, protocol);
+    ChatComponent message = ChatComponent.legacy(text);
+    if (protocol >= VER_1_17) {
+      MutableSetActionBarTextPacket packet = WirePackets.createPlayPacket(SET_ACTION_BAR_TEXT, protocol);
+      packet.setMessage(message);
+      return packet;
+    }
+    MutableChatOutPacket packet = WirePackets.createPlayPacket(CHAT_OUT, protocol);
     packet.setChannel(ACTION_BAR);
-    packet.setLineJson(ChatComponent.legacy(text).json());
+    packet.setMessage(message);
     return packet;
   }
 }

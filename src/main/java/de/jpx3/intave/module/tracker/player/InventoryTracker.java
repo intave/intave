@@ -131,7 +131,7 @@ public final class InventoryTracker extends Module {
    * packet.
    */
   @OnSend(priority = LATER)
-  public void sentCloseInventory(User user, WindowClosePacket packet, PacketSendEvent event) {
+  public void sentCloseInventory(User user, WindowClose packet, PacketSendEvent event) {
     int windowId = packet.containerId();
     if (event.isCancelled()) {
       debug(user, () -> RED + "Close cancelled" + DEBUG_SEPARATOR + "window " + windowId);
@@ -151,7 +151,7 @@ public final class InventoryTracker extends Module {
    * packet.
    */
   @OnReceive(priority = EARLY, stage = BEFORE)
-  public void receiveCloseWindow(User user, WindowClosePacket packet) {
+  public void receiveCloseWindow(User user, WindowClose packet) {
     user.meta().inventory().updateInventoryOpenState(false);
     int windowId = packet.containerId();
     track(user, user.meta().inventory().playerInventory().closeMenu(windowId), changes -> "Client closed window " + windowId);
@@ -198,7 +198,7 @@ public final class InventoryTracker extends Module {
   }
 
   @OnSend
-  public void sentWindowItems(User user, WindowItemsPacket packet, PacketSendEvent event) {
+  public void sentWindowItems(User user, WindowItemUpdates packet, PacketSendEvent event) {
     int container = packet.containerId();
     PacketType type = event.packetType();
     if (event.isCancelled()) {
@@ -219,7 +219,7 @@ public final class InventoryTracker extends Module {
       debug(user, () -> "Sync ignored" + DEBUG_SEPARATOR + type + DEBUG_SEPARATOR + "window " + container);
       return;
     }
-    int slot = packet instanceof WindowSingleItemPacket ? ((WindowSingleItemPacket) packet).slot() : -1;
+    int slot = packet instanceof SingleWindowItemUpdate ? ((SingleWindowItemUpdate) packet).slot() : -1;
     Modules.feedback().synchronize(user, event, () -> track(user, update, changes -> {
       if (container == -1) return GREEN + "Cursor sync";
       if (container == -2) return GREEN + "Player slot sync" + (changes.isEmpty() ? DEBUG_SEPARATOR + "#" + slot : "");

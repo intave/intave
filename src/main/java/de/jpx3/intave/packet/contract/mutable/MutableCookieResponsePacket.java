@@ -14,7 +14,7 @@ package de.jpx3.intave.packet.contract.mutable;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.contract.immutable.CookieResponsePacket;
 
-public interface MutableCookieResponsePacket extends CookieResponsePacket, MutableCookiePacket, Mutable {
+public interface MutableCookieResponsePacket extends CookieResponsePacket, MutableCookieKey, Mutable {
 	void setPayload(@Nullable byte[] payload);
 
 	default void clearPayload() {

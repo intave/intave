@@ -11,9 +11,10 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
-public interface ClientTickEndPacket extends OncePerTick {
+public interface ClientTickEndPacket extends Packet, OncePerTick {
 	int FIRST_PROTOCOL = 768;
 
 	@Override

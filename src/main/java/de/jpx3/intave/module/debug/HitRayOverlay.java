@@ -13,9 +13,8 @@ package de.jpx3.intave.module.debug;
 
 import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.packet.PacketSender;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionPacket;
-import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataWirePacket;
+import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
@@ -27,8 +26,6 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
-
-import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_TELEPORT;
 
 final class HitRayOverlay implements DebugOverlay.Ticking {
   private static final MinecraftKey MATERIAL = MinecraftKey.withDefaultNamespace("lime_concrete");
@@ -63,10 +60,7 @@ final class HitRayOverlay implements DebugOverlay.Ticking {
       stateId = BlockStates.stateOf(protocol, MATERIAL, Collections.emptyMap()).id();
       PacketSender.sendSilently(user, EntitySpawnWirePacket.blockDisplay(protocol, entityId, UUID.randomUUID(), origin));
     } else if (!origin.equals(displayedOrigin)) {
-      MutableEntityPositionPacket move = WirePackets.createPlayPacket(ENTITY_TELEPORT, protocol);
-      move.setEntityId(entityId);
-      move.setPosition(origin);
-      PacketSender.sendSilently(user, move);
+      PacketSender.sendSilently(user, EntityPositionWirePacket.teleport(protocol, entityId, origin));
     }
     if (displayedDelta == null || delta.squareDistanceTo(displayedDelta) != 0) {
       PacketSender.sendSilently(user, EntityMetadataWirePacket.blockDisplayLine(protocol, entityId, stateId,

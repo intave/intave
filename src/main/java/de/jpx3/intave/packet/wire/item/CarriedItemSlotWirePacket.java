@@ -13,12 +13,11 @@ package de.jpx3.intave.packet.wire.item;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotOutPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
 
-public class CarriedItemSlotWirePacket extends AbstractMutable implements MutableHeldItemSlotPacket {
+public class CarriedItemSlotWirePacket extends AbstractMutable implements MutableHeldItemSlotOutPacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, CarriedItemSlotWirePacket> STREAM_CODEC =
 		StreamCodec.compound(
 			ByteBufStreamCodecs.SIGNED_BYTE, CarriedItemSlotWirePacket::slot,
@@ -44,11 +43,6 @@ public class CarriedItemSlotWirePacket extends AbstractMutable implements Mutabl
 	public void setSlot(int value) {
 		markMutated();
 		this.slot = value;
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Server.HELD_ITEM_SLOT_OUT;
 	}
 
 	@Override

@@ -11,8 +11,9 @@
 
 package de.jpx3.intave.packet.wire.connection;
 
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.immutable.KeepAlivePacket;
+import de.jpx3.intave.packet.contract.immutable.KeepAlive;
 import de.jpx3.intave.packet.wire.WirePackets;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -26,7 +27,7 @@ final class KeepAliveWirePacketCodecsTest {
 	@Test
 	void keepAliveChangesFromVarIntToLongInBothDirections() {
 		for (PacketType packetType : new PacketType[] {PacketType.Client.KEEP_ALIVE_IN, PacketType.Server.KEEP_ALIVE_OUT}) {
-			KeepAlivePacket legacy =
+			var legacy = (Packet & KeepAlive)
 					roundTrip(
 							packetType.direction(),
 							packetType,
@@ -34,7 +35,7 @@ final class KeepAliveWirePacketCodecsTest {
 							b -> b.writeBytes(new byte[] {(byte) 0xac, 2}));
 			assertEquals(300, legacy.id());
 			assertSame(packetType, legacy.type());
-			KeepAlivePacket modern =
+			var modern = (Packet & KeepAlive)
 					roundTrip(packetType.direction(), packetType, 340, b -> b.writeLong(0x123456789abcdefL));
 			assertEquals(0x123456789abcdefL, modern.id());
 			assertSame(packetType, modern.type());

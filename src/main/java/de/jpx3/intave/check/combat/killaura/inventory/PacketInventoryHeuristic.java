@@ -20,7 +20,7 @@ import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.packet.contract.immutable.ClientCommandPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.contract.immutable.PlayerRotation;
-import de.jpx3.intave.packet.contract.immutable.WindowClosePacket;
+import de.jpx3.intave.packet.contract.immutable.WindowClose;
 import de.jpx3.intave.share.ClientCommand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
@@ -49,7 +49,7 @@ public final class PacketInventoryHeuristic extends ClassicHeuristic<PacketInven
   }
 
   @OnReceive(priority = EARLY, stage = BEFORE)
-  public void receiveInventoryClose(User user, WindowClosePacket packet) {
+  public void receiveInventoryClose(User user, WindowClose packet) {
     PacketInventoryMeta meta = metaOf(user);
     ProtocolMetadata clientData = user.meta().protocol();
     AbilityMetadata abilityData = user.meta().abilities();

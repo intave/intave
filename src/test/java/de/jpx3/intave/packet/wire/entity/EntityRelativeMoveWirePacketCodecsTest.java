@@ -11,8 +11,9 @@
 
 package de.jpx3.intave.packet.wire.entity;
 
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityRelativeMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityRelativeMovement;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.EntityRelativeMoveStep;
 import de.jpx3.intave.share.RawVector3d;
@@ -35,7 +36,7 @@ final class EntityRelativeMoveWirePacketCodecsTest {
 	void relativeMovesSwitchFromBytesToShortsThenSteppedPaths() {
 		for (PacketType packetType : new PacketType[] {PacketType.Server.REL_ENTITY_MOVE, PacketType.Server.REL_ENTITY_MOVE_LOOK}) {
 			for (int protocol : new int[] {47, 107, 777}) {
-				de.jpx3.intave.packet.contract.immutable.EntityRelativeMovePacket packet =
+				de.jpx3.intave.packet.contract.immutable.EntityRelativeMovement packet =
 						roundTrip(
 								CLIENTBOUND,
 								packetType,
@@ -71,7 +72,7 @@ final class EntityRelativeMoveWirePacketCodecsTest {
 	void relativeMoveCodecsPreserveSignedDeltaBounds() {
 		for (PacketType packetType : new PacketType[] {PacketType.Server.REL_ENTITY_MOVE, PacketType.Server.REL_ENTITY_MOVE_LOOK}) {
 			for (int protocol : new int[] {47, 107, 777}) {
-				MutableEntityRelativeMovePacket packet =
+				MutableEntityRelativeMovement packet =
 						roundTrip(
 								CLIENTBOUND,
 								packetType,
@@ -98,7 +99,7 @@ final class EntityRelativeMoveWirePacketCodecsTest {
 		for (PacketType packetType : new PacketType[] {PacketType.Server.REL_ENTITY_MOVE, PacketType.Server.REL_ENTITY_MOVE_LOOK}) {
 			for (int protocol : new int[] {47, 107, 777}) {
 				int id = registry(CLIENTBOUND).idOf(PLAY, packetType, protocol);
-				MutableEntityRelativeMovePacket packet =
+				var packet = (Packet & MutableEntityRelativeMovement)
 						WirePackets.createPacket(CLIENTBOUND, PLAY, id, protocol);
 				for (double value :
 						new double[] {

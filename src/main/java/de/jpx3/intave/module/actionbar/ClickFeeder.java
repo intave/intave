@@ -38,14 +38,14 @@ public final class ClickFeeder implements PacketEventSubscriber {
   private final UserLocal<ClickBufferData> bufferData = UserLocal.withInitial(ClickBufferData::new);
 
   @OnReceive
-  public void clientAttackUpdate(User user, EntityUsePacket packet) {
+  public void clientAttackUpdate(User user, EntityInteraction packet) {
     if (packet.action() == ATTACK) {
       bufferData.get(user).recordAttack(System.currentTimeMillis());
     }
   }
 
   @OnReceive
-  public void clientSwingUpdate(User user, ArmAnimationPacket packet) {
+  public void clientSwingUpdate(User user, ArmSwing packet) {
     ClickBufferData bufferData = this.bufferData.get(user);
     long now = System.currentTimeMillis();
     bufferData.recordClick(now);
@@ -76,7 +76,7 @@ public final class ClickFeeder implements PacketEventSubscriber {
   }
 
   @OnReceive(priority = LATER)
-  public void clientUseItemUpdate(User user, BlockInteractionPacket packet) {
+  public void clientUseItemUpdate(User user, ItemUseRequest packet) {
     if (packet.isDirectItemUseRequest()) {
       bufferData.get(user).recordPlace(System.currentTimeMillis());
     }
@@ -214,8 +214,8 @@ public final class ClickFeeder implements PacketEventSubscriber {
     }
 
     void finishTick(OncePerTick packet, int clientProtocol, long now, boolean watched) {
-      boolean sparseMovement = clientProtocol > ProtocolMetadata.VER_1_8 && packet instanceof PlayerMovePacket;
-      Position position = sparseMovement ? ((PlayerMovePacket) packet).position() : null;
+      boolean sparseMovement = clientProtocol > ProtocolMetadata.VER_1_8 && packet instanceof PlayerMovement;
+      Position position = sparseMovement ? ((PlayerMovement) packet).position() : null;
       boolean moveWithoutPosition = sparseMovement && position == null;
       boolean positionReminder = position != null && recordPosition(position, clientProtocol);
       // Use wire movement here. The movement simulator has not processed this packet yet.

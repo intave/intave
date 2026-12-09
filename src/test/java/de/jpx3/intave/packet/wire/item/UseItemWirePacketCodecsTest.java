@@ -12,7 +12,7 @@
 package de.jpx3.intave.packet.wire.item;
 
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutableBlockInteractionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableItemUseRequest;
 import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
@@ -24,7 +24,7 @@ final class UseItemWirePacketCodecsTest {
 	@Test
 	void itemUseAddsSequenceAndRotationWithoutChangingHand() {
 		for (int protocol : new int[] {107, 759, 767}) {
-			MutableBlockInteractionPacket packet =
+			MutableItemUseRequest packet =
 					roundTrip(
 							SERVERBOUND,
 							PacketType.Client.USE_ITEM,

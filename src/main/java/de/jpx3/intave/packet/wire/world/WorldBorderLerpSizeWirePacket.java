@@ -13,17 +13,18 @@ package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.WorldBorderLerpSizePacket;
+import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
 
-public final class WorldBorderLerpSizeWirePacket extends WorldBorderWirePacket {
+public final class WorldBorderLerpSizeWirePacket extends AbstractWorldBorderWirePacket implements WorldBorderLerpSizePacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, WorldBorderLerpSizeWirePacket> STREAM_CODEC =
 		StreamCodec.compound(
-			ByteBufStreamCodecs.DOUBLE, WorldBorderWirePacket::rawOldSize,
-			ByteBufStreamCodecs.DOUBLE, WorldBorderWirePacket::rawNewSize,
-			ByteBufStreamCodecs.VARLONG, WorldBorderWirePacket::rawLerpTime,
+			ByteBufStreamCodecs.DOUBLE, WorldBorderLerpSizeWirePacket::rawOldSize,
+			ByteBufStreamCodecs.DOUBLE, WorldBorderLerpSizeWirePacket::rawNewSize,
+			ByteBufStreamCodecs.VARLONG, WorldBorderLerpSizeWirePacket::rawLerpTime,
 			WorldBorderLerpSizeWirePacket::new
 		);
 
@@ -36,11 +37,6 @@ public final class WorldBorderLerpSizeWirePacket extends WorldBorderWirePacket {
 		this.oldSize = oldSize;
 		this.newSize = newSize;
 		this.lerpTime = lerpTime;
-	}
-
-	@Override
-	public PacketType type() {
-		return PacketType.Server.SET_BORDER_LERP_SIZE;
 	}
 
 	@Override

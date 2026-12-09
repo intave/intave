@@ -19,7 +19,7 @@ import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
@@ -111,7 +111,7 @@ public final class CombatMitigator extends Module {
   }
 
   @OnReceive
-  public void onArmAnimationPacket(User user, ArmAnimationPacket packet) {
+  public void onArmAnimationPacket(User user, ArmSwing packet) {
     user.meta().punishment().lastSwing = System.currentTimeMillis();
   }
 

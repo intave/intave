@@ -11,12 +11,13 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.ChunkData;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.MAP_CHUNK;
 
-public interface MapChunkPacket extends ChunkLoadPacket {
+public interface MapChunkPacket extends Packet, ChunkLoad {
 	ChunkData chunkData();
 
 	@Override

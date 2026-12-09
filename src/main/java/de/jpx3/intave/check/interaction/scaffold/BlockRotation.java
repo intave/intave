@@ -19,7 +19,7 @@ import de.jpx3.intave.cleanup.GarbageCollector;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
@@ -45,7 +45,7 @@ public final class BlockRotation extends PlayerCheckPart<Scaffold> {
 	}
 
 	@OnReceive(priority = EARLY)
-	public void receivePlacementPacket(User user, BlockInteractionPacket packet) {
+	public void receivePlacementPacket(User user, ItemUseRequest packet) {
 		MovementMetadata movement = user.meta().movement();
 		AbilityMetadata abilities = user.meta().abilities();
 

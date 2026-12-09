@@ -12,8 +12,7 @@
 package de.jpx3.intave.packet.wire.chat;
 
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.immutable.ChatOutPacket;
+import de.jpx3.intave.packet.contract.immutable.SystemChatPacket;
 import de.jpx3.intave.share.ChatComponent;
 import io.netty.buffer.ByteBuf;
 
@@ -33,7 +32,7 @@ public final class SystemChatWirePacket {
 		return Collections.unmodifiableList(Arrays.asList(Protocol759.class, Protocol760.class, Protocol765.class));
 	}
 
-	abstract static class Base implements ChatOutPacket {
+	abstract static class Base implements SystemChatPacket {
 		final ChatComponent message;
 		final boolean overlay;
 
@@ -41,12 +40,8 @@ public final class SystemChatWirePacket {
 			this.message = message;
 			this.overlay = overlay;
 		}
-		@Override public List<String> linesJson() { return Collections.singletonList(message.json()); }
+		@Override public ChatComponent message() { return message; }
 		@Override public Channel channel() { return overlay ? Channel.ACTION_BAR : Channel.SYSTEM; }
-		@Override
-		public PacketType type() {
-			return PacketType.Server.SYSTEM_CHAT;
-		}
 	}
 
 	static final class Protocol759 extends Base {

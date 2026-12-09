@@ -23,7 +23,7 @@ import de.jpx3.intave.packet.contract.immutable.PingPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableHandshakePacket;
-import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlot;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -87,7 +87,7 @@ final class BindingTest {
     List<Long> numbers = new ArrayList<>();
     PacketSubscription listener = PacketSubscription.mutable((event, cancellation) -> {
       numbers.add(((PacketReceiveEvent) event).incomingPacketNumber());
-      cancellation.setCancelled(((MutableHeldItemSlotPacket) event.packet()).slot() == 1);
+      cancellation.setCancelled(((MutableHeldItemSlot) event.packet()).slot() == 1);
     });
     try (Binding firstBinding = bindAndPlay(first, 47); Binding secondBinding = bindAndPlay(second, 47)) {
       PacketEventBus.addListener(listener, type);
@@ -110,14 +110,14 @@ final class BindingTest {
     EmbeddedChannel channel = channelWithViaCodecs();
     try (Binding binding = bindAndPlay(channel, 769)) {
       PacketType.Client type = PacketType.Client.HELD_ITEM_SLOT_IN;
-      MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(type, 769);
+      var slot = (Packet & MutableHeldItemSlot) WirePackets.createPlayPacket(type, 769);
       slot.setSlot(3);
       Runnable replay = binding.prepareReplay(slot);
       slot.setSlot(6);
       channel.pipeline().addBefore("via-decoder", "decompress", decompressor());
       List<Integer> observed = new ArrayList<>();
       PacketSubscription listener = PacketEventBus.addListener(
-        event -> observed.add(((MutableHeldItemSlotPacket) event.packet()).slot()), type);
+        event -> observed.add(((MutableHeldItemSlot) event.packet()).slot()), type);
       try {
         replay.run();
         replay.run();
@@ -589,7 +589,7 @@ final class BindingTest {
 
   @Test
   void explainsUnsupportedProtocolsOnLogin() {
-    for (int protocol : new int[]{5, Integer.MAX_VALUE}) {
+    for (int protocol : new int[]{-1, 5, Integer.MAX_VALUE}) {
       EmbeddedChannel channel = channelWithViaCodecs();
       try (Binding binding = Binding.bind(channel)) {
         ByteBuf handshake = handshake(protocol);
@@ -606,16 +606,30 @@ final class BindingTest {
   }
 
   @Test
-  void closesUnsupportedStatusRequestsSilently() {
-    EmbeddedChannel channel = channelWithViaCodecs();
-    try (Binding binding = Binding.bind(channel)) {
-      ByteBuf handshake = handshake(-1, ConnectionState.STATUS);
-      assertFalse(channel.writeInbound(handshake));
-      assertFalse(channel.isOpen());
-      assertEquals(0, handshake.refCnt());
-      assertNull(channel.readOutbound());
-    } finally {
-      channel.finishAndReleaseAll();
+  void forwardsStatusExchangesRegardlessOfAdvertisedProtocol() {
+    for (int protocol : new int[]{-1, 764, Integer.MAX_VALUE}) {
+      EmbeddedChannel channel = channelWithViaCodecs();
+      try (Binding binding = Binding.bind(channel)) {
+        ByteBuf handshake = handshake(protocol, ConnectionState.STATUS);
+        byte[] handshakeBytes = ByteBufUtil.getBytes(handshake);
+        assertTrue(channel.writeInbound(handshake));
+        assertPacketBytes(handshakeBytes, channel.readInbound());
+        assertEquals(ConnectionState.STATUS, binding.connectionState());
+        assertEquals(protocol, binding.protocolVersion());
+
+        byte[] request = {0};
+        assertTrue(channel.writeInbound(Unpooled.copiedBuffer(request)));
+        assertPacketBytes(request, channel.readInbound());
+
+        ByteBuf response = Unpooled.buffer().writeByte(0);
+        ByteBufStreamCodecs.VARINT_STRING.encode(response, "{\"description\":\"Online\"}");
+        byte[] responseBytes = ByteBufUtil.getBytes(response);
+        assertTrue(channel.writeOutbound(response));
+        assertPacketBytes(responseBytes, channel.readOutbound());
+        assertTrue(channel.isOpen());
+      } finally {
+        channel.finishAndReleaseAll();
+      }
     }
   }
 
@@ -865,7 +879,7 @@ final class BindingTest {
   @Test
   void forwardsUnchangedIncomingPacketsWithoutCopying() {
     PacketEventBus.addListener(event ->
-      assertEquals(3, ((MutableHeldItemSlotPacket) event.packet()).slot()), PacketType.Client.HELD_ITEM_SLOT_IN);
+      assertEquals(3, ((MutableHeldItemSlot) event.packet()).slot()), PacketType.Client.HELD_ITEM_SLOT_IN);
     EmbeddedChannel channel = channelWithViaCodecs();
     try (Binding binding = bindAndPlay(channel, 47)) {
       ByteBuf original = heldSlot(47, 3);
@@ -891,7 +905,7 @@ final class BindingTest {
   @Test
   void cancelsIncomingPacketsWithoutClosingTheConnection() {
     PacketEventBus.addListener(PacketSubscription.mutable((event, cancellation) -> {
-      if (((MutableHeldItemSlotPacket) event.packet()).slot() == 3) {
+      if (((MutableHeldItemSlot) event.packet()).slot() == 3) {
         // Cancellation must win even over a replacement that cannot be encoded.
         event.setPacket(() -> PacketType.Client.HELD_ITEM_SLOT_IN);
         cancellation.setCancelled(true);
@@ -930,7 +944,7 @@ final class BindingTest {
           // A new packet need not have its mutable flag set.
           event.setPacket(new HeldItemSlotWirePacket(7));
         } else {
-          ((MutableHeldItemSlotPacket) event.packet()).setSlot(7);
+          ((MutableHeldItemSlot) event.packet()).setSlot(7);
         }
       }, PacketType.Client.HELD_ITEM_SLOT_IN);
       for (int protocolVersion : new int[]{47, 776}) {
@@ -952,7 +966,7 @@ final class BindingTest {
   @Test
   void appliesIncomingCancellationAndEditsAfterRepairingCompressionPlacement() {
     PacketEventBus.addListener(PacketSubscription.mutable((event, cancellation) -> {
-      MutableHeldItemSlotPacket packet = (MutableHeldItemSlotPacket) event.packet();
+      MutableHeldItemSlot packet = (MutableHeldItemSlot) event.packet();
       if (packet.slot() == 3) {
         cancellation.setCancelled(true);
       } else {
@@ -1714,6 +1728,15 @@ final class BindingTest {
         output.add(compressionEnvelope(packet.copy(), compressed));
       }
     };
+  }
+
+  private static void assertPacketBytes(byte[] expected, ByteBuf forwarded) {
+    assertNotNull(forwarded);
+    try {
+      assertArrayEquals(expected, ByteBufUtil.getBytes(forwarded));
+    } finally {
+      forwarded.release();
+    }
   }
 
   private static void receive(EmbeddedChannel channel, ByteBuf packet) {

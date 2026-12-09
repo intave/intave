@@ -13,8 +13,5 @@ package de.jpx3.intave.packet.contract.mutable;
 
 import de.jpx3.intave.packet.contract.immutable.PayloadOutPacket;
 
-public interface MutablePayloadOutPacket extends PayloadOutPacket, Mutable {
-	void setTag(String tag);
-
-	void setPayload(byte[] payload);
+public interface MutablePayloadOutPacket extends PayloadOutPacket, MutableCustomPayload {
 }

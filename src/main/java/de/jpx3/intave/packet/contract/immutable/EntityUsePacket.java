@@ -11,18 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.share.EntityUseAction;
-import de.jpx3.intave.share.RawVector3d;
+import de.jpx3.intave.packet.contract.PacketType;
 
-public interface EntityUsePacket extends Packet, SingleEntityAddressed, Handed {
-	EntityUseAction action();
-
-	@Nullable
-	RawVector3d hitPosition();
-
-	default boolean hasHitPosition() {
-		return hitPosition() != null;
+public interface EntityUsePacket extends Packet, EntityInteraction {
+	@Override
+	default PacketType type() {
+		return PacketType.Client.USE_ENTITY;
 	}
 }

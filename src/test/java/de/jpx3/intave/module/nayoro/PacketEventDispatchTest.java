@@ -101,7 +101,7 @@ final class PacketEventDispatchTest {
     open.setCommand(ClientCommand.OPEN_INVENTORY);
     receive(user, CLIENT_COMMAND, open, false);
     receive(user, CLIENT_COMMAND, open, false);
-    MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, 47);
+    MutableHeldItemSlotInPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, 47);
     slot.setSlot(4);
     receive(user, HELD_ITEM_SLOT_IN, slot, false);
     MutableBlockDigPacket drop = WirePackets.createPlayPacket(BLOCK_DIG, 47);
@@ -126,7 +126,7 @@ final class PacketEventDispatchTest {
   void hotbarSamplesFollowAcknowledgementsAndDistinguishEmptyFromUnknown() {
     User user = recordingUser(776);
     var inventory = user.meta().inventory().playerInventory();
-    MutableHeldItemSlotPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, 776);
+    MutableHeldItemSlotInPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, 776);
     slot.setSlot(3);
     var stack = new ItemStack(MinecraftKey.withDefaultNamespace("stone"), 4, 776);
     Runnable ack = inventory.update(776, 0, false, Map.of(39, stack), false, null);
@@ -388,7 +388,7 @@ final class PacketEventDispatchTest {
     var connection = user.meta().connection();
     connection.assumeWindowOpen = true;
     connection.assumedWindowId = 7;
-    MutableWindowClosePacket close = WirePackets.createPlayPacket(Server.CLOSE_WINDOW, 768);
+    MutableWindowCloseOutPacket close = WirePackets.createPlayPacket(Server.CLOSE_WINDOW, 768);
     close.setContainerId(7);
     PacketEventBus.dispatch(new PacketSendEvent(user, close, true));
     assertEquals(3, received.size());

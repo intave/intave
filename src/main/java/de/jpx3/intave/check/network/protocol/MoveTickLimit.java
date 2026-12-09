@@ -17,7 +17,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.user.User;
 import org.bukkit.event.Cancellable;
 
@@ -35,7 +35,7 @@ public final class MoveTickLimit extends PlayerCheckPart<Protocol> {
   }
 
   @OnReceive(stage = MUTABLE, priority = FIRST)
-  public void receiveMovement(User user, Cancellable cancellable, MutablePlayerMovePacket packet) {
+  public void receiveMovement(User user, Cancellable cancellable, MutablePlayerMovement packet) {
     if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) {
       return;
     }

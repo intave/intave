@@ -14,7 +14,7 @@ package de.jpx3.intave.check.interaction.scaffold;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
-import de.jpx3.intave.packet.contract.immutable.BlockInteractionPacket;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -77,7 +77,7 @@ public final class Constraint extends PlayerCheckPart<Scaffold> {
 	}
 
 	@OnReceive(priority = EARLY, stage = BEFORE)
-	public void rightClick(BlockInteractionPacket packet) {
+	public void rightClick(ItemUseRequest packet) {
 		if (packet.direction() == null) {
 			blockClicks++;
 		}

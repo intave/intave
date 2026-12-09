@@ -22,10 +22,10 @@ import de.jpx3.intave.packet.ListenerPriority;
 import de.jpx3.intave.packet.ListenerStage;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.immutable.KeepAlivePacket;
+import de.jpx3.intave.packet.contract.immutable.KeepAlive;
 import de.jpx3.intave.packet.contract.immutable.PlayerInputPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowClickPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableKeepAlivePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableKeepAlive;
 import de.jpx3.intave.packet.event.*;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -168,14 +168,14 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	void dispatchesSendSubscriptionsOncePerPacketAcrossVersionsAndOnlyOutbound() {
 		KeepAliveSubscriber subscriber = new KeepAliveSubscriber();
 		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
-		List<KeepAlivePacket> expected = new ArrayList<>();
+		List<Packet> expected = new ArrayList<>();
 
 		for (int protocolVersion : new int[]{47, 340, 768, 776}) {
-			KeepAlivePacket outbound = WirePackets.createPlayPacket(PacketType.Server.KEEP_ALIVE_OUT, protocolVersion);
+			Packet outbound = WirePackets.createPlayPacket(PacketType.Server.KEEP_ALIVE_OUT, protocolVersion);
 			expected.add(outbound);
 			assertEquals(Collections.singletonList(outbound),
 				PacketEventBus.dispatch(new PacketSendEvent(user(true), outbound)));
-			KeepAlivePacket inbound = WirePackets.createPlayPacket(PacketType.Client.KEEP_ALIVE_IN, protocolVersion);
+			Packet inbound = WirePackets.createPlayPacket(PacketType.Client.KEEP_ALIVE_IN, protocolVersion);
 			PacketEventBus.dispatch(new PacketReceiveEvent(user(true), inbound));
 			assertEquals(expected, subscriber.received, "Send delivery for protocol " + protocolVersion);
 		}
@@ -200,7 +200,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	void ordersOutgoingObserversAndMutatorsByStageAndPriority() {
 		OrderedSendSubscriber subscriber = new OrderedSendSubscriber();
 		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
-		MutableKeepAlivePacket packet = keepAlive(0);
+		var packet = keepAlive(0);
 
 		List<Packet> result = PacketEventBus.dispatch(new PacketSendEvent(user(true), packet));
 
@@ -220,7 +220,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 				if (method.getName().equals("hasPlayer")) return true;
 				return method.getName().equals("player") ? player : null;
 			});
-		MutableKeepAlivePacket packet = keepAlive(42);
+		Packet packet = keepAlive(42);
 		PacketSendEvent event = new PacketSendEvent(user, packet);
 
 		List<Packet> result = PacketEventBus.dispatch(event);
@@ -274,7 +274,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		var subscriber = new ConflictingStagesSubscriber();
 		assertThrows(IllegalStateException.class, () -> linker.linkSubscriptionsIn(subscriber));
 		for (String name : List.of("before", "after")) {
-			var method = subscriber.getClass().getMethod(name, Cancellable.class, KeepAlivePacket.class);
+			var method = subscriber.getClass().getMethod(name, Cancellable.class, KeepAlive.class);
 			IllegalStateException failure = assertThrows(IllegalStateException.class,
 				() -> linker.linkSubscription(new OneForAll<>(subscriber), method));
 			assertTrue(failure.getMessage().contains(method.getName()));
@@ -445,7 +445,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 
 		@OnReceive(state = {CONFIGURATION, PLAY})
 		@OnSend(state = CONFIGURATION)
-		public void onKeepAlive(KeepAlivePacket packet, ConnectionState state, User user,
+		public void onKeepAlive(KeepAlive packet, ConnectionState state, User user,
 		                        Cancellable cancellation, PacketEvent event, Player player) {
 			assertSame(packet, event.packet());
 			assertSame(user, event.user());
@@ -506,15 +506,15 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	public static final class PartiallyInvalidSubscriber implements PacketEventSubscriber {
 		@OnReceive
 		@OnSend
-		public void onPacket(KeepAlivePacket packet, PacketReceiveEvent event) {
+		public void onPacket(KeepAlive packet, PacketReceiveEvent event) {
 		}
 	}
 
 	public static final class KeepAliveSubscriber implements PacketEventSubscriber {
-		private final List<KeepAlivePacket> received = new ArrayList<>();
+		private final List<KeepAlive> received = new ArrayList<>();
 
 		@OnSend
-		public void onKeepAlive(KeepAlivePacket packet) {
+		public void onKeepAlive(KeepAlive packet) {
 			received.add(packet);
 		}
 	}
@@ -532,24 +532,24 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		private final List<String> calls = new ArrayList<>();
 
 		@OnSend(stage = ListenerStage.BEFORE, priority = ListenerPriority.LAST)
-		public void before(KeepAlivePacket packet) {
+		public void before(KeepAlive packet) {
 			calls.add("before:" + packet.id());
 		}
 
 		@OnSend(priority = ListenerPriority.FIRST)
-		public void first(MutableKeepAlivePacket packet) {
+		public void first(MutableKeepAlive packet) {
 			calls.add("first:" + packet.id());
 			packet.setId(1);
 		}
 
 		@OnSend(priority = ListenerPriority.LAST)
-		public void last(MutableKeepAlivePacket packet) {
+		public void last(MutableKeepAlive packet) {
 			calls.add("last:" + packet.id());
 			packet.setId(2);
 		}
 
 		@OnSend(priority = ListenerPriority.FIRST)
-		public void after(KeepAlivePacket packet) {
+		public void after(KeepAlive packet) {
 			calls.add("after:" + packet.id());
 		}
 	}
@@ -559,12 +559,12 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		private Cancellable cancellable;
 		private User user;
 		private Player player;
-		private KeepAlivePacket packet;
+		private KeepAlive packet;
 		private final PingWirePacket before = new PingWirePacket(1);
 		private final PingWirePacket after = new PingWirePacket(2);
 
 		@OnSend
-		public void onKeepAlive(PacketSendEvent event, Cancellable cancellable, User user, Player player, KeepAlivePacket packet) {
+		public void onKeepAlive(PacketSendEvent event, Cancellable cancellable, User user, Player player, KeepAlive packet) {
 			this.event = event;
 			this.cancellable = cancellable;
 			this.user = user;
@@ -577,21 +577,21 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	}
 
 	public static final class ReplacementSubscriber implements PacketEventSubscriber {
-		private final MutableKeepAlivePacket replacement = keepAlive(42);
+		private final Packet replacement = keepAlive(42);
 
 		@OnSend
-		public void onKeepAlive(MutableKeepAlivePacket packet, PacketSendEvent event) {
+		public void onKeepAlive(MutableKeepAlive packet, PacketSendEvent event) {
 			event.setPacket(replacement);
 		}
 	}
 
 	public static final class ConflictingStagesSubscriber implements PacketEventSubscriber {
 		@OnReceive(stage = ListenerStage.BEFORE)
-		public void before(Cancellable cancellation, KeepAlivePacket packet) {}
+		public void before(Cancellable cancellation, KeepAlive packet) {}
 
 		@OnReceive
 		@OnSend(stage = ListenerStage.AFTER)
-		public void after(Cancellable cancellation, KeepAlivePacket packet) {}
+		public void after(Cancellable cancellation, KeepAlive packet) {}
 	}
 
 	public static final class CancellationSubscriber implements PacketEventSubscriber {
@@ -600,40 +600,40 @@ public final class PacketPerfectSubscriptionLinkerTest {
 
 		@OnReceive(stage = ListenerStage.BEFORE)
 		@OnSend(stage = ListenerStage.BEFORE)
-		public void before(KeepAlivePacket packet, PacketEvent event) {
+		public void before(KeepAlive packet, PacketEvent event) {
 			assertFalse(event instanceof Cancellable);
 			calls.add("before");
 		}
 
 		@OnReceive(priority = ListenerPriority.FIRST)
 		@OnSend(priority = ListenerPriority.FIRST)
-		public void edit(MutableKeepAlivePacket packet, PacketEvent event) {
+		public void edit(MutableKeepAlive packet, PacketEvent event) {
 			assertFalse(event instanceof Cancellable);
 			calls.add("edit");
 		}
 
 		@OnReceive(priority = ListenerPriority.EARLY)
 		@OnSend(priority = ListenerPriority.EARLY)
-		public void cancel(KeepAlivePacket packet, Cancellable cancellation) {
+		public void cancel(KeepAlive packet, Cancellable cancellation) {
 			cancellation.setCancelled(true);
 			calls.add("cancel");
 		}
 
 		@OnReceive
 		@OnSend
-		public void automatic(MutableKeepAlivePacket packet) {
+		public void automatic(MutableKeepAlive packet) {
 			fail("AUTOMATIC delivered a cancelled packet");
 		}
 
 		@OnReceive(cancellationPolicy = DONT_RECEIVE_CANCELLED)
 		@OnSend(cancellationPolicy = DONT_RECEIVE_CANCELLED)
-		public void skip(KeepAlivePacket packet, Cancellable cancellation) {
+		public void skip(KeepAlive packet, Cancellable cancellation) {
 			fail("DONT_RECEIVE_CANCELLED delivered a cancelled packet");
 		}
 
 		@OnReceive(stage = ListenerStage.MUTABLE, priority = ListenerPriority.LAST, cancellationPolicy = RECEIVE_CANCELLED)
 		@OnSend(stage = ListenerStage.MUTABLE, priority = ListenerPriority.LAST, cancellationPolicy = RECEIVE_CANCELLED)
-		public void restore(KeepAlivePacket packet, Cancellable cancellation) {
+		public void restore(KeepAlive packet, Cancellable cancellation) {
 			assertTrue(cancellation.isCancelled());
 			if (restore) cancellation.setCancelled(false);
 			calls.add("restore");
@@ -641,7 +641,7 @@ public final class PacketPerfectSubscriptionLinkerTest {
 
 		@OnReceive(stage = ListenerStage.AFTER, cancellationPolicy = RECEIVE_CANCELLED)
 		@OnSend(stage = ListenerStage.AFTER, cancellationPolicy = RECEIVE_CANCELLED)
-		public void after(KeepAlivePacket packet, PacketEvent event) {
+		public void after(KeepAlive packet, PacketEvent event) {
 			assertFalse(event.isCancelled());
 			assertFalse(event instanceof Cancellable);
 			calls.add("after");
@@ -650,32 +650,32 @@ public final class PacketPerfectSubscriptionLinkerTest {
 
 	public static final class WrongSendEventSubscriber implements PacketEventSubscriber {
 		@OnSend
-		public void onPacket(KeepAlivePacket packet, PacketReceiveEvent event) {
+		public void onPacket(KeepAlive packet, PacketReceiveEvent event) {
 		}
 	}
 
 	public static final class WrongReceiveEventSubscriber implements PacketEventSubscriber {
 		@OnReceive
-		public void onPacket(KeepAlivePacket packet, PacketSendEvent event) {
+		public void onPacket(KeepAlive packet, PacketSendEvent event) {
 		}
 	}
 
 	public static final class MutableObserverSubscriber implements PacketEventSubscriber {
 		@OnSend(stage = ListenerStage.AFTER)
-		public void onPacket(MutableKeepAlivePacket packet) {
+		public void onPacket(MutableKeepAlive packet) {
 		}
 	}
 
 	public static final class ImmutableProcessorSubscriber implements PacketEventSubscriber {
 		@OnSend(stage = ListenerStage.MUTABLE)
-		public void onPacket(KeepAlivePacket packet) {
+		public void onPacket(KeepAlive packet) {
 		}
 	}
 
 	public static final class MutatingObserverSubscriber implements PacketEventSubscriber {
 		@OnSend
-		public void onPacket(KeepAlivePacket packet) {
-			((MutableKeepAlivePacket) packet).setId(42);
+		public void onPacket(KeepAlive packet) {
+			((MutableKeepAlive) packet).setId(42);
 		}
 	}
 

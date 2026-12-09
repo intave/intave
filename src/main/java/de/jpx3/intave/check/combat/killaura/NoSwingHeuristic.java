@@ -15,8 +15,8 @@ import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.user.User;
@@ -34,14 +34,14 @@ public final class NoSwingHeuristic extends ClassicHeuristic<NoSwingHeuristic.No
   }
 
   @OnReceive(stage = BEFORE)
-  public void entityHit(User user, EntityUsePacket packet) {
+  public void entityHit(User user, EntityInteraction packet) {
     if (packet.action() == ATTACK) {
       metaOf(user).attacksThisTick++;
     }
   }
 
   @OnReceive(stage = BEFORE)
-  public void swing(User user, ArmAnimationPacket packet) {
+  public void swing(User user, ArmSwing packet) {
     metaOf(user).swingsThisTick++;
   }
 

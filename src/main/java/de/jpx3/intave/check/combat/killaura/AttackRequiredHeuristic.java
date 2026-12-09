@@ -42,7 +42,7 @@ public final class AttackRequiredHeuristic extends ClassicHeuristic<AttackRequir
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public void receiveSwing(User user, ArmAnimationPacket packet) {
+  public void receiveSwing(User user, ArmSwing packet) {
     if (packet.hand() == PlayerHand.OFF_HAND) return;
     AttackRequiredMeta meta = metaOf(user);
     meta.didSwing = true;
@@ -61,7 +61,7 @@ public final class AttackRequiredHeuristic extends ClassicHeuristic<AttackRequir
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public void receiveAttack(User user, EntityUsePacket packet) {
+  public void receiveAttack(User user, EntityInteraction packet) {
     if (packet.action() == ATTACK) {
       metaOf(user).didAttack = true;
     } else {
@@ -70,7 +70,7 @@ public final class AttackRequiredHeuristic extends ClassicHeuristic<AttackRequir
   }
 
   @OnReceive(stage = BEFORE)
-  public void receiveItemUse(User user, BlockInteractionPacket packet) {
+  public void receiveItemUse(User user, ItemUseRequest packet) {
     metaOf(user).otherAction = true;
   }
 
@@ -80,7 +80,7 @@ public final class AttackRequiredHeuristic extends ClassicHeuristic<AttackRequir
   }
 
   @OnReceive(priority = LATER)
-  public void receiveSlotSwitch(User user, HeldItemSlotPacket packet) {
+  public void receiveSlotSwitch(User user, HeldItemSlot packet) {
     int slot = packet.slot();
     if (slot >= 0 && slot < 9 && !user.meta().inventory().playerInventory().isKnownEmpty(slot)) {
       metaOf(user).ticksSinceFishingRodItemSwitch = 0;

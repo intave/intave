@@ -15,9 +15,9 @@ import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.contract.immutable.ArmAnimationPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityUsePacket;
-import de.jpx3.intave.packet.contract.immutable.HeldItemSlotPacket;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
+import de.jpx3.intave.packet.contract.immutable.HeldItemSlot;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
@@ -42,19 +42,19 @@ public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristi
 	}
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public void receiveSwing(User user, ArmAnimationPacket packet) {
+  public void receiveSwing(User user, ArmSwing packet) {
     metaOf(user).didSwing = true;
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public void receiveAttack(User user, EntityUsePacket packet) {
+  public void receiveAttack(User user, EntityInteraction packet) {
     if (packet.action() == ATTACK) {
       metaOf(user).didAttack = true;
     }
   }
 
   @OnReceive(priority = LATER)
-  public void receiveSlotSwitch(User user, HeldItemSlotPacket packet) {
+  public void receiveSlotSwitch(User user, HeldItemSlot packet) {
     int slot = packet.slot();
     if (slot >= 0 && slot < 9 && !user.meta().inventory().playerInventory().isKnownEmpty(slot)) {
       metaOf(user).ticksSinceFishingRodItemSwitch = 0;
