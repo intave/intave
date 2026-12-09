@@ -74,8 +74,6 @@ public final class PacketSendPlan {
 	}
 
 	private static boolean canBundle(Packet packet) {
-		// Velocity handles LOGIN itself and drops a delimiter sent before it but forwards the closing one,
-		// which leaves the client's bundle state inverted for the whole session.
 		return packet.type() != PacketType.Server.BUNDLE_DELIMITER
 			&& packet.type() != PacketType.Server.START_CONFIGURATION
 			&& packet.type() != PacketType.Server.LOGIN;
