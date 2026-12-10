@@ -27,9 +27,7 @@ import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinke
 import de.jpx3.intave.module.nayoro.PacketEventDispatch;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
-import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
-import de.jpx3.intave.packet.contract.mutable.MutableItemUseRequest;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -342,7 +340,7 @@ final class AttackRaytracePacketTest {
         ByteBuf input = placementBytes(protocol, original, Direction.UP);
         ByteBuf expected = placementBytes(protocol, retarget ? corrected : original, retarget ? Direction.WEST : Direction.UP);
         try {
-          var place = (Packet & MutableItemUseRequest) WirePackets.decodeServerboundPacket(PLAY, protocol, input);
+          MutableUseItemOnPacket place = WirePackets.decodeServerboundPacket(PLAY, protocol, input);
           interaction.holdPlacement(binding, place);
           place.setHitPosition(RawVector3d.ZERO);
           if (retarget) interaction.replay(corrected, Direction.WEST);

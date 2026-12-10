@@ -41,11 +41,11 @@ import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.packet.ListenerStage;
-import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockBreakAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockChangedAckPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.event.PacketEvent;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.ItemProperties;
@@ -117,7 +117,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   }
 
   @OnReceive(priority = LAST)
-  public <P extends ItemUseRequest & Packet> void receiveInteractionAndPlace(User user, Cancellable cancellable, P packet) {
+  public void receiveInteractionAndPlace(User user, Cancellable cancellable, ItemUseRequest packet, PacketEvent event) {
     Player player = user.player();
     InteractionMeta interactionMeta = metaOf(user);
     MetadataBundle meta = user.meta();
@@ -261,7 +261,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
         boolean usable = ItemProperties.canItemBeUsed(user, heldItem)
           && !ItemProperties.isPotion(interaction.itemTypeInHand());
         if (!usable || type == EMPTY_INTERACT) {
-          interaction.holdPlacement(user.binding(), packet);
+          interaction.holdPlacement(user.binding(), event.packet());
           if (enumDirection != 255) {
 	          wireSequence.ifPresent(value -> acknowledgeBlockChange(user, value));
           }

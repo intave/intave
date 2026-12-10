@@ -27,6 +27,8 @@ import org.bukkit.event.Cancellable;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
+import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -201,10 +203,15 @@ public final class MethodHandleSubscriptionExecutor {
 		}
 	}
 
-	private static int findTargetPosition(Class<?>[] parameterTypes) {
+	private int findTargetPosition(Class<?>[] parameterTypes) {
 		int target = -1;
 		for (int i = 0; i < parameterTypes.length; i++) {
 			if (isTarget(parameterTypes[i])) {
+				Type type = calledMethod.getGenericParameterTypes()[i];
+				if (type instanceof TypeVariable<?> && ((TypeVariable<?>) type).getBounds().length > 1) {
+					throw new IllegalStateException("Declare a single packet contract on " + calledMethod
+						+ " and use PacketEvent.packet() to access the wire packet");
+				}
 				if (target != -1) {
 					throw new IllegalStateException("Multiple target parameters found");
 				}

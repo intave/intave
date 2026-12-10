@@ -24,7 +24,6 @@ import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinke
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
-import de.jpx3.intave.packet.contract.mutable.MutableItemUseRequest;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerActionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
@@ -227,7 +226,7 @@ final class PlacementAnalysisPacketTest {
     }
   }
 
-  private <P extends Packet & MutableItemUseRequest> void assertCursorReport(User user, P packet, RawVector3d cursor, boolean expected) {
+  private void assertCursorReport(User user, MutableUseItemOnPacket packet, RawVector3d cursor, boolean expected) {
     int before = reports;
     packet.setHitPosition(cursor);
     receive(user, USE_ITEM_ON, packet, false);

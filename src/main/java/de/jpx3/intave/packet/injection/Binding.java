@@ -32,6 +32,7 @@ import de.jpx3.intave.registry.PacketTypeRegistry;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.*;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -49,6 +50,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
+import static de.jpx3.intave.packet.ConnectionState.*;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 
@@ -64,7 +66,7 @@ public final class Binding implements AutoCloseable {
 	private final Sender sender;
 	private final Registries registries = new Registries(this);
 	private final AtomicBoolean closed = new AtomicBoolean();
-	private volatile ConnectionState connectionState = ConnectionState.HANDSHAKING;
+	private volatile ConnectionState connectionState = HANDSHAKING;
 	private long incomingPacketCount;
 	private final Map<PacketType, PacketCounter> packetCounters = new HashMap<>();
 	private int playSession;
@@ -109,6 +111,76 @@ public final class Binding implements AutoCloseable {
 		return ((Sender) context.handler()).binding();
 	}
 
+	@Override
+	public void close() {
+		if (!this.closed.compareAndSet(false, true)) {
+			return;
+		}
+		synchronized (this.channel) {
+			removeIfOwned(this.channel.pipeline(), RECEIVE_HANDLER_NAME, this.receiver);
+			removeIfOwned(this.channel.pipeline(), SEND_HANDLER_NAME, this.sender);
+		}
+	}
+
+	private static void removeIfOwned(ChannelPipeline pipeline, String name, ChannelHandler handler) {
+		ChannelHandlerContext context = pipeline.context(name);
+		if (context != null && context.handler() == handler) {
+			pipeline.remove(name);
+		}
+	}
+
+	public ConnectionState connectionState() {
+		return this.connectionState;
+	}
+
+	public int protocolVersion() {
+		return protocolVersion;
+	}
+
+	public Registries registries() {
+		return registries;
+	}
+
+	public boolean isActivePlayConnection() {
+		return !disconnecting && !closed.get() && channel.isActive() && connectionState == PLAY;
+	}
+
+	boolean isDisconnecting() {
+		return disconnecting;
+	}
+
+	public User tryGetUser() {
+		if (this.user == null) {
+			for (Player otherPlayer : Bukkit.getOnlinePlayers()) {
+				Channel otherChannel = PlayerChannel.channelOf(otherPlayer);
+				if (matchesChannel(otherChannel)) {
+					User registered = UserRepository.userOf(otherPlayer);
+					if (registered.hasPlayer() && registered.player() == otherPlayer) {
+						this.user = registered;
+					}
+					break;
+				}
+			}
+		}
+		return this.user;
+	}
+
+	boolean matchesChannel(Channel otherChannel) {
+		return otherChannel.pipeline().context(this.receiver) != null;
+	}
+
+	private void registerJoiningUser() {
+		try {
+			Player player = PlayerChannel.playerOf(channel);
+			if (player != null) {
+				user = UserRepository.registerJoiningUser(player);
+			}
+		} catch (RuntimeException | LinkageError failure) {
+			// Forward the login so Bukkit's join handler can finish registration.
+			logPacketFailure(CLIENTBOUND, "registering user for", failure);
+		}
+	}
+
 	public EventLoop eventLoop() {
 		return channel.eventLoop();
 	}
@@ -122,35 +194,18 @@ public final class Binding implements AutoCloseable {
 		}
 	}
 
-	public int protocolVersion() {
-		return protocolVersion;
-	}
-
-	public Registries registries() {
-		return registries;
-	}
-
-	/** The returned future is cancelled if the connection is outside active PLAY at dispatch. */
 	public ChannelFuture send(Packet packet) {
 		Objects.requireNonNull(packet, "packet");
 		return send(() -> packet, true);
 	}
 
-	/** Sends with the same PLAY requirement as {@link #send(Packet)}, bypassing subscriptions. */
 	public ChannelFuture sendSilently(Packet packet) {
 		Objects.requireNonNull(packet, "packet");
 		return sendSilently(() -> packet);
 	}
 
-	/** Builds and writes on the event loop. Outside active PLAY, skips the factory and cancels the future. */
 	public ChannelFuture sendSilently(Supplier<Packet> packetFactory) {
 		return send(packetFactory, false);
-	}
-
-	/** @deprecated Use {@link #sendSilently(Supplier)}. */
-	@Deprecated
-	public ChannelFuture sendSilentlyOnEventLoop(Supplier<Packet> packetFactory) {
-		return sendSilently(packetFactory);
 	}
 
 	private ChannelFuture send(Supplier<Packet> packetFactory, boolean withEvent) {
@@ -187,59 +242,87 @@ public final class Binding implements AutoCloseable {
 	}
 
 	private void writePacket(ConnectionState state, int encodingProtocol, Packet packet, ChannelPromise promise, boolean withEvent) {
+		ByteBuf encoded = encodePacket(state, encodingProtocol, packet);
+		sender.send(channel.pipeline(), encoded, promise, withEvent, packet.type());
+	}
+
+	private ByteBuf encodePacket(ConnectionState state, int encodingProtocol, Packet packet) {
 		ByteBuf encoded = channel.alloc().buffer();
 		try {
 			WirePackets.encodePacket(state, packet, encodingProtocol, encoded);
+			return encoded;
 		} catch (RuntimeException | Error failure) {
 			encoded.release();
 			throw failure;
 		}
-		sender.send(channel.pipeline(), encoded, promise, withEvent, packet.type());
 	}
 
-	/** Live totals for observed packet types. Read on this connection's event loop. */
-	public Collection<PacketCounter> packetCounters() {
-		return Collections.unmodifiableCollection(packetCounters.values());
+	public void sendServerboundPacket(Packet packet) {
+		sendServerboundPacket(packet, true);
 	}
 
-	void recordPacket(PacketType type, int bytes) {
-		if (type != null) packetCounters.computeIfAbsent(type, PacketCounter::new).record(bytes);
+	public void sendServerboundPacketSilently(Packet packet) {
+		sendServerboundPacket(packet, false);
 	}
 
-	private int trafficProtocol(ConnectionState state) {
-		// The handshake and status packet IDs are fixed, even before a supported protocol is known.
-		return state == ConnectionState.HANDSHAKING || state == ConnectionState.STATUS ? FALLBACK_PROTOCOL : protocolVersion;
-	}
-
-	void recordClientboundFrame(ConnectionState state, ByteBuf packet) {
-		int id = observedPacketId(packet);
-		recordPacket(PacketTypeRegistries.clientbound().typeOf(state, id, trafficProtocol(state)), packet.readableBytes());
-	}
-
-	private static int observedPacketId(ByteBuf packet) {
-		try {
-			return packetIdFromHeader(packet);
-		} catch (RuntimeException malformedHeader) {
-			// Leave malformed frame handling to the decoder.
-			return -1;
+	private void sendServerboundPacket(Packet packet, boolean withEvent) {
+		requireServerboundPlayPacket(packet);
+		if (isActivePlayConnection()) {
+			receiver.receive(channel.pipeline(), encodePacket(PLAY, protocolVersion, packet), withEvent);
 		}
 	}
 
-	long nextIncomingPacketNumber() {
-		return ++incomingPacketCount;
+	/** Captures the packet now for a one-time replay that bypasses receive subscriptions. */
+	public Runnable replayTaskFor(Packet packet) {
+		requireServerboundPlayPacket(packet);
+		ByteBuf encoded = encodePacket(PLAY, protocolVersion, packet);
+		byte[] snapshot;
+		try {
+			snapshot = new byte[encoded.readableBytes()];
+			encoded.readBytes(snapshot);
+		} finally {
+			encoded.release();
+		}
+		int session = playSession;
+		return new Runnable() {
+			private boolean consumed;
+
+			@Override
+			public void run() {
+				if (!eventLoop().inEventLoop()) {
+					throw new IllegalStateException("Replay inbound packets on the connection's event loop");
+				}
+				if (consumed) {
+					return;
+				}
+				consumed = true;
+				if (session == playSession && isActivePlayConnection()) {
+					receiver.receive(channel.pipeline(), Unpooled.wrappedBuffer(snapshot), false);
+				}
+			}
+		};
+	}
+
+	private void requireServerboundPlayPacket(Packet packet) {
+		if (!eventLoop().inEventLoop() || connectionState != PLAY) {
+			throw new IllegalStateException("Serverbound packets require the PLAY connection's event loop");
+		}
+		if (!(packet.type() instanceof PacketType.Client)) {
+			throw new IllegalArgumentException("Expected a serverbound packet, got " + packet.type());
+		}
 	}
 
 	List<ByteBuf> onPacketReceive(ByteBuf message) {
 		long packetNumber = nextIncomingPacketNumber();
 		try {
-			int packetId = connectionState == ConnectionState.HANDSHAKING ? observedPacketId(message) : readPacketId(SERVERBOUND, message);
+			int packetId = connectionState == HANDSHAKING ? observedPacketId(message) : readPacketId(SERVERBOUND, message);
 			PacketType.Client type = PacketTypeRegistries.serverbound().typeOf(connectionState, packetId, trafficProtocol(connectionState));
 			recordPacket(type, message.readableBytes());
-			if (this.connectionState == ConnectionState.HANDSHAKING) {
+			if (this.connectionState == HANDSHAKING) {
 				// The binding itself consumes the handshake to negotiate the protocol and connection state.
 				HandshakePacket handshake;
 				try {
-					handshake = WirePackets.createPacket(SERVERBOUND, ConnectionState.HANDSHAKING, message);
+					handshake = WirePackets.createPacket(SERVERBOUND, HANDSHAKING, message);
 				} catch (RuntimeException failure) {
 					logPacketFailure(SERVERBOUND, "decoding handshake", failure);
 					disconnectAfterDecodeFailure(SERVERBOUND, "Handshake");
@@ -258,7 +341,7 @@ public final class Binding implements AutoCloseable {
 								+ "\nSelect the server's Minecraft version in your launcher and reconnect, or ask server staff to update Intave.");
 						return Collections.emptyList();
 					}
-					this.bundleDelimiterId = PacketTypeRegistries.clientbound().idOf(ConnectionState.PLAY, PacketType.Server.BUNDLE_DELIMITER, advertisedProtocol);
+					this.bundleDelimiterId = PacketTypeRegistries.clientbound().idOf(PLAY, PacketType.Server.BUNDLE_DELIMITER, advertisedProtocol);
 					this.bundleDelimiter = bundleDelimiterId >= 0
 						? WirePackets.createPlayPacket(PacketType.Server.BUNDLE_DELIMITER, advertisedProtocol)
 						: null;
@@ -299,6 +382,10 @@ public final class Binding implements AutoCloseable {
 		}
 	}
 
+	long nextIncomingPacketNumber() {
+		return ++incomingPacketCount;
+	}
+
 	List<ByteBuf> onPacketSend(ByteBuf message) {
 		ConnectionState state = connectionState;
 		try {
@@ -331,14 +418,14 @@ public final class Binding implements AutoCloseable {
 		Packet packet = PacketEventBus.hasListeners(type) ? decodePacket(CLIENTBOUND, message) : null;
 		ConnectionState nextState = nextStateAfterSentPacket(type);
 		try {
-			if (user == null && connectionState == ConnectionState.PLAY && type == PacketType.Server.LOGIN) {
+			if (user == null && connectionState == PLAY && type == PacketType.Server.LOGIN) {
 				registerJoiningUser();
 			}
 
 			if (packet != null) {
 				PacketSendEvent sendEvent = new PacketSendEvent(tryGetUser(), packet);
 				PacketSendPlan plan = PacketEventBus.dispatchSendPlan(sendEvent);
-				BundleDelimiterPacket delimiterPacket = connectionState == ConnectionState.PLAY ? bundleDelimiter : null;
+				BundleDelimiterPacket delimiterPacket = connectionState == PLAY ? bundleDelimiter : null;
 				List<Packet> outgoingPackets = plan.outgoingPackets(delimiterPacket, bundleOpen);
 				// Dispatch already omits cancelled packets while preserving queued packets.
 				if (outgoingPackets.isEmpty()) {
@@ -373,13 +460,92 @@ public final class Binding implements AutoCloseable {
 		}
 	}
 
-	private int readPacketId(PacketDirection direction, ByteBuf message) {
-		try {
-			return packetIdFromHeader(message);
-		} catch (RuntimeException failure) {
-			disconnectAfterDecodeFailure(direction, "Unreadable packet ID");
-			throw failure;
+	boolean isBundleDelimiter(ByteBuf packet) {
+		// A delimiter consists solely of its VarInt ID.
+		if (connectionState != PLAY || bundleDelimiterId < 0) {
+			return false;
 		}
+		int size = packet.readableBytes();
+		if (size == 1) {
+			return packet.getUnsignedByte(packet.readerIndex()) == bundleDelimiterId;
+		}
+		if (size > 5 || packet.getByte(packet.readerIndex()) >= 0 || packet.getByte(packet.writerIndex() - 1) < 0) {
+			return false;
+		}
+		ByteBuf header = packet.duplicate();
+		return ByteBufStreamCodecs.VARINT.decode(header) == bundleDelimiterId && !header.isReadable();
+	}
+
+	void onBundleDelimiterWrite() {
+		bundleOpen = !bundleOpen;
+	}
+
+	private void transitionTo(ConnectionState nextState) {
+		if (connectionState == nextState) {
+			return;
+		}
+		if (connectionState == PLAY) {
+			playSession++;
+			bundleOpen = false;
+		}
+		registries.onStateChange(connectionState, nextState);
+		connectionState = nextState;
+	}
+
+	private ConnectionState nextStateAfterReceiving(PacketType.Client type) {
+		switch (this.connectionState) {
+			case LOGIN:
+				if (type == PacketType.Client.LOGIN_ACK) {
+					return ConnectionState.CONFIGURATION;
+				}
+				break;
+			case PLAY:
+				if (type == PacketType.Client.CONFIGURATION_ACK) {
+					return ConnectionState.CONFIGURATION;
+				}
+				break;
+			case CONFIGURATION:
+				if (type == PacketType.Client.FINISH_CONFIGURATION) {
+					return PLAY;
+				}
+				break;
+			default:
+				break;
+		}
+		return this.connectionState;
+	}
+
+	private ConnectionState nextStateAfterSentPacket(PacketType.Server type) {
+		if (this.connectionState != LOGIN || type != PacketType.Server.SUCCESS) {
+			return this.connectionState;
+		}
+		return PacketTypeRegistries.serverbound().idOf(
+			LOGIN,
+			PacketType.Client.LOGIN_ACK,
+			this.protocolVersion
+		) < 0 ? PLAY : LOGIN;
+	}
+
+	private static boolean supports(int protocolVersion) {
+		return PacketTypeRegistries.serverbound().supportedProtocolVersions().contains(protocolVersion);
+	}
+
+	private int trafficProtocol(ConnectionState state) {
+		return state == HANDSHAKING || state == ConnectionState.STATUS ? FALLBACK_PROTOCOL : protocolVersion;
+	}
+
+	/** Live totals for observed packet types. Read on this connection's event loop. */
+	public Collection<PacketCounter> packetCounters() {
+		return Collections.unmodifiableCollection(packetCounters.values());
+	}
+
+	void recordClientboundFrame(ConnectionState state, ByteBuf packet) {
+		int id = observedPacketId(packet);
+		recordPacket(PacketTypeRegistries.clientbound().typeOf(state, id, trafficProtocol(state)), packet.readableBytes());
+	}
+
+	void recordPacket(PacketType type, int bytes) {
+		if (type != null) packetCounters.computeIfAbsent(type, PacketCounter::new).record(bytes);
 	}
 
 	private Packet decodePacket(PacketDirection direction, ByteBuf message) {
@@ -389,6 +555,31 @@ public final class Binding implements AutoCloseable {
 			disconnectAfterDecodeFailure(direction, describeFailedPacket(direction, message));
 			throw failure;
 		}
+	}
+
+	private int readPacketId(PacketDirection direction, ByteBuf message) {
+		try {
+			return packetIdFromHeader(message);
+		} catch (RuntimeException failure) {
+			disconnectAfterDecodeFailure(direction, "Unreadable packet ID");
+			throw failure;
+		}
+	}
+
+	private static int observedPacketId(ByteBuf packet) {
+		try {
+			return packetIdFromHeader(packet);
+		} catch (RuntimeException malformedHeader) {
+			return -1;
+		}
+	}
+
+	private static int packetIdFromHeader(ByteBuf message) {
+		if (message.isReadable()) {
+			int first = message.getByte(message.readerIndex());
+			if (first >= 0) return first;
+		}
+		return ByteBufStreamCodecs.VARINT.decode(message.duplicate());
 	}
 
 	private String describeFailedPacket(PacketDirection direction, ByteBuf message) {
@@ -407,10 +598,6 @@ public final class Binding implements AutoCloseable {
 		return description;
 	}
 
-	boolean isDisconnecting() {
-		return disconnecting;
-	}
-
 	void disconnectAfterDecodeFailure(PacketDirection direction, String packetDescription) {
 		String summary = direction == SERVERBOUND
 			? "The server could not read a packet from your Minecraft client."
@@ -424,7 +611,7 @@ public final class Binding implements AutoCloseable {
 			return;
 		}
 		disconnecting = true;
-		if (!channel.isActive() || state == ConnectionState.HANDSHAKING || state == ConnectionState.STATUS) {
+		if (!channel.isActive() || state == HANDSHAKING || state == ConnectionState.STATUS) {
 			channel.close();
 			return;
 		}
@@ -449,26 +636,6 @@ public final class Binding implements AutoCloseable {
 		}
 	}
 
-	boolean isBundleDelimiter(ByteBuf packet) {
-		// A delimiter consists solely of its VarInt ID.
-		if (connectionState != ConnectionState.PLAY || bundleDelimiterId < 0) {
-			return false;
-		}
-		int size = packet.readableBytes();
-		if (size == 1) {
-			return packet.getUnsignedByte(packet.readerIndex()) == bundleDelimiterId;
-		}
-		if (size > 5 || packet.getByte(packet.readerIndex()) >= 0 || packet.getByte(packet.writerIndex() - 1) < 0) {
-			return false;
-		}
-		ByteBuf header = packet.duplicate();
-		return ByteBufStreamCodecs.VARINT.decode(header) == bundleDelimiterId && !header.isReadable();
-	}
-
-	void onBundleDelimiterWrite() {
-		bundleOpen = !bundleOpen;
-	}
-
 	void logPacketFailure(PacketDirection direction, String operation, Throwable failure) {
 		String message = "Exception while " + operation + " " + direction + " packet"
 			+ " (state=" + this.connectionState + ", protocol=" + this.protocolVersion
@@ -480,159 +647,5 @@ public final class Binding implements AutoCloseable {
 			System.err.println("[Intave] " + message);
 			failure.printStackTrace();
 		}
-	}
-
-	private void registerJoiningUser() {
-		try {
-			Player player = PlayerChannel.playerOf(channel);
-			if (player != null) {
-				user = UserRepository.registerJoiningUser(player);
-			}
-		} catch (RuntimeException | LinkageError failure) {
-			// Forward the login so Bukkit's join handler can finish registration.
-			logPacketFailure(CLIENTBOUND, "registering user for", failure);
-		}
-	}
-
-	public User tryGetUser() {
-		if (this.user == null) {
-			for (Player otherPlayer : Bukkit.getOnlinePlayers()) {
-				Channel otherChannel = PlayerChannel.channelOf(otherPlayer);
-				if (matchesChannel(otherChannel)) {
-					User registered = UserRepository.userOf(otherPlayer);
-					if (registered.hasPlayer() && registered.player() == otherPlayer) {
-						this.user = registered;
-					}
-					break;
-				}
-			}
-		}
-		return this.user;
-	}
-
-	boolean matchesChannel(Channel otherChannel) {
-		return otherChannel.pipeline().context(this.receiver) != null;
-	}
-
-	public ConnectionState connectionState() {
-		return this.connectionState;
-	}
-
-	public boolean isActivePlayConnection() {
-		return !disconnecting && !closed.get() && channel.isActive() && connectionState == ConnectionState.PLAY;
-	}
-
-	@Override
-	public void close() {
-		if (!this.closed.compareAndSet(false, true)) {
-			return;
-		}
-		synchronized (this.channel) {
-			removeIfOwned(this.channel.pipeline(), RECEIVE_HANDLER_NAME, this.receiver);
-			removeIfOwned(this.channel.pipeline(), SEND_HANDLER_NAME, this.sender);
-		}
-	}
-
-	private static void removeIfOwned(ChannelPipeline pipeline, String name, ChannelHandler handler) {
-		ChannelHandlerContext context = pipeline.context(name);
-		if (context != null && context.handler() == handler) {
-			pipeline.remove(name);
-		}
-	}
-
-	private void transitionTo(ConnectionState nextState) {
-		if (connectionState == nextState) {
-			return;
-		}
-		if (connectionState == ConnectionState.PLAY) {
-			playSession++;
-			bundleOpen = false;
-		}
-		registries.onStateChange(connectionState, nextState);
-		connectionState = nextState;
-	}
-
-	private ConnectionState nextStateAfterReceiving(PacketType.Client type) {
-		switch (this.connectionState) {
-			case LOGIN:
-				if (type == PacketType.Client.LOGIN_ACK) {
-					return ConnectionState.CONFIGURATION;
-				}
-				break;
-			case PLAY:
-				if (type == PacketType.Client.CONFIGURATION_ACK) {
-					return ConnectionState.CONFIGURATION;
-				}
-				break;
-			case CONFIGURATION:
-				if (type == PacketType.Client.FINISH_CONFIGURATION) {
-					return ConnectionState.PLAY;
-				}
-				break;
-			default:
-				break;
-		}
-		return this.connectionState;
-	}
-
-	private ConnectionState nextStateAfterSentPacket(PacketType.Server type) {
-		if (this.connectionState != ConnectionState.LOGIN || type != PacketType.Server.SUCCESS) {
-			return this.connectionState;
-		}
-		return PacketTypeRegistries.serverbound().idOf(
-			ConnectionState.LOGIN,
-			PacketType.Client.LOGIN_ACK,
-			this.protocolVersion
-		) < 0
-			? ConnectionState.PLAY
-			: ConnectionState.LOGIN;
-	}
-
-	public Runnable prepareReplay(Packet packet) {
-		if (!eventLoop().inEventLoop() || connectionState != ConnectionState.PLAY) {
-			throw new IllegalStateException("Capture inbound packets on the PLAY connection's event loop");
-		}
-		if (!(packet.type() instanceof PacketType.Client)) {
-			throw new IllegalArgumentException("Expected a serverbound packet, got " + packet.type());
-		}
-		ByteBuf encoded = channel.alloc().buffer();
-		byte[] snapshot;
-		try {
-			WirePackets.encodePacket(ConnectionState.PLAY, packet, protocolVersion, encoded);
-			snapshot = new byte[encoded.readableBytes()];
-			encoded.readBytes(snapshot);
-		} finally {
-			encoded.release();
-		}
-		int session = playSession;
-		return new Runnable() {
-			private boolean consumed;
-
-			@Override
-			public void run() {
-				if (!eventLoop().inEventLoop()) {
-					throw new IllegalStateException("Replay inbound packets on the connection's event loop");
-				}
-				if (consumed) {
-					return;
-				}
-				consumed = true;
-				if (session == playSession && isActivePlayConnection()) {
-					receiver.replay(channel.pipeline(), snapshot);
-				}
-			}
-		};
-	}
-
-	private static int packetIdFromHeader(ByteBuf message) {
-		if (message.isReadable()) {
-			int first = message.getByte(message.readerIndex());
-			if (first >= 0) return first;
-		}
-		return ByteBufStreamCodecs.VARINT.decode(message.duplicate());
-	}
-
-	private static boolean supports(int protocolVersion) {
-		return PacketTypeRegistries.serverbound().supportedProtocolVersions().contains(protocolVersion);
 	}
 }

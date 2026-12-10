@@ -513,7 +513,7 @@ public final class MovementDispatcher extends Module {
     Binding binding = user.binding();
     MutableBlockDigPacket release = WirePackets.createPlayPacket(BLOCK_DIG, binding.protocolVersion());
     release.setAction(PlayerDigAction.RELEASE_USE_ITEM);
-    binding.prepareReplay(release).run();
+    binding.sendServerboundPacketSilently(release);
     Synchronizer.synchronize(user, player::updateInventory);
     if (IntaveControl.DEBUG_ITEM_USAGE) {
       user.sendMessage(ChatColor.DARK_PURPLE + "Release item");

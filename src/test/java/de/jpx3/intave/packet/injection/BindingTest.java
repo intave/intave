@@ -95,7 +95,7 @@ final class BindingTest {
       // Each connection has already received its handshake.
       assertFalse(first.writeInbound(heldSlot(47, 1)));
       receive(second, heldSlot(47, 2));
-      firstBinding.prepareReplay(new HeldItemSlotWirePacket(3)).run();
+      firstBinding.sendServerboundPacketSilently(new HeldItemSlotWirePacket(3));
       assertHeldSlot(first, 47, 3);
       receive(first, heldSlot(47, 4));
       assertEquals(List.of(2L, 2L, 3L), numbers);
@@ -174,13 +174,74 @@ final class BindingTest {
   }
 
   @Test
+  void serverboundSendsHonorReceiveListenersAndSilentSendsBypassThem() {
+    EmbeddedChannel channel = channelWithViaCodecs();
+    List<Integer> observed = new ArrayList<>();
+    PacketSubscription listener = PacketSubscription.mutable((event, cancellation) -> {
+      MutableHeldItemSlot packet = (MutableHeldItemSlot) event.packet();
+      observed.add(packet.slot());
+      if (packet.slot() == 1) {
+        cancellation.setCancelled(true);
+      } else {
+        packet.setSlot(7);
+      }
+    });
+    try (Binding binding = bindAndPlay(channel, 47)) {
+      PacketEventBus.addListener(listener, PacketType.Client.HELD_ITEM_SLOT_IN);
+      channel.pipeline().addBefore("via-decoder", "decompress", decompressor());
+
+      binding.sendServerboundPacket(new HeldItemSlotWirePacket(1));
+      assertNull(channel.readInbound());
+      binding.sendServerboundPacket(new HeldItemSlotWirePacket(2));
+      assertHeldSlot(channel, 47, 7);
+      binding.sendServerboundPacketSilently(new HeldItemSlotWirePacket(1));
+      assertHeldSlot(channel, 47, 1);
+      assertEquals(List.of(1, 2), observed);
+    } finally {
+      PacketEventBus.removeListener(listener);
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  void serverboundSendRequiresPlayAndRejectsClientboundPackets() {
+    EmbeddedChannel channel = channelWithViaCodecs();
+    try (Binding binding = bindAndHandshake(channel, 47)) {
+      var slot = new HeldItemSlotWirePacket(3);
+      assertThrows(IllegalStateException.class, () -> binding.sendServerboundPacket(slot));
+      send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.LOGIN, PacketType.Server.SUCCESS, 47));
+      assertThrows(IllegalArgumentException.class, () -> binding.sendServerboundPacket(ping(1)));
+      binding.close();
+      binding.sendServerboundPacket(slot);
+      assertNull(channel.readInbound());
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  void releasesTheServerboundBufferWhenTheDecoderIsMissing() {
+    EmbeddedChannel channel = channelWithViaCodecs();
+    try (Binding binding = bindAndPlay(channel, 47)) {
+      Receiver receiver = channel.pipeline().get(Receiver.class);
+      channel.pipeline().remove("via-decoder");
+      ByteBuf frame = heldSlot(47, 3);
+      assertThrows(IllegalStateException.class, () -> receiver.receive(channel.pipeline(), frame, false));
+      assertEquals(0, frame.refCnt());
+      assertNull(channel.readInbound());
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
   void inboundReplaySnapshotsThePacketAndResumesAtTheDecoderOnlyOnce() {
     EmbeddedChannel channel = channelWithViaCodecs();
     try (Binding binding = bindAndPlay(channel, 769)) {
       PacketType.Client type = PacketType.Client.HELD_ITEM_SLOT_IN;
       var slot = (Packet & MutableHeldItemSlot) WirePackets.createPlayPacket(type, 769);
       slot.setSlot(3);
-      Runnable replay = binding.prepareReplay(slot);
+      Runnable replay = binding.replayTaskFor(slot);
       slot.setSlot(6);
       channel.pipeline().addBefore("via-decoder", "decompress", decompressor());
       List<Integer> observed = new ArrayList<>();
@@ -199,7 +260,7 @@ final class BindingTest {
         PacketEventBus.removeListener(listener);
       }
 
-      Runnable stale = binding.prepareReplay(slot);
+      Runnable stale = binding.replayTaskFor(slot);
       receive(channel, compressionEnvelope(packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY,
         PacketType.Client.CONFIGURATION_ACK, 769)));
       assertEquals(ConnectionState.CONFIGURATION, binding.connectionState());

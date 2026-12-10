@@ -12,7 +12,6 @@
 package de.jpx3.intave.packet.injection;
 
 import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
@@ -31,16 +30,27 @@ final class Receiver extends ChannelInboundHandlerAdapter {
 		this.binding = binding;
 	}
 
-	public void replay(ChannelPipeline pipeline, byte[] snapshot) {
-		ChannelHandlerContext context = pipeline.context(this);
-		if (context == null) {
-			throw new IllegalStateException("Packet receiver is no longer installed");
+	void receive(ChannelPipeline pipeline, ByteBuf packet, boolean withEvent) {
+		ChannelHandlerContext context;
+		try {
+			context = pipeline.context(this);
+			if (context == null) {
+				throw new IllegalStateException("Packet receiver is no longer installed");
+			}
+			placement.repair(context, this);
+			context = pipeline.context(this);
+			if (context == null || !placement.isCurrent(pipeline)) {
+				throw new IllegalStateException("Packet decoder is missing");
+			}
+		} catch (RuntimeException | Error failure) {
+			packet.release();
+			throw failure;
 		}
-		placement.repair(context, this);
-		if (!placement.isCurrent(pipeline)) {
-			throw new IllegalStateException("Packet decoder is missing");
+		if (withEvent) {
+			channelRead(context, packet);
+		} else {
+			context.fireChannelRead(packet);
 		}
-		pipeline.context(this).fireChannelRead(Unpooled.wrappedBuffer(snapshot));
 	}
 
 	@Override

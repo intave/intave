@@ -35,12 +35,12 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
-import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.event.PacketEvent;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
@@ -91,7 +91,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   }
 
   @OnReceive(priority = LAST)
-  public <P extends EntityInteraction & Packet> void receiveUseEntityPacket(User user, Cancellable cancellable, P packet) {
+  public void receiveUseEntityPacket(User user, Cancellable cancellable, EntityInteraction packet, PacketEvent event) {
     if (packet.action() == ATTACK) {
       AbilityMetadata abilities = user.meta().abilities();
       MovementMetadata movement = user.meta().movement();
@@ -149,7 +149,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       boolean resendLater = !firstRaytraceSuccessful || !pendingPushable;
       if (resendLater) {
         if (pendingPushable) {
-          attack.replay = user.binding().prepareReplay(packet);
+          attack.replay = user.binding().replayTaskFor(event.packet());
         }
         cancellable.setCancelled(true);
       }
@@ -215,7 +215,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   }
 
   @OnReceive(priority = LAST)
-  public <P extends ArmSwing & Packet> void receiveArmAnimationPacket(User user, Cancellable cancellable, P packet) {
+  public void receiveArmAnimationPacket(User user, Cancellable cancellable, ArmSwing packet, PacketEvent event) {
     HitboxMeta meta = metaOf(user);
     List<Action> pendingActions = meta.queuedActions;
 
@@ -226,7 +226,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
 
     // Only add arm animations to queue if queue size is small enough
     if (pendingActions.size() < MAX_ALLOWED_PENDING_ATTACKS) {
-      pendingActions.add(new Action(user.binding().prepareReplay(packet)));
+      pendingActions.add(new Action(user.binding().replayTaskFor(event.packet())));
       cancellable.setCancelled(true);
     }
   }

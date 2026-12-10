@@ -14,7 +14,6 @@ package de.jpx3.intave.check.interaction.raytrace;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
-import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockAddressed;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableItemUseRequest;
@@ -87,36 +86,37 @@ public final class BlockInteraction {
     return interactionId;
   }
 
-  public <P extends ItemUseRequest & Packet> void holdPlacement(Binding binding, P packet) {
-    hold(binding, packet, MutableItemUseRequest::setDirection);
+  public void holdPlacement(Binding binding, Packet packet) {
+    hold(binding, packet, MutableItemUseRequest.class, MutableItemUseRequest::setDirection);
   }
 
   public void holdBreak(Binding binding, BlockDigPacket packet) {
-    hold(binding, packet, MutableBlockDigPacket::setDirection);
+    hold(binding, packet, MutableBlockDigPacket.class, MutableBlockDigPacket::setDirection);
   }
 
-  private <T extends Packet & MutableBlockAddressed> void hold(
-    Binding binding, Packet packet, BiConsumer<T, Direction> setDirection
+  private <T extends MutableBlockAddressed> void hold(
+    Binding binding, Packet packet, Class<T> targetType, BiConsumer<T, Direction> setDirection
   ) {
     // Capture every field for the negotiated protocol before later subscribers can change the packet.
     ByteBuf buffer = Unpooled.buffer();
-    T held;
+    Packet held;
     try {
       WirePackets.encodePacket(PLAY, packet, binding.protocolVersion(), buffer);
       held = WirePackets.decodeServerboundPacket(PLAY, binding.protocolVersion(), buffer);
     } finally {
       buffer.release();
     }
+    T target = targetType.cast(held);
     replay = (position, direction) -> {
       if (!binding.isActivePlayConnection()) return;
       if (position != null) {
-        held.setBlockPosition(position);
-        setDirection.accept(held, direction);
+        target.setBlockPosition(position);
+        setDirection.accept(target, direction);
       }
       if (IntaveControl.DEBUG_INTERACTION_PACKET_ROUTING) {
         System.out.println("[Intave/DIPR] ROUTED PACKET " + held.type() + " " + held.getClass().getSimpleName());
       }
-      binding.prepareReplay(held).run();
+      binding.sendServerboundPacketSilently(held);
     };
   }
 

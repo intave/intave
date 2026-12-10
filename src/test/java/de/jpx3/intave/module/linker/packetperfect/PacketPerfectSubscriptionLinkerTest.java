@@ -285,6 +285,29 @@ public final class PacketPerfectSubscriptionLinkerTest {
 	}
 
 	@Test
+	void rejectsIntersectionBoundsOnPacketParameters() throws NoSuchMethodException {
+		var linker = new PacketPerfectSubscriptionLinker();
+		var subscriber = new IntersectionSubscriber();
+		for (var method : List.of(
+			IntersectionSubscriber.class.getMethod("receive", KeepAlive.class),
+			IntersectionSubscriber.class.getMethod("send", Packet.class)
+		)) {
+			var failure = assertThrows(IllegalStateException.class,
+				() -> linker.linkSubscription(new OneForAll<>(subscriber), method));
+			assertTrue(failure.getMessage().contains(method.getName()));
+			assertTrue(failure.getMessage().contains("PacketEvent.packet()"));
+		}
+	}
+
+	public static final class IntersectionSubscriber implements PacketEventSubscriber {
+		@OnReceive
+		public <P extends KeepAlive & Packet> void receive(P packet) {}
+
+		@OnSend
+		public <P extends Packet & KeepAlive> void send(P packet) {}
+	}
+
+	@Test
 	void rejectsEventsFromTheWrongDirection() {
 		PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
 		IllegalStateException sendFailure = assertThrows(IllegalStateException.class,
