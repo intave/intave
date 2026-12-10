@@ -59,26 +59,27 @@ public final class CustomClientSupportService implements EventProcessor {
     if (!user.binding().isActivePlayConnection()) {
       return;
     }
+    CustomClientSupportConfig config;
     ByteBuf bytes = Unpooled.wrappedBuffer(packet.copyPayload());
     try {
       String messageKey = LabyModChannelHelper.readString(bytes, 100);
       if (!messageKey.equalsIgnoreCase("clientconfig")) {
         return;
       }
-      ConnectionMetadata connectionData = user.meta().connection();
-      long now = System.currentTimeMillis();
-      if (now - connectionData.lastCCCInfoMessageSent > 4000) {
-        IntaveLogger.logger().info(user.name() + " has sent a custom client configuration (client has special Intave support)");
-        connectionData.lastCCCInfoMessageSent = now;
-      }
       String messageContent = LabyModChannelHelper.readString(bytes, 32767);
-      user.setCustomClientSupport(CustomClientSupportConfig.createFrom(jsonParser.parse(messageContent)));
-    } catch (RuntimeException exception) {
-      exception.printStackTrace();
+      config = CustomClientSupportConfig.createFrom(jsonParser.parse(messageContent));
+    } catch (RuntimeException invalidPayload) {
       user.kick("Invalid Intave client support payload packet");
       return;
     } finally {
       bytes.release();
+    }
+    user.setCustomClientSupport(config);
+    ConnectionMetadata connectionData = user.meta().connection();
+    long now = System.currentTimeMillis();
+    if (now - connectionData.lastCCCInfoMessageSent > 4000) {
+      IntaveLogger.logger().info(user.name() + " has sent a custom client configuration (client has special Intave support)");
+      connectionData.lastCCCInfoMessageSent = now;
     }
     sendAcknowledgement(user, MINECRAFT_CHANNEL);
     sendAcknowledgement(user, CUSTOM_CLIENT_CHANNEL);

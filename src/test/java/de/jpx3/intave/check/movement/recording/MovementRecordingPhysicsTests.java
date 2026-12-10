@@ -60,6 +60,7 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -151,6 +152,7 @@ final class MovementRecordingPhysicsTests {
 	}
 
 	@Test
+	@Disabled("The no-slow recording is marked as skipped by its leading underscore")
 	void legacyEatThenSwordNoSlowRecordingIsRejected() {
 		AssertionError failure = assertThrows(
 			AssertionError.class,

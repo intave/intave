@@ -36,8 +36,6 @@ import java.util.function.Supplier;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 
 public final class EntityMetadataWirePacket {
-	private static final int PANEL_BACKGROUND = 0xE019222C;
-
 	private EntityMetadataWirePacket() {}
 
 	private static Base billboard(int protocol, int id, float x, float y, float z, float sx, float sy, float sz) {
@@ -90,7 +88,8 @@ public final class EntityMetadataWirePacket {
 	}
 
 	public static Packet billboardPanel(int protocol, int id, ChatComponent text, float x, float y, float z, float scale, boolean alignLeft) {
-		return billboardPanel(protocol, id, text, x, y, z, scale, alignLeft, PANEL_BACKGROUND);
+		int defaultBackgroundColor = 0xE019222C;
+		return billboardPanel(protocol, id, text, x, y, z, scale, alignLeft, defaultBackgroundColor);
 	}
 
 	public static Packet billboardPanel(int protocol, int id, ChatComponent text, float x, float y, float z, float scale, boolean alignLeft, int backgroundColor) {
