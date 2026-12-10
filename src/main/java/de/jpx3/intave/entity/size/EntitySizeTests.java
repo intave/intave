@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.entity.size;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
@@ -42,6 +43,10 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Sheep;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.plugin.Plugin;
@@ -106,13 +111,41 @@ public final class EntitySizeTests extends IntegrationTests {
         int x = (chunkX << 4) + 8;
         int z = (chunkZ << 4) + 8;
         Location surface = new Location(world, x + 0.5, world.getHighestBlockYAt(x, z) + 1, z + 0.5);
-        sheep = world.spawn(surface, Sheep.class);
-        checkWhenTracked(checked, 0);
+        spawnAndCheckSheep(world, surface, checked);
       } catch (Throwable failure) {
         checked.completeExceptionally(failure);
       }
     });
     return finished;
+  }
+
+  private void spawnAndCheckSheep(World world, Location surface, CompletableFuture<Void> checked) {
+    Thread spawnThread = Thread.currentThread();
+    List<CreatureSpawnEvent> sheepSpawns = new ArrayList<>();
+    Listener listener = new Listener() {
+      @EventHandler(priority = EventPriority.MONITOR)
+      public void onSpawn(CreatureSpawnEvent event) {
+        if (Thread.currentThread() == spawnThread && event.getEntity() instanceof Sheep) {
+          sheepSpawns.add(event);
+        }
+      }
+    };
+    Bukkit.getPluginManager().registerEvents(listener, IntavePlugin.singletonInstance());
+    try {
+      sheep = world.spawn(surface, Sheep.class);
+    } finally {
+      CreatureSpawnEvent.getHandlerList().unregister(listener);
+    }
+
+    // A spawn handler can spawn another sheep or change cancellation before dispatch finishes.
+    for (CreatureSpawnEvent event : sheepSpawns) {
+      if (sheep.equals(event.getEntity()) && event.isCancelled()) {
+        IntaveLogger.logger().info("Skipping ES::tracked-sheep because its spawn was cancelled in " + world.getName());
+        checked.complete(null);
+        return;
+      }
+    }
+    checkWhenTracked(checked, 0);
   }
 
   private void checkWhenTracked(CompletableFuture<Void> checked, int ticksWaited) {

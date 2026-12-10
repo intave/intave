@@ -71,6 +71,7 @@ import static de.jpx3.intave.share.PlayerDigAction.STAB;
 
 public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   private static final char[] VOCALS = "aeiou".toCharArray();
+  private static final String REACH_PREFIX = ChatColor.DARK_AQUA + "[Reach] ";
 	private final CheckViolationLevelDecrementer hitboxDecrementer, reachDecrementer, timeoutDecrementer;
   private final boolean zeroNetworkTolerance;
   private final double VL_DECREMENT_PER_ATTACK = 0.125;
@@ -97,14 +98,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       List<Action> pendingActions = metaOf(user).queuedActions;
       int entityId = packet.entityId();
       Entity entity = EntityTracker.entityByIdentifier(user, entityId);
-      Attack attack = null;
-      if (user.receives(MessageChannel.DEBUG_REACH)) {
-        attack = new Attack(
-          entityId, entity, entity == null ? 0 : entity.pendingFeedbackPackets(),
-          movement.pose(), user
-        );
-        debugReachCaptured(user, attack);
-      }
+      boolean debugReach = user.receives(MessageChannel.DEBUG_REACH);
       // Allow attacks on invalid entity states
       if (entity == null
         || entity instanceof Entity.Destroyed
@@ -112,39 +106,43 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         || abilities.unsynchronizedHealth <= 0
         || abilities.inGameModeIncludePending(GameMode.SPECTATOR)
       ) {
-        String reason = entity == null ? "target not tracked"
-          : entity instanceof Entity.Destroyed ? "target destroyed"
-          : entity.isInVehicle() ? "target in vehicle"
-          : !entity.isEntityAlive() ? "target not alive"
-          : abilities.unsynchronizedHealth <= 0 ? "player not alive"
-          : "spectator mode";
-        debugReachSkipped(user, entityId, reason);
+        if (debugReach) {
+          String reason = entity == null ? "target not tracked"
+            : entity instanceof Entity.Destroyed ? "target destroyed"
+            : entity.isInVehicle() ? "target in vehicle"
+            : !entity.isEntityAlive() ? "target not alive"
+            : abilities.unsynchronizedHealth <= 0 ? "player not alive"
+            : "spectator mode";
+          Attack snapshot = new Attack(entityId, entity, entity == null ? 0 : entity.pendingFeedbackPackets(), movement.pose(), user);
+          user.sendMessage(skippedReach(entityId, reason) + reachSnapshotDetails(user, snapshot));
+        }
         return;
       }
 
       // Keep the packet-time item range even if the hotbar changes before queued processing.
-      if (attack == null) {
-        attack = new Attack(
-          entityId, entity, entity.pendingFeedbackPackets(),
-          movement.pose(), user
-        );
-      }
+      Attack attack = new Attack(entityId, entity, entity.pendingFeedbackPackets(), movement.pose(), user);
       if (!attack.reachKnown()) {
-        debugReachSkipped(user, entityId, "item attack range unavailable");
+        if (debugReach) {
+          user.sendMessage(skippedReach(entityId, "item attack range unavailable") + reachSnapshotDetails(user, attack));
+        }
         return;
       }
 
       boolean inTeleport = movement.ticksPast(TELEPORT) == 0;
-      boolean firstRaytraceSuccessful = false;
+      Raytrace preliminary = null;
       if (!inTeleport && !entityInTimeout(user, entity, entity.pendingFeedbackPackets())) {
         // Make a first attempt at ray-tracing to enhance player experience
-        Raytrace raytrace = attack.raytrace(user, computeExpansionFor(user, true));
-        if (raytrace.reach() <= attack.maximumReach()) {
-          firstRaytraceSuccessful = true;
-          if (user.receives(MessageChannel.DEBUG_ATTACK_RAYTRACE)) {
-            user.sendMessage("[AR] Prelim ray successful, reach: " + formatDouble(raytrace.reach(), 12) + " blocks");
-          }
+        preliminary = attack.raytrace(user, computeExpansionFor(user, true));
+      }
+      boolean firstRaytraceSuccessful = preliminary != null && preliminary.reach() <= attack.maximumReach();
+      if (debugReach) {
+        String firstTrace = "";
+        if (preliminary != null) {
+          firstTrace = ChatColor.GRAY + "  First trace " + (preliminary.missed() ? ChatColor.GOLD + "miss"
+            : ChatColor.WHITE + formatDouble(preliminary.reach(), 4) + " blocks");
         }
+        user.sendMessage(REACH_PREFIX + ChatColor.AQUA + "Attack" + reachTarget(entityId)
+          + reachSnapshotDetails(user, attack) + firstTrace);
       }
 
       boolean pendingPushable = pendingActions.size() < MAX_ALLOWED_PENDING_ATTACKS;
@@ -185,37 +183,34 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     }
 
     Attack attack = new Attack(-1, 0, user.meta().movement().pose(), user);
-    user.sendMessage(ChatColor.DARK_AQUA + "[Reach] " + ChatColor.GOLD + "STAB jab"
-      + reachSnapshotDetails(user, attack));
-    user.sendMessage(ChatColor.DARK_AQUA + "[Reach] " + ChatColor.GRAY
-      + "STAB has no target ID; the server selects targets, so no entity raytrace result follows.");
+    user.sendMessage(REACH_PREFIX + ChatColor.AQUA + "Spear jab" + ChatColor.GRAY
+      + "  Server selects targets" + reachSnapshotDetails(user, attack));
   }
 
-  private void debugReachCaptured(User user, Attack attack) {
-    user.sendMessage(ChatColor.DARK_AQUA + "[Reach] " + ChatColor.GRAY + "Attack on target #"
-      + ChatColor.AQUA + attack.entityId() + reachSnapshotDetails(user, attack));
+  private String reachTarget(int entityId) {
+    return ChatColor.GRAY + "  Target " + ChatColor.WHITE + "#" + entityId;
   }
 
   private String reachSnapshotDetails(User user, Attack attack) {
     ItemStack heldItem = user.meta().inventory().heldItem();
-    String item = heldItem == null ? "AIR" : heldItem.getType().name();
-    String limit = attack.reachKnown()
-      ? ChatColor.GREEN + formatDouble(attack.maximumReach(), 4)
-      : ChatColor.RED + "unknown";
-    String margin = attack.reachKnown() ? formatDouble(attack.hitboxMargin(), 4) : "unknown";
-    return ChatColor.GRAY + " with "
-      + ChatColor.GOLD + item + ChatColor.DARK_GRAY + " (slot "
-      + ChatColor.AQUA + user.meta().inventory().handSlot() + ChatColor.DARK_GRAY + ")"
-      + ChatColor.GRAY + "  base " + ChatColor.AQUA + formatDouble(Raytracing.reachDistanceOf(user), 4)
-      + ChatColor.DARK_GRAY + " -> " + ChatColor.GRAY + "limit " + limit
-      + ChatColor.DARK_GRAY + "  margin " + ChatColor.YELLOW + margin
-      + (attack.usedPreviousSpearReach() ? ChatColor.LIGHT_PURPLE + "  prior spear (same tick)" : "");
+    String item = heldItem == null || heldItem.getType() == Material.AIR ? "empty hand"
+      : heldItem.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+    double base = Raytracing.reachDistanceOf(user);
+    String limit = attack.reachKnown() ? formatDouble(attack.maximumReach(), 4) : "unknown";
+    return ChatColor.WHITE + "  " + item + ChatColor.GRAY + " (slot " + user.meta().inventory().handSlot() + ")"
+      + ChatColor.GRAY + "  Limit " + ChatColor.WHITE + limit
+      + (!attack.reachKnown() || base != attack.maximumReach() ? ChatColor.GRAY + "  Base " + ChatColor.WHITE + formatDouble(base, 4) : "")
+      + (attack.hitboxMargin() > 0 ? ChatColor.GRAY + "  Margin " + ChatColor.WHITE + formatDouble(attack.hitboxMargin(), 4) : "")
+      + (attack.usedPreviousSpearReach() ? ChatColor.GOLD + "  Previous spear this tick" : "");
+  }
+
+  private String skippedReach(int entityId, String reason) {
+    return REACH_PREFIX + ChatColor.GOLD + "Skipped" + reachTarget(entityId) + ChatColor.GRAY + "  " + reason;
   }
 
   private void debugReachSkipped(User user, int entityId, String reason) {
     if (user.receives(MessageChannel.DEBUG_REACH)) {
-      user.sendMessage(ChatColor.DARK_AQUA + "[Reach] " + ChatColor.GRAY + "Target #"
-        + ChatColor.AQUA + entityId + ChatColor.GOLD + " skipped: " + ChatColor.GRAY + reason);
+      user.sendMessage(skippedReach(entityId, reason));
     }
   }
 
@@ -314,9 +309,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
           }
         } else {
           debugReachSkipped(user, pendingAttack.entityId(), "entity position timed out");
-          if (user.receives(MessageChannel.DEBUG_ATTACK_RAYTRACE)) {
-            user.sendMessage("[AR] Attack timed out, ignoring attack");
-          }
         }
       } else {
         pendingAction.replayIfHeld();
@@ -554,16 +546,16 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     meta.attack().setLastReach(raytrace.reach());
     RaytraceResult result = RaytraceResult.of(raytrace, maximumReach);
     if (user.receives(MessageChannel.DEBUG_REACH)) {
-      ChatColor resultColor = result == RaytraceResult.VALID ? ChatColor.GREEN
-        : result == RaytraceResult.REACH ? ChatColor.RED : ChatColor.GOLD;
-      String measured = raytrace.missed() ? "miss" : formatDouble(raytrace.reach(), 4);
-      user.sendMessage(ChatColor.DARK_AQUA + "[Reach] " + ChatColor.GRAY + "Target #"
-        + ChatColor.AQUA + attack.entityId() + " " + resultColor + result
-        + ChatColor.GRAY + "  trace " + ChatColor.AQUA + measured
-        + ChatColor.GRAY + " / " + ChatColor.GREEN + formatDouble(maximumReach, 4)
-        + ChatColor.DARK_GRAY + "  expansion " + ChatColor.YELLOW + formatDouble(expansion, 4)
-        + ChatColor.DARK_GRAY + "  delay " + ChatColor.YELLOW + attack.delay() + "ms"
-        + (estimated ? ChatColor.GOLD + "  (estimated)" : ""));
+      String measured = "";
+      if (!raytrace.missed()) {
+        measured = ChatColor.WHITE + "  " + formatDouble(raytrace.reach(), 4) + " blocks";
+        Modules.debugBoxes().recordReach(user, raytrace.reach());
+      }
+      user.sendMessage(REACH_PREFIX + result.debugLabel + measured + reachTarget(attack.entityId())
+        + ChatColor.GRAY + "  Limit " + ChatColor.WHITE + formatDouble(maximumReach, 4)
+        + ChatColor.GRAY + "  Expansion " + ChatColor.WHITE + formatDouble(expansion, 4)
+        + ChatColor.GRAY + "  Delay " + ChatColor.WHITE + attack.delay() + " ms"
+        + (estimated ? ChatColor.GOLD + "  Estimated" : ""));
     }
     int vl = calculateVlFor(user, raytrace, result, attacked, expansion, estimated);
     String estimationSuffix = estimated ? " (estimated)" : "";
@@ -642,10 +634,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         }
         return;
       }
-    }
-
-    if (user.receives(MessageChannel.DEBUG_ATTACK_RAYTRACE)) {
-      user.sendMessage("[AR] Raytrace result: " + result + ", reach: " + formatDouble(raytrace.reach(), 12) + ", expansion: " + expansion + ", estimated: " + estimated);
     }
 
     granular.put("s/c v", MinecraftVersion.current().getVersion() + " / " + user.protocolVersion());
@@ -995,13 +983,15 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
    * @since 14.5.8
    */
   public enum RaytraceResult {
-    VALID(e -> 0),
-    REACH(e -> 20),
-    MISS(e -> e != null && e.typeData().isLivingEntity() ? 4 : 0);
+    VALID(ChatColor.GREEN + "Within reach", e -> 0),
+    REACH(ChatColor.RED + "Out of reach", e -> 20),
+    MISS(ChatColor.GOLD + "Miss", e -> e != null && e.typeData().isLivingEntity() ? 4 : 0);
 
+    private final String debugLabel;
     private final Function<Entity, Integer> entityToVLIncrease;
 
-    RaytraceResult(Function<Entity, Integer> entityToVLIncrease) {
+    RaytraceResult(String debugLabel, Function<Entity, Integer> entityToVLIncrease) {
+      this.debugLabel = debugLabel;
       this.entityToVLIncrease = entityToVLIncrease;
     }
 

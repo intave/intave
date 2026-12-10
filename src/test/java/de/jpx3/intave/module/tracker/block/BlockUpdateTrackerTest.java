@@ -124,6 +124,19 @@ final class BlockUpdateTrackerTest {
   }
 
   @Test
+  void batchesApplyRepeatedAndChangingStatesInPacketOrder() {
+    Harness h = client(777);
+    MutableMultiBlockChangePacket packet = WirePackets.createPlayPacket(MULTI_BLOCK_CHANGE, 777);
+    packet.setBlockUpdates(List.of(h.update(32, "stone"), h.update(33, "stone"),
+      h.update(32, "granite"), h.update(34, "granite"), h.update(35, "stone")));
+    h.send(MULTI_BLOCK_CHANGE, packet, false);
+    var applied = h.calls.stream().filter(call -> call.name.equals("override")).toList();
+    assertEquals(List.of(32, 33, 32, 34, 35), applied.stream().map(call -> call.args.get(1)).toList());
+    assertEquals(List.of(42, 42, 43, 43, 42), applied.stream().map(call -> call.args.get(5)).toList());
+    assertTrue(h.pending.isEmpty());
+  }
+
+  @Test
   void olderDigAcknowledgementsStillDeliverBlockStates() {
     for (int protocol : new int[]{498, 578, 754, 758}) {
       Harness h = client(protocol);

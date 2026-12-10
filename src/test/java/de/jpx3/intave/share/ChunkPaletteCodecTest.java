@@ -54,6 +54,23 @@ final class ChunkPaletteCodecTest {
 	}
 
 	@Test
+	void partialFinalWordValidatesOnlyItsUsedIndices() {
+		ByteBuf input = Unpooled.buffer();
+		try {
+			// A five-bit block palette has twelve entries per word and four in the last word.
+			palette(input, 770, false);
+			int lastWord = input.writerIndex() - Long.BYTES;
+			input.setLong(lastWord, (-1L << 20) | (16L << 15));
+			StreamCodec<ByteBuf, ByteBuf, ChunkPalette> codec = ChunkPalette.streamCodec(BLOCK_STATES, 770);
+			assertEquals(16 * 16, codec.decode(input.duplicate()).value(BLOCK_STATES.size() - 1));
+			input.setLong(lastWord, 17L << 15);
+			assertThrows(IllegalArgumentException.class, () -> codec.decode(input));
+		} finally {
+			input.release();
+		}
+	}
+
+	@Test
 	void singleValuePalettesOmitStorageAndOnlyOlderProtocolsCarryItsZeroLength() {
 		for (int protocol : new int[] {757, 769, 770, 775, 778}) {
 			for (ChunkPalette.Kind kind : kindsFor(protocol)) {

@@ -41,7 +41,9 @@ final class MapChunkWirePacketCodecsTest {
 	void issue289ChunkWithNegativeFluidCountRoundTrips() throws IOException {
 		byte[] payload = Resources.resourceFromJarOrTestBuild("packets/chunk-section-count-777.bin").readAll();
 		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 777, output -> output.writeBytes(payload));
-		assertEquals(24, packet.chunkData().sections().size());
+		assertSame(packet.chunkData(), packet.chunkData(0));
+		assertThrows(IndexOutOfBoundsException.class, () -> packet.chunkData(1));
+		assertEquals(24, packet.chunkData(0).sections().size());
 		ChunkSection section = packet.chunkData().sections().get(4);
 		assertEquals(4096, section.nonAirCount());
 		assertTrue(section.hasFluidCount());

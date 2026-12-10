@@ -30,6 +30,7 @@ final class DebugWireframe {
   private final Position[] origins = new Position[EDGE_COUNT];
   private final Position[] collisionAnchors;
   private BoundingBox previous;
+  private Position sharedAnchor;
 
   DebugWireframe(int firstId, boolean collision) {
     this(firstId, collision, 1f / 64);
@@ -48,6 +49,15 @@ final class DebugWireframe {
 
   IntStream entityIds() {
     return IntStream.range(firstId, firstId + EDGE_COUNT);
+  }
+
+  /** Keep long edges in render range by positioning the entities together and drawing in local coordinates. */
+  void updateAt(int protocol, int stateId, Position anchor, BoundingBox localBox, Consumer<Packet> send) {
+    if (sharedAnchor != null && !sharedAnchor.equals(anchor)) {
+      entityIds().forEach(id -> send.accept(EntityPositionWirePacket.teleport(protocol, id, anchor)));
+    }
+    sharedAnchor = anchor;
+    update(protocol, stateId, localBox, send);
   }
 
   void update(int protocol, int stateId, BoundingBox box, Consumer<Packet> send) {
@@ -81,7 +91,11 @@ final class DebugWireframe {
     int id = firstId + index;
     boolean moved = !origin.equals(origins[index]);
     if (!moved && !resize) return;
-    if (previous == null) {
+    if (sharedAnchor != null) {
+      if (previous == null) send.accept(EntitySpawnWirePacket.blockDisplay(protocol, id, UUID.randomUUID(), sharedAnchor));
+      send.accept(EntityMetadataWirePacket.orientedBlockDisplay(protocol, id, stateId, origin.toNativeVec(),
+        scaleX, scaleY, scaleZ, 0, 0, 0, 1));
+    } else if (previous == null) {
       send.accept(EntitySpawnWirePacket.blockDisplay(protocol, id, UUID.randomUUID(), origin));
       send.accept(EntityMetadataWirePacket.blockDisplay(protocol, id, stateId, scaleX, scaleY, scaleZ));
       if (collisionAnchors != null) collisionAnchors[index] = origin;

@@ -21,6 +21,7 @@ import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.diagnostic.ShapeAccessFlowStudy;
 import de.jpx3.intave.math.Hypot;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Position;
@@ -157,16 +158,20 @@ final class MultiChunkKeyBlockCache implements BlockCache {
     speculationKeys.add(bigKey(posX, posY, posZ));
     if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
       user.sendMessage(ChatColor.LIGHT_PURPLE + "SPECULATING " + ChatColor.AQUA+ type + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + position + " sequence=" + seq);
+      Modules.debugBoxes().recordBlockCacheEvent(user, position, "Speculating " + type + " #" + seq);
     }
   }
 
   @Override
   public boolean updateClientSpeculationValue(World world, int posX, int posY, int posZ, Material type, int variant) {
-    User user = UserRepository.userOf(player);
+    if (speculativeHeads.isEmpty()) {
+      return false;
+    }
     BlockPosition position = BlockPosition.of(posX, posY, posZ);
     if (!speculativeHeads.containsKey(position)) {
       return false;
     }
+    User user = UserRepository.userOf(player);
     BlockCacheEntry blockCacheEntry;
     if (type == Material.AIR || !WorldHeight.contains(world, posY)) {
       blockCacheEntry = BlockCacheEntry.empty();
@@ -200,6 +205,7 @@ final class MultiChunkKeyBlockCache implements BlockCache {
         User user = UserRepository.userOf(player);
         if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
           user.sendMessage(ChatColor.LIGHT_PURPLE + "SKIP APPLYING " + ChatColor.AQUA + blockCacheEntry.type() + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + blockPosition + " " + sequenceNumber + " > " + seqReq);
+          Modules.debugBoxes().recordBlockCacheEvent(user, blockPosition, "Skipped " + blockCacheEntry.type() + " #" + sequenceNumber + " > #" + seqReq);
         }
         continue;
       }
@@ -261,6 +267,7 @@ final class MultiChunkKeyBlockCache implements BlockCache {
     replacementCache.insert(position, blockCacheEntry);
     if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
       user.sendMessage(ChatColor.LIGHT_PURPLE + "OVERRIDE " + ChatColor.AQUA  + type + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + position + ChatColor.LIGHT_PURPLE + " for " + ChatColor.RED + reason);
+      Modules.debugBoxes().recordBlockCacheEvent(user, position.toBlockPosition(), "Override " + type + " (" + reason + ")");
     }
   }
 
@@ -286,6 +293,7 @@ final class MultiChunkKeyBlockCache implements BlockCache {
     User user = UserRepository.userOf(player);
     if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
       user.sendMessage(ChatColor.LIGHT_PURPLE + "LOCK " + ChatColor.GRAY + Position.of(posX, posY, posZ));
+      Modules.debugBoxes().recordBlockCacheEvent(user, BlockPosition.of(posX, posY, posZ), "Lock");
     }
   }
 
@@ -295,6 +303,7 @@ final class MultiChunkKeyBlockCache implements BlockCache {
       User user = UserRepository.userOf(player);
       if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
         user.sendMessage(ChatColor.LIGHT_PURPLE + "UNLOCK " + ChatColor.GRAY + Position.of(posX, posY, posZ));
+        Modules.debugBoxes().recordBlockCacheEvent(user, BlockPosition.of(posX, posY, posZ), "Unlock");
       }
     }
   }

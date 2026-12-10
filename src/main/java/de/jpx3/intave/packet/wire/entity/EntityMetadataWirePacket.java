@@ -36,6 +36,8 @@ import java.util.function.Supplier;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 
 public final class EntityMetadataWirePacket {
+	private static final int PANEL_BACKGROUND = 0xE019222C;
+
 	private EntityMetadataWirePacket() {}
 
 	private static Base billboard(int protocol, int id, float x, float y, float z, float sx, float sy, float sz) {
@@ -48,6 +50,13 @@ public final class EntityMetadataWirePacket {
 		return packet;
 	}
 
+	private static Base followingBillboard(int protocol, int id, float x, float y, float z, float sx, float sy, float sz) {
+		Base packet = billboard(protocol, id, x, y, z, sx, sy, sz);
+		// 1.20.2 added position interpolation to displays. Camera-following overlays move once per client tick.
+		if (protocol >= 764) packet.set("display", "pos_rot_interpolation_duration", out -> VARINT.encode(out, 1));
+		return packet;
+	}
+
 	public static Packet billboardBlock(int protocol, int id, int stateId, float x, float y, float z, float width, float height, float depth) {
 		Base packet = billboard(protocol, id, x, y, z, width, height, depth);
 		packet.set("block_display", "block_state", out -> VARINT.encode(out, stateId));
@@ -55,7 +64,7 @@ public final class EntityMetadataWirePacket {
 	}
 
 	public static Packet billboardItem(int protocol, int id, ItemStack stack, float x, float y, float z, float scale) {
-		Base packet = billboard(protocol, id, x, y, z, scale, scale, scale);
+		Base packet = followingBillboard(protocol, id, x, y, z, scale, scale, scale);
 		// ItemDisplayRenderer turns the model 180 degrees around Y before drawing it.
 		packet.set("display", "right_rotation", out -> out.writeFloat(0).writeFloat(1).writeFloat(0).writeFloat(0));
 		packet.set("item_display", "item_stack", out -> ItemStack.codecFor(protocol).encode(out, stack));
@@ -68,10 +77,28 @@ public final class EntityMetadataWirePacket {
 	}
 
 	public static Packet billboardLabel(int protocol, int id, ChatComponent text, float x, float y, float z, float scale, boolean shadow) {
-		Base packet = billboard(protocol, id, x, y, z, scale, scale, scale);
+		Base packet = followingBillboard(protocol, id, x, y, z, scale, scale, scale);
 		packet.setDisplayText(text);
 		packet.set("text_display", "background_color", out -> VARINT.encode(out, 0)); // Transparent background
 		packet.set("text_display", "style_flags", out -> out.writeByte(shadow ? 1 : 0));
+		return packet;
+	}
+
+	/** Camera-facing panel that writes depth before the client renders clouds. */
+	public static Packet billboardPanel(int protocol, int id, ChatComponent text, float x, float y, float z, float scale) {
+		return billboardPanel(protocol, id, text, x, y, z, scale, false);
+	}
+
+	public static Packet billboardPanel(int protocol, int id, ChatComponent text, float x, float y, float z, float scale, boolean alignLeft) {
+		return billboardPanel(protocol, id, text, x, y, z, scale, alignLeft, PANEL_BACKGROUND);
+	}
+
+	public static Packet billboardPanel(int protocol, int id, ChatComponent text, float x, float y, float z, float scale, boolean alignLeft, int backgroundColor) {
+		Base packet = followingBillboard(protocol, id, x, y, z, scale, scale, scale);
+		packet.setDisplayText(text);
+		packet.set("text_display", "line_width", out -> VARINT.encode(out, 512));
+		packet.setBackgroundColor(backgroundColor);
+		packet.set("text_display", "style_flags", out -> out.writeByte(alignLeft ? 0x08 : 0));
 		return packet;
 	}
 
@@ -81,7 +108,7 @@ public final class EntityMetadataWirePacket {
 		// Its quad starts two pixels left of the origin. 1.21.2 removed the last line's extra pixel.
 		float pixel = width / 5f;
 		int lineHeight = protocol >= 768 ? 10 : 11;
-		Base packet = billboard(protocol, id, left + 2 * pixel, bottom, z, pixel / 0.025f, height / (lineHeight * 0.025f), 1f);
+		Base packet = followingBillboard(protocol, id, left + 2 * pixel, bottom, z, pixel / 0.025f, height / (lineHeight * 0.025f), 1f);
 		packet.setDisplayText(" ");
 		packet.set("text_display", "background_color", out -> VARINT.encode(out, argb));
 		return packet;
@@ -99,7 +126,7 @@ public final class EntityMetadataWirePacket {
 		packet.set("display", "brightness_override", out -> VARINT.encode(out, 15 << 4 | 15 << 20));
 		packet.setDisplayText(text);
 		packet.set("text_display", "line_width", out -> VARINT.encode(out, 240));
-		packet.set("text_display", "style_flags", out -> out.writeByte(0x0A)); // See through, left aligned
+		packet.set("text_display", "style_flags", out -> out.writeByte(0x08)); // Left aligned
 		return packet;
 	}
 
@@ -111,6 +138,13 @@ public final class EntityMetadataWirePacket {
 		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
 		packet.setEntityId(entityId);
 		packet.setDisplayText(text);
+		return packet;
+	}
+
+	public static Packet textDisplayBackgroundColor(int protocol, int entityId, int color) {
+		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+		packet.setEntityId(entityId);
+		packet.setBackgroundColor(color);
 		return packet;
 	}
 
@@ -214,6 +248,10 @@ public final class EntityMetadataWirePacket {
 
 		private void setDisplayText(String text) {
 			setDisplayText(ChatComponent.legacy(text));
+		}
+
+		private void setBackgroundColor(int color) {
+			set("text_display", "background_color", out -> VARINT.encode(out, color));
 		}
 
 		private void setDisplayText(ChatComponent text) {

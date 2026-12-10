@@ -15,14 +15,18 @@ import ac.intave.samples.event.*;
 import ac.intave.samples.serial.JsonWriter;
 import ac.intave.samples.share.BlockUpdate;
 import ac.intave.samples.share.Classifier;
+import com.github.luben.zstd.ZstdOutputStream;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.module.nayoro.stream.PeriodicFlushOutputStream;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.ProtocolVersionConverter;
 
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,6 +35,7 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
 final class RecordEventSink extends EventSink {
+  private static final int LIVE_COMPRESSION_LEVEL = 6;
   private static final int COMPRESSION_FLUSH_THRESHOLD = 128 * 1024;
 
   private final long startedAt = System.currentTimeMillis();
@@ -58,13 +63,17 @@ final class RecordEventSink extends EventSink {
     this.classifier = classifier == null ? Classifier.UNKNOWN : classifier;
   }
 
+  static JsonWriter openWriter(OutputStream output) throws IOException {
+    OutputStream chunks = new PeriodicFlushOutputStream(output, COMPRESSION_FLUSH_THRESHOLD);
+    OutputStream compressed = new ZstdOutputStream(chunks, LIVE_COMPRESSION_LEVEL).setCloseFrameOnFlush(false);
+    return new JsonWriter(new BufferedWriter(new OutputStreamWriter(compressed, StandardCharsets.UTF_8)));
+  }
+
   public synchronized void setupIfNeeded() {
     if (!setup) {
       try {
         writeLock.lock();
-        JsonWriter initializedWriter = new JsonWriter(
-          new PeriodicFlushOutputStream(output, COMPRESSION_FLUSH_THRESHOLD)
-        );
+        JsonWriter initializedWriter = openWriter(output);
         initializedWriter.visitAny(
           new HeaderEvent(UUID.randomUUID(), "unknown", classifier, startedAt)
         );

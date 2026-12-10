@@ -12,15 +12,18 @@
 package de.jpx3.intave.module.debug;
 
 import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.FluidResolver;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.command.TypeTranslators;
 import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
@@ -29,10 +32,13 @@ import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
+import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.EntityDestroyPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityPositionUpdate;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
+import de.jpx3.intave.packet.contract.immutable.MountEntityPacket;
+import de.jpx3.intave.packet.contract.immutable.SetActionBarTextPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerActionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerInputPacket;
@@ -47,6 +53,7 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.world.raytrace.Raytracing;
@@ -63,6 +70,8 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -76,6 +85,767 @@ import static de.jpx3.intave.user.MessageChannel.DEBUG_WATER;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DebugBoxRendererTest {
+  @Test
+  void actionsCommandShowsTrackedStateAndTheSixNewestRequests() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      modules.linker.linkSubscriptionsIn(new MovementDispatcher());
+      renderer.enable();
+      var player = FakePlayerFactory.createPlayer();
+      var messages = new ArrayList<String>();
+      var user = debugUser(viewer.user, player, null, messages::add);
+      viewer.meta.protocol().setProtocolVersion(777);
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "actions", "");
+      assertEquals(BaseStage.DebugType.ACTIONS, type);
+      var options = TypeTranslators.findTabCompletes(player, BaseStage.DebugType.class, "", "");
+      assertTrue(options.contains("actions"));
+      assertFalse(options.contains("playeractions"));
+      var command = BaseStage.singletonInstance();
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      try {
+        command.debug(user, type);
+        messages.clear();
+        tick.run();
+        var panel = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+        assertEquals("text_display", panel.entityType().path());
+        int id = panel.entityId();
+        assertEquals(id, assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
+        viewer.meta.attack().attackPastTicks = 7;
+        playerAction(user, PlayerAction.STOP_SLEEPING);
+        playerAction(user, PlayerAction.START_SPRINTING);
+        viewer.meta.movement().activeTick(MoveMetric.SPRINTING);
+        playerAction(user, PlayerAction.STOP_SPRINTING);
+        playerAction(user, PlayerAction.START_RIDING_JUMP);
+        playerAction(user, PlayerAction.OPEN_INVENTORY);
+        playerAction(user, PlayerAction.START_FALL_FLYING);
+        sneakInput(user, true);
+        sneakInput(user, true);
+        tick.run();
+        String text = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText();
+        assertEquals(List.of("Player actions", "Sprint off    Sneak on", "Press sneak", "Request gliding",
+          "Open mount inventory", "Start mount jump", "Stop sprint  Duration 1 tick  Attack timer 7 ticks",
+          "Start sprint  Attack timer 7 ticks"), Arrays.asList(text.split("\n")));
+        assertTrue(messages.isEmpty());
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        command.debug(user, type);
+        assertRemoved(viewer.wire, Set.of(id));
+        playerAction(user, PlayerAction.STOP_SLEEPING);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void actionsCommandLabelsLegacySneakDurationAndCancellationInChat() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(761)) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      modules.linker.linkSubscriptionsIn(new MovementDispatcher());
+      renderer.enable();
+      var messages = new ArrayList<String>();
+      var user = debugUser(viewer.user, FakePlayerFactory.createPlayer(), null,
+        message -> messages.add(ChatColor.stripColor(message)));
+      try {
+        BaseStage.singletonInstance().debug(user, BaseStage.DebugType.ACTIONS);
+        messages.clear();
+        viewer.meta.punishment().timeLastSneakToggleCancel = System.currentTimeMillis();
+        playerAction(user, PlayerAction.PRESS_SHIFT_KEY);
+        viewer.meta.movement().activeTick(MoveMetric.SNEAKING);
+        viewer.meta.movement().activeTick(MoveMetric.SNEAKING);
+        playerAction(user, PlayerAction.RELEASE_SHIFT_KEY);
+        assertEquals(List.of("[Actions] Press sneak  Cancelled", "[Actions] Release sneak  Duration 2 ticks"), messages);
+        renderer.onOverlayTick(user, WirePackets.createPlayPacket(FLYING, 761));
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  private static void playerAction(User user, PlayerAction action) {
+    MutablePlayerActionPacket packet = WirePackets.createPlayPacket(ENTITY_ACTION_IN, user.protocolVersion());
+    packet.setPlayerAction(action);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
+  }
+
+  @Test
+  void blockCacheCommandAddsTemporaryLabelsToNearbyCacheMessages() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var world = FakeWorldFactory.createWorld(-64, 320);
+      var player = FakePlayerFactory.createPlayer((name, args) -> null);
+      var cache = BlockCaches.cacheForPlayer(player);
+      var chat = new ArrayList<String>();
+      var user = debugUser(viewer.user, player, cache, chat::add);
+      var command = BaseStage.singletonInstance();
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "blockcache", "");
+      viewer.meta.movement().setPosition(-2, 64, 0);
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      UserRepository.manuallyRegisterUser(player, user);
+      try {
+        command.debug(user, type);
+        chat.clear();
+        cache.override(world, 80, 64, 0, Material.AIR, 0, "UPDATE");
+        cache.override(world, -3, 64, 0, Material.AIR, 0, "BREAK");
+        cache.lockOverride(-3, 64, 0);
+        assertEquals(3, chat.size());
+        assertTrue(chat.get(0).contains("UPDATE"));
+        assertTrue(chat.get(1).contains("BREAK"));
+        assertTrue(chat.get(2).contains("LOCK"));
+        tick.run();
+        var label = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+        assertEquals("text_display", label.entityType().path());
+        assertEquals(Position.of(-2.5, 65.08, 0.5), label.position());
+        var metadata = assertInstanceOf(EntityMetadataEntries.class, read(viewer.wire));
+        assertEquals(label.entityId(), metadata.entityId());
+        assertNull(viewer.wire.readOutbound());
+
+        cache.unlockOverride(-3, 64, 0);
+        tick.run();
+        String text = readInspectionTextUpdate(viewer.wire, label.entityId());
+        assertTrue(text.contains("Unlock") && text.indexOf("Unlock") < text.indexOf("Lock"));
+        assertTrue(text.indexOf("Lock") < text.indexOf("Override AIR (BREAK)"));
+        for (int i = 0; i < 40; i++) tick.run();
+        assertRemoved(viewer.wire, Set.of(label.entityId()));
+
+        cache.setClientSpeculationValue(world, -3, 64, 0, Material.AIR, 0, 5);
+        tick.run();
+        var next = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+        assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire));
+        cache.moveClientSpeculationsToOverride(world, 4);
+        tick.run();
+        text = readInspectionTextUpdate(viewer.wire, next.entityId());
+        assertTrue(text.contains("Skipped AIR #5 > #4"));
+        assertTrue(text.contains("Speculating AIR #5"));
+        command.debug(user, type);
+        assertRemoved(viewer.wire, Set.of(next.entityId()));
+        cache.lockOverride(-3, 64, 0);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        UserRepository.unregisterUser(player);
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void blockCacheCommandKeepsChatOnClientsWithoutDisplays() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(761)) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var player = FakePlayerFactory.createPlayer((name, args) -> null);
+      var cache = BlockCaches.cacheForPlayer(player);
+      var chat = new ArrayList<String>();
+      var user = debugUser(viewer.user, player, cache, chat::add);
+      UserRepository.manuallyRegisterUser(player, user);
+      try {
+        BaseStage.singletonInstance().debug(user, BaseStage.DebugType.BLOCK_CACHE);
+        chat.clear();
+        cache.lockOverride(0, 0, 0);
+        renderer.onOverlayTick(user, WirePackets.createPlayPacket(FLYING, 761));
+        assertEquals(1, chat.size());
+        assertTrue(chat.get(0).contains("LOCK"));
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        UserRepository.unregisterUser(player);
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void positionCommandPairsTheServerSampleWithTheTrackedCoordinatesAndStopsOnDisable() throws Exception {
+    var executor = Synchronizer.class.getDeclaredField("synchronizationExecutor");
+    executor.setAccessible(true);
+    var previous = executor.get(null);
+    var scheduled = new ArrayDeque<Runnable>();
+    executor.set(null, (Executor) scheduled::add);
+    try (var modules = new NativeFeedbackTestSupport()) {
+      for (int protocol : new int[]{777, 761}) {
+        try (var viewer = new Viewer(protocol)) {
+          var renderer = new DebugBoxRenderer();
+          modules.register(renderer);
+          renderer.enable();
+          var player = FakePlayerFactory.createPlayer((method, args) -> method.equals("getLocation")
+            ? new Location(null, 6, 60, -4) : null);
+          var user = debugUser(viewer, player, null);
+          var movement = viewer.meta.movement();
+          var command = BaseStage.singletonInstance();
+          var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "position", "");
+          Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(protocol == 777 ? CLIENT_TICK_END : FLYING, protocol));
+          try {
+            command.debug(user, type);
+            movement.setPosition(3, 64, -4);
+            tick.run();
+            movement.setPosition(6, 63, -8);
+            for (int i = 0; i < 10; i++) tick.run();
+            assertEquals(1, scheduled.size());
+            assertNull(viewer.wire.readOutbound());
+            scheduled.remove().run();
+            tick.run();
+            if (protocol == 777) {
+              var panel = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+              assertEquals("text_display", panel.entityType().path());
+              assertEquals(movement.position().add(0, movement.eyeHeight(), 0), panel.position());
+              var metadata = assertInstanceOf(EntityMetadataEntries.class, read(viewer.wire));
+              assertEquals(panel.entityId(), metadata.entityId());
+              var fields = new HashMap<String, Object>();
+              metadata.collectMetadata(protocol, panel.typeData(), (index, field, value, description) ->
+                fields.put(field.name, field.name.equals("translation") || field.name.equals("scale") ? description.get() : value));
+              assertEquals((byte) 0x08, fields.get("style_flags")); // Left aligned, with depth writes for clouds.
+              assertTrue(fields.get("translation").toString().endsWith("0.0, 0.6, -2.0"));
+              assertTrue(fields.get("scale").toString().endsWith("0.25, 0.25, 0.25"));
+              tick.run();
+              scheduled.remove().run();
+              movement.setPosition(7, 64, 3);
+              tick.run();
+              assertEquals(panel.entityId(), assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire)).entityId());
+              String text = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, panel.entityId()))[0].toPlainText();
+              assertTrue(text.contains("Intave   6.000, 63.000, -8.000"), text);
+              assertTrue(text.contains("Server   6.000, 60.000, -4.000"), text);
+              assertTrue(text.contains("Offset 0.000, 3.000, -4.000"), text);
+              assertTrue(text.contains("Gap 5.000 blocks"), text);
+              for (int i = 0; i < 3; i++) tick.run();
+              command.debug(user, type);
+              assertRemoved(viewer.wire, Set.of(panel.entityId()));
+            } else {
+              var bar = assertInstanceOf(SetActionBarTextPacket.class, read(viewer.wire, protocol));
+              String text = ChatColor.stripColor(bar.message().legacyText());
+              assertEquals("Intave Y 64.000   Server Y 60.000   Gap 5.000 blocks", text);
+              tick.run();
+              command.debug(user, type);
+              var cleared = assertInstanceOf(SetActionBarTextPacket.class, read(viewer.wire, protocol));
+              assertEquals("", ChatColor.stripColor(cleared.message().legacyText()));
+            }
+            scheduled.remove().run();
+            tick.run();
+            assertNull(viewer.wire.readOutbound());
+          } finally {
+            renderer.disable();
+          }
+        }
+      }
+    } finally {
+      executor.set(null, previous);
+    }
+  }
+
+  @Test
+  void inputCommandShowsHeldKeysAndUpdatesOnlyChangedKeycaps() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var player = FakePlayerFactory.createPlayer();
+      var user = debugUser(viewer, player, null);
+      viewer.meta.protocol().setProtocolVersion(777);
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "input", "");
+      var dispatcher = new MovementDispatcher();
+      MutablePlayerInputPacket packet = WirePackets.createPlayPacket(PLAYER_INPUT, 777);
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      try {
+        packet.setInput(new Input(true, true, false, false, true, false, true));
+        dispatcher.onInput(user, packet);
+        BaseStage.singletonInstance().debug(user, type);
+        tick.run();
+
+        int pressed = 0xFF167456, released = 0xE019222C;
+        var ids = new HashMap<String, Integer>();
+        for (String label : List.of("W", "A", "S", "D", "Sneak", "Jump", "Sprint")) {
+          var keycap = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+          assertEquals("text_display", keycap.entityType().path());
+          ids.put(label, keycap.entityId());
+          var metadata = assertInstanceOf(EntityMetadataEntries.class, read(viewer.wire));
+          assertEquals(keycap.entityId(), metadata.entityId());
+          var fields = new HashMap<String, Object>();
+          metadata.collectMetadata(777, keycap.typeData(), (index, field, value, description) ->
+            fields.put(field.name, field.name.equals("text") ? description.get() : value));
+          assertTrue(fields.get("text").toString().contains(" " + label + " "));
+          assertEquals(Set.of("W", "S", "Jump", "Sprint").contains(label) ? pressed : released, fields.get("background_color"));
+        }
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+
+        packet.setInput(new Input(false, true, true, true, false, true, true));
+        dispatcher.onInput(user, packet);
+        tick.run();
+        var changes = new HashMap<Integer, Integer>();
+        for (int i = 0; i < 5; i++) {
+          var delta = assertInstanceOf(EntityMetadataEntries.class, read(viewer.wire));
+          delta.collectMetadata(777, new EntityTypeData("TextDisplay", null, 0, false, 0), (index, field, value, description) -> {
+            assertEquals("background_color", field.name);
+            changes.put(delta.entityId(), (Integer) value);
+          });
+        }
+        assertEquals(Map.of(ids.get("W"), released, ids.get("A"), pressed, ids.get("D"), pressed,
+          ids.get("Sneak"), pressed, ids.get("Jump"), released), changes);
+        assertNull(viewer.wire.readOutbound());
+
+        var movement = viewer.meta.movement();
+        movement.setPosition(3, 70, 1);
+        tick.run();
+        var all = new HashSet<>(ids.values());
+        assertDisplayMoves(viewer.wire, all, movement.position().add(0, movement.eyeHeight(), 0));
+        BaseStage.singletonInstance().debug(user, type);
+        assertRemoved(viewer.wire, all);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void inputCommandRequiresAClientThatReportsMovementKeys() throws Exception {
+    try (var viewer = new Viewer(767)) {
+      var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
+      BaseStage.singletonInstance().debug(user, BaseStage.DebugType.INPUT);
+      assertFalse(user.receives(MessageChannel.DEBUG_INPUT));
+      assertNull(viewer.wire.readOutbound());
+    }
+  }
+
+  @Test
+  void reachCommandPlotsTheLast4096MeasuredDistancesAndClearsTheDisplay() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var player = FakePlayerFactory.createPlayer();
+      var user = debugUser(viewer, player, null);
+      var command = BaseStage.singletonInstance();
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "reach", "");
+      assertFalse(TypeTranslators.findTabCompletes(player, BaseStage.DebugType.class, "", "").contains("attackraytrace"));
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      try {
+        command.debug(user, type);
+        tick.run();
+        var panel = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+        int id = panel.entityId();
+        assertEquals("text_display", panel.entityType().path());
+        var metadata = assertInstanceOf(EntityMetadataEntries.class, read(viewer.wire));
+        assertEquals(id, metadata.entityId());
+        var fields = new HashMap<String, String>();
+        metadata.collectMetadata(777, panel.typeData(), (index, field, value, description) -> fields.put(field.name, description.get()));
+        assertTrue(fields.get("translation").endsWith("0.9375, -0.75, -2.0"));
+        assertTrue(fields.get("scale").endsWith("0.28125, 0.28125, 0.28125"));
+        renderer.recordReach(user, Double.POSITIVE_INFINITY);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+
+        renderer.recordReach(user, 6); // Evicted by the 4,096 measurements below.
+        for (int quarter = 0; quarter < 16; quarter++) renderer.recordReach(user, quarter / 4.0);
+        for (int i = 0; i < 4096 - 16 - 3; i++) renderer.recordReach(user, 3.0);
+        renderer.recordReach(user, Math.nextDown(3.0));
+        renderer.recordReach(user, Math.nextUp(4.0));
+        renderer.recordReach(user, 4.0);
+        user.meta().movement().setPosition(1, 65, 2);
+        tick.run();
+        assertEquals(id, assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire)).entityId());
+        String histogram = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText();
+        String[] rows = histogram.split("\n");
+        assertEquals("Latest 4.000 blocks", rows[1]);
+        assertEquals("4096 measured attacks    Above 4 blocks   1", rows[2]);
+        assertEquals(16, rows.length - 3);
+        for (int i = 0; i < 16; i++) {
+          int expected = i == 12 ? 4078 : i == 11 || i == 15 ? 2 : 1;
+          String range = String.format(Locale.ROOT, "%.2f%s%.2f", i / 4.0, i == 15 ? "–" : "–<", (i + 1) / 4.0);
+          assertTrue(rows[i + 3].endsWith(range + "   " + expected), rows[i + 3]);
+        }
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        command.debug(user, type);
+        assertRemoved(viewer.wire, Set.of(id));
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void reachCommandAlsoEnablesChatOnClientsWithoutDisplays() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(761)) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
+      try {
+        BaseStage.singletonInstance().debug(user, BaseStage.DebugType.REACH);
+        assertTrue(user.receives(MessageChannel.DEBUG_REACH));
+        renderer.recordReach(user, 3);
+        renderer.onOverlayTick(user, WirePackets.createPlayPacket(FLYING, 761));
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void packetPanelSortsAndScrollsTwentyTypesWithPlayerPitch() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
+      viewer.meta.protocol().setProtocolVersion(777);
+      var type = BaseStage.DebugType.PACKETS;
+      var movement = viewer.meta.movement();
+      movement.setRotation(0, 45);
+      var command = BaseStage.singletonInstance();
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      try {
+        var types = List.of(Server.PING, Server.KEEP_ALIVE_OUT, Server.EXPERIENCE, Server.UPDATE_HEALTH, Server.UPDATE_TIME,
+          Server.CLOSE_WINDOW, Server.ENTITY_STATUS, Server.TICKING_STATE, Server.BUNDLE_DELIMITER, Server.CAMERA,
+          Server.CLEAR_TITLES, Server.CHUNK_BATCH_START, Server.CHUNK_BATCH_FINISHED, Server.HELD_ITEM_SLOT_OUT,
+          Server.INITIALIZE_BORDER, Server.SET_BORDER_CENTER, Server.SET_BORDER_LERP_SIZE, Server.SET_BORDER_SIZE,
+          Server.SET_BORDER_WARNING_DELAY, Server.SET_BORDER_WARNING_DISTANCE, Server.SET_TITLES_ANIMATION);
+        var packets = new ArrayList<>(types);
+        packets.addAll(Collections.nCopies(7, Server.PING));
+        for (var packetType : packets) {
+          var packet = WirePackets.createPlayPacket(packetType, 777);
+          assertTrue(viewer.binding.sendSilently(packet).isSuccess());
+          read(viewer.wire);
+        }
+        command.debug(user, type);
+        tick.run();
+        int id = readTrafficPanel(viewer.wire);
+        assertNull(viewer.wire.readOutbound());
+        for (int i = 0; i < 20; i++) tick.run();
+        var top = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0];
+        String[] first = top.toPlainText().split("\n");
+        assertEquals(22, first.length);
+        assertEquals("Packet traffic    Most bytes    1–20 of 23", first[0]);
+        assertEquals("↑    ↓", first[1]);
+        assertTrue(first[2].contains("entity_metadata") && first[2].endsWith("KiB"), first[2]);
+        var rail = top.getExtra().stream().filter(c -> c.toPlainText().contains("▌")).collect(Collectors.toList());
+        assertEquals(20, rail.size());
+        assertEquals(ChatColor.of("#8DE8FF"), rail.get(0).getColor());
+        assertEquals(ChatColor.of("#465B6C"), rail.get(19).getColor());
+
+        movement.setRotation(0, 0);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        movement.setRotation(0, 69.9f);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        movement.setRotation(0, 70);
+        tick.run();
+        var down = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0];
+        assertTrue(down.toPlainText().contains("2–21 of 23"));
+        assertTrue(down.toPlainText().contains("Scrolling down"));
+        assertEquals(ChatColor.of("#8DE8FF"), down.getExtra().stream().filter(c -> c.toPlainText().contains("↓")).findFirst().orElseThrow().getColor());
+        movement.setRotation(0, 45);
+        tick.run();
+        String paused = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText();
+        assertTrue(paused.contains("2–21 of 23"), paused);
+        assertEquals("↑    ↓", paused.split("\n")[1]);
+        movement.setRotation(0, 90);
+        tick.run();
+        var bottom = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0];
+        rail = bottom.getExtra().stream().filter(c -> c.toPlainText().contains("▌")).collect(Collectors.toList());
+        assertEquals(ChatColor.of("#465B6C"), rail.get(0).getColor());
+        assertEquals(ChatColor.of("#8DE8FF"), rail.get(19).getColor());
+        assertTrue(bottom.toPlainText().contains("4–23 of 23"));
+        assertTrue(bottom.toPlainText().contains("At bottom"));
+        movement.setRotation(0, -0.1f);
+        tick.run();
+        var up = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0];
+        assertTrue(up.toPlainText().contains("3–22 of 23") && up.toPlainText().contains("Scrolling up"));
+        assertEquals(ChatColor.of("#8DE8FF"), up.getExtra().stream().filter(c -> c.toPlainText().contains("↑")).findFirst().orElseThrow().getColor());
+        movement.setRotation(0, 45);
+        tick.run();
+        readInspectionTextUpdate(viewer.wire, id);
+        movement.setRotation(0, -85);
+        tick.run();
+        String atTop = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText();
+        assertTrue(atTop.contains("1–20 of 23") && atTop.contains("At top"), atTop);
+
+        movement.setRotation(0, 45);
+        command.debug(user, type, PacketTrafficSort.COUNT);
+        tick.run();
+        String byCount = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText();
+        assertTrue(byCount.startsWith("Packet traffic    Most packets"), byCount);
+        assertTrue(byCount.indexOf("ping   8 pkts   40 B") < byCount.indexOf("initialize_border"), byCount);
+        assertTrue(byCount.contains("ping   8 pkts   40 B"), byCount);
+        command.debug(user, BaseStage.DebugType.PING);
+        tick.run();
+        int ping = assertInstanceOf(EntitySpawnData.class, read(viewer.wire)).entityId();
+        assertEquals(ping, assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
+        String compact = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText();
+        assertEquals(12, compact.split("\n").length);
+        assertTrue(compact.contains("1–10 of 23"));
+        command.debug(user, BaseStage.DebugType.PING);
+        assertRemoved(viewer.wire, Set.of(ping));
+        tick.run();
+        assertTrue(ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText().contains("1–20 of 24"));
+        command.debug(user, type);
+        assertRemoved(viewer.wire, Set.of(id));
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  private static int readTrafficPanel(EmbeddedChannel wire) {
+    var panel = assertInstanceOf(EntitySpawnData.class, read(wire));
+    var metadata = assertInstanceOf(EntityMetadataEntries.class, read(wire));
+    var fields = new HashMap<String, String>();
+    metadata.collectMetadata(777, panel.typeData(), (index, field, value, description) -> fields.put(field.name, description.get()));
+    assertTrue(fields.get("translation").endsWith("-1.0375, -1.3125, -2.0"));
+    assertTrue(fields.get("scale").endsWith("0.3, 0.3, 0.3"));
+    return panel.entityId();
+  }
+
+  @Test
+  void packetSizesRoundToReadableBinaryUnits() {
+    assertEquals("0 B", PacketTrafficOverlay.formatBytes(0));
+    assertEquals("1023 B", PacketTrafficOverlay.formatBytes(1023));
+    assertEquals("1.0 KiB", PacketTrafficOverlay.formatBytes(1024));
+    assertEquals("1.5 KiB", PacketTrafficOverlay.formatBytes(1536));
+    assertEquals("1.0 MiB", PacketTrafficOverlay.formatBytes(1024 * 1024 - 1));
+    assertEquals("1.0 GiB", PacketTrafficOverlay.formatBytes(1L << 30));
+    assertEquals("8.0 EiB", PacketTrafficOverlay.formatBytes(Long.MAX_VALUE));
+  }
+
+  @Test
+  void pingPanelGraphsRecentRepliesAndSummarizesTheLast4096() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var world = FakeWorldFactory.createWorld((method, args) -> null);
+      var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+        case "getWorld" -> world;
+        case "getLocation" -> new Location(world, 0, 64, 0);
+        default -> null;
+      });
+      var session = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
+        case "binding" -> viewer.binding;
+        case "protocolVersion" -> 777;
+        default -> null;
+      });
+      var user = debugUser(session, player, null);
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      var command = BaseStage.singletonInstance();
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "ping", "");
+      try {
+        command.debug(user, type);
+        tick.run();
+        var panel = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+        assertEquals("text_display", panel.entityType().path());
+        int id = panel.entityId();
+        var metadata = assertInstanceOf(EntityMetadataEntries.class, read(viewer.wire));
+        assertEquals(id, metadata.entityId());
+        var fields = new HashMap<String, Object>();
+        metadata.collectMetadata(777, panel.typeData(), (index, field, value, description) ->
+          fields.put(field.name, field.name.equals("translation") || field.name.equals("scale") ? description.get() : value));
+        assertTrue(fields.get("translation").toString().endsWith("-0.975, -0.4, -2.0"));
+        assertTrue(fields.get("scale").toString().endsWith("0.2625, 0.2625, 0.2625"));
+        assertEquals(1, fields.get("pos_rot_interpolation_duration"));
+        assertEquals((byte) 0x08, fields.get("style_flags"));
+
+        var missed = NativeFeedbackTestSupport.queueAcknowledgement(user, () -> {});
+        var matched = NativeFeedbackTestSupport.queueAcknowledgement(user, () -> {});
+        PacketEventBus.dispatch(matched);
+        PacketEventBus.dispatch(missed);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, matched.packet()));
+        tick.run();
+        String first = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText();
+        assertTrue(first.contains("Distribution    1 reply\n"), first);
+
+        for (int i = 0; i < 4096 - 32; i++) renderer.recordFeedbackLatency(user, 2000);
+        for (int i = 0; i < 25; i++) renderer.recordFeedbackLatency(user, 0);
+        for (long millis : new long[]{10, 25, 50, 100, 200, 500, 1050}) renderer.recordFeedbackLatency(user, millis);
+        user.meta().movement().setPosition(-1.5, 65, 2);
+        tick.run();
+        var moved = assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire));
+        assertEquals(id, moved.entityId());
+        assertEquals(-1.5, moved.position().getX());
+        tick.run();
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        tick.run();
+        String[] rows = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText().split("\n");
+        assertEquals("Latest 1050 ms    P95 2000 ms", rows[1]);
+        assertTrue(rows[2].contains("0–1050 ms"));
+        assertEquals("▄".repeat(29) + "███", rows[6]);
+        assertEquals("Distribution    4096 replies", rows[7]);
+        assertTrue(rows[8].endsWith("0–9 ms   25"));
+        assertTrue(rows[9].endsWith("10–24 ms   1"));
+        assertTrue(rows[10].endsWith("25–49 ms   1"));
+        assertTrue(rows[11].endsWith("50–99 ms   1"));
+        assertTrue(rows[12].endsWith("100–199 ms   1"));
+        assertTrue(rows[13].endsWith("200–499 ms   1"));
+        assertTrue(rows[14].endsWith("500+ ms   4066"));
+        command.debug(user, type);
+        assertRemoved(viewer.wire, Set.of(id));
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void chunkMapFollowsClientFeedbackAndRecentersAcrossZero() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
+        case "getMinHeight" -> -64;
+        case "getMaxHeight" -> 320;
+        default -> null;
+      });
+      var player = FakePlayerFactory.createPlayer((name, args) -> name.equals("getWorld") ? world : null);
+      var user = debugUser(viewer, player, null);
+      viewer.meta.protocol().setProtocolVersion(777);
+      var movement = viewer.meta.movement();
+      movement.setPosition(-0.25, -0.25, -16.25);
+      var connection = viewer.meta.connection();
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      var command = BaseStage.singletonInstance();
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "chunks", "");
+      try {
+        command.debug(user, type);
+        tick.run();
+        var map = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+        assertEquals("text_display", map.entityType().path());
+        assertEquals(map.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
+        var legend = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+        assertEquals("text_display", legend.entityType().path());
+        assertEquals(legend.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
+        var center = Position.of(-8, -8, -24);
+        var chunk = readChunkBorder(viewer.wire, center, -64, 320, 1.0 / 16);
+        var section = readChunkBorder(viewer.wire, center, -16, 0, 1.0 / 8);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+
+        // Even a small step supplies an interpolation target. The text is still current.
+        movement.setPosition(-0.24, -0.25, -16.25);
+        tick.run();
+        for (int id : new int[]{map.entityId(), legend.entityId()}) {
+          var move = assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire));
+          assertEquals(id, move.entityId());
+          assertEquals(-0.24, move.position().getX());
+        }
+        assertNull(viewer.wire.readOutbound());
+
+        var north = connection.pendingClientChunkLoad(-1, -3);
+        connection.pendingClientChunkLoad(0, -2).run();
+        tick.run();
+        String[] rows = chunkMapRows(viewer.wire, map.entityId());
+        assertEquals('▄', rows[16].charAt(16));
+        assertEquals('┼', rows[17].charAt(16));
+        assertEquals('█', rows[17].charAt(17));
+        north.run();
+        tick.run();
+        assertEquals('█', chunkMapRows(viewer.wire, map.entityId())[16].charAt(16));
+        connection.unloadClientChunk(-1, -3);
+        tick.run();
+        assertEquals('▐', chunkMapRows(viewer.wire, map.entityId())[16].charAt(16));
+
+        movement.setPosition(0.25, -0.25, -16.25);
+        movement.setRotation(-90, 0);
+        tick.run();
+        for (int id : new int[]{map.entityId(), legend.entityId()}) {
+          var move = assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire));
+          assertEquals(id, move.entityId());
+          assertEquals(0.25, move.position().getX());
+        }
+        rows = chunkMapRows(viewer.wire, map.entityId());
+        assertEquals('┼', rows[17].charAt(16));
+        assertEquals('▐', rows[17].charAt(17));
+        String readout = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, legend.entityId()))[0].toPlainText();
+        assertTrue(readout.contains("Chunk 0, -2   Loaded\nLocal 0, 15   Facing east"), readout);
+        assertDisplayMoves(viewer.wire, chunk, Position.of(8, -8, -24));
+        assertDisplayMoves(viewer.wire, section, Position.of(8, -8, -24));
+
+        movement.setPosition(0.25, 0, -16.25);
+        tick.run();
+        assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire));
+        assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire));
+        assertDisplayMoves(viewer.wire, chunk, Position.of(8, 8, -24));
+        // The column still spans the world limits after its display origins move up.
+        for (int i = 0; i < 12; i++) assertTrue(chunk.contains(assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId()));
+        assertDisplayMoves(viewer.wire, section, Position.of(8, 8, -24));
+        assertNull(viewer.wire.readOutbound());
+
+        command.debug(user, type);
+        var all = new HashSet<>(Set.of(map.entityId(), legend.entityId()));
+        all.addAll(chunk);
+        all.addAll(section);
+        assertRemoved(viewer.wire, all);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  private static Set<Integer> readChunkBorder(EmbeddedChannel wire, Position center, int bottom, int top, double thickness) {
+    Set<Integer> ids = new HashSet<>();
+    for (int edge = 0; edge < 12; edge++) {
+      var spawn = assertInstanceOf(EntitySpawnData.class, read(wire));
+      assertEquals("block_display", spawn.entityType().path());
+      assertEquals(center, spawn.position());
+      assertTrue(ids.add(spawn.entityId()));
+      if (edge % 3 == 1) {
+        double x = edge < 6 ? -8 : 8, z = edge % 6 == 1 ? -8 : 8;
+        assertStroke(wire, spawn.entityId(), new RawVector3d(x, bottom - center.getY() - thickness / 2, z),
+          new RawVector3d(x, top - center.getY() + thickness / 2, z));
+      } else {
+        assertEquals(spawn.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(wire)).entityId());
+      }
+    }
+    return ids;
+  }
+
+  private static void assertDisplayMoves(EmbeddedChannel wire, Set<Integer> ids, Position target) {
+    Set<Integer> remaining = new HashSet<>(ids);
+    for (int i = 0; i < ids.size(); i++) {
+      var move = assertInstanceOf(EntityPositionUpdate.class, read(wire));
+      assertTrue(remaining.remove(move.entityId()));
+      assertEquals(target, move.position());
+    }
+  }
+
+  private static String[] chunkMapRows(EmbeddedChannel wire, int mapId) {
+    String[] rows = ComponentSerializer.parse(readInspectionTextUpdate(wire, mapId))[0].toPlainText().split("\n");
+    assertEquals(34, rows.length);
+    for (int i = 1; i < rows.length; i++) assertEquals(33, rows[i].length());
+    return rows;
+  }
+
+  @Test
+  void textPanelsRequireADisplayCapableClient() throws Exception {
+    try (var viewer = new Viewer(761)) {
+      var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
+      BaseStage.singletonInstance().debug(user, BaseStage.DebugType.CHUNKS);
+      assertFalse(user.receives(MessageChannel.DEBUG_CHUNKS));
+      BaseStage.singletonInstance().debug(user, BaseStage.DebugType.PING);
+      assertFalse(user.receives(MessageChannel.DEBUG_PING));
+      BaseStage.singletonInstance().debug(user, BaseStage.DebugType.PACKETS, PacketTrafficSort.COUNT);
+      assertFalse(user.receives(MessageChannel.DEBUG_PACKETS));
+      assertNull(viewer.wire.readOutbound());
+    }
+  }
+
   @Test
   void hitRayCommandDrawsTheLatestInteractionRayAndRetiresIt() throws Exception {
     try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
@@ -403,7 +1173,8 @@ class DebugBoxRendererTest {
         sneakInput(user, false);
         sneakInput(user, true);
         tick.run();
-        var live = readInventoryDisplays(viewer.wire);
+        var live = readInventoryDisplays(viewer.wire, 777);
+        int anchor = assertInventoryMount(viewer.wire, 777, live.keySet());
         assertTrue(Collections.frequency(live.values(), "text_display") >= 48); // Panel, menu slots and cursor
         assertFalse(live.containsValue("item_display")); // Only tracked stacks spawn item displays.
 
@@ -415,9 +1186,10 @@ class DebugBoxRendererTest {
         tick.run();
         assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)); // known empty cursor
         assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)); // known hotbar slot
-        var single = readInventoryDisplays(viewer.wire);
+        var single = readInventoryDisplays(viewer.wire, 777);
         assertEquals(List.of("item_display"), new ArrayList<>(single.values()));
         live.putAll(single);
+        assertEquals(anchor, assertInventoryMount(viewer.wire, 777, live.keySet()));
         tick.run();
         tick.run();
         assertNull(viewer.wire.readOutbound());
@@ -432,8 +1204,20 @@ class DebugBoxRendererTest {
         tick.run();
         tick.run();
         assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire));
-        var count = readInventoryDisplays(viewer.wire);
+        var count = readInventoryDisplays(viewer.wire, 777);
         assertEquals(List.of("text_display"), new ArrayList<>(count.values()));
+
+        var movingParts = new HashSet<>(live.keySet());
+        movingParts.addAll(count.keySet());
+        assertEquals(anchor, assertInventoryMount(viewer.wire, 777, movingParts));
+        var movement = viewer.meta.movement();
+        var start = movement.position();
+        for (var next : List.of(start.add(0.01, 0, 0), start.add(0.02, 0.42, 0.25), start.add(32, 8, -32), start)) {
+          movement.setPosition(next.getX(), next.getY(), next.getZ());
+          tick.run();
+          assertDisplayMoves(viewer.wire, Set.of(anchor), next.add(0, movement.eyeHeight(), 0));
+          assertNull(viewer.wire.readOutbound());
+        }
 
         var bow = new ItemStack(MinecraftKey.withDefaultNamespace("bow"), 1, 777);
         var damage = MinecraftKey.withDefaultNamespace("damage");
@@ -447,7 +1231,12 @@ class DebugBoxRendererTest {
         var fill = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         float halfWidth = readDurabilityWidth(viewer.wire, fill.entityId(), 0xffebff00);
         assertEquals(7f / 13, halfWidth / trackWidth, 0.0001);
-        assertRemoved(viewer.wire, count.keySet());
+        var removedCount = assertInstanceOf(EntityDestroyPacket.class, read(viewer.wire));
+        assertArrayEquals(new int[]{count.keySet().iterator().next()}, removedCount.entityIds());
+        movingParts.removeAll(count.keySet());
+        movingParts.add(track.entityId());
+        movingParts.add(fill.entityId());
+        assertEquals(anchor, assertInventoryMount(viewer.wire, 777, movingParts));
 
         bow.setComponents(ItemComponentPatch.EMPTY.with(damage, ItemComponentValue.of(320)));
         inventory.update(777, 0, false, Map.of(36, bow), false, null).run();
@@ -476,8 +1265,8 @@ class DebugBoxRendererTest {
         assertNull(viewer.wire.readOutbound());
         sneakInput(user, true);
         tick.run();
-        live = readInventoryDisplays(viewer.wire);
-        assertFalse(live.isEmpty());
+        live = readInventoryDisplays(viewer.wire, 777);
+        assertInventoryMount(viewer.wire, 777, live.keySet());
         command.debug(user, type);
         assertRemoved(viewer.wire, live.keySet());
         tick.run();
@@ -509,9 +1298,9 @@ class DebugBoxRendererTest {
         Runnable send = () -> PacketEventBus.dispatch(new PacketReceiveEvent(user, action));
         action.setPlayerAction(PlayerAction.PRESS_SHIFT_KEY);
         send.run();
-        int spawned = viewer.wire.outboundMessages().size() / 2; // Spawn and metadata for each display
-        assertTrue(spawned >= InventoryLayout.CELLS.size());
-        viewer.wire.releaseOutbound();
+        var displays = readInventoryDisplays(viewer.wire, 762);
+        assertTrue(displays.size() >= InventoryLayout.CELLS.size());
+        assertInventoryMount(viewer.wire, 762, displays.keySet());
         send.run();
         action.setPlayerAction(PlayerAction.RELEASE_SHIFT_KEY);
         send.run();
@@ -521,7 +1310,7 @@ class DebugBoxRendererTest {
         ByteBuf packet = viewer.wire.readOutbound();
         try {
           var destroy = assertInstanceOf(EntityDestroyPacket.class, WirePackets.decodePacket(CLIENTBOUND, PLAY, 762, packet));
-          assertEquals(spawned, destroy.entityCount());
+          assertEquals(displays.size(), destroy.entityCount());
         } finally {
           packet.release();
         }
@@ -542,6 +1331,7 @@ class DebugBoxRendererTest {
       while ((index = packet.readUnsignedByte()) != 255) {
         VARINT.decode(packet);
         switch (index) {
+          case 10 -> assertEquals(1, VARINT.decode(packet)); // One tick of position interpolation
           case 11 -> depth = -(float) RawVector3d.FLOAT_STREAM_CODEC.decode(packet).z();
           case 12 -> width = (float) RawVector3d.FLOAT_STREAM_CODEC.decode(packet).x();
           case 15 -> packet.readByte();
@@ -558,14 +1348,23 @@ class DebugBoxRendererTest {
     }
   }
 
-  private static Map<Integer, String> readInventoryDisplays(EmbeddedChannel wire) {
+  private static Map<Integer, String> readInventoryDisplays(EmbeddedChannel wire, int protocol) {
     Map<Integer, String> displays = new HashMap<>();
-    while (!wire.outboundMessages().isEmpty()) {
-      var spawn = assertInstanceOf(EntitySpawnData.class, read(wire));
+    while (wire.outboundMessages().size() > 1) { // The passenger list follows all spawns.
+      var spawn = assertInstanceOf(EntitySpawnData.class, read(wire, protocol));
       assertNull(displays.put(spawn.entityId(), spawn.entityType().path()));
-      assertEquals(spawn.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(wire)).entityId());
+      assertEquals(spawn.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(wire, protocol)).entityId());
     }
     return displays;
+  }
+
+  private static int assertInventoryMount(EmbeddedChannel wire, int protocol, Set<Integer> displays) {
+    var mount = assertInstanceOf(MountEntityPacket.class, read(wire, protocol));
+    var passengers = new HashSet<>(displays);
+    assertTrue(passengers.remove(mount.entityId()));
+    assertEquals(passengers.size(), mount.passengerCount());
+    for (int id : mount.passengerIds()) assertTrue(passengers.remove(id));
+    return mount.entityId();
   }
 
   @Test
@@ -772,6 +1571,14 @@ class DebugBoxRendererTest {
   }
 
   private static User debugUser(Viewer viewer, Player player, BlockCache cache) {
+    return debugUser(viewer.user, player, cache);
+  }
+
+  private static User debugUser(User delegate, Player player, BlockCache cache) {
+    return debugUser(delegate, player, cache, unused -> {});
+  }
+
+  private static User debugUser(User delegate, Player player, BlockCache cache, Consumer<String> chat) {
     var enabled = EnumSet.noneOf(MessageChannel.class);
     return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class}, (proxy, method, args) -> switch (method.getName()) {
       case "player" -> player;
@@ -781,8 +1588,12 @@ class DebugBoxRendererTest {
         if (!enabled.remove(args[0])) enabled.add((MessageChannel) args[0]);
         yield null;
       }
-      case "removeChannelConstraint", "sendMessage", "unregister" -> null;
-      default -> method.invoke(viewer.user, args);
+      case "sendMessage" -> {
+        chat.accept((String) args[0]);
+        yield null;
+      }
+      case "removeChannelConstraint", "unregister" -> null;
+      default -> method.invoke(delegate, args);
     });
   }
 
@@ -1080,10 +1891,14 @@ class DebugBoxRendererTest {
   }
 
   private static Object read(EmbeddedChannel wire) {
+    return read(wire, 777);
+  }
+
+  private static Object read(EmbeddedChannel wire, int protocol) {
     ByteBuf packet = wire.readOutbound();
     assertNotNull(packet);
     try {
-      return WirePackets.decodePacket(CLIENTBOUND, PLAY, 777, packet);
+      return WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, packet);
     } finally {
       packet.release();
     }

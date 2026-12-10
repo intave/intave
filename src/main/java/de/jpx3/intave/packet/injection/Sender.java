@@ -12,6 +12,7 @@
 package de.jpx3.intave.packet.injection;
 
 import de.jpx3.intave.packet.PacketDirection;
+import de.jpx3.intave.packet.contract.PacketType;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.*;
 import io.netty.util.ReferenceCountUtil;
@@ -33,7 +34,7 @@ final class Sender extends ChannelDuplexHandler {
 		return binding;
 	}
 
-	void send(ChannelPipeline pipeline, ByteBuf packet, ChannelPromise promise, boolean filter) {
+	void send(ChannelPipeline pipeline, ByteBuf packet, ChannelPromise promise, boolean filter, PacketType type) {
 		ChannelHandlerContext context;
 		try {
 			context = pipeline.context(this);
@@ -53,6 +54,7 @@ final class Sender extends ChannelDuplexHandler {
 		if (filter) {
 			write(context, packet, promise);
 		} else {
+			binding.recordPacket(type, packet.readableBytes());
 			forward(context, packet, promise);
 		}
 		context.flush();
@@ -137,6 +139,7 @@ final class Sender extends ChannelDuplexHandler {
 			repairAfterCurrentMessage(context);
 			if (placement.isBetweenFramingAndEncoder(context.pipeline())) {
 				// This write bypasses subscriptions during repair, but still has a client packet header.
+				binding.recordClientboundFrame(binding.connectionState(), original);
 				forward(context, original, promise);
 				return;
 			}

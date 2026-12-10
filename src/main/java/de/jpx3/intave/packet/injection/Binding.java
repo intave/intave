@@ -37,8 +37,11 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
@@ -52,8 +55,8 @@ import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 public final class Binding implements AutoCloseable {
 	private static final String RECEIVE_HANDLER_NAME = "intave-decoder";
 	private static final String SEND_HANDLER_NAME = "intave-encoder";
-	// Login disconnects use the same packet ID and JSON format as protocol 47.
-	private static final int LOGIN_DISCONNECT_PROTOCOL = 47;
+	// Handshake/status IDs and the login disconnect format are available before version negotiation.
+	private static final int FALLBACK_PROTOCOL = 47;
 
 	private User user;
 	private final Channel channel;
@@ -63,6 +66,7 @@ public final class Binding implements AutoCloseable {
 	private final AtomicBoolean closed = new AtomicBoolean();
 	private volatile ConnectionState connectionState = ConnectionState.HANDSHAKING;
 	private long incomingPacketCount;
+	private final Map<PacketType, PacketCounter> packetCounters = new HashMap<>();
 	private int playSession;
 	private volatile int protocolVersion = -1;
 	private int bundleDelimiterId = -1;
@@ -190,7 +194,35 @@ public final class Binding implements AutoCloseable {
 			encoded.release();
 			throw failure;
 		}
-		sender.send(channel.pipeline(), encoded, promise, withEvent);
+		sender.send(channel.pipeline(), encoded, promise, withEvent, packet.type());
+	}
+
+	/** Live totals for observed packet types. Read on this connection's event loop. */
+	public Collection<PacketCounter> packetCounters() {
+		return Collections.unmodifiableCollection(packetCounters.values());
+	}
+
+	void recordPacket(PacketType type, int bytes) {
+		if (type != null) packetCounters.computeIfAbsent(type, PacketCounter::new).record(bytes);
+	}
+
+	private int trafficProtocol(ConnectionState state) {
+		// The handshake and status packet IDs are fixed, even before a supported protocol is known.
+		return state == ConnectionState.HANDSHAKING || state == ConnectionState.STATUS ? FALLBACK_PROTOCOL : protocolVersion;
+	}
+
+	void recordClientboundFrame(ConnectionState state, ByteBuf packet) {
+		int id = observedPacketId(packet);
+		recordPacket(PacketTypeRegistries.clientbound().typeOf(state, id, trafficProtocol(state)), packet.readableBytes());
+	}
+
+	private static int observedPacketId(ByteBuf packet) {
+		try {
+			return packetIdFromHeader(packet);
+		} catch (RuntimeException malformedHeader) {
+			// Leave malformed frame handling to the decoder.
+			return -1;
+		}
 	}
 
 	long nextIncomingPacketNumber() {
@@ -200,7 +232,11 @@ public final class Binding implements AutoCloseable {
 	List<ByteBuf> onPacketReceive(ByteBuf message) {
 		long packetNumber = nextIncomingPacketNumber();
 		try {
+			int packetId = connectionState == ConnectionState.HANDSHAKING ? observedPacketId(message) : readPacketId(SERVERBOUND, message);
+			PacketType.Client type = PacketTypeRegistries.serverbound().typeOf(connectionState, packetId, trafficProtocol(connectionState));
+			recordPacket(type, message.readableBytes());
 			if (this.connectionState == ConnectionState.HANDSHAKING) {
+				// The binding itself consumes the handshake to negotiate the protocol and connection state.
 				HandshakePacket handshake;
 				try {
 					handshake = WirePackets.createPacket(SERVERBOUND, ConnectionState.HANDSHAKING, message);
@@ -217,7 +253,7 @@ public final class Binding implements AutoCloseable {
 				// Status probes can advertise -1 and never enter play.
 				if (nextState != ConnectionState.STATUS) {
 					if (!supports(advertisedProtocol)) {
-						disconnect(nextState, LOGIN_DISCONNECT_PROTOCOL,
+						disconnect(nextState, FALLBACK_PROTOCOL,
 							"Your client uses Minecraft protocol " + advertisedProtocol + ", which this version of Intave does not support."
 								+ "\nSelect the server's Minecraft version in your launcher and reconnect, or ask server staff to update Intave.");
 						return Collections.emptyList();
@@ -232,9 +268,8 @@ public final class Binding implements AutoCloseable {
 				return Collections.singletonList(message);
 			}
 
-			Packet packet = decodePacket(SERVERBOUND, message);
-			int packetId = packetIdFromHeader(message);
-			ConnectionState nextState = nextStateAfterReceiving(packetId);
+			Packet packet = PacketEventBus.hasListeners(type) ? decodePacket(SERVERBOUND, message) : null;
+			ConnectionState nextState = nextStateAfterReceiving(type);
 			try {
 				if (packet != null) {
 					User nullableUser = tryGetUser();
@@ -265,6 +300,7 @@ public final class Binding implements AutoCloseable {
 	}
 
 	List<ByteBuf> onPacketSend(ByteBuf message) {
+		ConnectionState state = connectionState;
 		try {
 			List<ByteBuf> outgoing = processPacketSend(message);
 			try {
@@ -279,6 +315,9 @@ public final class Binding implements AutoCloseable {
 				}
 				throw failure;
 			}
+			for (ByteBuf packet : outgoing) {
+				recordClientboundFrame(state, packet);
+			}
 			return outgoing;
 		} catch (RuntimeException | Error failure) {
 			logPacketFailure(CLIENTBOUND, "processing", failure);
@@ -287,12 +326,12 @@ public final class Binding implements AutoCloseable {
 	}
 
 	private List<ByteBuf> processPacketSend(ByteBuf message) {
-		Packet packet = decodePacket(CLIENTBOUND, message);
-		int packetId = packetIdFromHeader(message);
-		ConnectionState nextState = nextStateAfterSentPacket(packetId);
+		int packetId = readPacketId(CLIENTBOUND, message);
+		PacketType.Server type = PacketTypeRegistries.clientbound().typeOf(connectionState, packetId, trafficProtocol(connectionState));
+		Packet packet = PacketEventBus.hasListeners(type) ? decodePacket(CLIENTBOUND, message) : null;
+		ConnectionState nextState = nextStateAfterSentPacket(type);
 		try {
-			if (user == null && connectionState == ConnectionState.PLAY
-				&& PacketTypeRegistries.clientbound().typeOf(connectionState, packetId, protocolVersion) == PacketType.Server.LOGIN) {
+			if (user == null && connectionState == ConnectionState.PLAY && type == PacketType.Server.LOGIN) {
 				registerJoiningUser();
 			}
 
@@ -331,6 +370,15 @@ public final class Binding implements AutoCloseable {
 			return Collections.singletonList(message);
 		} finally {
 			transitionTo(nextState);
+		}
+	}
+
+	private int readPacketId(PacketDirection direction, ByteBuf message) {
+		try {
+			return packetIdFromHeader(message);
+		} catch (RuntimeException failure) {
+			disconnectAfterDecodeFailure(direction, "Unreadable packet ID");
+			throw failure;
 		}
 	}
 
@@ -504,25 +552,20 @@ public final class Binding implements AutoCloseable {
 		connectionState = nextState;
 	}
 
-	private ConnectionState nextStateAfterReceiving(int packetId) {
-		PacketTypeRegistry<PacketType.Client> serverbound = PacketTypeRegistries.serverbound();
+	private ConnectionState nextStateAfterReceiving(PacketType.Client type) {
 		switch (this.connectionState) {
 			case LOGIN:
-				if (packetId == serverbound.idOf(ConnectionState.LOGIN, PacketType.Client.LOGIN_ACK, this.protocolVersion)) {
+				if (type == PacketType.Client.LOGIN_ACK) {
 					return ConnectionState.CONFIGURATION;
 				}
 				break;
 			case PLAY:
-				if (packetId == serverbound.idOf(ConnectionState.PLAY, PacketType.Client.CONFIGURATION_ACK, this.protocolVersion)) {
+				if (type == PacketType.Client.CONFIGURATION_ACK) {
 					return ConnectionState.CONFIGURATION;
 				}
 				break;
 			case CONFIGURATION:
-				if (packetId == serverbound.idOf(
-					ConnectionState.CONFIGURATION,
-					PacketType.Client.FINISH_CONFIGURATION,
-					this.protocolVersion
-				)) {
+				if (type == PacketType.Client.FINISH_CONFIGURATION) {
 					return ConnectionState.PLAY;
 				}
 				break;
@@ -532,12 +575,8 @@ public final class Binding implements AutoCloseable {
 		return this.connectionState;
 	}
 
-	private ConnectionState nextStateAfterSentPacket(int packetId) {
-		if (this.connectionState != ConnectionState.LOGIN) {
-			return this.connectionState;
-		}
-		PacketTypeRegistry<PacketType.Server> clientbound = PacketTypeRegistries.clientbound();
-		if (packetId != clientbound.idOf(ConnectionState.LOGIN, PacketType.Server.SUCCESS, this.protocolVersion)) {
+	private ConnectionState nextStateAfterSentPacket(PacketType.Server type) {
+		if (this.connectionState != ConnectionState.LOGIN || type != PacketType.Server.SUCCESS) {
 			return this.connectionState;
 		}
 		return PacketTypeRegistries.serverbound().idOf(
@@ -586,6 +625,10 @@ public final class Binding implements AutoCloseable {
 	}
 
 	private static int packetIdFromHeader(ByteBuf message) {
+		if (message.isReadable()) {
+			int first = message.getByte(message.readerIndex());
+			if (first >= 0) return first;
+		}
 		return ByteBufStreamCodecs.VARINT.decode(message.duplicate());
 	}
 

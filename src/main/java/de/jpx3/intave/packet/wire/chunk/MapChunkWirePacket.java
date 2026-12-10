@@ -125,6 +125,12 @@ public final class MapChunkWirePacket {
 		}
 
 		@Override
+		public ChunkData chunkData(int chunkIndex) {
+			checkIndex(chunkIndex);
+			return chunkData();
+		}
+
+		@Override
 		public void setChunkData(ChunkData data) {
 			markMutated();
 			chunkData = Objects.requireNonNull(data, "chunkData");

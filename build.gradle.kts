@@ -173,6 +173,12 @@ configurations[benchmarkSourceSet.runtimeOnlyConfigurationName].extendsFrom(
   configurations.testRuntimeOnly.get()
 )
 
+dependencies {
+  add(benchmarkSourceSet.implementationConfigurationName, sourceSets.test.get().output)
+  add(benchmarkSourceSet.implementationConfigurationName, "org.openjdk.jmh:jmh-core:1.37")
+  add(benchmarkSourceSet.annotationProcessorConfigurationName, "org.openjdk.jmh:jmh-generator-annprocess:1.37")
+}
+
 fun registerBenchmarkTask(
   taskName: String,
   descriptionText: String,
@@ -198,6 +204,12 @@ fun registerBenchmarkTask(
     }
   }
 }
+
+registerBenchmarkTask(
+  "benchmarkJmh",
+  "Runs JMH benchmarks. Pass a workload filter and JMH options with --args.",
+  "org.openjdk.jmh.Main",
+)
 
 registerBenchmarkTask(
   "benchmarkPhysics",

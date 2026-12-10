@@ -14,6 +14,7 @@ package de.jpx3.intave.module.debug;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityDestroyPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
@@ -40,6 +41,26 @@ final class ViewerDisplays {
   void recordHitRay(RawVector3d from, RawVector3d to) {
     HitRayOverlay ray = (HitRayOverlay) overlay(DebugOverlay.Kind.HITRAY);
     ray.record(from, to);
+  }
+
+  void recordBlockCacheEvent(BlockPosition pos, String event) {
+    ((BlockCacheOverlay) overlay(DebugOverlay.Kind.BLOCK_CACHE)).record(pos, event);
+  }
+
+  void recordFeedbackLatency(long millis) {
+    ((PingOverlay) overlay(DebugOverlay.Kind.PING)).record(millis);
+  }
+
+  void recordReach(double blocks) {
+    ((ReachHistogramOverlay) overlay(DebugOverlay.Kind.REACH)).record(blocks);
+  }
+
+  void recordPlayerAction(String message) {
+    ((ActionsOverlay) overlay(DebugOverlay.Kind.ACTIONS)).record(message);
+  }
+
+  void sortPacketTraffic(PacketTrafficSort sort) {
+    ((PacketTrafficOverlay) overlay(DebugOverlay.Kind.PACKETS)).setSort(sort);
   }
 
   private DebugOverlay.Ticking overlay(DebugOverlay.Kind kind) {

@@ -262,6 +262,8 @@ public final class MovementDispatcher extends Module {
     }
 
     if (positionLook && user.meta().protocol().useItemMovementPacket() && movement.matchesItemUsePosition(position)) {
+      // A stationary player's periodic position update looks like an item-use sync when they turn.
+      movement.lastPositionUpdate = 0;
       movement.noteItemUseFacing(rotation);
       movement.ignoreMovement(packet, MinecraftVersions.VER1_9_0.atOrAbove()
         ? IgnoredMovement.RESET_POSITION : IgnoredMovement.CANCEL);
@@ -356,10 +358,6 @@ public final class MovementDispatcher extends Module {
       if (movement.sprintSneakFaults > 1) {
         user.kick("Repeated player action faults");
       }
-    }
-
-    if (user.receives(MessageChannel.DEBUG_POSITION)) {
-      ActionBar.sendActionBar(player, "intave:" + formatDouble(movement.positionY, 2) + " server:" + formatDouble(player.getLocation().getY(), 2));
     }
 
     meta.connection().receiveMovement();
@@ -614,6 +612,7 @@ public final class MovementDispatcher extends Module {
     } else {
       stopSneak(user);
     }
+    debugAction(user, input.sneakKey() ? PlayerAction.PRESS_SHIFT_KEY : PlayerAction.RELEASE_SHIFT_KEY, cancellable);
   }
 
   @OnReceive(stage = AFTER)
@@ -636,9 +635,6 @@ public final class MovementDispatcher extends Module {
 
     movement.lastInput = movement.input;
     movement.input = input;
-    if (user.receives(MessageChannel.DEBUG_SENT_INPUT)) {
-      ActionBar.sendActionBar(user.player(), input.toString());
-    }
   }
 
   @OnSend
@@ -1014,21 +1010,15 @@ public final class MovementDispatcher extends Module {
     MetadataBundle meta = user.meta();
     MovementMetadata movementData = meta.movement();
     ProtocolMetadata protocol = meta.protocol();
-    switch (packet.playerAction()) {
+    PlayerAction action = packet.playerAction();
+    switch (action) {
       case START_SPRINTING:
         if (allowSprinting(user)) {
           movementData.setSprinting(true);
-          if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
-            user.sendMessage(ChatColor.WHITE + "Start sprinting " + meta.attack().attackPastTicks);
-          }
         }
         break;
       case STOP_SPRINTING:
-        int ticksSprinting = movementData.ticks(SPRINTING);
         movementData.setSprinting(false);
-        if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
-          user.sendMessage(ChatColor.BLACK + "Stop sprinting after " + ticksSprinting + " " + meta.attack().attackPastTicks);
-        }
         break;
       case PRESS_SHIFT_KEY:
       case START_SNEAKING:
@@ -1051,6 +1041,13 @@ public final class MovementDispatcher extends Module {
         }
         break;
     }
+    debugAction(user, action, cancellable);
+  }
+
+  private void debugAction(User user, PlayerAction action, Cancellable cancellable) {
+    if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
+      Modules.debugBoxes().recordPlayerAction(user, action, cancellable.isCancelled());
+    }
   }
 
   private void startSneak(User user, Cancellable cancelable) {
@@ -1070,17 +1067,10 @@ public final class MovementDispatcher extends Module {
         Modules.debugBoxes().toggleInventory(user);
       }
     }
-    if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
-      user.sendMessage(ChatColor.GREEN + "Start sneaking " + movementData.sneaking);
-    }
   }
 
   private void stopSneak(User user) {
-    MovementMetadata movementData = user.meta().movement();
-    movementData.setSneaking(false);
-    if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
-      user.sendMessage(ChatColor.RED + "Stop sneaking after " + movementData.ticks(SNEAKING));
-    }
+    user.meta().movement().setSneaking(false);
   }
 
   private boolean allowSprinting(User user) {

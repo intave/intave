@@ -17,7 +17,6 @@ import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
@@ -28,6 +27,7 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
+import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -130,42 +130,56 @@ public final class BlockUpdateTracker extends Module {
 
   @OnSend(priority = LATER)
   public void sentBlockUpdate(User user, BlockUpdates packet, PacketSendEvent event) {
-    if (event.isCancelled() || packet.blockUpdates().isEmpty()) {
+    if (event.isCancelled()) {
       return;
     }
-    // The callback must retain the values sent, even if the packet is subsequently reused.
-    List<BlockUpdate> updates = new ArrayList<>(packet.blockUpdates());
+    List<BlockUpdate> updates = packet.blockUpdates();
+    if (updates.isEmpty()) {
+      return;
+    }
     int protocolVersion = user.protocolVersion();
     boolean speculativeBlocks = user.meta().protocol().clientSpeculativeBlocks();
     World world = user.player().getWorld();
-    EmptyFeedbackCallback process = () -> {
-      BlockCache blockCache = user.blockCache();
-      Position verifiedPosition = user.meta().movement().verifiedPosition();
-      for (BlockUpdate update : updates) {
-        Optional<MaterialAndVariant> resolved = update.resolveFor(protocolVersion);
-        if (!resolved.isPresent()) {
-          continue;
-        }
-        BlockPosition position = update.position();
-        if (distance(verifiedPosition, position) < 2) {
-          user.meta().movement().activeTick(NEARBY_COLLISION_INACCURACY);
-        }
-        Material material = resolved.get().material();
-        int variant = resolved.get().variantId();
-        int x = position.getX(), y = position.getY(), z = position.getZ();
-        if (!speculativeBlocks || !blockCache.updateClientSpeculationValue(world, x, y, z, material, variant)) {
-          blockCache.unlockOverride(x, y, z);
-          blockCache.override(world, x, y, z, material, variant, "UPDATE");
-          blockCache.invalidateCacheAround(x, y, z);
-        }
+    BlockPosition playerBlock = new BlockPosition(user.player().getLocation());
+    for (BlockUpdate update : updates) {
+      if (squaredBlockDistance(playerBlock, update.position()) < 8 * 8) {
+        // Packet reuse must not change the updates applied on acknowledgement.
+        List<BlockUpdate> sent = new ArrayList<>(updates);
+        Modules.feedback().synchronize(user, event,
+          () -> applyBlockUpdates(user, world, protocolVersion, speculativeBlocks, sent),
+          user.meta().connection().pendingBlockUpdates, 0);
+        return;
       }
-    };
-    Position playerPosition = Position.of(user.player().getLocation());
-    boolean nearby = updates.stream().anyMatch(update -> distance(playerPosition, update.position()) < 8);
-    if (nearby) {
-      Modules.feedback().synchronize(user, event, process, user.meta().connection().pendingBlockUpdates, 0);
-    } else {
-      process.success();
+    }
+    applyBlockUpdates(user, world, protocolVersion, speculativeBlocks, updates);
+  }
+
+  private void applyBlockUpdates(User user, World world, int protocolVersion, boolean speculativeBlocks, List<BlockUpdate> updates) {
+    BlockCache blockCache = user.blockCache();
+    MovementMetadata movement = user.meta().movement();
+    BlockPosition verifiedBlock = movement.verifiedPosition().toBlockPosition();
+    int lastStateId = -1;
+    Optional<MaterialAndVariant> resolved = Optional.empty();
+    for (BlockUpdate update : updates) {
+      if (update.stateId() != lastStateId) {
+        lastStateId = update.stateId();
+        resolved = update.resolveFor(protocolVersion);
+      }
+      if (!resolved.isPresent()) {
+        continue;
+      }
+      BlockPosition position = update.position();
+      if (squaredBlockDistance(verifiedBlock, position) < 2 * 2) {
+        movement.activeTick(NEARBY_COLLISION_INACCURACY);
+      }
+      Material material = resolved.get().material();
+      int variant = resolved.get().variantId();
+      int x = position.getX(), y = position.getY(), z = position.getZ();
+      if (!speculativeBlocks || !blockCache.updateClientSpeculationValue(world, x, y, z, material, variant)) {
+        blockCache.unlockOverride(x, y, z);
+        blockCache.override(world, x, y, z, material, variant, "UPDATE");
+        blockCache.invalidateCacheAround(x, y, z);
+      }
     }
   }
 
@@ -188,11 +202,10 @@ public final class BlockUpdateTracker extends Module {
     }
   }
 
-  private static double distance(Position playerLocation, BlockPosition blockPosition) {
-    return Math.sqrt(
-      NumberConversions.square(playerLocation.getBlockX() - blockPosition.getX())
-        + NumberConversions.square(playerLocation.getBlockY() - blockPosition.getY())
-        + NumberConversions.square(playerLocation.getBlockZ() - blockPosition.getZ())
-    );
+  private static double squaredBlockDistance(BlockPosition from, BlockPosition to) {
+    double dx = (double) from.getX() - to.getX();
+    double dy = (double) from.getY() - to.getY();
+    double dz = (double) from.getZ() - to.getZ();
+    return dx * dx + dy * dy + dz * dz;
   }
 }

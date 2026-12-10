@@ -32,6 +32,7 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Input;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -58,21 +59,43 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.ENTITY_ACTION_IN;
 import static de.jpx3.intave.packet.contract.PacketType.Client.PLAYER_INPUT;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_1;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementDispatcherPacketTest {
   private static final int SELF = 12;
+  private final MovementDispatcher dispatcher = new MovementDispatcher();
   private NativeFeedbackTestSupport feedback;
 
   @BeforeEach
   void link() throws Exception {
     feedback = new NativeFeedbackTestSupport();
-    feedback.linker.linkSubscriptionsIn(new MovementDispatcher());
+    feedback.linker.linkSubscriptionsIn(dispatcher);
   }
 
   @AfterEach
   void unlink() throws Exception {
     feedback.close();
+  }
+
+  @Test
+  void stationaryTurnResetsThePositionReminderOn1_20_1() throws Exception {
+    var controller = MovementDispatcher.class.getDeclaredField("teleportController");
+    controller.setAccessible(true);
+    controller.set(dispatcher, new TeleportController());
+    User user = client(VER_1_20_1);
+    var movement = user.meta().movement();
+    movement.lastPositionUpdate = 19;
+    long tick = movement.currentTick();
+
+    var reminder = receive(user, Client.POSITION_LOOK, buffer -> {
+      Position.STREAM_CODEC.encode(buffer, movement.verifiedLastPosition());
+      buffer.writeFloat(45).writeFloat(0).writeBoolean(true);
+    });
+
+    assertFalse(reminder.isCancelled());
+    assertEquals(0, movement.lastPositionUpdate);
+    assertEquals(tick, movement.currentTick());
   }
 
   @Test
@@ -274,6 +297,7 @@ final class MovementDispatcherPacketTest {
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getUniqueId" -> id;
       case "getEntityId" -> SELF;
+      case "isDead" -> false;
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;

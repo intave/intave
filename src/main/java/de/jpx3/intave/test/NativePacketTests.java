@@ -39,9 +39,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import static de.jpx3.intave.packet.contract.PacketType.Client.ARM_ANIMATION;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_CHANGED_ACK;
 import static de.jpx3.intave.packet.contract.PacketType.Server.PING;
@@ -91,24 +88,15 @@ public final class NativePacketTests extends IntegrationTests {
     org.bukkit.entity.Player player = FakePlayerFactory.createPlayer((name, args) ->
       name.equals("getWorld") ? world : null);
     BlockCache cache = BlockCaches.cacheForPlayerWithResolver(player, null);
-    List<String> messages = new ArrayList<>();
-    User delegate = UserFactory.createTestUserFor(player, (ignored, key) -> {
+    User user = UserFactory.createTestUserFor(player, (ignored, key) -> {
       if (key.equals("protocolVersion")) return ServerProtocolVersion.current();
       if (key.equals("blockCache")) return cache;
       return null;
     });
-    User user = (User) java.lang.reflect.Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
-      (proxy, method, args) -> {
-        if (method.getName().equals("receives")) return true;
-        if (method.getName().equals("sendMessage")) {
-          messages.add((String)args[0]);
-          return null;
-        }
-        return method.invoke(delegate, args);
-      });
     UserRepository.manuallyRegisterUser(player, user);
     try {
       cache.setClientSpeculationValue(world, 0, 64, 0, Material.AIR, 0, 37);
+      cache.setClientSpeculationValue(world, 1, 64, 0, Material.AIR, 0, 38);
       BlockInteraction placement = new BlockInteraction(0, null, world, player, null, 1,
         InteractionType.PLACE, Material.STONE, new ItemStack(Material.STONE),
         PlayerHand.MAIN_HAND, null, 0.5F, 1F, 0.5F, 37);
@@ -126,7 +114,7 @@ public final class NativePacketTests extends IntegrationTests {
       }
       check.receivePong(user, new PongWirePacket(0));
       assertTrue(cache.isClientSpeculatingAt(0, 64, 0));
-      assertFalse(messages.stream().anyMatch(message -> message.contains("UNDO_PLACE")));
+      assertFalse(cache.currentlyInOverride(0, 64, 0));
       MutableBlockChangedAckPacket ack = WirePackets.createPlayPacket(BLOCK_CHANGED_ACK, user.protocolVersion());
       ack.setSequenceNumber(37);
       PacketSendEvent event = new PacketSendEvent(user, ack);
@@ -134,12 +122,16 @@ public final class NativePacketTests extends IntegrationTests {
       assertEquals(1, event.sendAfter().size());
       assertEquals(PING, event.sendAfter().get(0).type());
       assertTrue(cache.isClientSpeculatingAt(0, 64, 0));
+      assertFalse(cache.currentlyInOverride(0, 64, 0));
       PingPacket ping = (PingPacket) event.sendAfter().get(0);
       PacketReceiveEvent pong = new PacketReceiveEvent(user, new PongWirePacket(ping.id()));
       PacketEventBus.dispatch(pong);
       assertTrue(pong.isCancelled());
       assertFalse(cache.isClientSpeculatingAt(0, 64, 0));
-      assertTrue(messages.stream().anyMatch(message -> message.contains("CL_SPEC_FIN_37")));
+      assertTrue(cache.currentlyInOverride(0, 64, 0));
+      assertEquals(Material.AIR, cache.peekStateAt(0, 64, 0).type());
+      assertTrue(cache.isClientSpeculatingAt(1, 64, 0));
+      assertFalse(cache.currentlyInOverride(1, 64, 0));
 
       // Missing swings still cancel legacy predictions, but cannot cancel 26.3 placements.
       cache.setClientSpeculationValue(world, 0, 64, 0, Material.AIR, 0, 38);

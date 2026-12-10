@@ -18,8 +18,10 @@ package de.jpx3.intave.user;
 
 public enum MessageChannel {
 	COMBAT_MODIFIERS("intave.command.combatmodifiers", false),
-	DEBUG_ATTACK_RAYTRACE("intave.command.verbose", false),
 	DEBUG_BLOCK_CACHE("intave.command.verbose", false),
+	DEBUG_CHUNKS("intave.command.verbose", false),
+	DEBUG_PING("intave.command.verbose", false),
+	DEBUG_PACKETS("intave.command.verbose", false),
 	DEBUG_COLLISIONS("intave.command.verbose", false),
 	DEBUG_WATER("intave.command.verbose", false),
 	DEBUG_BLOCK("intave.command.verbose", false),
@@ -33,7 +35,7 @@ public enum MessageChannel {
 	DEBUG_MOUNTS("intave.command.verbose", false),
 	DEBUG_MOVEMENT("intave.command.verbose", false),
 	DEBUG_MOTION("intave.command.verbose", false),
-	DEBUG_SENT_INPUT("intave.command.verbose", false),
+	DEBUG_INPUT("intave.command.verbose", false),
 	DEBUG_CLOUD_PACKETS("intave.command.verbose", false),
 	DEBUG_PACKET_HOLD("intave.command.verbose", false),
 	DEBUG_PLAYER_ACTIONS("intave.command.verbose", false),

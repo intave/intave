@@ -24,6 +24,8 @@ import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
 import java.util.UUID;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -34,8 +36,31 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class BlockDisplayWirePacketTest {
   @Test
+  void followingPanelsAndLabelsInterpolateOverOneTickWhereSupported() {
+    for (int protocol = 762; protocol <= 778; protocol++) {
+      ByteBuf buf = Unpooled.buffer();
+      try {
+        var spawn = (EntitySpawnData) EntitySpawnWirePacket.textDisplay(protocol, -7, UUID.randomUUID(), Position.of(0, 64, 0));
+        var panel = EntityMetadataWirePacket.billboardPanel(protocol, -7, ChatComponent.legacy("Map"), 0, 0, -2, 1);
+        var label = EntityMetadataWirePacket.billboardLabel(protocol, -7, "Cursor", 0, 0, -1.6f, 1);
+        for (var packet : List.of(panel, label)) {
+          buf.clear();
+          WirePackets.encodePacket(PLAY, packet, protocol, buf);
+          EntityMetadataEntries decoded = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, buf);
+          var fields = new HashMap<String, Object>();
+          decoded.collectMetadata(protocol, spawn.typeData(), (index, field, value, description) -> fields.put(field.name, value));
+          assertEquals(protocol >= 764 ? 1 : null, fields.get("pos_rot_interpolation_duration"));
+          assertEquals(0, (byte) fields.get("style_flags") & 0x02); // Allow the cloud pass to read the display's depth.
+        }
+      } finally {
+        buf.release();
+      }
+    }
+  }
+
+  @Test
   void flatPanelPixelsCoverTheSameRectangleAcrossTextDisplayVersions() {
-    for (int protocol = 762; protocol <= 777; protocol++) {
+    for (int protocol = 762; protocol <= 778; protocol++) {
       ByteBuf buf = Unpooled.buffer();
       try {
         WirePackets.encodePacket(PLAY, EntityMetadataWirePacket.billboardRectangle(protocol, -7, 0xff8b8b8b,
@@ -60,6 +85,7 @@ class BlockDisplayWirePacketTest {
         assertEquals(15 + shift, buf.readUnsignedByte());
         VARINT.decode(buf);
         assertEquals(0xf000f0, VARINT.decode(buf));
+        assertPositionInterpolation(buf, protocol);
         assertEquals(22 + shift, buf.readUnsignedByte());
         VARINT.decode(buf);
         assertEquals("\" \"", (protocol < 765 ? ChatComponent.JSON_CODEC : ChatComponent.NBT_CODEC).decode(buf).json());
@@ -75,7 +101,7 @@ class BlockDisplayWirePacketTest {
 
   @Test
   void writesTheGuiModelWithTheTrackedItemAndItsMetadataAcrossDisplayProtocols() {
-    for (int protocol = 762; protocol <= 777; protocol++) {
+    for (int protocol = 762; protocol <= 778; protocol++) {
       var stack = new ItemStack(MinecraftKey.withDefaultNamespace("player_head"), 13, protocol);
       stack.setSkullOwnerName("InventoryTest");
       ByteBuf buf = Unpooled.buffer();
@@ -102,6 +128,7 @@ class BlockDisplayWirePacketTest {
         assertEquals(15 + shift, buf.readUnsignedByte());
         VARINT.decode(buf);
         assertEquals(0xF000F0, VARINT.decode(buf));
+        assertPositionInterpolation(buf, protocol);
         assertEquals(13 + shift, buf.readUnsignedByte());
         VARINT.decode(buf);
         buf.skipBytes(16);
@@ -122,10 +149,18 @@ class BlockDisplayWirePacketTest {
     }
   }
 
+  private static void assertPositionInterpolation(ByteBuf buf, int protocol) {
+    if (protocol >= 764) {
+      assertEquals(10, buf.readUnsignedByte());
+      assertEquals(1, VARINT.decode(buf)); // Integer serializer
+      assertEquals(1, VARINT.decode(buf)); // Duration in ticks
+    }
+  }
+
   @Test
   void writesReadableBillboardTextForEveryDisplayProtocol() {
     String text = "oak_stairs\nfacing=east, half=bottom";
-    for (int protocol = 762; protocol <= 777; protocol++) {
+    for (int protocol = 762; protocol <= 778; protocol++) {
       ByteBuf buf = Unpooled.buffer();
       try {
         WirePackets.encodePacket(PLAY, EntitySpawnWirePacket.textDisplay(protocol, -99, UUID.randomUUID(), Position.of(1, 2, 3)), protocol, buf);
@@ -156,7 +191,7 @@ class BlockDisplayWirePacketTest {
         assertEquals(240, VARINT.decode(buf));
         assertEquals(26 + shift, buf.readUnsignedByte());
         assertEquals(0, VARINT.decode(buf));
-        assertEquals(0x0A, buf.readUnsignedByte());
+        assertEquals(0x08, buf.readUnsignedByte());
         assertEquals(255, buf.readUnsignedByte());
         assertFalse(buf.isReadable());
       } finally {

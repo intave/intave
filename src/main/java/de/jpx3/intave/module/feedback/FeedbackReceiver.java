@@ -36,6 +36,7 @@ import static de.jpx3.intave.module.feedback.FeedbackSender.MAX_USER_KEY;
 import static de.jpx3.intave.module.feedback.FeedbackSender.MIN_USER_KEY;
 import static de.jpx3.intave.packet.ListenerPriority.FIRST;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.user.MessageChannel.DEBUG_PING;
 
 public final class FeedbackReceiver extends Module {
   private static final long TIMEOUT = TimeUnit.SECONDS.toMillis(8);
@@ -122,6 +123,9 @@ public final class FeedbackReceiver extends Module {
   }
 
   private void receiveAcknowledgement(User user, FeedbackRequest<?> response, Cancellable event) {
+    if (user.receives(DEBUG_PING)) {
+      Modules.debugBoxes().recordFeedbackLatency(user, response.passedTime());
+    }
     Player player = user.player();
     ConnectionMetadata connection = user.meta().connection();
     FeedbackQueue feedbackQueue = connection.feedbackQueue();

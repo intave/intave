@@ -59,6 +59,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -98,10 +99,77 @@ final class BindingTest {
       assertHeldSlot(first, 47, 3);
       receive(first, heldSlot(47, 4));
       assertEquals(List.of(2L, 2L, 3L), numbers);
+      assertTraffic(firstBinding, type, 2, 6);
+      assertTraffic(secondBinding, type, 1, 3);
     } finally {
       PacketEventBus.removeListener(listener);
       first.finishAndReleaseAll();
       second.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  void forwardsUnsubscribedPayloadsInBothDirectionsAfterListenerRemoval() {
+    int protocol = 777;
+    PacketType.Client inbound = PacketType.Client.KEEP_ALIVE_IN;
+    PacketType.Server outbound = PacketType.Server.KEEP_ALIVE_OUT;
+    List<PacketType> observed = new ArrayList<>();
+    EmbeddedChannel channel = channelWithViaCodecs();
+    try (Binding binding = bindAndPlay(channel, protocol)) {
+      PacketSubscription listener = PacketSubscription.of(event -> observed.add(event.packet().type()));
+      PacketEventBus.addListener(listener, inbound);
+      PacketEventBus.addListener(listener, outbound);
+      try {
+        receive(channel, packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, inbound, protocol).writeLong(1));
+        send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.PLAY, outbound, protocol).writeLong(2));
+        assertEquals(List.of(inbound, outbound), observed);
+      } finally {
+        PacketEventBus.removeListener(listener);
+      }
+
+      // Only the IDs are present. Either keep-alive codec would need another eight bytes.
+      ByteBuf incoming = packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, inbound, protocol);
+      int incomingIdBytes = incoming.readableBytes();
+      assertTrue(channel.writeInbound(incoming));
+      ByteBuf forwarded = channel.readInbound();
+      try {
+        assertSame(incoming, forwarded);
+        assertEquals(incomingIdBytes, forwarded.readableBytes());
+      } finally {
+        forwarded.release();
+      }
+      ByteBuf outgoing = packet(PacketTypeRegistries.clientbound(), ConnectionState.PLAY, outbound, protocol);
+      int outgoingIdBytes = outgoing.readableBytes();
+      assertTrue(channel.writeOutbound(outgoing));
+      forwarded = channel.readOutbound();
+      try {
+        assertSame(outgoing, forwarded);
+        assertEquals(outgoingIdBytes, forwarded.readableBytes());
+      } finally {
+        forwarded.release();
+      }
+      assertTraffic(binding, inbound, 2, incomingIdBytes * 2L + Long.BYTES);
+      assertTraffic(binding, outbound, 2, outgoingIdBytes * 2L + Long.BYTES);
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  void countsRegistryTypesWithoutWireCodecsUsingTheReadableFrameLength() {
+    EmbeddedChannel channel = channelWithViaCodecs();
+    try (Binding binding = bindAndPlay(channel, 777)) {
+      var type = PacketType.Server.CLEAR_DIALOG;
+      int id = PacketTypeRegistries.clientbound().idOf(ConnectionState.PLAY, type, 777);
+      assertTrue(id >= 128);
+      assertFalse(WirePackets.packetIdKnown(PacketDirection.CLIENTBOUND, ConnectionState.PLAY, id, 777));
+      ByteBuf frame = Unpooled.buffer().writeByte(0);
+      frame.readByte();
+      ByteBufStreamCodecs.VARINT.encode(frame, id);
+      send(channel, frame);
+      assertTraffic(binding, type, 1, 2);
+    } finally {
+      channel.finishAndReleaseAll();
     }
   }
 
@@ -169,6 +237,8 @@ final class BindingTest {
       assertBundleOutput(channel, binding, DELIMITER, ping(11), ping(12), DELIMITER);
       assertTrue(binding.send(ping(3)).isSuccess());
       assertNull(channel.readOutbound());
+      assertTraffic(binding, PacketType.Server.PING, 5, 25);
+      assertTraffic(binding, PacketType.Server.BUNDLE_DELIMITER, 4, 4);
     } finally {
       PacketEventBus.removeListener(listener);
       PacketEventBus.removeListener(unexpectedDelimiter);
@@ -210,6 +280,7 @@ final class BindingTest {
       assertTrue(binding.send(ping(1)).isSuccess());
       assertTrue(binding.sendSilently(DELIMITER).isSuccess());
       assertBundleOutput(channel, binding, DELIMITER, ping(1), DELIMITER);
+      assertTraffic(binding, PacketType.Server.BUNDLE_DELIMITER, 2, 2);
     } finally {
       PacketEventBus.removeListener(listener);
       channel.finishAndReleaseAll();
@@ -299,6 +370,7 @@ final class BindingTest {
         MutableEntityVelocityPacket decoded = WirePackets.decodePacket(PacketDirection.CLIENTBOUND, ConnectionState.PLAY, 773, packet);
         assertEquals(1, decoded.entityId());
         assertEquals(0.25, decoded.motion().motionY(), 0.001);
+        assertTraffic(binding, PacketType.Server.ENTITY_VELOCITY, 1, packet.readableBytes());
       } finally {
         packet.release();
         envelope.release();
@@ -735,6 +807,7 @@ final class BindingTest {
 
   @Test
   void closesThePlayerConnectionOnInboundPayloadDecodeFailure() {
+    PacketEventBus.addListener(event -> fail("A malformed slot must not be dispatched"), PacketType.Client.HELD_ITEM_SLOT_IN);
     for (int protocol : new int[]{47, 764, 765, 777}) {
       EmbeddedChannel channel = channelWithViaCodecs();
       try (Binding binding = bindAndPlay(channel, protocol)) {
@@ -751,8 +824,97 @@ final class BindingTest {
   }
 
   @Test
+  void rejectsEveryTruncationOfAHandshake() {
+    for (int protocol : new int[]{47, 777}) {
+      ByteBuf complete = handshake(protocol);
+      try {
+        for (int length = 0; length < complete.readableBytes(); length++) {
+          EmbeddedChannel channel = channelWithViaCodecs();
+          try (Binding binding = Binding.bind(channel)) {
+            ByteBuf prefix = Unpooled.buffer().writeBytes(complete, complete.readerIndex(), length);
+            assertFalse(channel.writeInbound(prefix), "Forwarded handshake prefix of length " + length);
+            assertEquals(0, prefix.refCnt());
+            assertFalse(channel.isOpen());
+            assertNull(channel.readOutbound());
+          } finally {
+            channel.finishAndReleaseAll();
+          }
+        }
+      } finally {
+        complete.release();
+      }
+    }
+  }
+
+  @Test
+  void handlesSeededLegacyKeepAliveBodiesOnFreshConnections() {
+    int protocol = 47;
+    PacketType.Client type = PacketType.Client.KEEP_ALIVE_IN;
+    PacketEventBus.addListener(event -> {}, type);
+    Random random = new Random(47);
+    for (int sample = 0; sample < 128; sample++) {
+      EmbeddedChannel channel = channelWithViaCodecs();
+      try (Binding binding = bindAndPlay(channel, protocol)) {
+        ByteBuf frame = packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, type, protocol);
+        // A legacy keep-alive contains one VarInt. End the sample at its terminator or byte budget.
+        boolean complete = false;
+        int byteBudget = sample % 5;
+        for (int i = 0; i < byteBudget; i++) {
+          int value = random.nextInt(256);
+          frame.writeByte(value);
+          if (value < 128) {
+            complete = true;
+            break;
+          }
+        }
+
+        if (complete) {
+          byte[] expected = ByteBufUtil.getBytes(frame);
+          assertTrue(channel.writeInbound(frame), "Rejected complete sample " + sample);
+          assertPacketBytes(expected, channel.readInbound());
+          assertTrue(channel.isOpen());
+        } else {
+          assertFalse(channel.writeInbound(frame), "Forwarded incomplete sample " + sample);
+          assertFalse(channel.isOpen());
+        }
+        assertEquals(0, frame.refCnt(), "Retained sample " + sample);
+      } finally {
+        channel.finishAndReleaseAll();
+      }
+    }
+  }
+
+  @Test
+  void acceptsCompleteKeepAlivesAndRejectsEachTruncatedPayloadLength() {
+    int protocol = 777;
+    PacketType.Client type = PacketType.Client.KEEP_ALIVE_IN;
+    PacketEventBus.addListener(event -> {}, type);
+    Random random = new Random(617);
+    for (int length = 0; length < Long.BYTES; length++) {
+      EmbeddedChannel channel = channelWithViaCodecs();
+      try (Binding binding = bindAndPlay(channel, protocol)) {
+        byte[] payload = new byte[Long.BYTES];
+        random.nextBytes(payload);
+        receive(channel, packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, type, protocol).writeBytes(payload));
+
+        ByteBuf truncated = packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, type, protocol)
+          .writeBytes(payload, 0, length);
+        assertFalse(channel.writeInbound(truncated), "Forwarded keep-alive payload of length " + length);
+        assertEquals(0, truncated.refCnt());
+        assertFalse(channel.isOpen());
+        int id = PacketTypeRegistries.serverbound().idOf(ConnectionState.PLAY, type, protocol);
+        assertDisconnect(channel, binding, PacketDirection.SERVERBOUND, type.registryName() + " (ID " + id + ")");
+      } finally {
+        channel.finishAndReleaseAll();
+      }
+    }
+  }
+
+  @Test
   void closesThePlayerConnectionOnOutboundChunkDecodeFailure() {
     EmbeddedChannel channel = channelWithViaCodecs();
+    PacketSubscription listener = PacketEventBus.addListener(
+      event -> fail("A malformed chunk must not be dispatched"), PacketType.Server.MAP_CHUNK);
     try (Binding binding = bindAndPlay(channel, 777)) {
       assertTrue(binding.sendSilently(DELIMITER).isSuccess());
       assertBundleOutput(channel, binding, DELIMITER);
@@ -770,6 +932,7 @@ final class BindingTest {
       }
       assertDisconnect(channel, binding, PacketDirection.CLIENTBOUND, "MAP_CHUNK (ID 46)");
     } finally {
+      PacketEventBus.removeListener(listener);
       channel.finishAndReleaseAll();
     }
   }
@@ -826,6 +989,19 @@ final class BindingTest {
       ByteBuf incoming = heldSlot(777, 3);
       assertFalse(channel.writeInbound(incoming));
       assertEquals(0, incoming.refCnt());
+
+      // Frames already read from the socket can still arrive while the disconnect write is pending.
+      int loggedBytes = errors.size();
+      Random random = new Random(835);
+      for (int i = 0; i < 256; i++) {
+        byte[] bytes = new byte[1 + random.nextInt(64)];
+        random.nextBytes(bytes);
+        ByteBuf queued = Unpooled.wrappedBuffer(bytes);
+        assertFalse(channel.writeInbound(queued), "Forwarded queued frame " + i);
+        assertEquals(0, queued.refCnt(), "Retained queued frame " + i);
+      }
+      assertEquals(loggedBytes, errors.size(), "Queued frames produced additional error output");
+
       ByteBuf outgoing = Unpooled.buffer().writeByte(127);
       assertInstanceOf(java.nio.channels.ClosedChannelException.class, channel.writeAndFlush(outgoing).cause());
       assertEquals(0, outgoing.refCnt());
@@ -1152,6 +1328,8 @@ final class BindingTest {
   @Test
   void decodesOutgoingPacketsUsingTheClientboundRegistry() {
     EmbeddedChannel channel = channelWithViaCodecs();
+    AtomicReference<Packet> observed = new AtomicReference<>();
+    PacketSubscription listener = PacketEventBus.addListener(event -> observed.set(event.packet()), PacketType.Server.TRANSACTION_OUT);
     try (Binding binding = bindAndHandshake(channel, 47)) {
       send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.LOGIN, PacketType.Server.SUCCESS, 47));
       ByteBuf original = Unpooled.buffer();
@@ -1162,8 +1340,10 @@ final class BindingTest {
       assertTrue(write.isSuccess(), () -> String.valueOf(write.cause()));
       assertSame(original, channel.readOutbound());
       original.release();
+      assertEquals(7, assertInstanceOf(TransactionWirePacket.class, observed.get()).actionNumber());
       assertEquals("", errors.toString(StandardCharsets.UTF_8));
     } finally {
+      PacketEventBus.removeListener(listener);
       channel.finishAndReleaseAll();
     }
   }
@@ -1366,6 +1546,7 @@ final class BindingTest {
     send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.LOGIN, PacketType.Server.SUCCESS, protocolVersion));
     assertEquals(ConnectionState.PLAY, binding.connectionState());
 
+    assertTraffic(binding, PacketType.Server.SUCCESS, 1, 1);
     binding.close();
     assertFalse(channel.finishAndReleaseAll());
   }
@@ -1752,6 +1933,12 @@ final class BindingTest {
   private static void assertImmediatelyBefore(EmbeddedChannel channel, String handler, String anchor) {
     List<String> names = channel.pipeline().names();
     assertEquals(names.indexOf(handler) + 1, names.indexOf(anchor));
+  }
+
+  private static void assertTraffic(Binding binding, PacketType type, long count, long bytes) {
+    var actual = binding.packetCounters().stream().filter(counter -> counter.type() == type).findFirst().orElseThrow();
+    assertEquals(count, actual.count(), type.registryName());
+    assertEquals(bytes, actual.bytes(), type.registryName());
   }
 
   private static void release(ByteBuf buffer) {

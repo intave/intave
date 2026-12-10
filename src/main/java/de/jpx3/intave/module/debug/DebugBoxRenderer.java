@@ -25,8 +25,10 @@ import de.jpx3.intave.packet.contract.immutable.ConfigurationAckPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
@@ -34,6 +36,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.world.Particles;
 import io.netty.channel.EventLoop;
+import org.bukkit.ChatColor;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentMap;
@@ -50,6 +53,7 @@ public final class DebugBoxRenderer extends Module {
   private static final MinecraftKey ENTITY = MinecraftKey.withDefaultNamespace("light_blue_concrete");
   private static final MinecraftKey COLLISION = MinecraftKey.withDefaultNamespace("orange_concrete");
   private static final int MAX_ENTITY_WIREFRAMES = 8;
+  private static final int BLOCK_CACHE_RADIUS = 16;
   // Weak identity keys keep reconnects separate and release sessions that disconnect with debug enabled.
   private final ConcurrentMap<User, ViewerDisplays> viewers = new MapMaker().weakKeys().makeMap();
   private volatile boolean enabled;
@@ -100,7 +104,7 @@ public final class DebugBoxRenderer extends Module {
     if (!enabled || !user.meta().movement().countsAsClientTick(packet)) return;
     ViewerDisplays displays = viewers.get(user);
     for (DebugOverlay.Kind kind : TICK_OVERLAYS) {
-      if (user.receives(kind.channel) && kind.active(displays)) {
+      if (user.receives(kind.channel) && kind.active(user, displays)) {
         if (displays == null) displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
         if (!enabled) return;
         displays.tick(user, kind);
@@ -178,6 +182,45 @@ public final class DebugBoxRenderer extends Module {
 
   public void channelDisabled(User user, MessageChannel channel) {
     if (viewers.containsKey(user)) user.binding().executeOnEventLoop(() -> clear(user, channel));
+  }
+
+  public void recordFeedbackLatency(User user, long millis) {
+    if (!enabled || user.protocolVersion() < VER_1_19_4) return;
+    viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).recordFeedbackLatency(millis);
+  }
+
+  public void recordBlockCacheEvent(User user, BlockPosition pos, String event) {
+    if (!enabled || !user.receives(DEBUG_BLOCK_CACHE) || user.protocolVersion() < VER_1_19_4) return;
+    user.binding().executeOnEventLoop(() -> {
+      if (!enabled || !user.receives(DEBUG_BLOCK_CACHE) || !user.binding().isActivePlayConnection()) return;
+      Position viewer = user.meta().movement().position();
+      if (viewer.distanceSquared(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= BLOCK_CACHE_RADIUS * BLOCK_CACHE_RADIUS) {
+        viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).recordBlockCacheEvent(pos, event);
+      }
+    });
+  }
+
+  public void recordReach(User user, double blocks) {
+    if (!enabled || user.protocolVersion() < VER_1_19_4 || !Double.isFinite(blocks) || blocks < 0) return;
+    viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).recordReach(blocks);
+  }
+
+  public void recordPlayerAction(User user, PlayerAction action, boolean cancelled) {
+    if (!enabled) return;
+    String message = ActionsOverlay.describe(user, action) + (cancelled ? "  Cancelled" : "");
+    if (user.protocolVersion() < VER_1_19_4 || (IntaveControl.DEBUG_PLAYER_ACTIONS && !user.receives(DEBUG_PLAYER_ACTIONS))) {
+      user.sendMessage(ChatColor.DARK_AQUA + "[Actions] " + (cancelled ? ChatColor.GOLD : ChatColor.WHITE) + message);
+    } else {
+      viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).recordPlayerAction(message);
+    }
+  }
+
+  public void sortPacketTraffic(User user, PacketTrafficSort sort) {
+    user.binding().executeOnEventLoop(() -> {
+      if (enabled && user.receives(DEBUG_PACKETS) && user.binding().isActivePlayConnection()) {
+        viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).sortPacketTraffic(sort);
+      }
+    });
   }
 
   public void toggleInventory(User user) {

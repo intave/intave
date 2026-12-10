@@ -50,6 +50,24 @@ final class BlockActionFeedbackTest {
   private static final BlockPosition POSITION = new BlockPosition(0, 64, 0);
 
   @Test
+  void pistonCaptureWithoutSlimeClearsOnlyTheMatchingDirection() {
+    UUID worldId = UUID.randomUUID();
+    World world = FakeWorldFactory.createWorld((name, args) -> name.equals("getUID") ? worldId : null);
+    Block piston = block(world, 0, Material.PISTON);
+    List<Block> slime = List.of(block(world, 1, Material.SLIME_BLOCK));
+    var cache = new PistonSnapshotCache();
+    cache.capture(piston, slime, true);
+    cache.capture(piston, slime, false);
+
+    cache.capture(piston, List.of(block(world, 1, Material.STONE)), true);
+    assertTrue(cache.slimeSources(worldId, POSITION, true).isEmpty());
+    assertEquals(List.of(new BlockPosition(1, 64, 0)), cache.slimeSources(worldId, POSITION, false));
+
+    cache.capture(piston, List.of(), false);
+    assertTrue(cache.slimeSources(worldId, POSITION, false).isEmpty());
+  }
+
+  @Test
   void pistonSlimeAndCollisionToleranceFollowTheirAcknowledgements() throws Exception {
     try (var feedback = new NativeFeedbackTestSupport()) {
       var dispatcher = new MovementDispatcher();

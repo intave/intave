@@ -44,9 +44,10 @@ final class MapChunkBulkWirePacketCodecsTest {
 			assertEquals(2, packet.chunkCount());
 			assertEquals(skyLight, packet.skyLight());
 			assertEquals(0x8001, packet.chunks().get(0).sectionMask());
-			assertEquals(2, packet.chunks().get(0).data().sections().size());
-			assertEquals(0x1212, packet.chunks().get(0).data().sections().get(1).blockStates().value(4095));
-			assertEquals(0x34, packet.chunks().get(1).data().biomeIds()[255]);
+			assertEquals(2, packet.chunkData(0).sections().size());
+			assertEquals(0x1212, packet.chunkData(0).sections().get(1).blockStates().value(4095));
+			assertEquals(0x34, packet.chunkData(1).biomeIds()[255]);
+			assertThrows(IndexOutOfBoundsException.class, () -> packet.chunkData(2));
 			assertFalse(packet.couldHaveBeenMutated());
 		}
 	}

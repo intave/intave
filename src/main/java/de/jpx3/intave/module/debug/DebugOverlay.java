@@ -20,8 +20,12 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 import static de.jpx3.intave.user.MessageChannel.*;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
 
 interface DebugOverlay {
+  int HISTOGRAM_SAMPLE_LIMIT = 4096;
+  float PANEL_DEPTH = 2f;
+
   IntStream entityIds();
 
   interface Ticking extends DebugOverlay {
@@ -35,6 +39,14 @@ interface DebugOverlay {
   enum Kind {
     WATER(DEBUG_WATER, WaterFlowOverlay::new),
     BLOCK(DEBUG_BLOCK, BlockInspectionOverlay::new),
+    BLOCK_CACHE(DEBUG_BLOCK_CACHE, BlockCacheOverlay::new),
+    CHUNKS(DEBUG_CHUNKS, ChunkMapOverlay::new),
+    PING(DEBUG_PING, PingOverlay::new),
+    POSITION(DEBUG_POSITION, PositionOverlay::new),
+    ACTIONS(DEBUG_PLAYER_ACTIONS, ActionsOverlay::new),
+    REACH(DEBUG_REACH, ReachHistogramOverlay::new),
+    PACKETS(DEBUG_PACKETS, PacketTrafficOverlay::new),
+    INPUT(DEBUG_INPUT, InputOverlay::new),
     ENTITY(DEBUG_ENTITY, EntityInspectionOverlay::new),
     HITRAY(DEBUG_HITRAY, HitRayOverlay::new),
     INVENTORY(DEBUG_INVENTORY, InventoryOverlay::new);
@@ -47,8 +59,9 @@ interface DebugOverlay {
       this.factory = factory;
     }
 
-    boolean active(ViewerDisplays displays) {
-      if (this == HITRAY || this == INVENTORY) return displays != null && displays.isTicking(channel);
+    boolean active(User user, ViewerDisplays displays) {
+      if (this == REACH || this == ACTIONS) return user.protocolVersion() >= VER_1_19_4;
+      if (this == HITRAY || this == INVENTORY || this == BLOCK_CACHE) return displays != null && displays.isTicking(channel);
       return true;
     }
   }

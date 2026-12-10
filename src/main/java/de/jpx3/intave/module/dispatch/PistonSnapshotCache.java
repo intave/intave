@@ -30,15 +30,23 @@ final class PistonSnapshotCache {
     long now = System.nanoTime();
     removeExpired(now);
 
-    List<BlockPosition> slimeSources = new ArrayList<>();
+    List<BlockPosition> slimeSources = null;
     for (Block movedBlock : movedBlocks) {
       if (movedBlock.getType() == Material.SLIME_BLOCK) {
+        if (slimeSources == null) {
+          slimeSources = new ArrayList<>();
+        }
         slimeSources.add(new BlockPosition(movedBlock.getX(), movedBlock.getY(), movedBlock.getZ()));
       }
     }
 
     BlockPosition position = new BlockPosition(piston.getX(), piston.getY(), piston.getZ());
-    snapshots.put(new Key(piston.getWorld().getUID(), position, extending), new Snapshot(slimeSources, now));
+    Key key = new Key(piston.getWorld().getUID(), position, extending);
+    if (slimeSources == null) {
+      snapshots.remove(key);
+    } else {
+      snapshots.put(key, new Snapshot(slimeSources, now));
+    }
   }
 
   List<BlockPosition> slimeSources(UUID worldId, BlockPosition pistonPosition, boolean extending) {
@@ -89,7 +97,8 @@ final class PistonSnapshotCache {
 
     @Override
     public int hashCode() {
-      return Objects.hash(worldId, pistonPosition, extending);
+      int hash = 31 * worldId.hashCode() + pistonPosition.hashCode();
+      return 31 * hash + Boolean.hashCode(extending);
     }
   }
 

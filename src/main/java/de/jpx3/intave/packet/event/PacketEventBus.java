@@ -26,6 +26,14 @@ public final class PacketEventBus {
 	private static final AtomicReference<Map<PacketType.Client, PacketSubscription[]>> CLIENT_SUBSCRIPTIONS = new AtomicReference<>(new EnumMap<>(PacketType.Client.class));
 	private static final AtomicReference<Map<PacketType.Server, PacketSubscription[]>> SERVER_SUBSCRIPTIONS = new AtomicReference<>(new EnumMap<>(PacketType.Server.class));
 
+	public static boolean hasListeners(PacketType.Client type) {
+		return CLIENT_SUBSCRIPTIONS.get().containsKey(type);
+	}
+
+	public static boolean hasListeners(PacketType.Server type) {
+		return SERVER_SUBSCRIPTIONS.get().containsKey(type);
+	}
+
 	public static PacketSubscription addListener(Consumer<PacketEvent> listener, PacketType.Client... packetId) {
 		PacketSubscription subscription = PacketSubscription.of(listener);
 		addListener(subscription, packetId);

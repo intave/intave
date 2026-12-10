@@ -92,6 +92,7 @@ final class ModuleLoader {
 //    prepareModule("de.jpx3.intave.module.player.PlaytimeUpdater", lateBoot);
     prepareModule("de.jpx3.intave.module.player.MiscBukkitEvents", defaultBoot);
     prepareModule("de.jpx3.intave.module.actionbar.ActionBarDisplayer", defaultBoot);
+    prepareModule("de.jpx3.intave.module.testing.TestingModule", defaultBoot);
   }
 
   private void prepareModule(String moduleClass) {

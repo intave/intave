@@ -21,9 +21,11 @@ import de.jpx3.intave.command.SubCommand;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.actionbar.ActionBarDisplayer;
 import de.jpx3.intave.module.actionbar.DisplayType;
+import de.jpx3.intave.module.debug.PacketTrafficSort;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.module.violation.ViolationVerboseMode;
+import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.player.ProfileLookup;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -187,12 +189,31 @@ public final class BaseStage extends CommandStage {
 
   @SubCommand(
     selectors = "debug",
-    usage = "<debug type>",
+    usage = "<debug type> [bytes|count]",
     description = "Toggle debug messages",
     permission = "intave.command.verbose"
   )
+  public void debug(User user, DebugType type, @Optional PacketTrafficSort sort) {
+    if (sort == null) {
+      debug(user, type);
+    } else if (type != DebugType.PACKETS) {
+      user.sendMessage(IntavePlugin.prefix() + "Use /intave debug packets [bytes|count] to sort packet traffic.");
+    } else {
+      if (!user.receives(type.channel)) debug(user, type);
+      if (user.receives(type.channel)) Modules.debugBoxes().sortPacketTraffic(user, sort);
+    }
+  }
+
   public void debug(User user, DebugType type) {
     boolean receivesDebug = user.receives(type.channel);
+    if (type == DebugType.INPUT && !receivesDebug && user.protocolVersion() < ProtocolMetadata.VER_1_21_2) {
+      user.sendMessage(IntavePlugin.prefix() + "The keystrokes display requires a Minecraft 1.21.2 or newer client.");
+      return;
+    }
+    if (type.displayPanel != null && !receivesDebug && user.protocolVersion() < ProtocolMetadata.VER_1_19_4) {
+      user.sendMessage(IntavePlugin.prefix() + "The " + type.displayPanel + " requires a Minecraft 1.19.4 or newer client.");
+      return;
+    }
 
     user.toggleReceive(type.channel);
     user.removeChannelConstraint(type.channel);
@@ -200,9 +221,44 @@ public final class BaseStage extends CommandStage {
     String cleanType = type.name().toLowerCase().replace("_", " ");
     if (receivesDebug) {
       Modules.debugBoxes().channelDisabled(user, type.channel);
+      if (type == DebugType.ACTIONS) {
+        user.sendMessage(IntavePlugin.prefix() + "Action debug disabled.");
+        return;
+      }
+      if (type == DebugType.POSITION) {
+        if (user.protocolVersion() < ProtocolMetadata.VER_1_19_4) ActionBar.sendActionBar(user, "");
+        user.sendMessage(IntavePlugin.prefix() + "Position debug disabled.");
+        return;
+      }
+      if (type == DebugType.REACH) {
+        user.sendMessage(IntavePlugin.prefix() + "Reach debug disabled.");
+        return;
+      }
 			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.RED + "no longer " + IntavePlugin.defaultColor() + "receiving " + ChatColor.RED + cleanType + IntavePlugin.defaultColor() + " debug messages");
+    } else if (type == DebugType.ACTIONS) {
+      user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+        ? "The actions panel shows sprint and sneak state and your six most recent actions, newest first."
+        : "Chat shows your movement actions and their timing in ticks."));
+    } else if (type == DebugType.POSITION) {
+      user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+        ? "The position panel compares Intave and server coordinates. Offset is Intave minus server on each axis."
+        : "The action bar shows Intave Y, server Y and the distance between the two positions."));
+    } else if (type == DebugType.REACH) {
+      user.sendMessage(IntavePlugin.prefix() + "Reach debug enabled. Chat shows each attack and its reach limit."
+        + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+        ? " The histogram shows your last 4,096 measured attacks." : ""));
+    } else if (type == DebugType.CHUNKS) {
+      user.sendMessage(IntavePlugin.prefix() + "The cross marks your chunk. Cyan outlines the chunk and gold outlines your current section. Pending chunks are waiting for client feedback.");
+    } else if (type == DebugType.PING) {
+      user.sendMessage(IntavePlugin.prefix() + "The panel on your left shows feedback round-trip times. The newest reply is on the right, with the distribution below.");
+    } else if (type == DebugType.PACKETS) {
+      user.sendMessage(IntavePlugin.prefix() + "Look up or down to scroll. Tilt farther to scroll faster. IN is traffic from your client. Sizes are uncompressed. Use /intave debug packets [bytes|count] to sort.");
+    } else if (type == DebugType.INPUT) {
+      user.sendMessage(IntavePlugin.prefix() + "The keystrokes display highlights the movement keys your client reports.");
     } else if (type == DebugType.INVENTORY && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {
       user.sendMessage(IntavePlugin.prefix() + "Inventory debug enabled. Press sneak to open or close the tracked inventory. Tan slots are unknown. The white border marks your selected hotbar slot.");
+    } else if (type == DebugType.BLOCK_CACHE && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {
+      user.sendMessage(IntavePlugin.prefix() + "Block cache debug enabled. Labels above nearby blocks show recent cache events, newest first. Chat shows the full history.");
     } else if (type == DebugType.BLOCK) {
       user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
         ? "Aim at a block. Gold marks the hit point. Orange outlines collision boxes and cyan outlines extra selection boxes. Hold sneak for details."
@@ -228,6 +284,9 @@ public final class BaseStage extends CommandStage {
     INVENTORY(MessageChannel.DEBUG_INVENTORY),
     ITEM_USE(MessageChannel.DEBUG_ITEM_USE),
     BLOCK_CACHE(MessageChannel.DEBUG_BLOCK_CACHE),
+    CHUNKS(MessageChannel.DEBUG_CHUNKS, "chunk map"),
+    PING(MessageChannel.DEBUG_PING, "ping graph"),
+    PACKETS(MessageChannel.DEBUG_PACKETS, "packet traffic panel"),
     POSITION(MessageChannel.DEBUG_POSITION),
     REACH(MessageChannel.DEBUG_REACH),
     PACKET_HOLD(MessageChannel.DEBUG_PACKET_HOLD),
@@ -241,18 +300,23 @@ public final class BaseStage extends CommandStage {
     HITRAY(MessageChannel.DEBUG_HITRAY),
     MOVEMENT(MessageChannel.DEBUG_MOVEMENT),
     MOTION(MessageChannel.DEBUG_MOTION),
-    SENT_INPUT(MessageChannel.DEBUG_SENT_INPUT),
+    INPUT(MessageChannel.DEBUG_INPUT),
     CLOUD_PACKETS(MessageChannel.DEBUG_CLOUD_PACKETS),
-    PLAYER_ACTIONS(MessageChannel.DEBUG_PLAYER_ACTIONS),
-    ATTACK_RAYTRACE(MessageChannel.DEBUG_ATTACK_RAYTRACE),
+    ACTIONS(MessageChannel.DEBUG_PLAYER_ACTIONS),
     COOLDOWN(MessageChannel.DEBUG_COOLDOWN),
 
     ;
 
     private final MessageChannel channel;
+    private final String displayPanel;
 
     DebugType(MessageChannel channel) {
+      this(channel, null);
+    }
+
+    DebugType(MessageChannel channel, String displayPanel) {
       this.channel = channel;
+      this.displayPanel = displayPanel;
     }
   }
 

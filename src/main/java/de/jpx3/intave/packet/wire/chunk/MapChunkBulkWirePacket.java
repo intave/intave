@@ -16,6 +16,7 @@ import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableMapChunkBulkPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.ChunkBulkData;
+import de.jpx3.intave.share.ChunkData;
 import de.jpx3.intave.share.ChunkSection;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -32,7 +33,8 @@ public class MapChunkBulkWirePacket extends AbstractMutable implements MutableMa
 			for (ChunkBulkData chunk : packet.chunks) {
 				output.writeInt(chunk.x()).writeInt(chunk.z()).writeShort(chunk.sectionMask());
 			}
-			for (ChunkBulkData chunk : packet.chunks) ChunkBulkData.streamCodec(chunk.x(), chunk.z(), chunk.sectionMask(), packet.skyLight).encode(output, chunk);
+			for (ChunkBulkData chunk : packet.chunks)
+				ChunkBulkData.streamCodec(chunk.x(), chunk.z(), chunk.sectionMask(), packet.skyLight).encode(output, chunk);
 		}, input -> {
 			boolean skyLight = input.readBoolean();
 			int count = ByteBufStreamCodecs.count(input, input.readableBytes() / 10);
@@ -49,7 +51,9 @@ public class MapChunkBulkWirePacket extends AbstractMutable implements MutableMa
 	private boolean skyLight;
 	private List<ChunkBulkData> chunks;
 
-	public MapChunkBulkWirePacket() { this(false, Collections.emptyList()); }
+	public MapChunkBulkWirePacket() {
+		this(false, Collections.emptyList());
+	}
 
 	public MapChunkBulkWirePacket(boolean skyLight, List<ChunkBulkData> chunks) {
 		this.chunks = checkedChunks(skyLight, chunks);
@@ -68,17 +72,39 @@ public class MapChunkBulkWirePacket extends AbstractMutable implements MutableMa
 	}
 
 	@Override
-	public boolean appliesTo(int protocolVersion) { return protocolVersion >= 47 && protocolVersion < 107; }
+	public boolean appliesTo(int protocolVersion) {
+		return protocolVersion >= 47 && protocolVersion < 107;
+	}
+
 	@Override
-	public int chunkCount() { return chunks.size(); }
+	public int chunkCount() {
+		return chunks.size();
+	}
+
 	@Override
-	public int chunkX(int index) { return chunks.get(index).x(); }
+	public int chunkX(int index) {
+		return chunks.get(index).x();
+	}
+
 	@Override
-	public int chunkZ(int index) { return chunks.get(index).z(); }
+	public int chunkZ(int index) {
+		return chunks.get(index).z();
+	}
+
 	@Override
-	public boolean skyLight() { return skyLight; }
+	public ChunkData chunkData(int chunkIndex) {
+		return chunks.get(chunkIndex).data();
+	}
+
 	@Override
-	public List<ChunkBulkData> chunks() { return chunks; }
+	public boolean skyLight() {
+		return skyLight;
+	}
+
+	@Override
+	public List<ChunkBulkData> chunks() {
+		return chunks;
+	}
 
 	@Override
 	public void setChunks(boolean skyLight, List<ChunkBulkData> chunks) {
@@ -97,7 +123,8 @@ public class MapChunkBulkWirePacket extends AbstractMutable implements MutableMa
 	}
 
 	private static List<ChunkBulkData> readChunks(ByteBuf input, boolean skyLight, int[] x, int[] z, int[] masks) {
-		if (x.length != z.length || x.length != masks.length) throw new IllegalArgumentException("Chunk header counts differ");
+		if (x.length != z.length || x.length != masks.length)
+			throw new IllegalArgumentException("Chunk header counts differ");
 		List<ChunkBulkData> chunks = new ArrayList<>(x.length);
 		for (int i = 0; i < x.length; i++) {
 			chunks.add(ChunkBulkData.streamCodec(x[i], z[i], masks[i], skyLight).decode(input));
