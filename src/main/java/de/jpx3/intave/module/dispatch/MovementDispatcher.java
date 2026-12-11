@@ -212,7 +212,7 @@ public final class MovementDispatcher extends Module {
       movement.baseMotionZ = 0;
       movement.clearPostTickMotionCandidates();
       user.blockCache().invalidateAll();
-      meta.potions().clearPotionEffects();
+      meta.abilities().potions().clear();
     });
   }
 
@@ -458,41 +458,11 @@ public final class MovementDispatcher extends Module {
 
     meta.attack().updatePerfectRotation();
 
-    updatePotionEffects(user);
-
     // Invalid movement must never reach the server, even before a correction is sent.
     movement.recoverPendingTeleport();
     if (mustRejectMovement(movement)) {
       cancellable.setCancelled(true);
       movement.finishMovementPacket();
-    }
-  }
-
-  private void updatePotionEffects(User user) {
-    boolean infiniteEffectsAllowed = user.protocolVersion() >= 763;
-    EffectMetadata potionData = user.meta().potions();
-    if (potionData.potionEffectSpeedAmplifier() > 0) {
-      if (potionData.potionEffectSpeedDuration != -1 || !infiniteEffectsAllowed) {
-        if (--potionData.potionEffectSpeedDuration <= 0) {
-          potionData.potionEffectSpeedAmplifier(0);
-        }
-      }
-    }
-
-    if (potionData.potionEffectSlownessAmplifier() > 0) {
-      if (potionData.potionEffectSlownessDuration != -1 || !infiniteEffectsAllowed) {
-        if (--potionData.potionEffectSlownessDuration <= 0) {
-          potionData.potionEffectSlownessAmplifier(0);
-        }
-      }
-    }
-
-    if (potionData.potionEffectJumpAmplifier() > 0) {
-      if (potionData.potionEffectJumpDuration != -1 || !infiniteEffectsAllowed) {
-        if (--potionData.potionEffectJumpDuration <= 0) {
-          potionData.potionEffectJumpAmplifier(0);
-        }
-      }
     }
   }
 

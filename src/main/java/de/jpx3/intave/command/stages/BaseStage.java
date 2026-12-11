@@ -31,7 +31,6 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import de.jpx3.intave.user.permission.BukkitPermissionCheck;
 import de.jpx3.intave.user.storage.LongTermViolationStorage;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
 import de.jpx3.intave.user.storage.StorageViolationEvent;
@@ -59,6 +58,16 @@ import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CPS;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DEBUG;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_RECORD;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_HISTORY;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INFO;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_NOTIFY;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VERSION;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VIOLATIONS;
 
 public final class BaseStage extends CommandStage {
   private static BaseStage singletonInstance;
@@ -114,7 +123,7 @@ public final class BaseStage extends CommandStage {
     selectors = "verbose",
     usage = "<player...>",
     description = "Toggle fine violation messages",
-    permission = "intave.command.verbose"
+    permission = COMMAND_VIOLATIONS
   )
   public void verboseCommand(User user, @Optional Player[] selectedPlayers) {
     if (user.receives(MessageChannel.VIOLATION_SIMPLE)) {
@@ -158,23 +167,6 @@ public final class BaseStage extends CommandStage {
     }
   }
 
-  @SubCommand(
-    selectors = {"cms", "combatmodifiers"},
-    usage = "",
-    description = "Toggle combat modifier debugs",
-    permission = "intave.command.combatmodifiers"
-  )
-  public void combatModifiersCommand(User user) {
-    boolean receivesCombatModifiers = user.receives(MessageChannel.COMBAT_MODIFIERS);
-
-    user.toggleReceive(MessageChannel.COMBAT_MODIFIERS);
-    if (receivesCombatModifiers) {
-			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.RED + "no longer " + IntavePlugin.defaultColor() + "receiving combat modifier debugs");
-		} else {
-			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.GREEN + "now " + IntavePlugin.defaultColor() + "receiving combat modifier debugs");
-    }
-  }
-
   private static String describePlayerList(List<String> elements) {
     int size = elements.size();
     String defaultColor = IntavePlugin.defaultColor();
@@ -191,7 +183,7 @@ public final class BaseStage extends CommandStage {
     selectors = "debug",
     usage = "<debug type> [bytes|count]",
     description = "Toggle debug messages",
-    permission = "intave.command.verbose"
+    permission = COMMAND_DEBUG
   )
   public void debug(User user, DebugType type, @Optional PacketTrafficSort sort) {
     if (sort == null) {
@@ -322,7 +314,7 @@ public final class BaseStage extends CommandStage {
 
   @SubCommand(
     selectors = {"cps", "clicks"},
-    permission = "intave.command.cps",
+    permission = COMMAND_CPS,
     usage = "[<player...>]",
     description = "Display click visualizer"
   )
@@ -351,21 +343,18 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = {"alert", "alerts"},
     hideInHelp = true,
-    description = ""
+    description = "",
+    permission = COMMAND_VIOLATIONS
   )
   public void redirectToVerbose(CommandSender sender) {
-    if (!BukkitPermissionCheck.permissionCheck(sender, "intave.command.verbose")) {
-      showAllCommands(sender);
-    } else {
-      sender.sendMessage(IntavePlugin.prefix() + "Did you mean verbose or notify?");
-    }
+    sendMessage(sender, IntavePlugin.prefix() + "Did you mean verbose or notify?");
   }
 
   @SubCommand(
     selectors = {"notify", "notifications"},
     usage = "[<player...>]",
     description = "Toggle notifications",
-    permission = "intave.command.notify"
+    permission = COMMAND_NOTIFY
   )
   public void notifyCommand(User user, @Optional Player[] selectedPlayers) {
     boolean receivesNotify = user.receives(MessageChannel.NOTIFY);
@@ -398,7 +387,7 @@ public final class BaseStage extends CommandStage {
     }
   }
 
-  @SubCommand(selectors = "dump")
+  @SubCommand(selectors = "dump", description = "Display a version report", permission = COMMAND_DIAGNOSTICS_VIEW)
   public void dump(CommandSender sender) {
     Player player = null;
     String playerVersion = "";
@@ -426,7 +415,7 @@ public final class BaseStage extends CommandStage {
     }
   }
 
-  @SubCommand(selectors = "record")
+  @SubCommand(selectors = "record", description = "Toggle physics recording", permission = COMMAND_DIAGNOSTICS_RECORD)
   public void recordCommand(User user) {
     PhysicsTestRecorder recorder = Modules.physicsTestRecorder();
     boolean recording = recorder.isRecording(user);
@@ -469,7 +458,7 @@ public final class BaseStage extends CommandStage {
     selectors = {"history", "logs"},
     usage = "<player>",
     description = "Show violation history",
-    permission = "intave.command.history"
+    permission = COMMAND_HISTORY
   )
   public void historyCommand(CommandSender sender, String playerName) {
     Player player = Bukkit.getPlayer(playerName);
@@ -501,7 +490,7 @@ public final class BaseStage extends CommandStage {
     selectors = "info",
     usage = "<player>",
     description = "Show player info",
-    permission = "intave.command.verbose"
+    permission = COMMAND_INFO
   )
   public void infoCommand(CommandSender sender, Player target) {
     User targetUser = UserRepository.userOf(target);
@@ -642,10 +631,11 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = "version",
     usage = "",
-    description = "Show version info"
+    description = "Show version info",
+    permission = COMMAND_VERSION
   )
   public void versionCommand(CommandSender commandSender) {
-    sendVersionMessage(commandSender);
+    sendVersionMessage(commandSender, true);
   }
 
 //  @SubCommand(
@@ -673,8 +663,7 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = "cloud",
     usage = "",
-    description = "Access cloud related features",
-    permission = "intave.command.cloud"
+    description = "Access cloud related features"
   )
   @Forward(
     target = CloudStage.class
@@ -685,8 +674,7 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = "check",
     usage = "",
-    description = "Enable or temporarily disable checks",
-    permission = "intave.command.check"
+    description = "Enable or temporarily disable checks"
   )
   @Forward(
     target = CheckStage.class
@@ -710,8 +698,7 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = "diagnostics",
     usage = "",
-    description = "Runtime information and diagnostics tools",
-    permission = "intave.command.diagnostics.*"
+    description = "Runtime information and diagnostics tools"
   )
   @Forward(
     target = DiagnosticsStage.class
@@ -734,8 +721,7 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = {"performance", "timings"},
     usage = "",
-    description = "Performance data output",
-    permission = "intave.command.diagnostics"
+    description = "Performance data output"
   )
   @Forward(
     target = PerformanceStage.class
@@ -747,8 +733,7 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = "internals",
     usage = "",
-    description = "Console-reserved commands",
-    permission = "intave.command.internals.*"
+    description = "Run internal automation commands"
   )
   @Forward(
     target = InternalsStage.class
@@ -758,20 +743,17 @@ public final class BaseStage extends CommandStage {
 
   @Override
   protected void showAllCommands(CommandSender sender) {
-    boolean hasIntavePermission = BukkitPermissionCheck.permissionCheck(sender, "intave.command");
-    if (hasIntavePermission) {
+    if (hasAccessibleCommand(sender)) {
       super.showAllCommands(sender);
     } else {
-      sendVersionMessage(sender);
+      sendVersionMessage(sender, false);
     }
   }
 
-	private void sendVersionMessage(CommandSender sender) {
-		boolean hasVersionViewPermission = BukkitPermissionCheck.permissionCheck(sender, "intave.command");
-
+  private void sendVersionMessage(CommandSender sender, boolean showVersion) {
     IntaveVersion versionInformation = IntavePlugin.singletonInstance().versions().versionInformation(IntavePlugin.versionTag());
     String version;
-    if (!hasVersionViewPermission) {
+    if (!showVersion) {
       version = "(version hidden)";
     } else if (versionInformation != null) {
       boolean outdated = versionInformation.outdated();

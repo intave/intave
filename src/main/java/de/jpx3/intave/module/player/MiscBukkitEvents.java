@@ -27,7 +27,6 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.InventoryMetadata;
-import de.jpx3.intave.user.permission.BukkitPermissionCheck;
 import de.jpx3.intave.version.DurationTranslator;
 import de.jpx3.intave.version.IntaveVersion;
 import de.jpx3.intave.world.WorldHeight;
@@ -44,12 +43,14 @@ import static de.jpx3.intave.IntaveControl.DISALLOW_ALL_BLOCK_PLACEMENTS_WITH_EV
 import static org.bukkit.event.EventPriority.LOWEST;
 import static org.bukkit.event.EventPriority.MONITOR;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_NOUPDATE;
+import static de.jpx3.intave.user.permission.IntavePermissions.NOTICES_SYSTEM;
+
 public final class MiscBukkitEvents extends Module {
   @BukkitEventSubscription
   public void on(PlayerJoinEvent join) {
     Player player = join.getPlayer();
-    boolean isIntaveAdministrator = BukkitPermissionCheck.permissionCheck(player, "intave.command");
-    if (!isIntaveAdministrator) {
+    if (!player.hasPermission(NOTICES_SYSTEM)) {
       return;
     }
     String invalidConfigurationFile = plugin.invalidConfigurationFile();
@@ -63,7 +64,7 @@ public final class MiscBukkitEvents extends Module {
       sendPrefixedMessage(ChatColor.RED + "Please remove it from your server to avoid problems", player);
     }
 
-    if (BukkitPermissionCheck.permissionCheck(player, "intave.command.noupdate")) {
+    if (player.hasPermission(COMMAND_NOUPDATE)) {
       return;
     }
     String currentVersion = IntavePlugin.fullVersion();

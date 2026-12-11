@@ -26,6 +26,8 @@ public interface EntityEffectPacket extends Packet, EffectAddressed {
 
 	int effectDuration();
 
+	boolean ambient(int protocolVersion);
+
 	default boolean infinite() {
 		return effectDuration() == -1;
 	}

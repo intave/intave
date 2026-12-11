@@ -1,0 +1,129 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.command;
+
+import de.jpx3.intave.command.stages.BaseStage;
+import de.jpx3.intave.command.stages.CheckStage;
+import de.jpx3.intave.user.MessageChannel;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.permissions.Permission;
+import org.bukkit.permissions.PermissionDefault;
+import org.bukkit.plugin.PluginDescriptionFile;
+import org.junit.jupiter.api.Test;
+
+import java.io.InputStream;
+import java.lang.reflect.Proxy;
+import java.util.*;
+
+import static de.jpx3.intave.user.permission.IntavePermissions.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class CommandPermissionsTest {
+  @Test
+  void packagedRoleHierarchyHasExplicitDefaultsAndIndependentTrust() throws Exception {
+    Map<String, Permission> nodes = new HashMap<>();
+    try (InputStream descriptor = getClass().getResourceAsStream("/plugin.yml")) {
+      assertNotNull(descriptor);
+      for (Permission permission : new PluginDescriptionFile(descriptor).getPermissions()) {
+        nodes.put(permission.getName(), permission);
+      }
+    }
+
+    Set<String> opDefaults = new HashSet<>();
+    for (Permission node : nodes.values()) {
+      if (node.getDefault() == PermissionDefault.OP) opDefaults.add(node.getName());
+      assertFalse(node.getDefault().getValue(false), node.getName());
+      assertTrue(nodes.keySet().containsAll(node.getChildren().keySet()), node.getName());
+    }
+    assertEquals(Set.of(ADMIN, TRUST_GREEN), opDefaults);
+    Set<String> staff = grants(nodes, STAFF);
+    assertEquals(Set.of(STAFF, COMMAND_VERSION, COMMAND_NOTIFY, COMMAND_INFO, COMMAND_CPS, COMMAND_HISTORY, COMMAND_VIOLATIONS), staff);
+
+    Set<String> admin = grants(nodes, ADMIN);
+    assertTrue(admin.containsAll(staff));
+    assertTrue(admin.containsAll(Set.of(COMMAND_DEBUG, COMMAND_CHECK_ENABLE, COMMAND_CHECK_DISABLE,
+      COMMAND_CLOUD_STATUS, COMMAND_CLOUD_COMMAND, COMMAND_DIAGNOSTICS_VIEW, COMMAND_DIAGNOSTICS_MODIFY,
+      COMMAND_DIAGNOSTICS_RECORD, COMMAND_DIAGNOSTICS_LOGS, COMMAND_DIAGNOSTICS_STATS, COMMAND_DIAGNOSTICS_LOOTCHEST, NOTICES_SYSTEM)));
+    assertFalse(grants(nodes, COMMAND_DIAGNOSTICS_PERFORMANCE).contains(COMMAND_DIAGNOSTICS_LOOTCHEST));
+    assertFalse(grants(nodes, COMMAND_INTERNALS).contains(COMMAND_INTERNALS_STORELOG));
+    assertFalse(admin.stream().anyMatch(node -> node.contains(".internals") || node.contains(".trust.")
+      || node.equals(BYPASS) || node.equals(COMMAND_NOUPDATE)));
+    assertEquals(Set.of(COMMAND_VERBOSE, COMMAND_VIOLATIONS, COMMAND_INFO, COMMAND_DEBUG), grants(nodes, COMMAND_VERBOSE));
+    assertEquals(COMMAND_VIOLATIONS, MessageChannel.VIOLATION_FINE.permission());
+    assertEquals(COMMAND_DEBUG, MessageChannel.DEBUG_PACKETS.permission());
+  }
+
+  private static Set<String> grants(Map<String, Permission> nodes, String root) {
+    Set<String> granted = new HashSet<>();
+    Deque<String> pending = new ArrayDeque<>();
+    pending.add(root);
+    while (!pending.isEmpty()) {
+      String name = pending.remove();
+      if (granted.add(name)) {
+        nodes.get(name).getChildren().forEach((child, grant) -> {
+          assertTrue(grant, child);
+          pending.add(child);
+        });
+      }
+    }
+    return granted;
+  }
+
+  @Test
+  void aSingleLeafControlsDispatchHelpCompletionAndRevocation() {
+    CommandStage root = BaseStage.singletonInstance();
+    CheckStage.singletonInstance();
+    Set<String> grants = new HashSet<>(Set.of(COMMAND_CHECK_ENABLE));
+    List<String> messages = new ArrayList<>();
+    CommandSender sender = sender(CommandSender.class, grants, messages);
+    assertEquals(List.of("check"), root.tabComplete(sender, ""));
+    assertEquals(List.of("enable"), root.tabComplete(sender, "check "));
+    root.execute(sender, "check");
+    assertTrue(messages.stream().anyMatch(line -> line.contains("enable")));
+    assertFalse(messages.stream().anyMatch(line -> line.contains("disable")));
+    root.execute(sender, "check enable");
+    assertTrue(messages.get(messages.size() - 1).contains("Usage:"));
+    // A provider can grant a parent while explicitly denying one child.
+    grants.add(COMMAND_CHECK);
+    assertEquals(List.of("enable"), root.tabComplete(sender, "check "));
+    root.execute(sender, "check disable");
+    assertTrue(messages.get(messages.size() - 1).contains("do not have permission"));
+    grants.clear();
+    assertFalse(root.hasAccessibleCommand(sender));
+    assertTrue(root.tabComplete(sender, "check ").isEmpty());
+    root.execute(sender, "check enable");
+    assertTrue(messages.get(messages.size() - 1).contains("do not have permission"));
+  }
+
+  @Test
+  void consoleCanUseManagementCommandsAndRetiredCommandsStayHidden() {
+    CommandStage root = BaseStage.singletonInstance();
+    CheckStage.singletonInstance();
+    CommandSender console = sender(ConsoleCommandSender.class, Set.of(), new ArrayList<>());
+    assertEquals(List.of("disable", "enable"), root.tabComplete(console, "check "));
+    List<String> commands = root.tabComplete(console, "");
+    assertFalse(commands.contains("root"));
+    assertFalse(commands.contains("sample"));
+    assertFalse(commands.contains("debug")); // Requires an in-game user.
+  }
+
+  private static CommandSender sender(Class<? extends CommandSender> type, Set<String> grants, List<String> messages) {
+    return (CommandSender) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
+      switch (method.getName()) {
+        case "hasPermission": return grants.contains(args[0]);
+        case "sendMessage": messages.add((String) args[0]); return null;
+        default: throw new AssertionError(method);
+      }
+    });
+  }
+}

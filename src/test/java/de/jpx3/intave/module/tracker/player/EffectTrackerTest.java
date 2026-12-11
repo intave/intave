@@ -19,6 +19,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableRemoveEntityEffectPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -54,41 +55,57 @@ final class EffectTrackerTest {
   }
 
   @Test
+  void readingSpeedDoesNotActivateAnAbsentEffect() {
+    Harness h = client(777);
+    var effects = h.user.meta().abilities().potions();
+    h.send(ENTITY_EFFECT, h.effect("speed", 0, 100), false);
+    assertEquals(0, effects.speed().level());
+    assertFalse(effects.has(Effect.SPEED));
+    h.acknowledgeNext();
+    assertEquals(0, effects.speed().amplifier());
+    assertEquals(1, effects.speed().level());
+    h.send(REMOVE_ENTITY_EFFECT, h.removal("speed"), false);
+    h.acknowledgeNext();
+    assertEquals(0, effects.speed().level());
+    assertFalse(effects.has(Effect.SPEED));
+  }
+
+  @Test
   void effectsAndRemovalsFollowAcknowledgementsInOrder() {
     for (int protocol : new int[]{47, 758, 759, 764, 766, 777}) {
       Harness h = client(protocol);
-      var data = h.user.meta().potions();
+      var data = h.user.meta().abilities().potions();
       for (String effect : new String[]{"speed", "slowness", "jump_boost"}) {
         h.send(ENTITY_EFFECT, h.effect(effect, 2, 100), false);
       }
-      assertEquals(0, data.potionEffectSpeedDuration);
-      assertEquals(0, data.potionEffectSlownessDuration);
-      assertEquals(0, data.potionEffectJumpDuration);
+      assertEquals(0, data.speed().durationAt(0));
+      assertEquals(0, data.slowness().durationAt(0));
+      assertEquals(0, data.jumpBoost().durationAt(0));
       h.acknowledgeNext();
-      assertEquals(3, data.potionEffectSpeedAmplifier());
-      assertEquals(99, data.potionEffectSpeedDuration);
-      assertEquals(0, data.potionEffectSlownessDuration);
+      assertEquals(3, data.speed().level());
+      assertEquals(100, data.speed().durationAt(0));
+      assertEquals(0, data.slowness().durationAt(0));
       h.acknowledgeNext();
-      assertEquals(3, data.potionEffectSlownessAmplifier());
-      assertEquals(99, data.potionEffectSlownessDuration);
+      assertEquals(3, data.slowness().level());
+      assertEquals(100, data.slowness().durationAt(0));
       h.acknowledgeNext();
-      assertEquals(2, data.potionEffectJumpAmplifier());
-      assertEquals(99, data.potionEffectJumpDuration);
+      assertEquals(2, data.jumpBoost().amplifier());
+      assertEquals(100, data.jumpBoost().durationAt(0));
 
       for (String effect : new String[]{"speed", "slowness", "jump_boost"}) {
         h.send(REMOVE_ENTITY_EFFECT, h.removal(effect), false);
       }
-      assertEquals(99, data.potionEffectSpeedDuration);
+      assertEquals(100, data.speed().durationAt(0));
       h.acknowledgeNext();
-      assertEquals(0, data.potionEffectSpeedAmplifier());
-      assertEquals(0, data.potionEffectSpeedDuration);
-      assertEquals(99, data.potionEffectSlownessDuration);
+      assertEquals(0, data.speed().level());
+      assertEquals(0, data.speed().durationAt(0));
+      assertEquals(100, data.slowness().durationAt(0));
       h.acknowledgeNext();
-      assertEquals(0, data.potionEffectSlownessAmplifier());
-      assertEquals(0, data.potionEffectSlownessDuration);
+      assertEquals(0, data.slowness().level());
+      assertEquals(0, data.slowness().durationAt(0));
       h.acknowledgeNext();
-      assertEquals(0, data.potionEffectJumpAmplifier());
-      assertEquals(0, data.potionEffectJumpDuration);
+      assertEquals(0, data.jumpBoost().amplifier());
+      assertEquals(0, data.jumpBoost().durationAt(0));
       assertTrue(h.pending.isEmpty());
     }
   }
@@ -96,9 +113,9 @@ final class EffectTrackerTest {
   @Test
   void cancelledPacketsAndOtherEntitiesDoNotScheduleChanges() {
     Harness h = client(777);
-    var data = h.user.meta().potions();
-    data.potionEffectSpeedAmplifier(3);
-    data.potionEffectSpeedDuration = 99;
+    var data = h.user.meta().abilities().potions();
+    h.send(ENTITY_EFFECT, h.effect("speed", 2, 100), false);
+    h.acknowledgeNext();
     h.send(ENTITY_EFFECT, h.effect("speed", 5, 200), true);
     h.send(REMOVE_ENTITY_EFFECT, h.removal("speed"), true);
     var otherEffect = h.effect("speed", 5, 200);
@@ -108,8 +125,8 @@ final class EffectTrackerTest {
     otherRemoval.setEntityId(13);
     h.send(REMOVE_ENTITY_EFFECT, otherRemoval, false);
     assertTrue(h.pending.isEmpty());
-    assertEquals(3, data.potionEffectSpeedAmplifier());
-    assertEquals(99, data.potionEffectSpeedDuration);
+    assertEquals(3, data.speed().level());
+    assertEquals(100, data.speed().durationAt(0));
   }
 
   @Test
@@ -122,30 +139,59 @@ final class EffectTrackerTest {
       effect.setEffectAmplifier(10);
       effect.setEffectDuration(200);
       h.acknowledgeNext();
-      var data = h.user.meta().potions();
-      assertEquals(5, data.potionEffectSpeedAmplifier());
-      assertEquals(protocol >= 763 ? Integer.MAX_VALUE - 1 : -2, data.potionEffectSpeedDuration);
-      assertEquals(0, data.potionEffectSlownessDuration);
+      var data = h.user.meta().abilities().potions();
+      assertEquals(5, data.speed().level());
+      assertEquals(-1, data.speed().durationAt(0));
+      var speed = data.speed();
+      assertEquals(4, speed.amplifier());
+      assertEquals(-1, speed.durationAt(100));
+      assertEquals(1, data.size());
+      assertEquals(0, data.slowness().durationAt(0));
       var removal = h.removal("speed");
       h.send(REMOVE_ENTITY_EFFECT, removal, false);
       removal.setEffectType(MinecraftKey.withDefaultNamespace("slowness"));
       h.acknowledgeNext();
-      assertEquals(0, data.potionEffectSpeedDuration);
+      assertEquals(0, data.speed().durationAt(0));
+      assertTrue(data.isEmpty());
+    }
+  }
+
+  @Test
+  void acknowledgedEffectsDrivePresenceAndAmplifierUntilRemoval() {
+    Harness h = client(777);
+    var effects = h.user.meta().abilities().potions();
+    for (MinecraftKey type : List.of(Effect.LEVITATION, Effect.SLOW_FALLING,
+      Effect.DOLPHINS_GRACE, Effect.WEAVING)) {
+      h.send(ENTITY_EFFECT, h.effect(type.path(), 0, 20), false);
+      h.send(ENTITY_EFFECT, h.effect(type.path(), 3, 10), false);
+      h.send(REMOVE_ENTITY_EFFECT, h.removal(type.path()), false);
+      assertFalse(effects.has(type));
+      h.acknowledgeNext();
+      assertEquals(0, effects.get(type).amplifier());
+      assertEquals(20, effects.get(type).durationAt(0));
+      h.acknowledgeNext();
+      assertEquals(3, effects.get(type).amplifier());
+      assertEquals(9, effects.get(type).durationAt(1));
+      assertEquals(0, effects.get(type).durationAt(20));
+      h.acknowledgeNext();
+      assertFalse(effects.has(type));
     }
   }
 
   @Test
   void unrelatedEffectsLeaveMovementEffectsIntact() {
     Harness h = client(777);
-    var data = h.user.meta().potions();
-    data.potionEffectSpeedAmplifier(3);
-    data.potionEffectSpeedDuration = 99;
+    var data = h.user.meta().abilities().potions();
+    h.send(ENTITY_EFFECT, h.effect("speed", 2, 100), false);
+    h.acknowledgeNext();
     h.send(ENTITY_EFFECT, h.effect("haste", 4, 200), false);
     h.send(REMOVE_ENTITY_EFFECT, h.removal("haste"), false);
     h.acknowledgeNext();
+    assertTrue(data.has(MinecraftKey.withDefaultNamespace("haste")));
     h.acknowledgeNext();
-    assertEquals(3, data.potionEffectSpeedAmplifier());
-    assertEquals(99, data.potionEffectSpeedDuration);
+    assertEquals(Set.of(Effect.SPEED), data.keys());
+    assertEquals(3, data.speed().level());
+    assertEquals(100, data.speed().durationAt(0));
   }
 
   private Harness client(int protocol) {
@@ -156,6 +202,7 @@ final class EffectTrackerTest {
       case "getLocation" -> new Location(world, 0, 64, 0);
       case "getUniqueId" -> id;
       case "getEntityId" -> 12;
+      case "getActivePotionEffects" -> throw new AssertionError("Player effects must come from packets");
       default -> null;
     });
     User user = UserFactory.createTestUserFor(player, protocol);

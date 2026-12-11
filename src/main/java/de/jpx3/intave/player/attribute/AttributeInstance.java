@@ -24,12 +24,12 @@ public final class AttributeInstance {
   private final CopyOnWriteArrayList<AttributeModifier> modifiers;
   private volatile Double cachedValue;
 
-  public AttributeInstance(PlayerAttributeType type, int protocol) {
+  public AttributeInstance(AttributeType type, int protocol) {
     this(Attribute.newBuilder().withAttributeKey(type.keyFor(protocol)).withBaseValue(type.defaultValue()).build(),
       Collections.emptyList());
   }
 
-  public static AttributeInstance fromSnapshot(PlayerAttributeType type, int protocol, Attribute snapshot) {
+  public static AttributeInstance fromSnapshot(AttributeType type, int protocol, Attribute snapshot) {
     Attribute base = Attribute.newBuilder(snapshot).withAttributeKey(type.keyFor(protocol))
       .withAttributeModifiers(Collections.emptySet()).build();
     return new AttributeInstance(base, snapshot.modifiers());

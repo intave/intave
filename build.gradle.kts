@@ -90,6 +90,7 @@ repositories {
   mavenLocal {
     content { includeModule("ac.intave", "samples") }
   }
+  providers.gradleProperty("mavenCentralMirror").orNull?.let { maven(it) }
   mavenCentral()
   exclusiveContent {
     forRepository { maven("https://repo.viaversion.com") }
@@ -265,51 +266,81 @@ bukkit {
   defaultPermission = FALSE
 
   permissions {
-    register("intave.bypass") { default = FALSE }
-    register("intave.trust.green") { default = OP }
-    register("intave.trust.yellow") { default = FALSE }
-    register("intave.trust.orange") { default = FALSE }
-    register("intave.trust.red") { default = FALSE }
-    register("intave.trust.darkred") { default = FALSE }
-    register("intave.command") { default = OP }
-    register("intave.command.notify") { default = OP }
-    register("intave.command.verbose") { default = OP }
-    register("intave.command.combatmodifiers") { default = OP }
-    register("intave.command.cps") { default = OP }
-    register("intave.command.check") { default = OP }
-    register("intave.command.cloud") { default = OP }
-    register("intave.command.proxy") { default = FALSE }
-    register("intave.command.noupdate") { default = FALSE }
-    register("intave.command.diagnostics") {
-      default = OP
-      children =
-        listOf(
-          "intave.command.diagnostics.performance",
-          "intave.command.diagnostics.statistics"
-        )
+    fun node(key: String, summary: String, vararg grants: String, op: Boolean = false) {
+      register("intave.$key") {
+        description = summary
+        default = if (op) OP else FALSE
+        if (grants.isNotEmpty()) children = grants.map { "intave.$it" }
+      }
     }
-    register("intave.command.diagnostics.performance") { default = OP }
-    register("intave.command.diagnostics.statistics") { default = OP }
-    register("intave.command.internals") {
-      default = FALSE
-      children =
-        listOf(
-          "intave.command.internals.delay",
-          "intave.command.internals.rejoinblock",
-          "intave.command.internals.sendnotify",
-          "intave.command.internals.collectivekick",
-          "intave.command.internals.bot"
-        )
-    }
-    register("intave.command.internals.delay") { default = FALSE }
-    register("intave.command.internals.rejoinblock") { default = FALSE }
-    register("intave.command.internals.sendnotify") { default = FALSE }
-    register("intave.command.internals.collectivekick") { default = FALSE }
-    register("intave.command.internals.bot") { default = FALSE }
+
+    node("staff", "Investigate player violations.",
+      "command.version", "command.notify", "command.info", "command.cps", "command.history", "command.violations"
+    )
+    node("admin", "Manage checks, cloud operations and server diagnostics.",
+      "staff", "command", "command.verbose", "command.check", "command.cloud", "command.diagnostics",
+      "command.diagnostics.lootchest", op = true)
+
+    node("command.version", "View the installed Intave version.")
+    node("command.notify", "Toggle violation notifications and select players to follow.")
+    node("command.info", "Inspect a player's protocol, latency, trust and playtime.")
+    node("command.cps", "Watch a player's click rate.")
+    node("command.history", "Read a player's violation history.")
+    node("command.violations", "Receive verbose violation output.")
+    node("command.debug", "Toggle live debug channels and overlays.")
+    node("command.check.enable", "Enable a check.")
+    node("command.check.disable", "Temporarily disable a check.")
+    node("command.cloud.status", "View cloud connection and player transmission status.")
+    node("command.cloud.command", "Send commands to the connected cloud.")
+    node("command.diagnostics.view", "Read environment, performance and timing information.")
+    node("command.diagnostics.stats", "Read check and packet resynchronization statistics.")
+    node("command.diagnostics.record", "Record physics, samples and player traces.")
+    node("command.diagnostics.logs", "Capture packet logs and server thread dumps.")
+    node("command.diagnostics.modify", "Run live experiments and invalidate caches.")
+    node("command.diagnostics.lootchest", "Open the diagnostic loot chest.")
+    node("notices.system", "See configuration, proxy setup and update details.")
+
+    // Existing grants expand into the actions they previously covered.
+    node("command", "View the Intave version and receive system notices.", "command.version", "notices.system")
+    node("command.verbose", "Verbose output, player information and debug overlays.",
+      "command.violations", "command.info", "command.debug")
+    node("command.check", "Manage check state.", "command.check.enable", "command.check.disable")
+    node("command.cloud", "Use cloud status and operations.", "command.cloud.status", "command.cloud.command")
+    node("command.diagnostics", "Use diagnostic tools.", "command.diagnostics.performance", "command.diagnostics.statistics")
+    node("command.diagnostics.performance", "Use performance, recording and live experiment tools.",
+      "command.diagnostics.view", "command.diagnostics.record", "command.diagnostics.modify")
+    node("command.diagnostics.statistics", "Inspect statistics and capture logs.",
+      "command.diagnostics.stats", "command.diagnostics.logs")
+
+    node("command.internals", "Run internal automation commands.", "command.internals.delay",
+      "command.internals.rejoinblock", "command.internals.sendnotify", "command.internals.collectivekick",
+      "command.internals.bot")
+    node("command.internals.sendnotify", "Broadcast an Intave notification.")
+    node("command.internals.storelog", "Write a violation history entry.")
+    node("command.internals.collectivekick", "Disconnect players sharing a target's IP.")
+    node("command.internals.delay", "Reserved legacy delay permission.")
+    node("command.internals.rejoinblock", "Reserved legacy rejoin permission.")
+    node("command.internals.bot", "Reserved legacy bot permission.")
+    node("command.proxy", "Reserved legacy proxy permission.")
+    node("command.noupdate", "Suppress update notices on join.")
+
+    node("bypass", "Apply the bypass trust factor.")
+    node("trust.green", "Apply the green trust factor.", op = true)
+    node("trust.yellow", "Apply the yellow trust factor.")
+    node("trust.orange", "Apply the orange trust factor.")
+    node("trust.red", "Apply the red trust factor.")
+    node("trust.darkred", "Apply the dark red trust factor.")
   }
 }
 
 val bukkitPluginDescription = extensions.getByType<net.minecrell.pluginyml.bukkit.BukkitPluginDescription>()
+
+buildConfig.forClass("de.jpx3.intave.user.permission", "IntavePermissions").apply {
+  for (node in bukkitPluginDescription.permissions.names) {
+    val field = node.removePrefix("intave.").replace('.', '_').uppercase()
+    buildConfigField(String::class.java, field, node)
+  }
+}
 
 tasks.named("generateBukkitPluginDescription") {
   inputs.property("githubAuthors", githubAuthors)

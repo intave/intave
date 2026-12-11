@@ -42,7 +42,7 @@ import java.util.function.Supplier;
 public class PacketLogging extends Module {
   private static final DateTimeFormatter FILE_DATE = DateTimeFormatter.ofPattern("dd-MM-yyyy-HH-mm-ss");
   private final Map<String, UUID> commandTargets = new HashMap<>();
-  private final Map<UUID, Path> files = new HashMap<>();
+  private final Map<UUID, Recording> recordings = new HashMap<>();
   private final Map<UUID, PrintStream> streams = new ConcurrentHashMap<>();
   private final PacketSubscription monitor = PacketSubscription.of(
     ListenerStage.MUTABLE, ListenerPriority.LAST, CancellationPolicy.RECEIVE_CANCELLED, this::logPacket
@@ -61,11 +61,11 @@ public class PacketLogging extends Module {
       return;
     }
 
-    Path file = start(target);
-    if (file != null) {
+    Recording recording = start(target);
+    if (recording != null) {
       commandTargets.put(sender.getName(), target.getUniqueId());
       tell(sender, ChatColor.GREEN + "Packetlogging started for " + target.getName());
-      tell(sender, "You can find it under " + file.toAbsolutePath());
+      tell(sender, "You can find it under " + recording.file.toAbsolutePath());
     }
   }
 
@@ -83,25 +83,25 @@ public class PacketLogging extends Module {
   }
 
   public List<String> setPacketLoggingState(UUID userId, Player target, boolean enabled) {
-    Path file;
+    Recording recording;
     synchronized (this) {
       if (userId == null) return Collections.emptyList();
       if (enabled) {
         if (target != null && userId.equals(target.getUniqueId())) start(target);
         return Collections.emptyList();
       }
-      file = stop(userId);
+      recording = stop(userId);
     }
-    if (file == null) return Collections.emptyList();
-    try {
-      return Files.readAllLines(file, StandardCharsets.UTF_8);
-    } catch (IOException exception) {
-      plugin.logger().warn("Unable to read packet log " + file + ": " + exception);
-      return Collections.emptyList();
-    }
+    return recording == null ? Collections.emptyList() : recording.readLines();
   }
 
-  private Path start(Player target) {
+  public synchronized Recording startRemoteRecording(Player target) {
+    UUID id = target.getUniqueId();
+    if (commandTargets.containsValue(id)) return recordings.get(id);
+    return start(target);
+  }
+
+  private Recording start(Player target) {
     UUID id = target.getUniqueId();
     if (streams.containsKey(id)) return null;
     try {
@@ -113,9 +113,10 @@ public class PacketLogging extends Module {
         PacketEventBus.addListener(monitor, PacketType.Client.values());
         PacketEventBus.addListener(monitor, PacketType.Server.values());
       }
-      files.put(id, file);
+      Recording recording = new Recording(id, file);
+      recordings.put(id, recording);
       streams.put(id, stream);
-      return file;
+      return recording;
     } catch (IOException exception) {
       plugin.logger().warn("Unable to start packet log for " + target.getName() + ": " + exception);
       return null;
@@ -126,10 +127,10 @@ public class PacketLogging extends Module {
     return plugin.dataFolder().toPath().resolve("packetlogs");
   }
 
-  private Path stop(UUID id) {
+  private Recording stop(UUID id) {
     closeStream(id);
     commandTargets.values().removeIf(id::equals);
-    return files.remove(id);
+    return recordings.remove(id);
   }
 
   private void closeStream(UUID id) {
@@ -145,7 +146,7 @@ public class PacketLogging extends Module {
     UUID id = event.getPlayer().getUniqueId();
     closeStream(id);
     // Cloud STOP can arrive after the player disconnects and still needs the file.
-    if (commandTargets.values().removeIf(id::equals)) files.remove(id);
+    if (commandTargets.values().removeIf(id::equals)) recordings.remove(id);
   }
 
   @Override
@@ -153,7 +154,7 @@ public class PacketLogging extends Module {
     PacketEventBus.removeListener(monitor);
     streams.values().forEach(PrintStream::close);
     streams.clear();
-    files.clear();
+    recordings.clear();
     commandTargets.clear();
   }
 
@@ -178,6 +179,36 @@ public class PacketLogging extends Module {
       return streams.get(user.id());
     } catch (IntaveInternalException playerGone) {
       return null;
+    }
+  }
+
+  public final class Recording implements AutoCloseable {
+    private final UUID userId;
+    private final Path file;
+
+    private Recording(UUID userId, Path file) {
+      this.userId = userId;
+      this.file = file;
+    }
+
+    public UUID userId() {
+      return userId;
+    }
+
+    @Override
+    public void close() {
+      synchronized (PacketLogging.this) {
+        if (recordings.get(userId) == this) stop(userId);
+      }
+    }
+
+    public List<String> readLines() {
+      try {
+        return Files.readAllLines(file, StandardCharsets.UTF_8);
+      } catch (IOException exception) {
+        plugin.logger().warn("Unable to read packet log " + file + ": " + exception);
+        return Collections.emptyList();
+      }
     }
   }
 }

@@ -14,7 +14,7 @@ package de.jpx3.intave.block.physics;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
-import de.jpx3.intave.player.Effects;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
@@ -39,7 +39,7 @@ final class WebPhysics implements BlockPhysic {
   public Motion entityInside(User user, SimulationEnvironment environment, BlockPosition location, Position from, Motion motion, boolean insideBlockOrTooFast) {
     environment.setInWeb(true);
     if (user.protocolVersion() >= VER_1_20_5) {
-      boolean weaving = !environment.isInVehicle() && Effects.weavingEffectActive(user.player());
+      boolean weaving = !environment.isInVehicle() && user.meta().abilities().potions().has(Effect.WEAVING);
       environment.setMotionMultiplier(weaving ? new Vector(0.5D, 0.25D, 0.5D) : new Vector(0.25D, 0.05F, 0.25D));
     }
     environment.resetFallDistance();

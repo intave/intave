@@ -26,6 +26,8 @@ import java.util.stream.Collectors;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
+
 public final class PerformanceStage extends CommandStage {
   private static PerformanceStage singletonInstance;
   private final IntavePlugin plugin;
@@ -39,7 +41,7 @@ public final class PerformanceStage extends CommandStage {
     selectors = "timings",
     usage = "",
     description = "Output timing data",
-    permission = "intave.command.diagnostics"
+    permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void timingsCommand(User user, @Optional String[] specifier) {
     String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
@@ -78,7 +80,7 @@ public final class PerformanceStage extends CommandStage {
     selectors = "events",
     usage = "",
     description = "Output timing data",
-    permission = "intave.command.diagnostics"
+    permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void eventTimingsCommand(User user, @Optional String[] specifier) {
     String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
@@ -114,7 +116,7 @@ public final class PerformanceStage extends CommandStage {
     selectors = "packets",
     usage = "",
     description = "Output timing data",
-    permission = "intave.command.diagnostics"
+    permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void packetTimingsCommand(User user, @Optional String[] specifier) {
     String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
@@ -158,7 +160,7 @@ public final class PerformanceStage extends CommandStage {
     selectors = "histogram",
     usage = "<timing>",
     description = "Output the duration histogram for a timing",
-    permission = "intave.command.diagnostics",
+    permission = COMMAND_DIAGNOSTICS_VIEW,
     hideInHelp = true
   )
   public void histogramCommand(User user, String[] timingName) {

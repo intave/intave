@@ -26,7 +26,8 @@ import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.player.Effects;
+import de.jpx3.intave.player.effect.Effect;
+import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.*;
@@ -874,7 +875,6 @@ class BaseSimulator extends Simulator {
     Motion motion,
     double gravity
   ) {
-    Player player = user.player();
     MetadataBundle meta = user.meta();
     ProtocolMetadata protocol = meta.protocol();
 	  float motionXZMultiplier;
@@ -886,7 +886,7 @@ class BaseSimulator extends Simulator {
     motionXZMultiplier = interpolatedWaterFriction(
       user, environment, motionXZMultiplier, 0.54600006F
     );
-    if (Effects.dolphinEffectActive(player)) {
+    if (protocol.aquaticUpdate() && meta.abilities().potions().has(Effect.DOLPHINS_GRACE)) {
       motionXZMultiplier = 0.96F;
     }
     motion.motionX *= motionXZMultiplier;
@@ -1002,8 +1002,6 @@ class BaseSimulator extends Simulator {
     boolean movementAttributes,
     float airDragModifier
   ) {
-    Player player = user.player();
-
     boolean climbable = MovementCharacteristics.onClimbable(
       user,
       environment.positionX(),
@@ -1018,9 +1016,10 @@ class BaseSimulator extends Simulator {
       }
     }
 
-    if (Effects.levitationEffectActive(player)) {
-      int levitationAmplifier = Effects.effectAmplifier(player, Effects.EFFECT_LEVITATION);
-      motion.motionY += (0.05D * (double) (levitationAmplifier + 1) - motion.motionY) * 0.2D;
+    Effects potions = user.meta().abilities().potions();
+    if (user.meta().protocol().combatUpdate() && potions.has(Effect.LEVITATION)) {
+      int levitationLevel = potions.levitation().level();
+      motion.motionY += (0.05D * (double) (levitationLevel) - motion.motionY) * 0.2D;
       environment.resetFallDistance();
     } else {
       // todo isChunkLoaded support

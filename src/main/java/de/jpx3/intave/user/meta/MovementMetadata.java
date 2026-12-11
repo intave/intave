@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.user.meta;
 
+import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
@@ -44,9 +45,9 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
-import de.jpx3.intave.player.Effects;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.player.attribute.AttributeModifier;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.share.Rotation;
@@ -212,8 +213,9 @@ public final class MovementMetadata implements SimulationEnvironment {
   private double resetMotion, frictionPosSubtraction;
   private double motionX, motionY, motionZ;
   private boolean sprintingAllowed;
-  private float yawSine = 0, yawCosine = 1, friction;
-  private volatile Pose pose = Pose.STANDING;
+  private float yawSine = 0;
+	private float yawCosine = 1;
+	private volatile Pose pose = Pose.STANDING;
   private Simulator simulator = Simulators.PLAYER;
   @Nullable
   public BlockPosition mainSupportingBlockPos = null;
@@ -375,7 +377,8 @@ public final class MovementMetadata implements SimulationEnvironment {
         ? user.meta().abilities().gravity()
         : 0.08D;
       boolean falling = offsetMotionY() <= 0.0D;
-      boolean slowFalling = falling && Effects.slowFallingEffectActive(player);
+      boolean slowFalling = falling && user.meta().protocol().aquaticUpdate()
+        && user.meta().abilities().potions().has(Effect.SLOW_FALLING);
       if (slowFalling) {
         artificialFallDistance = 0f;
       }
@@ -748,8 +751,8 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public double baseMoveSpeed() {
-    EffectMetadata potionData = user.meta().potions();
-    int speedAmplifier = potionData.potionEffectSpeedAmplifier();
+    Effects potions = user.meta().abilities().potions();
+    int speedAmplifier = potions.speed().level();
     double baseSpeed = 0.271;
     if (speedAmplifier != 0) {
       baseSpeed *= 1.0 + (0.4 * speedAmplifier);
@@ -765,7 +768,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     activeTick(SPRINT_CHANGE);
     AbilityMetadata abilities = user.meta().abilities();
     abilities.setModifierEnabled(
-      PlayerAttributeType.MOVEMENT_SPEED, SPRINTING_MODIFIER, sprinting
+      AttributeType.MOVEMENT_SPEED, SPRINTING_MODIFIER, sprinting
     );
   }
 

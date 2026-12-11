@@ -17,7 +17,7 @@ import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.combat.Hitbox;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -48,7 +48,7 @@ class RaytracingReachTest {
   void registersInteractionRangeUnderIts1205Key() {
     AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_20_5);
 
-    Attribute attribute = abilities.findAttribute(PlayerAttributeType.ENTITY_INTERACTION_RANGE);
+    Attribute attribute = abilities.findAttribute(AttributeType.ENTITY_INTERACTION_RANGE);
     assertNotNull(attribute);
     assertEquals("player.entity_interaction_range", attribute.attributeKey());
     assertEquals(3.0D, abilities.entityInteractionRange());
@@ -58,7 +58,7 @@ class RaytracingReachTest {
   void registersBlockInteractionRangeUnderIts1205Key() {
     AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_20_5);
 
-    Attribute attribute = abilities.findAttribute(PlayerAttributeType.BLOCK_INTERACTION_RANGE);
+    Attribute attribute = abilities.findAttribute(AttributeType.BLOCK_INTERACTION_RANGE);
     assertNotNull(attribute);
     assertEquals("player.block_interaction_range", attribute.attributeKey());
     assertEquals(4.5D, abilities.blockInteractionRange());
@@ -68,7 +68,7 @@ class RaytracingReachTest {
   void remapsInteractionRangeToIts1212Key() {
     AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_2);
 
-    Attribute attribute = abilities.findAttribute(PlayerAttributeType.ENTITY_INTERACTION_RANGE);
+    Attribute attribute = abilities.findAttribute(AttributeType.ENTITY_INTERACTION_RANGE);
     assertNotNull(attribute);
     assertEquals("entity_interaction_range", attribute.attributeKey());
     assertSame(attribute, abilities.findWireAttribute("entity_interaction_range"));
@@ -78,7 +78,7 @@ class RaytracingReachTest {
   void remapsBlockInteractionRangeToIts1212Key() {
     AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_2);
 
-    Attribute attribute = abilities.findAttribute(PlayerAttributeType.BLOCK_INTERACTION_RANGE);
+    Attribute attribute = abilities.findAttribute(AttributeType.BLOCK_INTERACTION_RANGE);
     assertNotNull(attribute);
     assertEquals("block_interaction_range", attribute.attributeKey());
     assertSame(attribute, abilities.findWireAttribute("block_interaction_range"));
@@ -96,7 +96,7 @@ class RaytracingReachTest {
   @Test
   void usesTrackedBlockInteractionRangeForModernClients() {
     AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
-    abilities.modifyBaseValue(PlayerAttributeType.BLOCK_INTERACTION_RANGE, 8.0D);
+    abilities.modifyBaseValue(AttributeType.BLOCK_INTERACTION_RANGE, 8.0D);
 
     assertEquals(8.0D, abilities.blockInteractionRange());
     assertEquals(8.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
@@ -105,7 +105,7 @@ class RaytracingReachTest {
   @Test
   void keepsLegacyClientReachSemantics() {
     AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.CREATIVE), ProtocolMetadata.VER_1_20_3);
-    abilities.modifyBaseValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE, 40.0D);
+    abilities.modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 40.0D);
 
     assertEquals(5.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_3)));
   }
@@ -113,7 +113,7 @@ class RaytracingReachTest {
   @Test
   void keepsLegacyClientBlockReachSemantics() {
     AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.CREATIVE), ProtocolMetadata.VER_1_20_3);
-    abilities.modifyBaseValue(PlayerAttributeType.BLOCK_INTERACTION_RANGE, 40.0D);
+    abilities.modifyBaseValue(AttributeType.BLOCK_INTERACTION_RANGE, 40.0D);
 
     assertEquals(5.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_3)));
   }
@@ -139,7 +139,7 @@ class RaytracingReachTest {
   @Test
   void clampsInteractionRangeLikeTheClientAttribute() {
     AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
-    abilities.modifyBaseValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE, 80.0D);
+    abilities.modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 80.0D);
 
     assertEquals(64.0D, abilities.entityInteractionRange());
     assertEquals(64.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
@@ -148,7 +148,7 @@ class RaytracingReachTest {
   @Test
   void clampsBlockInteractionRangeLikeTheClientAttribute() {
     AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
-    abilities.modifyBaseValue(PlayerAttributeType.BLOCK_INTERACTION_RANGE, 80.0D);
+    abilities.modifyBaseValue(AttributeType.BLOCK_INTERACTION_RANGE, 80.0D);
 
     assertEquals(64.0D, abilities.blockInteractionRange());
     assertEquals(64.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
@@ -176,7 +176,7 @@ class RaytracingReachTest {
     });
     UserRepository.manuallyRegisterUser(player, user);
     try {
-      user.meta().abilities().modifyBaseValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE, 12.0D);
+      user.meta().abilities().modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 12.0D);
       BoundingBox target = new BoundingBox(-0.3D, 0.0D, 9.5D, 0.3D, 2.0D, 10.1D);
 
       Raytrace result = Raytracing.entityRaytrace(
@@ -224,7 +224,7 @@ class RaytracingReachTest {
   }
 
   private static void addReachModifier(AbilityMetadata abilities, double amount) {
-    Attribute attribute = abilities.findAttribute(PlayerAttributeType.ENTITY_INTERACTION_RANGE);
+    Attribute attribute = abilities.findAttribute(AttributeType.ENTITY_INTERACTION_RANGE);
     AttributeModifier modifier = AttributeModifier.newBuilder(UUID.randomUUID())
       .withName("test-reach")
       .withOperation(ADD_NUMBER)

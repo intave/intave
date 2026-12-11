@@ -19,6 +19,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.dispatch.TeleportController;
 import de.jpx3.intave.module.dispatch.TestTeleportController;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
@@ -32,6 +33,7 @@ import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotInPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
@@ -63,6 +65,7 @@ import sun.reflect.ReflectionFactory;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 
@@ -71,7 +74,9 @@ import static de.jpx3.intave.adapter.MinecraftVersions.VER26_3;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.FLYING_PACKET_CLIENT;
 import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ProtocolScannerPacketTest {
@@ -206,6 +211,111 @@ final class ProtocolScannerPacketTest {
     assertFalse(receive(legacy, FLYING).isCancelled());
     assertFalse(receive(legacy, FLYING).isCancelled());
     assertEquals(2, reports);
+  }
+
+  @Test
+  void positionBeforeTeleportAcceptOn1_21_2And1_21_3IsNotATickMove() throws Exception {
+    User user = userWithTeleportChecks(768);
+    var target = new Position(1, 64, 0);
+    var pending = trackServerTeleport(user, 42, target);
+    teleports.beforeTeleportTransactionReceive(user, pending);
+    MutablePlayerPositionLookPacket reply = packet(user, POSITION_LOOK);
+    reply.setPosition(target);
+    assertFalse(receive(user, POSITION_LOOK, reply).isCancelled());
+    assertFalse(acknowledge(user, 42).isCancelled());
+    // The same acknowledgement cannot also excuse a position packet that follows it.
+    reply.setPosition(user.meta().movement().verifiedLastPosition());
+    assertFalse(receive(user, POSITION_LOOK, reply).isCancelled());
+    assertEquals(0, reports);
+    assertTrue(receive(user, LOOK).isCancelled());
+    assertEquals(1, reports);
+  }
+
+  @Test
+  void positionBeforeAnUnknownOrLateTeleportAcceptStillCountsOnProtocol768() throws Exception {
+    User user = userWithTeleportChecks(768);
+    var target = new Position(1, 64, 0);
+    teleports.beforeTeleportTransactionReceive(user, trackServerTeleport(user, 42, target));
+    MutablePlayerPositionLookPacket reply = packet(user, POSITION_LOOK);
+    reply.setPosition(target);
+    receive(user, POSITION_LOOK, reply);
+    acknowledge(user, 41);
+    assertTrue(receive(user, LOOK).isCancelled());
+
+    receive(user, CLIENT_TICK_END);
+    assertFalse(receive(user, LOOK).isCancelled());
+    receive(user, POSITION_LOOK, reply);
+    receive(user, ARM_ANIMATION);
+    assertFalse(acknowledge(user, 42).isCancelled());
+    assertEquals(2, reports);
+    receive(user, CLIENT_TICK_END);
+    assertFalse(receive(user, LOOK).isCancelled());
+  }
+
+  @Test
+  void tickEndCountsAnUnacknowledgedTeleportPositionOnProtocol768() throws Exception {
+    User user = userWithTeleportChecks(768);
+    var target = new Position(1, 64, 0);
+    teleports.beforeTeleportTransactionReceive(user, trackServerTeleport(user, 42, target));
+    assertFalse(receive(user, LOOK).isCancelled());
+    MutablePlayerPositionLookPacket possibleReply = packet(user, POSITION_LOOK);
+    possibleReply.setPosition(target);
+    receive(user, POSITION_LOOK, possibleReply);
+    assertEquals(0, reports);
+    receive(user, CLIENT_TICK_END);
+    assertEquals(1, reports);
+    assertFalse(receive(user, LOOK).isCancelled());
+  }
+
+  @Test
+  void serverRotationReplyOn1_21_11IsNotATickMove() throws Exception {
+    try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
+      User user = userWithTeleportChecks(774);
+      var sent = sendRotation(user);
+      acknowledgeFeedback(user, sent.get(0));
+      MutablePlayerLookPacket reply = packet(user, LOOK);
+      // The client may have turned on the relative yaw axis since its last movement.
+      reply.setRotation(new Rotation(56, 10));
+      assertFalse(receive(user, LOOK, reply).isCancelled());
+      assertFalse(receive(user, LOOK).isCancelled());
+      assertEquals(0, reports);
+      assertTrue(receive(user, LOOK, reply).isCancelled());
+      acknowledgeFeedback(user, sent.get(2));
+      assertEquals(1, reports);
+    }
+  }
+
+  @Test
+  void unmatchedOrExpiredRotationReplyStillCountsOn1_21_11() throws Exception {
+    try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
+      User user = userWithTeleportChecks(774);
+      var sent = sendRotation(user);
+      acknowledgeFeedback(user, sent.get(0));
+      assertFalse(receive(user, LOOK).isCancelled()); // Different absolute pitch.
+      assertTrue(receive(user, LOOK).isCancelled());
+      acknowledgeFeedback(user, sent.get(2));
+
+      receive(user, CLIENT_TICK_END);
+      sent = sendRotation(user);
+      acknowledgeFeedback(user, sent.get(0));
+      acknowledgeFeedback(user, sent.get(2));
+      MutablePlayerLookPacket late = packet(user, LOOK);
+      late.setRotation(new Rotation(56, 10));
+      assertFalse(receive(user, LOOK, late).isCancelled());
+      assertTrue(receive(user, LOOK, late).isCancelled());
+      assertEquals(2, reports);
+    }
+  }
+
+  private static List<Packet> sendRotation(User user) {
+    var rotation = roundTrip(CLIENTBOUND, PacketType.Server.PLAYER_ROTATION, user.protocolVersion(),
+      b -> b.writeFloat(45).writeBoolean(true).writeFloat(10).writeBoolean(false));
+    return PacketEventBus.dispatch(new PacketSendEvent(user, rotation));
+  }
+
+  private void acknowledgeFeedback(User user, Packet marker) {
+    var reply = NativeFeedbackTestSupport.acknowledgement(user, marker);
+    receive(user, PONG, reply.packet());
   }
 
   @Test

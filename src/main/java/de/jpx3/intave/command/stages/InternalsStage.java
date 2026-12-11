@@ -27,6 +27,10 @@ import org.bukkit.entity.Player;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INTERNALS_COLLECTIVEKICK;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INTERNALS_SENDNOTIFY;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INTERNALS_STORELOG;
+
 public final class InternalsStage extends CommandStage {
   private static InternalsStage singletonInstance;
   private final IntavePlugin plugin;
@@ -39,7 +43,7 @@ public final class InternalsStage extends CommandStage {
   @SubCommand(
     selectors = "sendnotify",
     usage = "<message...>",
-    permission = "intave.command.internals.sendnotify",
+    permission = COMMAND_INTERNALS_SENDNOTIFY,
     description = "Send notifications"
   )
   public void internalCommand(CommandSender commandSender, String[] message) {
@@ -50,7 +54,7 @@ public final class InternalsStage extends CommandStage {
   @SubCommand(
     selectors = "storelog",
     usage = "<player> <check> <vl>",
-    permission = "intave.command.internals.storelog",
+    permission = COMMAND_INTERNALS_STORELOG,
     description = "Store the log of a player"
   )
   public void storeLog(CommandSender commandSender, Player target, String checkName, Double violationLevel) {
@@ -67,7 +71,7 @@ public final class InternalsStage extends CommandStage {
   @SubCommand(
     selectors = {"collectivekick", "kickip"},
     usage = "<player> <message>",
-    permission = "intave.command.internals.collectivekick",
+    permission = COMMAND_INTERNALS_COLLECTIVEKICK,
     description = "Kicks all players with the same ip as the target player"
   )
   public void collectiveKick(CommandSender commandSender, Player target, String[] messageParts) {

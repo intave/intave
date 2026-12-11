@@ -28,6 +28,8 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.NOTICES_SYSTEM;
+
 public final class ViaVersionProxyListener extends Module {
   private static final String PROXY_FIX = "Remove ViaVersion from the proxy and install it on each backend server running Intave. Restart the proxy and the backend servers.";
   private final Consumer<String> logError;
@@ -55,16 +57,11 @@ public final class ViaVersionProxyListener extends Module {
     Synchronizer.synchronize(user, () -> {
       Player player = user.player();
       if (player.isOnline()) {
-        player.kickPlayer(canSeeProxyDetails(player)
+        player.kickPlayer(player.hasPermission(NOTICES_SYSTEM)
           ? "Intave disconnected you because your connection reported ViaVersion on the proxy. " + PROXY_FIX
           : "Connection closed.");
       }
     });
-  }
-
-  private static boolean canSeeProxyDetails(Player player) {
-    return player.isOp() || player.hasPermission("intave.command") || player.getEffectivePermissions().stream()
-      .anyMatch(permission -> permission.getValue() && permission.getPermission().startsWith("intave."));
   }
 
   private static boolean isPlayerDetails(byte[] payload) {

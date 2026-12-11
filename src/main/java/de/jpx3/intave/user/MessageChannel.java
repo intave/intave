@@ -11,41 +11,44 @@
 
 package de.jpx3.intave.user;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DEBUG;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_NOTIFY;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VIOLATIONS;
+
 /**
  * Class generated using IntelliJ IDEA
  * Created by Richard Strunk 2021
  */
 
 public enum MessageChannel {
-	COMBAT_MODIFIERS("intave.command.combatmodifiers", false),
-	DEBUG_BLOCK_CACHE("intave.command.verbose", false),
-	DEBUG_CHUNKS("intave.command.verbose", false),
-	DEBUG_PING("intave.command.verbose", false),
-	DEBUG_PACKETS("intave.command.verbose", false),
-	DEBUG_COLLISIONS("intave.command.verbose", false),
-	DEBUG_WATER("intave.command.verbose", false),
-	DEBUG_BLOCK("intave.command.verbose", false),
-	DEBUG_ENTITY("intave.command.verbose", false),
-	DEBUG_COOLDOWN("intave.command.verbose", false),
-	DEBUG_HITBOXES("intave.command.verbose", false),
-	DEBUG_HITBOX("intave.command.verbose", false),
-	DEBUG_HITRAY("intave.command.verbose", false),
-	DEBUG_INVENTORY("intave.command.verbose", false),
-	DEBUG_ITEM_USE("intave.command.verbose", false),
-	DEBUG_MOUNTS("intave.command.verbose", false),
-	DEBUG_MOVEMENT("intave.command.verbose", false),
-	DEBUG_MOTION("intave.command.verbose", false),
-	DEBUG_INPUT("intave.command.verbose", false),
-	DEBUG_CLOUD_PACKETS("intave.command.verbose", false),
-	DEBUG_PACKET_HOLD("intave.command.verbose", false),
-	DEBUG_PLAYER_ACTIONS("intave.command.verbose", false),
-	DEBUG_NERFS("intave.command.verbose", false),
-	DEBUG_POSITION("intave.command.verbose", false),
-	DEBUG_REACH("intave.command.verbose", false),
-	DEBUG_TELEPORT("intave.command.verbose", false),
-	NOTIFY("intave.command.notify", true),
-	VIOLATION_FINE("intave.command.verbose", false),
-	VIOLATION_SIMPLE("intave.command.verbose", false),
+	DEBUG_BLOCK_CACHE(COMMAND_DEBUG, false),
+	DEBUG_CHUNKS(COMMAND_DEBUG, false),
+	DEBUG_PING(COMMAND_DEBUG, false),
+	DEBUG_PACKETS(COMMAND_DEBUG, false),
+	DEBUG_COLLISIONS(COMMAND_DEBUG, false),
+	DEBUG_WATER(COMMAND_DEBUG, false),
+	DEBUG_BLOCK(COMMAND_DEBUG, false),
+	DEBUG_ENTITY(COMMAND_DEBUG, false),
+	DEBUG_COOLDOWN(COMMAND_DEBUG, false),
+	DEBUG_HITBOXES(COMMAND_DEBUG, false),
+	DEBUG_HITBOX(COMMAND_DEBUG, false),
+	DEBUG_HITRAY(COMMAND_DEBUG, false),
+	DEBUG_INVENTORY(COMMAND_DEBUG, false),
+	DEBUG_ITEM_USE(COMMAND_DEBUG, false),
+	DEBUG_MOUNTS(COMMAND_DEBUG, false),
+	DEBUG_MOVEMENT(COMMAND_DEBUG, false),
+	DEBUG_MOTION(COMMAND_DEBUG, false),
+	DEBUG_INPUT(COMMAND_DEBUG, false),
+	DEBUG_CLOUD_PACKETS(COMMAND_DEBUG, false),
+	DEBUG_PACKET_HOLD(COMMAND_DEBUG, false),
+	DEBUG_PLAYER_ACTIONS(COMMAND_DEBUG, false),
+	DEBUG_NERFS(COMMAND_DEBUG, false),
+	DEBUG_POSITION(COMMAND_DEBUG, false),
+	DEBUG_REACH(COMMAND_DEBUG, false),
+	DEBUG_TELEPORT(COMMAND_DEBUG, false),
+	NOTIFY(COMMAND_NOTIFY, true),
+	VIOLATION_FINE(COMMAND_VIOLATIONS, false),
+	VIOLATION_SIMPLE(COMMAND_VIOLATIONS, false),
 
 	;
 

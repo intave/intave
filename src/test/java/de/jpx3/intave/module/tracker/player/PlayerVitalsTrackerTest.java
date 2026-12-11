@@ -25,7 +25,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableExperiencePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUpdateHealthPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -60,7 +60,7 @@ final class PlayerVitalsTrackerTest {
     );
 
     assertEquals(20.0, abilities.maxHealth());
-    abilities.modifyBaseValue(PlayerAttributeType.MAX_HEALTH, 24.0);
+    abilities.modifyBaseValue(AttributeType.MAX_HEALTH, 24.0);
     assertEquals(24.0, abilities.maxHealth());
   }
 
@@ -73,8 +73,8 @@ final class PlayerVitalsTrackerTest {
 
     assertEquals(0.0, abilities.armor());
     assertEquals(0.0, abilities.armorToughness());
-    abilities.modifyBaseValue(PlayerAttributeType.ARMOR, 8.0);
-    abilities.modifyBaseValue(PlayerAttributeType.ARMOR_TOUGHNESS, 3.0);
+    abilities.modifyBaseValue(AttributeType.ARMOR, 8.0);
+    abilities.modifyBaseValue(AttributeType.ARMOR_TOUGHNESS, 3.0);
     assertEquals(8.0, abilities.armor());
     assertEquals(3.0, abilities.armorToughness());
   }

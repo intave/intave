@@ -21,7 +21,7 @@ import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.EffectMetadata;
+import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -63,7 +63,7 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 		Player player = place.getPlayer();
 		User user = userOf(player);
 		MovementMetadata movementData = user.meta().movement();
-		EffectMetadata potionData = user.meta().potions();
+		Effects potions = user.meta().abilities().potions();
 
 		Block block = place.getBlockPlaced();
 		Block blockAgainst = place.getBlockAgainst();
@@ -105,7 +105,7 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 					minAverage = ninetyDegreeAngle || noSneaking ? 300 : 150;
 				}
 
-				int speedAmplifier = potionData.potionEffectSpeedAmplifier();
+				int speedAmplifier = potions.speed().level();
 				minAverage /= 0.15 * speedAmplifier * speedAmplifier + 1;
 
 //        player.sendMessage(average + "/" + minAverage + " " + noHardFault + "hf " + ninetyDegreeAngle + "90 " + noSneaking + "ns " + recentJump + "rj " + inOneLine + "il");

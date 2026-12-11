@@ -1,8 +1,18 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.command;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.user.permission.BukkitPermissionCheck;
-import org.bukkit.ChatColor;
+import de.jpx3.intave.user.UserRepository;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
@@ -11,7 +21,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 public abstract class CommandStage {
-  private static final Map<Class<? extends CommandStage>, CommandStage> globalInstances = new HashMap<>();
+  private final Map<Class<? extends CommandStage>, CommandStage> children = new HashMap<>();
   private final CommandStage parent;
   private final String name;
   private final List<CommandExecutor> commandExecutors = new ArrayList<>();
@@ -20,7 +30,9 @@ public abstract class CommandStage {
     this.parent = parent;
     this.name = name;
     load();
-    globalInstances.put(this.getClass(), this);
+    if (parent != null) {
+      parent.children.put(getClass(), this);
+    }
   }
 
   private void load() {
@@ -29,7 +41,8 @@ public abstract class CommandStage {
   }
 
   public void processMethod(Method method) {
-    if (method.getDeclaredAnnotation(SubCommand.class) != null) {
+    SubCommand command = method.getDeclaredAnnotation(SubCommand.class);
+    if (command != null && !"sibyl".equals(command.permission())) {
       commandExecutors.add(new CommandExecutor(this, method));
     }
   }
@@ -38,7 +51,21 @@ public abstract class CommandStage {
     commandExecutors.sort(Comparator.comparing(commandExecutor -> commandExecutor.selectors()[0]));
   }
 
-  private static final String NO_PERMISSION_MESSAGE = ChatColor.RED + "I'm sorry, but you do not have permission to perform this command. Please contact the server administrators if you believe that this is in error.";
+  CommandStage child(Class<? extends CommandStage> type) {
+    return children.get(type);
+  }
+
+  public boolean hasAccessibleCommand(CommandSender sender) {
+    return commandExecutors.stream().anyMatch(command -> command.canUse(sender));
+  }
+
+  protected static void sendMessage(CommandSender sender, String message) {
+    if (sender instanceof Player) {
+      UserRepository.userOf((Player) sender).sendMessage(message);
+    } else {
+      sender.sendMessage(message);
+    }
+  }
 
   public void execute(CommandSender sender, String currentCommand) {
     if (currentCommand.isEmpty()) {
@@ -46,69 +73,32 @@ public abstract class CommandStage {
       return;
     }
     String[] command = currentCommand.split(" ", 2);
-    LevenshteinPicker.SearchResult nearestLink = levenshteinSubCommandPick(sender, command[0]);
-    LevenshteinPicker.Result result = nearestLink.result();
-    if (result == LevenshteinPicker.Result.NONE) {
-      showAllCommands(sender);
-      return;
-    }
-    if (result == LevenshteinPicker.Result.INCONCLUSIVE) {
-      showInconclusiveCommandSelection(sender, nearestLink.matches().stream().map(s -> subcommandBySelector(sender, s)).collect(Collectors.toList()));
-      return;
-    }
-    CommandExecutor link = subcommandBySelector(sender, nearestLink.matches().get(0));
+    CommandExecutor link = findLink(command[0]);
     if (link == null) {
-      showAllCommands(sender);
-      return;
-    }
-    String leftCommand = command.length > 1 ? command[1] : "";
-    if (link.forwardClass() != null) {
-      String permission = link.permission();
-      if ("sibyl".equalsIgnoreCase(permission)) {
-        // sibyl is deprecated and removed, those commands stay hidden
+      LevenshteinPicker.SearchResult nearest = levenshteinSubCommandPick(sender, command[0]);
+      if (nearest.result() == LevenshteinPicker.Result.NONE) {
         showAllCommands(sender);
         return;
-      } else if (sender instanceof Player && !"none".equals(permission) && !"sibyl".equals(permission) && !BukkitPermissionCheck.permissionCheck(sender, permission)) {
-        sender.sendMessage(NO_PERMISSION_MESSAGE);
+      }
+      if (nearest.result() == LevenshteinPicker.Result.INCONCLUSIVE) {
+        showInconclusiveCommandSelection(sender, nearest.matches().stream().map(this::findLink).collect(Collectors.toList()));
         return;
       }
-      CommandStage commandStage = globalInstances.get(link.forwardClass());
-      commandStage.execute(sender, leftCommand);
-    } else {
-      link.execute(sender, leftCommand);
+      link = findLink(nearest.matches().get(0));
     }
+    link.execute(sender, command.length > 1 ? command[1] : "");
   }
 
   public List<String> tabComplete(CommandSender sender, String currentCommand) {
-    if (currentCommand.isEmpty()) {
-      return subcommandCompletions(sender);
-    }
     String[] command = currentCommand.split(" ", 2);
-    CommandExecutor link = findLink(command[0]);//searchLink(command[0]);
-    if (link == null) {
-      return subcommandCompletions(sender);
+    if (command.length == 1) {
+      return commandExecutors.stream()
+        .filter(link -> !link.hideInHelp() && link.canUse(sender))
+        .map(link -> link.selectors()[0])
+        .collect(Collectors.toList());
     }
-    String leftCommand = command.length > 1 ? command[1] : "";
-    if (link.forwardClass() != null) {
-      String permission = link.permission();
-      if ("sibyl".equals(permission)) {
-        return null;
-      } else if (sender instanceof Player && !"none".equals(permission) && !"sibyl".equals(permission) && !BukkitPermissionCheck.permissionCheck(sender, permission)) {
-        return null;
-      }
-      CommandStage commandStage = globalInstances.get(link.forwardClass());
-      return commandStage.tabComplete(sender, leftCommand);
-    } else {
-      return link.tabComplete(sender, leftCommand);
-    }
-  }
-
-  private List<String> subcommandCompletions(CommandSender player) {
-    return commandExecutors.stream()
-      .filter(subCommand -> BukkitPermissionCheck.permissionCheck(player, subCommand.permission()))
-      .filter(subCommand -> !subCommand.hideInHelp())
-      .map(subCommand -> subCommand.selectors()[0])
-      .collect(Collectors.toList());
+    CommandExecutor link = findLink(command[0]);
+    return link == null ? Collections.emptyList() : link.tabComplete(sender, command[1]);
   }
 
   private static final int COMMAND_SHOW_LIMIT = 8;
@@ -116,36 +106,30 @@ public abstract class CommandStage {
   protected void showAllCommands(CommandSender sender) {
     List<String> messages = new ArrayList<>();
     for (CommandExecutor commandExecutor : commandExecutors) {
-      if (commandExecutor.hideInHelp()) {
-        continue;
-      }
-      String permission = commandExecutor.permission();
-      if ("sibyl".equals(permission)) {
-        continue;
-      } else if (sender instanceof Player && !"none".equals(permission) && !"sibyl".equals(permission) && !BukkitPermissionCheck.permissionCheck(sender, permission)) {
+      if (commandExecutor.hideInHelp() || !commandExecutor.canUse(sender)) {
         continue;
       }
       messages.add(commandExecutor.selectors()[0] + ": " + commandExecutor.description());
     }
 
     if (messages.isEmpty()) {
-      sender.sendMessage(IntavePlugin.prefix() + "No subcommands available");
+      sendMessage(sender, IntavePlugin.prefix() + "No subcommands available");
       return;
     }
 
-    sender.sendMessage(IntavePlugin.prefix() + "Available subcommands:");
+    sendMessage(sender, IntavePlugin.prefix() + "Available subcommands:");
 
     if (messages.size() < COMMAND_SHOW_LIMIT) {
       for (String message : messages) {
-        sender.sendMessage(IntavePlugin.prefix() + commandPath() + message);
+        sendMessage(sender, IntavePlugin.prefix() + commandPath() + message);
       }
     } else {
       List<String> reducedMessages = messages.subList(0, COMMAND_SHOW_LIMIT);
       for (String message : reducedMessages) {
-        sender.sendMessage(IntavePlugin.prefix() + commandPath() + message);
+        sendMessage(sender, IntavePlugin.prefix() + commandPath() + message);
       }
       int remaining = messages.size() - COMMAND_SHOW_LIMIT;
-      sender.sendMessage(IntavePlugin.prefix() + "<Use tab completion to see " + nameOf(remaining) + " more>");
+      sendMessage(sender, IntavePlugin.prefix() + "<Use tab completion to see " + nameOf(remaining) + " more>");
     }
   }
 
@@ -162,13 +146,7 @@ public abstract class CommandStage {
   protected void showInconclusiveCommandSelection(CommandSender sender, List<CommandExecutor> subCommandList) {
     List<String> availableSelectors = new ArrayList<>();
     for (CommandExecutor commandExecutor : subCommandList) {
-      if (commandExecutor.hideInHelp()) {
-        continue;
-      }
-      String permission = commandExecutor.permission();
-      if ("sibyl".equals(permission)) {
-        continue;
-      } else if (sender instanceof Player && !"none".equals(permission) && !"sibyl".equals(permission) && !BukkitPermissionCheck.permissionCheck(sender, permission)) {
+      if (commandExecutor.hideInHelp() || !commandExecutor.canUse(sender)) {
         continue;
       }
       availableSelectors.add(commandExecutor.selectors()[0]);
@@ -176,7 +154,7 @@ public abstract class CommandStage {
     if (availableSelectors.isEmpty()) {
       showAllCommands(sender);
     } else {
-      sender.sendMessage(IntavePlugin.prefix() + "Did you mean " + describeListSelection(availableSelectors) + "?");
+      sendMessage(sender, IntavePlugin.prefix() + "Did you mean " + describeListSelection(availableSelectors) + "?");
     }
   }
 
@@ -203,32 +181,11 @@ public abstract class CommandStage {
   private LevenshteinPicker.SearchResult levenshteinSubCommandPick(CommandSender sender, String search) {
     Set<String> haystacks = new HashSet<>();
     for (CommandExecutor commandExecutor : commandExecutors) {
-      String permission = commandExecutor.permission();
-      if ("sibyl".equals(permission)) {
-        continue;
-      } else if (sender instanceof Player && !"none".equals(permission) && !"sibyl".equals(permission) && !BukkitPermissionCheck.permissionCheck(sender, permission)) {
-        continue;
+      if (commandExecutor.canUse(sender)) {
+        Collections.addAll(haystacks, commandExecutor.selectors());
       }
-      Collections.addAll(haystacks, commandExecutor.selectors());
     }
     return LevenshteinPicker.search(haystacks, search);
-  }
-
-  private CommandExecutor subcommandBySelector(CommandSender sender, String search) {
-    for (CommandExecutor subCommand : commandExecutors) {
-      String permission = subCommand.permission();
-      if ("sibyl".equals(permission)) {
-        continue;
-      } else if (sender instanceof Player && !"none".equals(permission) && !"sibyl".equals(permission) && !BukkitPermissionCheck.permissionCheck(sender, permission)) {
-        continue;
-      }
-      for (String selector : subCommand.selectors()) {
-        if (selector.equals(search)) {
-          return subCommand;
-        }
-      }
-    }
-    return null;
   }
 
   private String compiledCommandPath = null;

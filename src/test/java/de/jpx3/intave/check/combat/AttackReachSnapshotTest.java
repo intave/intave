@@ -16,7 +16,7 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.packet.wire.client.ClientTickEndWirePacket;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
@@ -38,10 +38,10 @@ class AttackReachSnapshotTest {
         methodName.equals("getLocation") ? new Location(null, 0, 0, 0) : null
       ), ProtocolMetadata.VER_1_21_4
     );
-    user.meta().abilities().modifyBaseValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE, 6.0D);
+    user.meta().abilities().modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 6.0D);
 
     Hitbox.Attack pending = new Hitbox.Attack(1, 0, Pose.STANDING, user);
-    user.meta().abilities().modifyBaseValue(PlayerAttributeType.ENTITY_INTERACTION_RANGE, 3.0D);
+    user.meta().abilities().modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 3.0D);
     Hitbox.Attack next = new Hitbox.Attack(1, 0, Pose.STANDING, user);
 
     assertEquals(6.0D, pending.maximumReach());

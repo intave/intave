@@ -12,7 +12,6 @@
 package de.jpx3.intave.module.mitigate;
 
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
@@ -284,7 +283,7 @@ public final class CombatMitigator extends Module {
       boolean wasActive = nerfer.active();
       nerfer.activatePermanently();
       if (!wasActive) {
-        notify(user, nerfer, checkId, true);
+        notify(user, nerfer, checkId);
       }
     });
   }
@@ -302,10 +301,6 @@ public final class CombatMitigator extends Module {
   }
 
   private void notify(User user, AttackNerfer attackNerfer, String checkId) {
-    notify(user, attackNerfer, checkId, false);
-  }
-
-  private static void notify(User user, AttackNerfer attackNerfer, String checkId, boolean hide) {
     if (!attackNerfer.active()) {
       return;
     }
@@ -332,18 +327,6 @@ public final class CombatMitigator extends Module {
 
     if (IntaveControl.DEBUG_HEURISTICS) {
       user.sendMessage(message);
-    }
-
-    if (attackNerfer.strategy().showToUsers() && !attackNerfer.hidden() && !hide) {
-      String kMessage = IntavePlugin.prefix() + " Issued " + attackNerfer.strategy().description() + " on " + ChatColor.RED + player.getName() + ChatColor.GRAY + "/" + user.trustFactor().coloredBaseName() + ChatColor.GRAY + " " + durationText;
-      for (Player player1 : MessageChannelSubscriptions.receiverOf(MessageChannel.COMBAT_MODIFIERS)) {
-        User user1 = UserRepository.userOf(player1);
-        if (user1.receives(MessageChannel.COMBAT_MODIFIERS)) {
-          Synchronizer.synchronizeDelayed(user1, () -> {
-            user1.sendMessage(kMessage);
-          }, 4);
-        }
-      }
     }
 
     for (Player debugReceiver : MessageChannelSubscriptions.debugReceivers()) {

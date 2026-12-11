@@ -23,7 +23,7 @@ import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -119,7 +119,7 @@ final class BaseSimulator262MovementAttributesTest {
     );
     context.environment.setLastOnGround(true);
     context.environment.setFrictionMaterial(Material.STONE);
-    context.user.meta().abilities().modifyBaseValue(PlayerAttributeType.FRICTION_MODIFIER, 0.5D);
+    context.user.meta().abilities().modifyBaseValue(AttributeType.FRICTION_MODIFIER, 0.5D);
 
     float actual = MovementCharacteristics.resolveFriction(
       context.user,
@@ -149,7 +149,7 @@ final class BaseSimulator262MovementAttributesTest {
       false,
       POSITION.getX(), POSITION.getY(), POSITION.getZ()
     );
-    context.user.meta().abilities().modifyBaseValue(PlayerAttributeType.FRICTION_MODIFIER, 0.5D);
+    context.user.meta().abilities().modifyBaseValue(AttributeType.FRICTION_MODIFIER, 0.5D);
     float modified = MovementCharacteristics.resolveFriction(
       context.user,
       context.environment,
@@ -163,7 +163,7 @@ final class BaseSimulator262MovementAttributesTest {
   @Test
   void airDragModifierChanges262HorizontalAndVerticalDrag() {
     TestContext context = context(VER_26_2, new MockFullBlockStaticPlane());
-    context.user.meta().abilities().modifyBaseValue(PlayerAttributeType.AIR_DRAG_MODIFIER, 2.0D);
+    context.user.meta().abilities().modifyBaseValue(AttributeType.AIR_DRAG_MODIFIER, 2.0D);
     Motion input = new Motion(0.8D, 0.2D, -0.6D);
 
     Motion actual = simulateAfterTick(
@@ -184,7 +184,7 @@ final class BaseSimulator262MovementAttributesTest {
   @Test
   void pre262AirMovementIgnoresAirDragModifier() {
     TestContext context = context(VER_26_1_1, new MockFullBlockStaticPlane());
-    context.user.meta().abilities().modifyBaseValue(PlayerAttributeType.AIR_DRAG_MODIFIER, 2.0D);
+    context.user.meta().abilities().modifyBaseValue(AttributeType.AIR_DRAG_MODIFIER, 2.0D);
     Motion input = new Motion(0.8D, 0.2D, -0.6D);
 
     Motion actual = simulateAfterTick(
@@ -206,7 +206,7 @@ final class BaseSimulator262MovementAttributesTest {
       VER_26_2,
       MockFullBlockStaticPlane.createWithHorizontalPlaneAt(49)
     );
-    context.user.meta().abilities().modifyBaseValue(PlayerAttributeType.FRICTION_MODIFIER, 0.0D);
+    context.user.meta().abilities().modifyBaseValue(AttributeType.FRICTION_MODIFIER, 0.0D);
     Motion input = new Motion(0.8D, 0.2D, -0.6D);
 
     Motion actual = simulateAfterTick(
@@ -225,7 +225,7 @@ final class BaseSimulator262MovementAttributesTest {
   @Test
   void bouncinessReflectsHorizontal262Collisions() {
     TestContext context = context(VER_26_2, new MockFullBlockStaticPlane());
-    context.user.meta().abilities().modifyBaseValue(PlayerAttributeType.BOUNCINESS, 0.5D);
+    context.user.meta().abilities().modifyBaseValue(AttributeType.BOUNCINESS, 0.5D);
     Motion input = new Motion(0.4D, 0.0D, -0.3D);
     Motion clipped = new Motion(0.0D, 0.0D, -0.3D);
     SimulationResult collision = collisionResult(input, clipped, false, true, false, true, false);
@@ -239,7 +239,7 @@ final class BaseSimulator262MovementAttributesTest {
   @Test
   void pre262HorizontalCollisionsStillResetMotion() {
     TestContext context = context(VER_26_1_1, new MockFullBlockStaticPlane());
-    context.user.meta().abilities().modifyBaseValue(PlayerAttributeType.BOUNCINESS, 0.5D);
+    context.user.meta().abilities().modifyBaseValue(AttributeType.BOUNCINESS, 0.5D);
     Motion input = new Motion(0.4D, 0.0D, -0.3D);
     Motion clipped = new Motion(0.0D, 0.0D, -0.3D);
     SimulationResult collision = collisionResult(input, clipped, false, true, false, true, false);
@@ -253,7 +253,7 @@ final class BaseSimulator262MovementAttributesTest {
   @Test
   void sneakingSuppresses262Bounciness() {
     TestContext context = context(VER_26_2, new MockFullBlockStaticPlane());
-    context.user.meta().abilities().modifyBaseValue(PlayerAttributeType.BOUNCINESS, 1.0D);
+    context.user.meta().abilities().modifyBaseValue(AttributeType.BOUNCINESS, 1.0D);
     context.environment.sneaking = true;
     Motion input = new Motion(0.4D, 0.0D, -0.3D);
     Motion clipped = new Motion(0.0D, 0.0D, -0.3D);
@@ -270,7 +270,7 @@ final class BaseSimulator262MovementAttributesTest {
       VER_26_2,
       MockFullBlockStaticPlane.createWithHorizontalPlaneAt(49)
     );
-    context.user.meta().abilities().modifyBaseValue(PlayerAttributeType.BOUNCINESS, 0.5D);
+    context.user.meta().abilities().modifyBaseValue(AttributeType.BOUNCINESS, 0.5D);
     Motion input = new Motion(0.0D, -0.5D, 0.0D);
     Motion clipped = Motion.newEmpty();
     SimulationResult collision = collisionResult(input, clipped, true, false, true, false, false);

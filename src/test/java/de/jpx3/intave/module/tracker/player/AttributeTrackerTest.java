@@ -18,7 +18,7 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityAttributesPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -37,7 +37,7 @@ import static de.jpx3.intave.module.feedback.NativeFeedbackTestSupport.acknowled
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Server.UPDATE_ATTRIBUTES;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
-import static de.jpx3.intave.player.attribute.PlayerAttributeType.*;
+import static de.jpx3.intave.player.attribute.AttributeType.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class AttributeTrackerTest {
@@ -75,13 +75,13 @@ final class AttributeTrackerTest {
     assertEquals(protocol >= 107, abilities.hasAttribute(ATTACK_SPEED));
     assertEquals(protocol >= 107, abilities.hasAttribute(ARMOR));
     assertEquals(protocol >= 108, abilities.hasAttribute(ARMOR_TOUGHNESS));
-    for (PlayerAttributeType type : List.of(SCALE, GRAVITY, STEP_HEIGHT, JUMP_STRENGTH, BLOCK_INTERACTION_RANGE, ENTITY_INTERACTION_RANGE)) {
+    for (AttributeType type : List.of(SCALE, GRAVITY, STEP_HEIGHT, JUMP_STRENGTH, BLOCK_INTERACTION_RANGE, ENTITY_INTERACTION_RANGE)) {
       assertEquals(protocol >= 766, abilities.hasAttribute(type), type.name());
     }
-    for (PlayerAttributeType type : List.of(SNEAKING_SPEED, MOVEMENT_EFFICIENCY, WATER_MOVEMENT_EFFICIENCY)) {
+    for (AttributeType type : List.of(SNEAKING_SPEED, MOVEMENT_EFFICIENCY, WATER_MOVEMENT_EFFICIENCY)) {
       assertEquals(protocol >= 767, abilities.hasAttribute(type), type.name());
     }
-    for (PlayerAttributeType type : List.of(AIR_DRAG_MODIFIER, BOUNCINESS, FRICTION_MODIFIER)) {
+    for (AttributeType type : List.of(AIR_DRAG_MODIFIER, BOUNCINESS, FRICTION_MODIFIER)) {
       assertEquals(protocol >= 776, abilities.hasAttribute(type), type.name());
     }
     assertNull(abilities.findWireAttribute("plugin:movement_speed"));

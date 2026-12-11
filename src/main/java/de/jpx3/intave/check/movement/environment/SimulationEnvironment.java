@@ -27,7 +27,7 @@ import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
@@ -302,7 +302,7 @@ public interface SimulationEnvironment {
     }
 
     if (protocol.supportsMovementEfficiencyAttribute()
-      && abilities.hasAttribute(PlayerAttributeType.MOVEMENT_EFFICIENCY)) {
+      && abilities.hasAttribute(AttributeType.MOVEMENT_EFFICIENCY)) {
       float efficiency = (float) abilities.movementEfficiency();
       speedFactor += efficiency * (1.0F - speedFactor);
     }

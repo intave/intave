@@ -19,7 +19,7 @@ import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.EffectMetadata;
+import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.Location;
@@ -52,7 +52,7 @@ public final class Sneak extends PlayerCheckPart<Scaffold> {
 		User user = userOf(player);
 		MetadataBundle metadata = user.meta();
 		MovementMetadata movementData = metadata.movement();
-		EffectMetadata potionData = metadata.potions();
+		Effects potions = metadata.abilities().potions();
 		Block block = place.getBlockPlaced();
 		Block blockAgainst = place.getBlockAgainst();
 		if (blockUnderPlayer(block, player) && blockCollisions(block) < 2) {
@@ -72,8 +72,8 @@ public final class Sneak extends PlayerCheckPart<Scaffold> {
 				boolean noSneaking = System.currentTimeMillis() - movementData.lastTimeSneaking > 6000;
 				double limit = 500;
 
-				int speedAmplifier = potionData.potionEffectSpeedAmplifier();
-				limit /= 0.15 * speedAmplifier * speedAmplifier + 1;
+				int speedLevel = potions.speed().level();
+				limit /= 0.15 * speedLevel * speedLevel + 1;
 
 				if (average < limit && inOneLine && noSneaking) {
 					int ticksPerBlock = (int) (average / 50d);

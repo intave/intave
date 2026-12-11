@@ -100,6 +100,12 @@ public final class EntityEffectWirePacket {
 		public byte flags() {
 			return flags;
 		}
+
+		@Override
+		public boolean ambient(int protocolVersion) {
+			// In 1.8 this byte only describes particle visibility.
+			return protocolVersion >= 107 && (flags & 1) != 0;
+		}
 	}
 
 	static final class Protocol47 extends Base {

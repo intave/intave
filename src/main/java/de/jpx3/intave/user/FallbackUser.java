@@ -112,12 +112,7 @@ final class FallbackUser implements User {
     throw UnsupportedFallbackOperationException.INSTANCE;//new UnsupportedFallbackOperationException("Can't locate a player here");
   }
 
-  @Override
-  public Object playerConnection() {
-    throw UnsupportedFallbackOperationException.INSTANCE;//new UnsupportedFallbackOperationException("Can't locate a player here");
-  }
-
-  @Override
+	@Override
   public Binding binding() {
     throw UnsupportedFallbackOperationException.INSTANCE;
   }

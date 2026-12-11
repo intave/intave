@@ -13,6 +13,7 @@ package de.jpx3.intave.packet.wire.player;
 
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.ClientboundPlayerRotationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLook;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerRotation;
 import de.jpx3.intave.packet.event.PacketEvent;
@@ -24,11 +25,25 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerPositionWirePacketCodecsTest {
+	@Test
+	void clientboundRotationUsesAbsoluteAnglesUntilProtocol773AddsRelativeAxes() {
+		ClientboundPlayerRotationPacket absolute = roundTrip(CLIENTBOUND, PacketType.Server.PLAYER_ROTATION, 772,
+			buf -> buf.writeFloat(30).writeFloat(365));
+		assertTrue(absolute.matchesReply(new Rotation(30, 5)));
+		assertFalse(absolute.matchesReply(new Rotation(34, 5)));
+
+		ClientboundPlayerRotationPacket relative = roundTrip(CLIENTBOUND, PacketType.Server.PLAYER_ROTATION, 773,
+			buf -> buf.writeFloat(30).writeBoolean(true).writeFloat(365).writeBoolean(false));
+		assertTrue(relative.matchesReply(new Rotation(34, 90)));
+		assertFalse(relative.matchesReply(new Rotation(34, 5)));
+	}
+
 	@Test
 	void playerLookAccessorsStayCleanUntilTheRotationIsReplaced() {
 		for (int protocol : new int[]{47, 768}) {

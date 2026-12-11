@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.report;
 
+import de.jpx3.intave.player.effect.Effects;
 import com.google.gson.*;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.block.cache.BlockCache;
@@ -69,7 +70,7 @@ public final class PhysicsReport implements Report {
     report.add("movement", movementToJson(movement, metadata.violationLevel(), surroundingBlocks));
     report.add("protocol", protocolToJson(metadata.protocol()));
     report.add("abilities", abilitiesToJson(metadata.abilities(), suspect.hasPlayer()));
-    report.add("effects", effectsToJson(metadata.potions()));
+    report.add("effects", effectsToJson(metadata.abilities().potions(), metadata.movement().currentTick()));
     report.add("inventory", inventoryToJson(metadata.inventory()));
     return report;
   }
@@ -355,14 +356,14 @@ public final class PhysicsReport implements Report {
     return json;
   }
 
-  private static JsonObject effectsToJson(EffectMetadata effects) {
+  private static JsonObject effectsToJson(Effects effects, long tick) {
     JsonObject json = new JsonObject();
-    json.addProperty("speedAmplifier", effects.potionEffectSpeedAmplifier());
-    json.addProperty("speedDuration", effects.potionEffectSpeedDuration);
-    json.addProperty("slownessAmplifier", effects.potionEffectSlownessAmplifier());
-    json.addProperty("slownessDuration", effects.potionEffectSlownessDuration);
-    json.addProperty("jumpAmplifier", effects.potionEffectJumpAmplifier());
-    json.addProperty("jumpDuration", effects.potionEffectJumpDuration);
+    json.addProperty("speedAmplifier", effects.speed().level());
+    json.addProperty("speedDuration", effects.speed().durationAt(tick));
+    json.addProperty("slownessAmplifier", effects.slowness().level());
+    json.addProperty("slownessDuration", effects.slowness().durationAt(tick));
+    json.addProperty("jumpAmplifier", effects.jumpBoost().amplifier());
+    json.addProperty("jumpDuration", effects.jumpBoost().durationAt(tick));
     return json;
   }
 

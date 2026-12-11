@@ -46,6 +46,7 @@ final class EntityEffectWirePacketCodecsTest {
 				assertEquals(key, effect.effectType(), "protocol " + protocol);
 				assertEquals(2, effect.effectAmplifier());
 				assertEquals(600, effect.effectDuration());
+				assertEquals(protocol >= 107, effect.ambient(protocol));
 				assertFalse(effect.infinite());
 				RemoveEntityEffectPacket removal = roundTrip(CLIENTBOUND, REMOVE_ENTITY_EFFECT, protocol, b -> {
 					VARINT.encode(b, 300);

@@ -158,6 +158,7 @@ final class WirePacketCatalog {
 		packets.addAll(PlayerPositionRotationWirePacket.registeredClasses());
 		packets.addAll(PlayerPositionWirePacket.registeredClasses());
 		packets.addAll(PlayerRotationWirePacket.registeredClasses());
+		packets.addAll(ClientboundPlayerRotationWirePacket.registeredClasses());
 		packets.addAll(PlayerTeleportWirePacket.registeredClasses());
 		packets.addAll(RespawnWirePacket.registeredClasses());
 		packets.addAll(RemoveEntityEffectWirePacket.registeredClasses());

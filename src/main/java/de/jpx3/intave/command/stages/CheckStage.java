@@ -20,6 +20,9 @@ import de.jpx3.intave.command.SubCommand;
 import org.bukkit.ChatColor;
 import org.bukkit.command.CommandSender;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CHECK_DISABLE;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CHECK_ENABLE;
+
 public final class CheckStage extends CommandStage {
   private static CheckStage singletonInstance;
 
@@ -31,7 +34,7 @@ public final class CheckStage extends CommandStage {
     selectors = "disable",
     usage = "<check-name>",
     description = "Temporarily disable a check",
-    permission = "intave.command.check"
+    permission = COMMAND_CHECK_DISABLE
   )
   public void disableCheck(CommandSender sender, Check check) {
     if (check instanceof Movement || check instanceof Timer) {
@@ -50,7 +53,7 @@ public final class CheckStage extends CommandStage {
     selectors = "enable",
     usage = "<check-name>",
     description = "Enable a check",
-    permission = "intave.command.check"
+    permission = COMMAND_CHECK_ENABLE
   )
   public void enableCheck(CommandSender sender, Check check) {
     if (!IntavePlugin.singletonInstance().checks().setEnabled(check, true)) {

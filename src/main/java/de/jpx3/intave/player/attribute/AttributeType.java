@@ -17,7 +17,7 @@ import java.util.Map;
 
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
 
-public enum PlayerAttributeType {
+public enum AttributeType {
   MOVEMENT_SPEED(VER_1_8, 0.1F, "generic.movement_speed", "generic.movementSpeed"),
   MAX_HEALTH(VER_1_8, 20.0, "generic.max_health", "generic.maxHealth"),
   KNOCKBACK_RESISTANCE(VER_1_8, 0.0, "generic.knockback_resistance", "generic.knockbackResistance"),
@@ -38,10 +38,10 @@ public enum PlayerAttributeType {
   BOUNCINESS(VER_26_2, 0.0, "generic.bounciness"),
   FRICTION_MODIFIER(VER_26_2, 1.0, "generic.friction_modifier");
 
-  private static final Map<String, PlayerAttributeType> BY_KEY = new HashMap<>();
-  private static final Map<String, PlayerAttributeType> BY_LEGACY_WIRE_KEY = new HashMap<>();
+  private static final Map<String, AttributeType> BY_KEY = new HashMap<>();
+  private static final Map<String, AttributeType> BY_LEGACY_WIRE_KEY = new HashMap<>();
   static {
-    for (PlayerAttributeType attribute : values()) {
+    for (AttributeType attribute : values()) {
       BY_KEY.put(attribute.legacyKey, attribute);
       BY_KEY.put(attribute.prefixedKey, attribute);
       BY_KEY.put(attribute.modernKey, attribute);
@@ -58,11 +58,11 @@ public enum PlayerAttributeType {
   private final String prefixedKey;
   private final String modernKey;
 
-  PlayerAttributeType(int firstProtocol, double defaultValue, String prefixedKey) {
+  AttributeType(int firstProtocol, double defaultValue, String prefixedKey) {
     this(firstProtocol, defaultValue, prefixedKey, prefixedKey);
   }
 
-  PlayerAttributeType(int firstProtocol, double defaultValue, String prefixedKey, String legacyKey) {
+  AttributeType(int firstProtocol, double defaultValue, String prefixedKey, String legacyKey) {
     this.firstProtocol = firstProtocol;
     this.defaultValue = defaultValue;
     this.legacyKey = legacyKey;
@@ -85,16 +85,16 @@ public enum PlayerAttributeType {
     return protocol < VER_1_21_2 ? prefixedKey : modernKey;
   }
 
-  public static PlayerAttributeType byKey(String key) {
+  public static AttributeType byKey(String key) {
     return BY_KEY.get(vanillaPath(key));
   }
 
-  public static PlayerAttributeType byWireKey(String key, int protocol) {
+  public static AttributeType byWireKey(String key, int protocol) {
     if (protocol < VER_1_16) {
 	    return BY_LEGACY_WIRE_KEY.get(key.toLowerCase(Locale.ROOT));
     }
     String path = vanillaPath(key);
-    PlayerAttributeType type = BY_KEY.get(path);
+    AttributeType type = BY_KEY.get(path);
     return type != null && type.keyFor(protocol).equals(path) ? type : null;
   }
 

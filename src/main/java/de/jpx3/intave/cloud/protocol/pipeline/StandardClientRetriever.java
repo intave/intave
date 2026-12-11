@@ -366,29 +366,22 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 
 	@Override
 	public void onSetPacketLoggingState(ClientboundSetPacketLoggingState packet) {
-		UUID playerId = session.playerUUIDBy(packet.playerId());
-		if (playerId == null) {
-			IntaveLogger.logger().error("[Cloud] Cannot change packet logging state: player id " + packet.playerId() + " is not mapped");
+		long playerId = packet.playerId();
+		if (packet.newState() == ClientboundSetPacketLoggingState.PacketLoggingState.STOP) {
+			// A quit can retire the player's scheduler before this request runs.
+			Synchronizer.synchronizeGlobal(() -> {
+				ServerboundPacketLog log = session.stopPacketLog(playerId);
+				if (log != null) session.sendPacket(log);
+			});
 			return;
 		}
-		boolean enabled = packet.newState() == ClientboundSetPacketLoggingState.PacketLoggingState.START;
-		User user = session.userById(packet.playerId());
-		Runnable update = () -> {
-			Player player = user.hasPlayer() ? user.player() : null;
-			if (enabled && (player == null || !player.isOnline())) {
-				IntaveLogger.logger().warn("[Cloud] Player id " + packet.playerId() + " went offline before packet logging could start");
-				return;
-			}
-			List<String> packetLog = Modules.tracker().packetLogging().setPacketLoggingState(playerId, player, enabled);
-			if (!enabled) {
-				session.sendPacket(new ServerboundPacketLog(packet.playerId(), packetLog));
-			}
-		};
-		if (user.hasPlayer()) {
-			Synchronizer.synchronize(user, update);
-		} else {
-			Synchronizer.synchronize(update);
+		User user = session.userById(playerId);
+		if (!user.hasPlayer()) {
+			IntaveLogger.logger().warn("[Cloud] Cannot start packet logging for unmapped player id " + playerId);
+			return;
 		}
+		Player player = user.player();
+		Synchronizer.synchronizeGlobal(() -> session.startPacketLog(playerId, player, Modules.tracker().packetLogging()));
 	}
 
 	@Override

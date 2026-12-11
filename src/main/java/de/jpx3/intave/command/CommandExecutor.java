@@ -1,12 +1,25 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.command;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.user.permission.BukkitPermissionCheck;
 import org.bukkit.ChatColor;
+import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
 
 import java.lang.annotation.Annotation;
@@ -29,7 +42,7 @@ public final class CommandExecutor {
   private Class<?>[] requiredTypes;
   private Class<?>[] allTypes;
 
-  private Class<?> forwardClass;
+  private Class<? extends CommandStage> forwardClass;
 
   private boolean requiresUserParameter;
   private boolean requiresCommandSenderParameter;
@@ -53,6 +66,11 @@ public final class CommandExecutor {
     Forward forward = targetMethod.getDeclaredAnnotation(Forward.class);
     if (forward != null) {
       forwardClass = forward.target();
+      if (!permission.isEmpty()) {
+        throw new IllegalStateException("Set permissions on the children of " + targetMethod);
+      }
+    } else if (permission.isEmpty()) {
+      throw new IllegalStateException("Missing command permission on " + targetMethod);
     }
     Annotation[][] parameterAnnotations = targetMethod.getParameterAnnotations();
     List<Class<?>> requiredTypes = new ArrayList<>();
@@ -87,17 +105,31 @@ public final class CommandExecutor {
 
   private static final String NO_PERMISSION_MESSAGE = ChatColor.RED + "I'm sorry, but you do not have permission to perform this command. Please contact the server administrators if you believe that this is in error.";
 
+  public boolean canUse(CommandSender sender) {
+    if (sender instanceof BlockCommandSender) {
+      return false;
+    }
+    if (forwardClass != null) {
+      CommandStage child = stage.child(forwardClass);
+      return child != null && child.hasAccessibleCommand(sender);
+    }
+    if (requiresUserParameter && !(sender instanceof Player)) {
+      return false;
+    }
+    return sender instanceof ConsoleCommandSender || sender instanceof RemoteConsoleCommandSender || sender.hasPermission(permission);
+  }
+
   public CommandStage execute(CommandSender sender, String executedCommand) {
-    String prefix = IntavePlugin.prefix();
-    String[] args = executedCommand.split(" ");
-    if ("sibyl".equalsIgnoreCase(permission)) {
-      // sibyl is deprecated and removed, those commands stay hidden
-      sender.sendMessage(NO_PERMISSION_MESSAGE);
-      return null;
-    } else if (sender instanceof Player && !"none".equals(permission) && !"sibyl".equalsIgnoreCase(permission) && !BukkitPermissionCheck.permissionCheck(sender, permission)) {
-      sender.sendMessage(NO_PERMISSION_MESSAGE);
+    if (!canUse(sender)) {
+      CommandStage.sendMessage(sender, NO_PERMISSION_MESSAGE);
       return null;
     }
+    if (forwardClass != null) {
+      stage.child(forwardClass).execute(sender, executedCommand);
+      return null;
+    }
+    String prefix = IntavePlugin.prefix();
+    String[] args = executedCommand.split(" ");
     if (args.length == 1 && args[0].isEmpty()) {
       args = new String[0];
     }
@@ -110,19 +142,14 @@ public final class CommandExecutor {
       Collections.reverse(commandPath);
       commandPath.add(selectors[0]);
       String commandPathAsString = commandPath.stream().map(s -> s + " ").collect(Collectors.joining());
-      sender.sendMessage(prefix + "Usage: " + commandPathAsString + usage);
+      CommandStage.sendMessage(sender, prefix + "Usage: " + commandPathAsString + usage);
       return null;
     }
     List<Object> parameterTypes = new ArrayList<>();
     if (requiresCommandSenderParameter) {
       parameterTypes.add(sender);
-    } else if (requiresUserParameter) {
-      if (sender instanceof Player) {
-        parameterTypes.add(UserRepository.userOf((Player) sender));
-      } else {
-        sender.sendMessage(prefix + ChatColor.RED + "This action requires you to be a player");
-        return null;
-      }
+    } else {
+      parameterTypes.add(UserRepository.userOf((Player) sender));
     }
     int i = 0;
     for (String arg : args) {
@@ -139,7 +166,7 @@ public final class CommandExecutor {
         return null;
       }
       if (output instanceof String && expectedType != String.class) {
-        sender.sendMessage(prefix + ChatColor.RED + output);
+        CommandStage.sendMessage(sender, prefix + ChatColor.RED + output);
         return null;
       }
       parameterTypes.add(output);
@@ -158,30 +185,21 @@ public final class CommandExecutor {
   }
 
   public List<String> tabComplete(CommandSender commandSender, String executedCommand) {
-    String[] args = executedCommand.split(" ");
-    if (!"none".equals(permission) && !BukkitPermissionCheck.permissionCheck(commandSender, permission)) {
-      return null;
+    if (!canUse(commandSender)) {
+      return Collections.emptyList();
     }
-    if (args.length == 1 && args[0].isEmpty()) {
-      args = new String[0];
+    if (forwardClass != null) {
+      return stage.child(forwardClass).tabComplete(commandSender, executedCommand);
     }
-    if (args.length < allTypes.length) {
-      Class<?> clazz = allTypes[args.length];
-      return TypeTranslators.findTabCompletes(commandSender, clazz, args.length > 0 ? args[args.length - 1] : "", executedCommand);
-    }
-    return null;
+    String[] args = executedCommand.split(" ", -1);
+    int index = args.length - 1;
+    return index < allTypes.length
+      ? TypeTranslators.findTabCompletes(commandSender, allTypes[index], args[index], executedCommand)
+      : Collections.emptyList();
   }
 
   public boolean hideInHelp() {
     return hideInHelp;
-  }
-
-  public String permission() {
-    return permission;
-  }
-
-  public Class<?> forwardClass() {
-    return forwardClass;
   }
 
   public String[] selectors() {

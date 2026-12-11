@@ -107,12 +107,7 @@ final class TestUser implements User {
     return null;
   }
 
-  @Override
-  public Object playerConnection() {
-    return null;
-  }
-
-  @Override
+	@Override
   public Binding binding() {
     Binding binding = (Binding) callback.apply(this, "binding");
     if (binding == null) throw new UnsupportedOperationException("Test user has no packet binding");

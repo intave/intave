@@ -91,8 +91,7 @@ final class PlayerUser implements User {
   private final Map<Class<? extends CheckCustomMetadata>, CheckCustomMetadata> metadataPool = new ConcurrentHashMap<>();
   private final Reference<Player> player;
   private final Reference<Object> playerHandle;
-  private final Reference<Object> playerConnection;
-  private final MetadataBundle metadata;
+	private final MetadataBundle metadata;
   private final PermissionCache permissionCache;
   private final List<MessageChannel> receivingUserChannels = new ArrayList<>();
   private final Map<MessageChannel, Predicate<Player>> channelConstraints = Maps.newEnumMap(MessageChannel.class);
@@ -123,8 +122,7 @@ final class PlayerUser implements User {
   PlayerUser(Player player) {
     this.player = new WeakReference<>(player);
     this.playerHandle = new WeakReference<>(ReflectiveHandleAccess.handleOf(player));
-    this.playerConnection = new WeakReference<>(ReflectiveHandleAccess.playerConnectionOf(player));
-    this.metadata = new MetadataBundle(player, this);
+	  this.metadata = new MetadataBundle(player, this);
     this.permissionCache = ExpiringPermissionCache.withDefaultExpirationTime();
     this.blockStateAccess = BlockCaches.cacheForPlayer(player);
     this.collider = Colliders.suitableComplexColliderProcessorFor(this);
@@ -197,12 +195,7 @@ final class PlayerUser implements User {
     return playerHandle.get();
   }
 
-  @Override
-  public Object playerConnection() {
-    return playerConnection.get();
-  }
-
-  @Override
+	@Override
   public Binding binding() {
     Binding binding = this.binding;
     if (binding == null) {

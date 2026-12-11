@@ -127,7 +127,12 @@ final class ChunkDataCodecTest {
 		ChunkPalette blocks = ChunkPalette.single(BLOCK_STATES, 0), biomes = ChunkPalette.single(BIOMES, 1);
 		ByteBuf input = Unpooled.buffer();
 		try {
-			assertThrows(IllegalArgumentException.class, () -> new ChunkSection(4097, blocks, biomes));
+			StreamCodec<ByteBuf, ByteBuf, ChunkSection> codec = ChunkSection.streamCodec(774, false);
+			codec.encode(input, new ChunkSection(8192, blocks, biomes));
+			assertEquals(8192, codec.decode(input).nonAirCount());
+			input.clear();
+			assertThrows(IllegalArgumentException.class, () -> new ChunkSection(8193, blocks, biomes));
+			assertThrows(IllegalArgumentException.class, () -> new ChunkSection(4097, 0, blocks, biomes, null, null));
 			assertThrows(IllegalArgumentException.class, () -> new ChunkSection(0, 4097, blocks, biomes, null, null));
 			assertThrows(IllegalArgumentException.class, () -> ChunkSection.streamCodec(775, false).encode(input, new ChunkSection(0, blocks, biomes)));
 			input.clear();

@@ -17,6 +17,7 @@ import ac.intave.cloud.protocol.compression.CompressionAlgorithms;
 import ac.intave.cloud.protocol.listener.Clientbound;
 import ac.intave.cloud.protocol.listener.Serverbound;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
+import ac.intave.cloud.protocol.packets.player.ServerboundPacketLog;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogin;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
 import ac.intave.cloud.protocol.packets.player.playtime.PlaytimeOfDay;
@@ -32,6 +33,7 @@ import de.jpx3.intave.cloud.protocol.pipeline.Errors;
 import de.jpx3.intave.cloud.protocol.pipeline.HandshakeReceiver;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.IntaveThreadFactory;
+import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import io.netty.bootstrap.Bootstrap;
@@ -84,6 +86,7 @@ public final class Session {
 
 	private final Map<UUID, Long> userToPlayerId = new HashMap<>();
 	private final Long2ObjectMap<UUID> playerIdToUser = new Long2ObjectOpenHashMap<>();
+	private final Long2ObjectMap<PacketLogging.Recording> packetLogs = new Long2ObjectOpenHashMap<>();
 	private final Set<UUID> requestedPlayerIds = new HashSet<>();
 	private final Set<UUID> pendingPlayerLogouts = new HashSet<>();
 	private final Set<UUID> locallyOnlineUsers = new HashSet<>();
@@ -194,7 +197,7 @@ public final class Session {
 		return started && channel != null && channel.isActive();
 	}
 
-	public void reset() {
+	public synchronized void reset() {
 		cloudToken = null;
 		channel = null;
 		protocol = new ProtocolSpecification();
@@ -209,7 +212,7 @@ public final class Session {
 		locallyOnlineUsers.clear();
 		pendingPlayerPackets.clear();
 		pendingKickRequests.clear();
-		clearPendingCallbacks();
+		clearPendingRequests();
 	}
 
 	public synchronized void sendUserPacket(
@@ -384,7 +387,7 @@ public final class Session {
 
 	public void close() {
 		pendingKickRequests.clear();
-		clearPendingCallbacks();
+		clearPendingRequests();
 		if (channel != null) {
 			channel.close();
 		}
@@ -475,6 +478,28 @@ public final class Session {
 		return playerIdToUser.get(playerId);
 	}
 
+	public synchronized void startPacketLog(long playerId, Player player, PacketLogging logging) {
+		if (!started || !player.getUniqueId().equals(playerIdToUser.get(playerId)) || !player.isOnline()) {
+			return;
+		}
+		PacketLogging.Recording recording = logging.startRemoteRecording(player);
+		if (recording != null) {
+			packetLogs.put(playerId, recording);
+		}
+	}
+
+	public ServerboundPacketLog stopPacketLog(long playerId) {
+		PacketLogging.Recording recording;
+		synchronized (this) {
+			recording = packetLogs.remove(playerId);
+			if (recording == null) {
+				return playerIdToUser.containsKey(playerId) ? new ServerboundPacketLog(playerId, Collections.emptyList()) : null;
+			}
+			recording.close();
+		}
+		return new ServerboundPacketLog(playerId, recording.readLines());
+	}
+
 	public synchronized long playerIdByUser(User user) {
 		return playerIdByUser(user.id());
 	}
@@ -484,6 +509,11 @@ public final class Session {
 	}
 
 	public synchronized void setUserId(UUID userId, long playerId) {
+		PacketLogging.Recording recording = packetLogs.get(playerId);
+		if (recording != null && !recording.userId().equals(userId)) {
+			packetLogs.remove(playerId);
+			recording.close();
+		}
 		if (userToPlayerId.containsKey(userId)) {
 			long previousPlayerId = userToPlayerId.get(userId);
 			if (previousPlayerId != playerId) {
@@ -610,7 +640,7 @@ public final class Session {
 	}
 
 	private void notifyShutdownSubscribers() {
-		clearPendingCallbacks();
+		clearPendingRequests();
 		List<Consumer<Session>> subscribers;
 		synchronized (this) {
 			subscribers = new ArrayList<>(shutdownSubscribers);
@@ -619,7 +649,9 @@ public final class Session {
 		subscribers.forEach(subscriber -> subscriber.accept(this));
 	}
 
-	private void clearPendingCallbacks() {
+	private synchronized void clearPendingRequests() {
+		packetLogs.values().forEach(PacketLogging.Recording::close);
+		packetLogs.clear();
 		pendingKickRequests.clear();
 		violationHistoryCallbacks.clear();
 		playtimeCallbacks.clear();

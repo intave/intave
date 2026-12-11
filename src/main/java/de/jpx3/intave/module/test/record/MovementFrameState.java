@@ -27,12 +27,13 @@ import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.item.ItemRegistry;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
-import de.jpx3.intave.user.meta.EffectMetadata;
+import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.ServerProtocolVersion;
@@ -42,8 +43,6 @@ import org.bukkit.Material;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
 
 import java.util.*;
 
@@ -176,7 +175,7 @@ public final class MovementFrameState {
 		User user, PlayerInventory playerInventory, boolean restoreItemUseState
 	) {
 		abilities.applyTo(user.meta().abilities());
-		effects.applyTo(user.meta().potions());
+		effects.applyTo(user.meta().abilities().potions(), user.meta().movement().currentTick());
 		inventory.applyTo(
 			playerInventory, user.meta().inventory(), user.protocolVersion(), restoreItemUseState
 		);
@@ -394,18 +393,16 @@ public final class MovementFrameState {
 		}
 
 		static EffectState capture(User user) {
-			EffectMetadata effects = user.meta().potions();
+			Effects effects = user.meta().abilities().potions();
+			long tick = user.meta().movement().currentTick();
 			List<EffectInstance> activeEffects = new ArrayList<>();
-			Collection<PotionEffect> playerEffects = user.player().getActivePotionEffects();
-			if (playerEffects != null) {
-				for (PotionEffect effect : playerEffects) {
-					activeEffects.add(EffectInstance.capture(effect));
-				}
-			}
+			effects.forEach((type, effect) -> activeEffects.add(
+				new EffectInstance(type.fullKey(), effect.durationAt(tick), effect.amplifier(), effect.ambient())
+			));
 			return new EffectState(
-				effects.potionEffectSpeedAmplifier(), effects.potionEffectSpeedDuration,
-				effects.potionEffectSlownessAmplifier(), effects.potionEffectSlownessDuration,
-				effects.potionEffectJumpAmplifier(), effects.potionEffectJumpDuration,
+				effects.speed().level(), effects.speed().durationAt(tick),
+				effects.slowness().level(), effects.slowness().durationAt(tick),
+				effects.jumpBoost().amplifier(), effects.jumpBoost().durationAt(tick),
 				activeEffects
 			);
 		}
@@ -414,23 +411,20 @@ public final class MovementFrameState {
 			return new EffectState(0, 0, 0, 0, 0, 0, Collections.emptyList());
 		}
 
-		void applyTo(EffectMetadata effects) {
-			effects.restoreRecordedState(
-				speedAmplifier, speedDuration,
-				slownessAmplifier, slownessDuration,
-				jumpAmplifier, jumpDuration
-			);
+		void applyTo(Effects effects, long tick) {
+			effects.clear();
+			for (EffectInstance effect : activeEffects) {
+				effects.put(effect.key(), new Effect(effect.amplifier, effect.duration, effect.ambient, tick));
+			}
+			restoreLegacyEffect(effects, Effect.SPEED, speedAmplifier - 1, speedDuration, tick);
+			restoreLegacyEffect(effects, Effect.SLOWNESS, slownessAmplifier - 1, slownessDuration, tick);
+			restoreLegacyEffect(effects, Effect.JUMP_BOOST, jumpAmplifier, jumpDuration, tick);
 		}
 
-		public Collection<PotionEffect> activePotionEffects() {
-			List<PotionEffect> effects = new ArrayList<>();
-			for (EffectInstance effect : activeEffects) {
-				PotionEffect restored = effect.toPotionEffect();
-				if (restored != null) {
-					effects.add(restored);
-				}
+		private void restoreLegacyEffect(Effects effects, MinecraftKey type, int amplifier, int duration, long tick) {
+			if ((duration > 0 || duration == -1) && !effects.has(type)) {
+				effects.put(type, new Effect(amplifier, duration, false, tick));
 			}
-			return effects;
 		}
 
 		@Override
@@ -474,18 +468,20 @@ public final class MovementFrameState {
 			this.ambient = ambient;
 		}
 
-		static EffectInstance capture(PotionEffect effect) {
-			return new EffectInstance(
-				effect.getType().getName(), effect.getDuration(), effect.getAmplifier(), effect.isAmbient()
-			);
-		}
-
-		@Nullable PotionEffect toPotionEffect() {
-			PotionEffectType effectType = PotionEffectType.getByName(type);
-			if (effectType == null) {
-				return null;
+		private MinecraftKey key() {
+			// Earlier frames stored Bukkit effect names instead of registry keys.
+			switch (type) {
+				case "SLOW": return MinecraftKey.withDefaultNamespace("slowness");
+				case "FAST_DIGGING": return MinecraftKey.withDefaultNamespace("haste");
+				case "SLOW_DIGGING": return MinecraftKey.withDefaultNamespace("mining_fatigue");
+				case "INCREASE_DAMAGE": return MinecraftKey.withDefaultNamespace("strength");
+				case "HEAL": return MinecraftKey.withDefaultNamespace("instant_health");
+				case "HARM": return MinecraftKey.withDefaultNamespace("instant_damage");
+				case "JUMP": return MinecraftKey.withDefaultNamespace("jump_boost");
+				case "CONFUSION": return MinecraftKey.withDefaultNamespace("nausea");
+				case "DAMAGE_RESISTANCE": return MinecraftKey.withDefaultNamespace("resistance");
+				default: return MinecraftKey.parse(type.toLowerCase(Locale.ROOT));
 			}
-			return new PotionEffect(effectType, duration, amplifier, ambient);
 		}
 
 		@Override

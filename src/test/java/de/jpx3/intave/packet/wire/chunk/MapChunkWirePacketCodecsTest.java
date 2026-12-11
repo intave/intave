@@ -38,6 +38,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class MapChunkWirePacketCodecsTest {
 	@Test
+	void protocol774ChunkWith4097NonAirCountRoundTrips() throws IOException {
+		byte[] payload = Resources.resourceFromJarOrTestBuild("packets/chunk-section-count-770.bin").readAll();
+		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 774, output -> output.writeBytes(payload));
+		assertEquals(217, packet.chunkX(0));
+		assertEquals(1, packet.chunkZ(0));
+		ChunkSection section = packet.chunkData().sections().get(4);
+		assertEquals(4097, section.nonAirCount());
+		assertFalse(section.hasFluidCount());
+	}
+
+	@Test
 	void issue289ChunkWithNegativeFluidCountRoundTrips() throws IOException {
 		byte[] payload = Resources.resourceFromJarOrTestBuild("packets/chunk-section-count-777.bin").readAll();
 		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 777, output -> output.writeBytes(payload));

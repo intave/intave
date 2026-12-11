@@ -38,9 +38,10 @@ import de.jpx3.intave.module.test.record.MovementFrameState;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.TickRange;
 import de.jpx3.intave.module.test.record.action.*;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.attribute.Attribute;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
@@ -276,7 +277,8 @@ final class MovementRecordingPhysicsTests {
 		);
 		MovementFrameState state = new MovementFrameState(
 			new MovementFrameState.AbilityState(true, true, false, false, 0.08F, "CREATIVE"),
-			new MovementFrameState.EffectState(2, 40, 1, 20, 3, 10, Collections.emptyList()),
+			new MovementFrameState.EffectState(2, 40, 1, 20, 3, 10,
+				List.of(new MovementFrameState.EffectInstance("LEVITATION", 30, 0, true))),
 			new MovementFrameState.InventoryState(
 				List.of(new MovementFrameState.ItemState(org.bukkit.Material.BOW, 1, 0, Map.of())),
 				Arrays.asList(null, null, elytra, null),
@@ -307,7 +309,13 @@ final class MovementRecordingPhysicsTests {
 		assertEquals(2, user.meta().movement().activeFireworkRockets());
 		assertEquals(1, user.meta().connection().tracedEntities().size());
 		assertFalse(user.meta().connection().tracedEntities().get(0).teamAllowsPush(user));
-		assertEquals(2, user.meta().potions().potionEffectSpeedAmplifier());
+		assertEquals(2, user.meta().abilities().potions().speed().level());
+		var potions = user.meta().abilities().potions();
+		assertTrue(potions.has(Effect.LEVITATION));
+		var levitation = potions.levitation();
+		assertEquals(0, levitation.amplifier());
+		assertTrue(levitation.ambient());
+		assertEquals(30, levitation.durationAt(user.meta().movement().currentTick()));
 		assertTrue(user.meta().inventory().handActive());
 		assertEquals(PlayerHand.MAIN_HAND, user.meta().inventory().activeHand());
 		assertFalse(user.meta().inventory().activeItemAllowsSprinting());
@@ -316,6 +324,33 @@ final class MovementRecordingPhysicsTests {
 		assertEquals(2, user.meta().movement().reduceTicks());
 		assertEquals(0, user.meta().movement().ticksPast(ATTACK_REDUCE));
 		assertEquals(4, user.meta().movement().ticksPast(ENTITY_USE));
+	}
+
+	@Test
+	void capturesAndRestoresPacketEffectsWhileRecording() {
+		MovementRecording recording = MovementRecording.create(VER_1_21_2, MinecraftVersions.VER1_21_4);
+		preparePhysicsTestRuntime(recording);
+		World world = createReplayWorld();
+		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+			new AtomicReference<>(new Location(world, 0, 64, 0)));
+		var effects = user.meta().abilities().potions();
+		effects.put(Effect.LEVITATION, new Effect(2, 30, true, 0));
+		user.meta().completeClientTick();
+
+		var buffer = Unpooled.buffer();
+		try {
+			MovementFrameState.STREAM_CODEC.encode(buffer, MovementFrameState.capture(user));
+			effects.clear();
+			effects.put(Effect.SLOW_FALLING, new Effect(0, -1, false, 1));
+			MovementFrameState.STREAM_CODEC.decode(buffer).applyTo(user, user.player().getInventory());
+		} finally {
+			buffer.release();
+		}
+		assertEquals(Set.of(Effect.LEVITATION), effects.keys());
+		var levitation = effects.levitation();
+		assertEquals(2, levitation.amplifier());
+		assertEquals(29, levitation.durationAt(user.meta().movement().currentTick()));
+		assertTrue(levitation.ambient());
 	}
 
 	@Test
@@ -1211,7 +1246,6 @@ final class MovementRecordingPhysicsTests {
 	}
 
 	private static void preparePhysicsTestRuntime(MovementRecording recording) {
-		ReplayPotionRegistry.initialize();
 		MinecraftVersion serverVersion = recording.serverVersion();
 		MinecraftVersion.setCurrent(serverVersion);
 		ItemProperties.setup();
@@ -1245,7 +1279,7 @@ final class MovementRecordingPhysicsTests {
 				case "getLocation" -> currentLocation.get().clone();
 				case "getUniqueId" -> replayUserId;
 				case "getInventory" -> replayPlayerState.inventory();
-				case "getActivePotionEffects" -> replayPlayerState.state().effects().activePotionEffects();
+				case "getActivePotionEffects" -> throw new AssertionError("Replay must use recorded packet effects");
 				case "isFlying" -> replayPlayerState.state().abilities().flying();
 				case "getAllowFlight" -> replayPlayerState.state().abilities().allowFlying();
 				case "getFlySpeed" -> replayPlayerState.state().abilities().flySpeed() * 2.0F;
@@ -1879,7 +1913,7 @@ final class MovementRecordingPhysicsTests {
 		if (!attributes.isEmpty()) {
 			var abilities = user.meta().abilities();
 			abilities.replaceAttributeSnapshot(attributes);
-			var movementSpeed = abilities.findAttribute(PlayerAttributeType.MOVEMENT_SPEED);
+			var movementSpeed = abilities.findAttribute(AttributeType.MOVEMENT_SPEED);
 			user.meta().movement().hasSprintSpeed = movementSpeed != null
 				&& AbilityMetadata.hasSprintModifier(abilities.modifiersOf(movementSpeed));
 		}

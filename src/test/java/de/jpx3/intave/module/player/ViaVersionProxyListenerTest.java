@@ -20,7 +20,6 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import org.bukkit.entity.Player;
-import org.bukkit.permissions.PermissionAttachmentInfo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -74,22 +73,17 @@ final class ViaVersionProxyListenerTest {
   }
 
   @Test
-  void explainsTheProxyFixToOperatorsAndPlayersWithIntavePermissions() {
-    receive(connection(true, Map.of()), "vv:proxy_details", REPORT);
-    receive(connection(false, Map.of("intave.command", true)), "vv:proxy_details", REPORT);
-    receive(connection(false, Map.of("intave.command.notify", true)), "vv:proxy_details", REPORT);
-    assertEquals(3, kicks.size());
-    for (String message : kicks) {
-      assertTrue(message.contains("ViaVersion on the proxy"));
-      assertTrue(message.contains("install it on each backend server running Intave"));
-      assertTrue(message.contains("Restart the proxy and the backend servers"));
-    }
+  void explainsTheProxyFixToRecipientsOfSystemNotices() {
+    receive(connection(Set.of("intave.notices.system")), "vv:proxy_details", REPORT);
+    assertEquals(1, kicks.size());
+    assertTrue(kicks.get(0).contains("ViaVersion on the proxy"));
+    assertTrue(kicks.get(0).contains("install it on each backend server"));
+    assertTrue(kicks.get(0).contains("Restart the proxy and the backend servers"));
   }
 
   @Test
-  void deniedAndUnrelatedPermissionsKeepTheGenericReason() {
-    receive(connection(false, Map.of("intave.command", false, "intave.command.notify", false,
-      "intavex.admin", true, "minecraft.command.help", true)), "vv:proxy_details", REPORT);
+  void unrelatedStaffAndTrustPermissionsKeepTheGenericReason() {
+    receive(connection(Set.of("intave.command.notify", "intave.trust.green")), "vv:proxy_details", REPORT);
     assertEquals(List.of("Connection closed."), kicks);
   }
 
@@ -112,20 +106,16 @@ final class ViaVersionProxyListenerTest {
   }
 
   private User connection() {
-    return connection(false, Map.of());
+    return connection(Set.of());
   }
 
-  private User connection(boolean op, Map<String, Boolean> permissions) {
-    Set<PermissionAttachmentInfo> effective = new HashSet<>();
+  private User connection(Set<String> permissions) {
     Player player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
       case "isOnline" -> true;
-      case "isOp" -> op;
-      case "hasPermission" -> permissions.getOrDefault(args[0], false);
-      case "getEffectivePermissions" -> effective;
+      case "hasPermission" -> permissions.contains(args[0]);
       case "kickPlayer" -> kicks.add((String) args[0]);
       default -> null;
     });
-    permissions.forEach((name, value) -> effective.add(new PermissionAttachmentInfo(player, name, null, value)));
     MetadataBundle metadata = new MetadataBundle(null, null);
     return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
       (proxy, method, args) -> switch (method.getName()) {

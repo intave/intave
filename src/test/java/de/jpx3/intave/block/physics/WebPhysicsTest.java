@@ -20,13 +20,13 @@ import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
-import de.jpx3.intave.check.movement.recording.ReplayPotionRegistry;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.test.record.MaterialVariantStore;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;
@@ -40,27 +40,21 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class WebPhysicsTest {
   private final WebPhysics physics = new WebPhysics();
-  private final AtomicReference<List<PotionEffect>> effects = new AtomicReference<>(List.of());
 
   @BeforeEach
   void setup() {
-    ReplayPotionRegistry.initialize();
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
     BlockPhysics.setup(MinecraftVersions.VER26_2);
   }
@@ -70,8 +64,8 @@ final class WebPhysicsTest {
     // WebBlock in 1.20.5, 1.21.1 and 26.1.2 selects a constant Vec3(0.5, 0.25, 0.5).
     for (int protocol : new int[]{VER_1_20_5, VER_1_21, VER_26_1_1}) {
       for (int amplifier : new int[]{0, 5}) {
-        effects.set(List.of(new PotionEffect(PotionEffectType.WEAVING, 200, amplifier)));
         User user = user(protocol);
+        applyWeaving(user, amplifier);
         SimulationEnvironment environment = environment(user);
         contact(user, environment);
         assertMotion(user, environment, 0.5D, 0.25D);
@@ -82,9 +76,8 @@ final class WebPhysicsTest {
   @Test
   void olderClientsAndPlayersWithoutWeavingKeepFloatVerticalSlowdown() {
     for (int protocol : new int[]{VER_1_20_5 - 1, VER_1_20_5, VER_1_21, VER_26_1_1}) {
-      effects.set(protocol < VER_1_20_5
-        ? List.of(new PotionEffect(PotionEffectType.WEAVING, 200, 0)) : List.of());
       User user = user(protocol);
+      if (protocol < VER_1_20_5) applyWeaving(user, 0);
       SimulationEnvironment environment = environment(user);
       contact(user, environment);
       assertMotion(user, environment, 0.25D, (double) 0.05F);
@@ -114,14 +107,14 @@ final class WebPhysicsTest {
     SimulationEnvironment environment = environment(user);
     environment.addFallDistance(5.0D);
     contact(user, environment);
-    effects.set(List.of(new PotionEffect(PotionEffectType.WEAVING, 200, 0)));
+    applyWeaving(user, 0);
     assertMotion(user, environment, 0.25D, (double) 0.05F);
     assertEquals(0.0D, environment.fallDistance());
 
     environment.resetInWeb();
     environment.resetMotionMultiplier();
     contact(user, environment);
-    effects.set(List.of());
+    user.meta().abilities().potions().remove(Effect.WEAVING);
     assertMotion(user, environment, 0.5D, 0.25D);
 
     environment.resetInWeb();
@@ -133,8 +126,8 @@ final class WebPhysicsTest {
 
   @Test
   void ridersWeavingDoesNotApplyToTheirBoat() {
-    effects.set(List.of(new PotionEffect(PotionEffectType.WEAVING, 200, 0)));
     User user = user(VER_26_1_1);
+    applyWeaving(user, 0);
     user.meta().movement().restoreRecordedVehicle(new Entity(1,
       new EntityTypeData("Boat", HitboxSize.of(1.375F, 0.5625F), 1, false, 0), false));
     SimulationEnvironment environment = user.meta().movement().mutableView();
@@ -183,7 +176,7 @@ final class WebPhysicsTest {
     User user = user(VER_26_1_1);
     SimulationEnvironment root = environment(user);
     SimulationEnvironment candidate = root.mutableView();
-    effects.set(List.of(new PotionEffect(PotionEffectType.WEAVING, 200, 0)));
+    applyWeaving(user, 0);
     contact(user, candidate);
     assertFalse(root.inWeb());
     assertNull(root.motionMultiplier());
@@ -192,10 +185,15 @@ final class WebPhysicsTest {
     assertEquals(new Vector(0.5D, 0.25D, 0.5D), root.motionMultiplier());
 
     // Ordinary web contact replaces another block's multiplier instead of multiplying both.
-    effects.set(List.of());
+    user.meta().abilities().potions().remove(Effect.WEAVING);
     candidate.setMotionMultiplier(new Vector(0.8F, 0.75D, 0.8F));
     contact(user, candidate);
     assertMotion(user, candidate, 0.25D, (double) 0.05F);
+  }
+
+  private static void applyWeaving(User user, int amplifier) {
+    user.meta().abilities().potions().put(Effect.WEAVING,
+      new Effect(amplifier, 200, false, user.meta().movement().currentTick()));
   }
 
   private void contact(User user, SimulationEnvironment environment) {
@@ -230,7 +228,7 @@ final class WebPhysicsTest {
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 0, 64, 0);
       case "getUniqueId" -> id;
-      case "getActivePotionEffects" -> effects.get();
+      case "getActivePotionEffects" -> throw new AssertionError("Movement must use packet effects");
       default -> null;
     });
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {

@@ -19,7 +19,6 @@ import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.EffectMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -30,14 +29,7 @@ import static de.jpx3.intave.share.ClientMath.floor;
 
 public final class MovementCharacteristics {
   public static double jumpMotionFor(User user, float jumpUpwardsMotion) {
-    boolean infiniteEffectsAllowed = user.protocolVersion() >= 763;
-    EffectMetadata potionData = user.meta().potions();
-    int potionDuration = potionData.potionEffectJumpDuration;
-    if (potionDuration > 0 || potionDuration == -1 && infiniteEffectsAllowed) {
-      int jumpAmplifier = potionData.potionEffectJumpAmplifier();
-      jumpUpwardsMotion += (float) ((jumpAmplifier + 1) * 0.1);
-    }
-    return jumpUpwardsMotion;
+    return jumpUpwardsMotion + (float) (user.meta().abilities().potions().jumpBoost().level() * 0.1);
   }
 
   public static float resolveFriction(

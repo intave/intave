@@ -37,7 +37,7 @@ import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
 import de.jpx3.intave.packet.wire.entity.NamedEntitySpawnWirePacket;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeInstance;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
@@ -591,8 +591,8 @@ public final class EntityTracker extends Module {
     Queue<Consumer<Entity>> recovery = user.meta().connection().pendingEntityMoves().get(packet.entityId());
     if (entity == null && recovery == null) return;
     for (Attribute attribute : packet.attributes()) {
-      if (PlayerAttributeType.byWireKey(attribute.attributeKey(), protocol) == PlayerAttributeType.SCALE) {
-        double scale = AttributeInstance.fromSnapshot(PlayerAttributeType.SCALE, protocol, attribute).value();
+      if (AttributeType.byWireKey(attribute.attributeKey(), protocol) == AttributeType.SCALE) {
+        double scale = AttributeInstance.fromSnapshot(AttributeType.SCALE, protocol, attribute).value();
         if (entity == null) {
           recovery.add(target -> target.updateScale(protocol, scale));
           continue;

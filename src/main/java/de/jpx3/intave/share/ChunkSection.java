@@ -33,7 +33,7 @@ public final class ChunkSection {
 	}
 
 	private ChunkSection(int nonAirCount, int fluidCount, boolean hasFluidCount, ChunkPalette blockStates, ChunkPalette biomes, byte[] blockLight, byte[] skyLight) {
-		if (!validCounts(nonAirCount, fluidCount)) {
+		if (!validCounts(nonAirCount, fluidCount, hasFluidCount)) {
 			throw new IllegalArgumentException(countError(nonAirCount, fluidCount));
 		}
 		if (Objects.requireNonNull(blockStates, "blockStates").kind() != ChunkPalette.Kind.BLOCK_STATES) {
@@ -79,8 +79,11 @@ public final class ChunkSection {
 		return skyLight == null ? null : skyLight.clone();
 	}
 
-	private static boolean validCounts(int nonAirCount, int fluidCount) {
-		return nonAirCount >= -1 && nonAirCount <= 4096 && fluidCount >= -1 && fluidCount <= 4096;
+	private static boolean validCounts(int nonAirCount, int fluidCount, boolean hasFluidCount) {
+		// Before protocol 775, vanilla's section recount adds non-air blocks and non-empty fluids to the same count.
+		int sectionSize = ChunkPalette.Kind.BLOCK_STATES.size();
+		int maxNonAirCount = hasFluidCount ? sectionSize : 2 * sectionSize;
+		return nonAirCount >= -1 && nonAirCount <= maxNonAirCount && fluidCount >= -1 && fluidCount <= sectionSize;
 	}
 
 	private static String countError(int nonAirCount, int fluidCount) {
@@ -135,7 +138,7 @@ public final class ChunkSection {
 			ChunkPalette biomeData = biomes == null ? null : biomes.decode(input);
 			byte[] block = protocol < 477 ? ByteBufStreamCodecs.bytes(input, 2048) : null;
 			byte[] sky = protocol < 477 && skyLight ? ByteBufStreamCodecs.bytes(input, 2048) : null;
-			if (!validCounts(count, fluids)) {
+			if (!validCounts(count, fluids, transmitsFluidCount)) {
 				String detail = countError(count, fluids) + ", sectionDataOffset=" + sectionOffset;
 				throw invalidCounts.apply(detail, input.writerIndex() - sectionOffset);
 			}

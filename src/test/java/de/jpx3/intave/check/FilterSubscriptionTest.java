@@ -76,6 +76,7 @@ final class FilterSubscriptionTest {
   private User user;
   private int protocol = 47;
   private boolean permitted;
+  private Set<String> permissionNodes = Set.of();
 
   @BeforeEach
   void setUp() throws Exception {
@@ -228,6 +229,21 @@ final class FilterSubscriptionTest {
       assertFalse(receive(type, "  /blocked  ").dirty());
       assertFalse(receive(type, "  Hello  ").dirty());
     }
+  }
+
+  @Test
+  void commandAliasesAreVisibleWithOnlyOneActionPermission() {
+    linkFilter();
+    permissionNodes = Set.of("intave.command.history");
+    for (String command : List.of("/intave history", "/iac logs", "/intave:iac logs", "/intave:intave history")) {
+      assertEquals(command, text(receive(CHAT_IN, command)));
+    }
+    assertEquals(List.of("/iac", "/intave"), suggestions("/iac", "/intave").suggestions());
+
+    permissionNodes = Set.of("intave.trust.green");
+    assertEquals("/intavecommandforward", text(receive(CHAT_IN, "/intave:iac logs")));
+    assertTrue(suggestions("/iac", "/intave").suggestions().isEmpty());
+    assertEquals("/iac-tools", text(receive(CHAT_IN, "/iac-tools")));
   }
 
   @Test
@@ -470,7 +486,7 @@ final class FilterSubscriptionTest {
         case "getUniqueId": return id;
         case "getEntityId": return entityId;
         case "getName": return name;
-        case "hasPermission": return permitted;
+        case "hasPermission": return permitted || permissionNodes.contains(args[0]);
         default: throw new AssertionError(method);
       }
     });

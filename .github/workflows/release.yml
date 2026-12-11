@@ -66,6 +66,7 @@ jobs:
         if: github.event_name != 'release'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ORG_GRADLE_PROJECT_mavenCentralMirror: https://maven-central.storage-download.googleapis.com/maven2/
         run: ./gradlew build
 
       - name: Determine artifact suffix

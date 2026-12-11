@@ -11,15 +11,17 @@
 
 package de.jpx3.intave.check.network.filter;
 
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableSet;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.network.Filter;
+import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.mutable.*;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.permission.BukkitPermissionCheck;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 
@@ -81,7 +83,9 @@ public final class CommandFilter extends CheckPart<Filter> {
         command = replacement.trim().toLowerCase(Locale.ROOT);
       }
     }
-    if ((command.startsWith("/iac") || command.startsWith("/intave")) && !permitted(player)) {
+    int firstSpace = command.indexOf(' ');
+    String label = firstSpace < 0 ? command : command.substring(0, firstSpace);
+    if (label.startsWith("/") && COMMAND_LABELS.contains(label.substring(1)) && !permitted(player)) {
       replacement = "/intavecommandforward";
     }
     return replacement;
@@ -89,15 +93,15 @@ public final class CommandFilter extends CheckPart<Filter> {
 
   @OnSend(cancellationPolicy = RECEIVE_CANCELLED)
   public void sendCompletions(Player player, MutableTabCompleteResponsePacket packet) {
-    if (permitted(player)) return;
     // ViaVersion can replace the command name from the start of the input or just after '/'.
     int start = packet.replacementStart();
     boolean root = start == 0 || start == 1;
-    packet.removeSuggestionsIf(s -> s.contains("/intave") || s.contains("/iac")
-      || root && COMMAND_LABELS.contains(s));
+    Supplier<Boolean> visible = Suppliers.memoize(() -> permitted(player));
+    packet.removeSuggestionsIf(s -> (s.contains("/intave") || s.contains("/iac")
+      || root && COMMAND_LABELS.contains(s)) && !visible.get());
   }
 
   private static boolean permitted(Player player) {
-    return BukkitPermissionCheck.permissionCheck(player, "intave.command");
+    return BaseStage.singletonInstance().hasAccessibleCommand(player);
   }
 }

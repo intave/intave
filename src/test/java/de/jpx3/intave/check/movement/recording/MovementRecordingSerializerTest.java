@@ -27,7 +27,7 @@ import de.jpx3.intave.module.test.record.action.PistonSlimeAction;
 import de.jpx3.intave.module.test.record.action.ShulkerBoxAction;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
@@ -324,9 +324,9 @@ final class MovementRecordingSerializerTest {
 		AbilityMetadata recordedAbilities = new AbilityMetadata(
 			FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_26_2
 		);
-		recordedAbilities.modifyBaseValue(PlayerAttributeType.AIR_DRAG_MODIFIER, 0.875D);
-		recordedAbilities.modifyBaseValue(PlayerAttributeType.BOUNCINESS, 0.625D);
-		recordedAbilities.modifyBaseValue(PlayerAttributeType.FRICTION_MODIFIER, 1.25D);
+		recordedAbilities.modifyBaseValue(AttributeType.AIR_DRAG_MODIFIER, 0.875D);
+		recordedAbilities.modifyBaseValue(AttributeType.BOUNCINESS, 0.625D);
+		recordedAbilities.modifyBaseValue(AttributeType.FRICTION_MODIFIER, 1.25D);
 
 		MovementRecording recording = MovementRecording.create(
 			ProtocolMetadata.VER_26_2,

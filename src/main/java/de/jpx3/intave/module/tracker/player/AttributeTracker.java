@@ -17,7 +17,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.EntityAttributesPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.player.attribute.Attribute;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 
@@ -39,7 +39,7 @@ public final class AttributeTracker extends Module {
         if (tracked == null) {
           continue;
         }
-        if (tracked == abilities.findAttribute(PlayerAttributeType.MOVEMENT_SPEED)) {
+        if (tracked == abilities.findAttribute(AttributeType.MOVEMENT_SPEED)) {
           user.meta().movement().hasSprintSpeed = AbilityMetadata.hasSprintModifier(update.modifiers());
         }
         abilities.updateAttribute(tracked, update.baseValue(), update.modifiers());

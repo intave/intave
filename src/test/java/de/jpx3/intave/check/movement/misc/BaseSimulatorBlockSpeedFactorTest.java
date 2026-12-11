@@ -20,7 +20,7 @@ import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.player.attribute.PlayerAttributeType;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.Motion;
@@ -248,8 +248,8 @@ final class BaseSimulatorBlockSpeedFactorTest {
 		UserRepository.manuallyRegisterUser(player, user);
 		user.meta().abilities().setFlying(abilityFlying);
 		user.meta().abilities().setAllowFlying(allowFlying);
-		user.meta().abilities().modifyBaseValue(PlayerAttributeType.MOVEMENT_EFFICIENCY, movementEfficiency);
-		user.meta().abilities().modifyBaseValue(PlayerAttributeType.WATER_MOVEMENT_EFFICIENCY, waterMovementEfficiency);
+		user.meta().abilities().modifyBaseValue(AttributeType.MOVEMENT_EFFICIENCY, movementEfficiency);
+		user.meta().abilities().modifyBaseValue(AttributeType.WATER_MOVEMENT_EFFICIENCY, waterMovementEfficiency);
 
 		MovementMetadata environment = user.meta().movement();
 		environment.updateMovement(position, ROTATION);

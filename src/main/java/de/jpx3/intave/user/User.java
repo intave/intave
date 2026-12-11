@@ -91,14 +91,6 @@ public interface User {
   Object playerHandle();
 
   /**
-   * Retrieve the player's connection object
-   *
-   * @return the player's connection
-   * @throws UnsupportedFallbackOperationException when no player is present
-   */
-  Object playerConnection();
-
-  /**
    * Retrieve the packet binding installed on the player's connection.
    *
    * @return the player's packet binding
