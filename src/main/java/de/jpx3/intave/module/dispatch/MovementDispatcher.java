@@ -503,7 +503,12 @@ public final class MovementDispatcher extends Module {
     boolean vehicleMove = packet.isVehicleMove();
     boolean claimsToBeOnGround = vehicleMove ? player.isOnGround() : Boolean.TRUE.equals(packet.onGround());
 
+    boolean duplicateServerPosition = meta.protocol().teleportAcceptIncludesPositionAndRotation()
+      && !vehicleMove && packet.hasPosition() && movement.serverReceivedPositionThisTick;
     if (player.isDead() || movement.ignoresMovement(packet)) {
+      if (duplicateServerPosition) {
+        cancellable.setCancelled(true);
+      }
       return;
     }
 
@@ -530,7 +535,7 @@ public final class MovementDispatcher extends Module {
       }
     }
 
-    if (movement.movementWithheldForTeleport) {
+    if (movement.movementWithheldForTeleport || duplicateServerPosition) {
       // The client simulated this frame. Its position is the base for a relative teleport.
       cancellable.setCancelled(true);
       commitMovement(user, packet);

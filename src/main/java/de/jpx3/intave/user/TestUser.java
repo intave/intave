@@ -29,6 +29,7 @@ import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.Collider;
@@ -112,6 +113,12 @@ final class TestUser implements User {
     Binding binding = (Binding) callback.apply(this, "binding");
     if (binding == null) throw new UnsupportedOperationException("Test user has no packet binding");
     return binding;
+  }
+
+  @Override
+  public ConnectionState connectionState() {
+    Binding binding = (Binding) callback.apply(this, "binding");
+    return binding != null ? binding.connectionState() : ConnectionState.PLAY;
   }
 
   @Override

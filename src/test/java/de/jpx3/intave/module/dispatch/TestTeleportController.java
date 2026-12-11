@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.dispatch;
 
 import ac.intave.samples.event.TeleportEvent;
+import de.jpx3.intave.share.PositionAndRotation;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Teleport;
 import de.jpx3.intave.user.User;
@@ -23,15 +24,26 @@ public final class TestTeleportController extends TeleportController {
   private final Executor scheduler;
   private final Consumer<Teleport> onSend;
   private final Consumer<TeleportEvent> onEvent;
+  private final Consumer<PositionAndRotation> onForwardMovement;
 
   public TestTeleportController(Executor scheduler, Consumer<Teleport> onSend) {
-    this(scheduler, onSend, event -> {});
+    this(scheduler, onSend, event -> {}, state -> {});
   }
 
   TestTeleportController(Executor scheduler, Consumer<Teleport> onSend, Consumer<TeleportEvent> onEvent) {
+    this(scheduler, onSend, onEvent, state -> {});
+  }
+
+  TestTeleportController(
+    Executor scheduler,
+    Consumer<Teleport> onSend,
+    Consumer<TeleportEvent> onEvent,
+    Consumer<PositionAndRotation> onForwardMovement
+  ) {
     this.scheduler = scheduler;
     this.onSend = onSend;
     this.onEvent = onEvent;
+    this.onForwardMovement = onForwardMovement;
   }
 
   @Override void sendCorrection(User user, long recovery, PositionMoveRotation snapshot, Boolean onGround) {
@@ -49,6 +61,10 @@ public final class TestTeleportController extends TeleportController {
 
   @Override void emitTeleport(User user, TeleportEvent event) {
     onEvent.accept(event);
+  }
+
+  @Override void forwardTeleportMovement(User user, PositionAndRotation acceptedState) {
+    onForwardMovement.accept(acceptedState);
   }
 
   @Override public void beforeTeleportTransactionReceive(User user, Teleport teleport) {

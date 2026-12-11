@@ -317,7 +317,7 @@ class EntityMountTrackerTest {
     var sent = send(type, packet, false);
     assertEquals(2, sent.size());
     assertSame(packet, sent.get(0));
-    assertEquals(user.protocolVersion() < VER_1_17 ? Server.TRANSACTION_OUT : Server.PING, sent.get(1).type());
+    NativeFeedbackTestSupport.assertFeedbackType(user.protocolVersion(), sent.get(1).type(), true);
     requests.add(sent.get(1));
   }
 

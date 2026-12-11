@@ -19,14 +19,22 @@ import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
 import de.jpx3.intave.check.interaction.raytrace.InteractionType;
+import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.CookieRequestPacket;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
+import de.jpx3.intave.packet.contract.immutable.ResourcePackPushPacket;
+import de.jpx3.intave.packet.contract.immutable.ResourcePackStatusPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableArmAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockChangedAckPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableKeepAliveInPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.connection.PongWirePacket;
+import de.jpx3.intave.packet.wire.connection.ResourcePackStatusWirePacket;
+import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.PlayerHand;
@@ -120,13 +128,21 @@ public final class NativePacketTests extends IntegrationTests {
       PacketSendEvent event = new PacketSendEvent(user, ack);
       PacketEventBus.dispatch(event);
       assertEquals(1, event.sendAfter().size());
-      assertEquals(PING, event.sendAfter().get(0).type());
+      Packet feedback = event.sendAfter().get(0);
+      assertTrue(feedback instanceof PingPacket || feedback instanceof CookieRequestPacket || feedback instanceof ResourcePackPushPacket);
       assertTrue(cache.isClientSpeculatingAt(0, 64, 0));
       assertFalse(cache.currentlyInOverride(0, 64, 0));
-      PingPacket ping = (PingPacket) event.sendAfter().get(0);
-      PacketReceiveEvent pong = new PacketReceiveEvent(user, new PongWirePacket(ping.id()));
-      PacketEventBus.dispatch(pong);
-      assertTrue(pong.isCancelled());
+      Packet replyPacket;
+      if (feedback instanceof PingPacket) {
+        replyPacket = new PongWirePacket(((PingPacket) feedback).id());
+      } else if (feedback instanceof CookieRequestPacket) {
+        replyPacket = new CookieResponseWirePacket(((CookieRequestPacket) feedback).key(), null);
+      } else {
+        replyPacket = new ResourcePackStatusWirePacket(((ResourcePackPushPacket) feedback).id(), ResourcePackStatusPacket.INVALID_URL);
+      }
+      PacketReceiveEvent reply = new PacketReceiveEvent(user, replyPacket);
+      PacketEventBus.dispatch(reply);
+      assertTrue(reply.isCancelled());
       assertFalse(cache.isClientSpeculatingAt(0, 64, 0));
       assertTrue(cache.currentlyInOverride(0, 64, 0));
       assertEquals(Material.AIR, cache.peekStateAt(0, 64, 0).type());

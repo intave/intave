@@ -4,10 +4,13 @@ on:
   push:
   pull_request:
 
+env:
+  ORG_GRADLE_PROJECT_mavenCentralMirror: https://maven-central.storage-download.googleapis.com/maven2/
+
 jobs:
   versions:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
@@ -19,23 +22,21 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
+          cache-jdk: true
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-home-cache-includes: caches/modules-2
+          cache-read-only: true
       - name: Export configured Paper versions
         id: matrix
         run: |
-          if ! ./gradlew exportPaperTestMatrix; then
-            echo '::warning::Paper matrix export failed. Retrying in 10 seconds with Gradle dependency resolution logging.'
-            sleep 10
-            ./gradlew exportPaperTestMatrix --info
-          fi
+          bash .github/scripts/retry.sh ./gradlew exportPaperTestMatrix
           echo "matrix=$(cat build/paper-test-matrix.json)" >> "$GITHUB_OUTPUT"
 
   test:
     needs: versions
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.versions.outputs.matrix) }}
@@ -46,6 +47,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
       - uses: actions/setup-java@v6
+        if: matrix.version == '1.16.5' || matrix.version == '1.17.1'
         with:
           java-version: '16'
           distribution: 'temurin'
@@ -55,10 +57,12 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
+          cache-jdk: true
 
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-home-cache-includes: caches/modules-2
+          cache-read-only: true
 
       - uses: actions/cache@v6
         with:
@@ -66,10 +70,11 @@ jobs:
             runs/test_*/cache/*.jar
             runs/test_*/versions/**.jar
             runs/test_*/libraries/**.jar
+            ~/.gradle/caches/run-task-jars/paper
           key: mc-${{matrix.version}}-${{ hashFiles(format('libs/*-{0}*jar', matrix.version), format('libs/servers/*-{0}*jar', matrix.version)) }}
 
       - name: Run Paper self-test
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MINECRAFT_VERSION: ${{ matrix.version }}
-        run: ./gradlew "testPaper${MINECRAFT_VERSION//./_}"
+        run: bash .github/scripts/retry.sh ./gradlew "testPaper${MINECRAFT_VERSION//./_}"

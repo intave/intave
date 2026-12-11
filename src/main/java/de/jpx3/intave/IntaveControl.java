@@ -74,6 +74,7 @@ public final class IntaveControl {
   public static final boolean DISALLOW_ALL_BLOCK_PLACEMENTS = false;
   public static final boolean DISALLOW_ALL_BLOCK_PLACEMENTS_WITH_EVENT = false;
   public static final boolean AUTHENTICATION_DEBUG_MODE = AUTHTEST;
+  public static final boolean ENFORCE_CLASSIC_KEY_GENERATORS = true;
   public static final boolean FIRST_TICK_MUST_BE_FULLY_SIMULATED = false;
   public static final boolean NO_TOLERANCE_PHYSICS = false;
 

@@ -12,11 +12,14 @@
 package de.jpx3.intave.module.feedback;
 
 public final class FeedbackOptions {
+  @Deprecated
   public static int SELF_SYNCHRONIZATION = 1;
   @Deprecated
   public static int APPEND_ON_OVERFLOW = 2;
   @Deprecated
   public static int APPEND = 4;
+
+  public static int IN_BUNDLE = 8;
 
   public static int TRACER_ENTITY_IS_NEAR_IN_COMBAT = 1 << 16;
   public static int TRACER_ENTITY_IS_NEAR = 1 << 17;

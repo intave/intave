@@ -19,9 +19,7 @@ import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.PONG;
 
-public interface PongPacket extends Packet {
-	int id();
-
+public interface PongPacket extends Packet, PingOrPong {
 	@Override
 	default PacketType type() {
 		return PONG;

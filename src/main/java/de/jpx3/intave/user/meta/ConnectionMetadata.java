@@ -19,10 +19,12 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.math.Occurrences;
+import de.jpx3.intave.math.random.RandomGenerator;
 import de.jpx3.intave.module.feedback.FeedbackQueue;
 import de.jpx3.intave.module.feedback.FeedbackRequest;
 import de.jpx3.intave.module.feedback.OutboundPacketBuffer;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
+import de.jpx3.intave.module.feedback.key.KeyGenerator;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.Player;
@@ -77,12 +79,17 @@ public final class ConnectionMetadata {
   public RateLimiter refreshBlockRatelimit = new RateLimiter(400, 2, TimeUnit.SECONDS);
 
   public final Random feedbackUserKeyRandom = new Random();
-  public int lastFeedbackUserKey = Integer.MIN_VALUE;
-  public int generatorRunningNum = 0;
+  public long lastFeedbackUserKey = Long.MIN_VALUE;
+  public long lastShortFeedbackKey = Long.MIN_VALUE;
+
+  public final Object generatorSwapLock = new Object();
+  public int generatorProtocol = -1;
+  public List<KeyGenerator> generators = new ArrayList<>();
+  public RandomGenerator weightedChoiceGenerator;
+  public List<KeyGenerator> bundledGenerators = new ArrayList<>();
+  public RandomGenerator bundledWeightedChoiceGenerator;
 
   public int simulatedBlockAckNum;
-
-  public int transactionKeepAliveInvalidOrderVL;
 
   public enum ClientChunkState {
     UNLOADED,

@@ -66,6 +66,8 @@ final class WirePacketCatalog {
 			LoginDisconnectWirePacket.class,
 			PingWirePacket.class,
 			PongWirePacket.class,
+			ResourcePackPushWirePacket.class,
+			ResourcePackStatusWirePacket.class,
 			CookieRequestWirePacket.class,
 			CookieResponseWirePacket.class,
 			StoreCookieWirePacket.class,

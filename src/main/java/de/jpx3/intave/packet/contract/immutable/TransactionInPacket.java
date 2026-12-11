@@ -19,4 +19,8 @@ public interface TransactionInPacket extends Packet, WindowTransaction {
 	default PacketType type() {
 		return PacketType.Client.TRANSACTION_IN;
 	}
+
+	default boolean isResponse() {
+		return containerId() == 0 && accepted();
+	}
 }

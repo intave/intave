@@ -35,6 +35,7 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.key.KeyGenerators;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
@@ -499,6 +500,18 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   @OnReceive(stage = ListenerStage.BEFORE)
   public void receivePong(User user, PongPacket packet) {
     receivedAnyTickContextPacket(user, false, PONG.lookupName());
+  }
+
+  @OnReceive(stage = ListenerStage.BEFORE)
+  public void receiveCookie(User user, CookieResponsePacket packet) {
+    receivedAnyTickContextPacket(user, false, COOKIE_RESPONSE.lookupName());
+  }
+
+  @OnReceive(stage = ListenerStage.BEFORE)
+  public void receiveResourcePack(User user, ResourcePackStatusPacket packet) {
+    if (KeyGenerators.RESOURCE_PACK.keyFromPacket(packet) != null) {
+      receivedAnyTickContextPacket(user, false, RESOURCE_PACK_STATUS.lookupName());
+    }
   }
 
   private void receivedAnyTickContextPacket(

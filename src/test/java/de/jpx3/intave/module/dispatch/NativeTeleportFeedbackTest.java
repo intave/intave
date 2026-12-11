@@ -15,12 +15,19 @@ import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.linker.OneForAll;
+import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
+import ac.intave.samples.event.TeleportEvent;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.MotionUpdate;
+import de.jpx3.intave.packet.contract.immutable.PlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerTeleportPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableTeleportAcceptPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -39,6 +46,7 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.Location;
+import org.bukkit.event.Cancellable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
@@ -49,6 +57,7 @@ import java.util.concurrent.RejectedExecutionException;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
+import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeTeleportFeedbackTest {
@@ -73,11 +82,11 @@ class NativeTeleportFeedbackTest {
 			assertEquals(protocol <= 404, teleport.relativeSet().contains(Relative.DELTA_X));
 			assertFalse(teleport.isAllowed());
 			if (protocol >= 762) client.read(Server.BUNDLE_DELIMITER);
-			var before = client.read(client.feedbackType);
+			var before = client.readFeedback(true);
 			PlayerTeleportPacket position = client.read(Server.POSITION);
 			assertEquals(EnumSet.of(Relative.X), position.flags());
 			assertEquals(teleport.id(), position.teleportId());
-			var after = client.read(client.feedbackType);
+			var after = client.readFeedback(true);
 			if (protocol >= 762) client.read(Server.BUNDLE_DELIMITER);
 			assertNull(client.channel.readOutbound());
 			client.ack(before);
@@ -111,9 +120,9 @@ class NativeTeleportFeedbackTest {
 				packet.setTeleportId(42);
 				assertTrue(client.channel.writeOutbound(client.encode(Server.POSITION, packet)));
 				client.read(Server.BUNDLE_DELIMITER);
-				var before = client.read(client.feedbackType);
+				var before = client.readFeedback(true);
 				client.read(Server.POSITION);
-				var after = client.read(client.feedbackType);
+				var after = client.readFeedback(true);
 				client.read(Server.BUNDLE_DELIMITER);
 
 				client.ack(before);
@@ -175,11 +184,11 @@ class NativeTeleportFeedbackTest {
 
 			assertTrue(client.user.meta().movement().inRecovery);
 			assertEquals(Boolean.TRUE, client.pending().simulatedOnGround());
-			client.read(client.feedbackType);
+			client.readFeedback(false);
 			PlayerTeleportPacket packet = client.read(Server.POSITION);
 			assertEquals(target.position(), packet.position());
 			assertEquals(target.motion(), packet.motion());
-			client.read(client.feedbackType);
+			client.readFeedback(false);
 			assertNull(client.channel.readOutbound());
 		}
 	}
@@ -232,6 +241,110 @@ class NativeTeleportFeedbackTest {
 	}
 
 	@Test
+	void hiddenCombinedAcceptForwardsPositionLookToServer() throws Exception {
+		try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(777)) {
+			feedback.linker.linkSubscriptionsIn(client.controller);
+			var dispatcher = new MovementDispatcher();
+			var provider = new OneForAll<MovementDispatcher, PacketEventSubscriber, User>(dispatcher);
+			feedback.linker.linkSubscription(provider, MovementDispatcher.class.getMethod(
+				"receiveFinalMovement", User.class, MutablePlayerMovement.class, Cancellable.class
+			));
+			var movement = client.user.meta().movement();
+			var target = new Position(5, 72, 0);
+			var view = new Rotation(90, 15);
+			client.controller.teleport(client.user, PositionMoveRotation.withoutMotion(target, view), EnumSet.noneOf(Relative.class));
+			Teleport correction = client.pending();
+			var before = client.readFeedback(false);
+			client.read(Server.POSITION);
+			client.readFeedback(false);
+			client.ack(before);
+
+			// Unconfirmed or mismatched custom accepts must not inject movement packets.
+			MutableTeleportAcceptPacket mismatched = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, 777);
+			mismatched.setTeleportId(correction.id().getAsInt());
+			mismatched.setPositionAndRotation(new PositionAndRotation(0, 64, 0, view.yaw(), view.pitch()));
+			assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, mismatched)));
+			assertNull(client.channel.readInbound());
+			assertFalse(movement.serverReceivedPositionThisTick);
+
+			// First custom accept in the tick forwards POSITION_LOOK without injecting CLIENT_TICK_END.
+			MutableTeleportAcceptPacket accept = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, 777);
+			accept.setTeleportId(correction.id().getAsInt());
+			accept.setPositionAndRotation(new PositionAndRotation(target, view));
+			assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+			PlayerPositionLookPacket forwarded = client.readInbound(PacketType.Client.POSITION_LOOK);
+			assertEquals(target, forwarded.position());
+			assertEquals(view, forwarded.rotation());
+			assertEquals(Boolean.FALSE, forwarded.onGround());
+			assertEquals(Boolean.FALSE, forwarded.horizontalCollision());
+			assertNull(client.channel.readInbound());
+			assertTrue(movement.serverReceivedPositionThisTick);
+
+			// Spoofed negative accepts after confirmation must be dropped without forwarding movement.
+			assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+			assertNull(client.channel.readInbound());
+
+			// A client position packet in the same tick must be withheld, while rotation-only still forwards.
+			movement.dropPostTickMotionProcessing = true;
+			MutablePlayerPositionLookPacket sameTickMove = WirePackets.createPlayPacket(PacketType.Client.POSITION_LOOK, 777);
+			sameTickMove.setPosition(new Position(6, 72, 0));
+			sameTickMove.setRotation(view);
+			assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.POSITION_LOOK, sameTickMove)));
+			assertNull(client.channel.readInbound());
+			assertFalse(movement.dropPostTickMotionProcessing);
+
+			MutablePlayerLookPacket sameTickLook = WirePackets.createPlayPacket(PacketType.Client.LOOK, 777);
+			sameTickLook.setRotation(new Rotation(95, 15));
+			assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.LOOK, sameTickLook)));
+			client.readInbound(PacketType.Client.LOOK);
+			assertNull(client.channel.readInbound());
+
+			// A second custom accept in the same tick must not inject another POSITION_LOOK.
+			var nextTarget = new Position(8, 72, 0);
+			client.controller.teleport(client.user, PositionMoveRotation.withoutMotion(nextTarget, view), EnumSet.noneOf(Relative.class));
+			Teleport second = client.pending();
+			var secondBefore = client.readFeedback(false);
+			client.read(Server.POSITION);
+			client.readFeedback(false);
+			client.ack(secondBefore);
+
+			MutableTeleportAcceptPacket secondAccept = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, 777);
+			secondAccept.setTeleportId(second.id().getAsInt());
+			secondAccept.setPositionAndRotation(new PositionAndRotation(nextTarget, view));
+			assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, secondAccept)));
+			assertTrue(second.wasAccepted());
+			assertNull(client.channel.readInbound());
+
+			// CLIENT_TICK_END resets the guard for the next tick.
+			Packet tickEnd = WirePackets.createPlayPacket(PacketType.Client.CLIENT_TICK_END, 777);
+			assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.CLIENT_TICK_END, tickEnd)));
+			client.readInbound(PacketType.Client.CLIENT_TICK_END);
+			assertFalse(movement.serverReceivedPositionThisTick);
+
+			// If a normal position already forwarded in the new tick, a later custom accept must not inject POSITION_LOOK.
+			movement.dropPostTickMotionProcessing = true;
+			assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.POSITION_LOOK, sameTickMove)));
+			client.readInbound(PacketType.Client.POSITION_LOOK);
+			assertTrue(movement.serverReceivedPositionThisTick);
+
+			var thirdTarget = new Position(10, 72, 0);
+			client.controller.teleport(client.user, PositionMoveRotation.withoutMotion(thirdTarget, view), EnumSet.noneOf(Relative.class));
+			Teleport third = client.pending();
+			var thirdBefore = client.readFeedback(false);
+			client.read(Server.POSITION);
+			client.readFeedback(false);
+			client.ack(thirdBefore);
+
+			MutableTeleportAcceptPacket thirdAccept = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, 777);
+			thirdAccept.setTeleportId(third.id().getAsInt());
+			thirdAccept.setPositionAndRotation(new PositionAndRotation(thirdTarget, view));
+			assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, thirdAccept)));
+			assertTrue(third.wasAccepted());
+			assertNull(client.channel.readInbound());
+		}
+	}
+
+	@Test
 	void skippedRetryKeepsTheDispatchedTeleportAsTheRecoveryTarget() throws Exception {
 		try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(765)) {
 			var target = PositionMoveRotation.withoutRotation(new Position(5, 72, 0), Motion.newEmpty());
@@ -265,7 +378,7 @@ class NativeTeleportFeedbackTest {
 						new Position(5, 72, 0), new Motion(0, 0.25, 0), Rotation.zero()), flags);
 					var teleport = client.pending();
 					assertTrue(client.user.meta().movement().criticalFlyingDisallowWasTeleported);
-					var before = client.read(client.feedbackType);
+					var before = client.readFeedback(false);
 					PlayerTeleportPacket position = client.read(Server.POSITION);
 					assertEquals(teleport.id(), position.teleportId());
 					assertEquals(protocol >= 107, teleport.id().isPresent());
@@ -277,7 +390,7 @@ class NativeTeleportFeedbackTest {
 						assertEquals(flags, position.flags());
 						assertEquals(0.25, position.motion().motionY());
 					}
-					var after = client.read(client.feedbackType);
+					var after = client.readFeedback(false);
 					assertNull(client.channel.readOutbound());
 					assertFalse(teleport.isAllowed());
 					client.ack(before);
@@ -292,7 +405,11 @@ class NativeTeleportFeedbackTest {
 	}
 
 	static final class Client implements AutoCloseable {
-		final TeleportController controller = new TeleportController();
+		final TeleportController controller = new TeleportController() {
+			@Override
+			void emitTeleport(User user, TeleportEvent event) {
+			}
+		};
 		final EmbeddedChannel channel = new EmbeddedChannel();
 		final Binding binding;
 		final int protocol;
@@ -316,6 +433,7 @@ class NativeTeleportFeedbackTest {
 				case "getWorld" -> world;
 				case "getLocation" -> new Location(world, 0, 64, 0);
 				case "getEntityId" -> 7;
+				case "isDead" -> false;
 				default -> null;
 			});
 			user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
@@ -367,12 +485,35 @@ class NativeTeleportFeedbackTest {
 			return bytes;
 		}
 
+		Packet readFeedback(boolean inBundle) {
+			ByteBuf bytes = channel.readOutbound();
+			assertNotNull(bytes, "feedback");
+			try {
+				Packet packet = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
+				NativeFeedbackTestSupport.assertFeedbackType(protocol, packet.type(), inBundle);
+				return packet;
+			} finally {
+				bytes.release();
+			}
+		}
+
 		<T extends Packet> T read(Server type) {
 			ByteBuf bytes = channel.readOutbound();
 			assertNotNull(bytes, type.name());
 			try {
 				assertEquals(PacketTypeRegistries.clientbound().idOf(PLAY, type, protocol), VARINT.decode(bytes.duplicate()));
 				return WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
+			} finally {
+				bytes.release();
+			}
+		}
+
+		<T extends Packet> T readInbound(PacketType.Client type) {
+			ByteBuf bytes = channel.readInbound();
+			assertNotNull(bytes, type.name());
+			try {
+				assertEquals(PacketTypeRegistries.serverbound().idOf(PLAY, type, protocol), VARINT.decode(bytes.duplicate()));
+				return WirePackets.decodePacket(SERVERBOUND, PLAY, protocol, bytes);
 			} finally {
 				bytes.release();
 			}

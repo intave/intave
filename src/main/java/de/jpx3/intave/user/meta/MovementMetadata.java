@@ -189,6 +189,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public AtomicReference<Deque<Teleport>> pendingTeleports = new AtomicReference<>(new ElasticRingDeque<>(16));
   public final Map<Long, Teleport> expectedTeleportPositionReplies = new LinkedHashMap<>();
   public long splitTeleportAcceptPacketNumber;
+  public boolean serverReceivedPositionThisTick;
   public volatile boolean inRecovery;
   public volatile boolean sentTeleportIdBefore = false;
   public volatile int lastTeleportAcceptId = -1;
@@ -2030,11 +2031,13 @@ public final class MovementMetadata implements SimulationEnvironment {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
     lock.lock();
     try {
-      // The server only acts on its latest ID; older and Intave-owned IDs are ignored.
-      if (!serverTeleportId.isPresent() || serverTeleportId.getAsInt() != id) return true;
-      if (serverTeleportAcknowledged) return false;
-      serverTeleportAcknowledged = true;
-      return true;
+      if (serverTeleportId.isPresent() && serverTeleportId.getAsInt() == id) {
+        if (serverTeleportAcknowledged) return false;
+        serverTeleportAcknowledged = true;
+        return true;
+      }
+      // Intave-initiated teleports use negative IDs and are hidden from the server.
+      return id >= 0;
     } finally {
       lock.unlock();
     }

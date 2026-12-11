@@ -42,6 +42,7 @@ import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.player.ExperienceWirePacket;
@@ -99,6 +100,10 @@ public interface User {
    * @throws IllegalStateException when the packet handlers are not installed
    */
   Binding binding();
+
+  default ConnectionState connectionState() {
+    return binding().connectionState();
+  }
 
   /**
    * Retrieve the {@link User}-associated player

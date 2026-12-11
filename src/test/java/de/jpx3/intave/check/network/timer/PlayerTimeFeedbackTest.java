@@ -288,8 +288,7 @@ final class PlayerTimeFeedbackTest {
       assertNotNull(bytes);
       try {
         Packet packet = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
-        var type = protocol < 755 ? PacketType.Server.TRANSACTION_OUT : PacketType.Server.PING;
-        assertEquals(type, packet.type());
+        NativeFeedbackTestSupport.assertFeedbackType(protocol, packet.type(), false);
         return NativeFeedbackTestSupport.acknowledgement(user, packet);
       } finally {
         bytes.release();

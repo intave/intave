@@ -54,6 +54,7 @@ class TeleportAcknowledgementForwardingTest {
       // Protection survives removal from Intave's pending queue.
       assertFalse(f.respond(retry, 70));
       assertEquals(1, f.serverAccepts);
+      assertEquals(f.combined ? List.of(new PositionAndRotation(0, 70, 0, 0, 0)) : List.of(), f.forwardedMovements);
     }
   }
 
@@ -88,18 +89,22 @@ class TeleportAcknowledgementForwardingTest {
 
   @Test
   void intaveCorrectionDoesNotEraseThePreviousServerAcknowledgement() {
-    Fixture f = new Fixture(774);
-    Teleport nativeTeleport = f.serverTeleport(42, 70);
-    assertTrue(f.respond(nativeTeleport, 70));
+    for (int protocol : PROTOCOLS) {
+      Fixture f = new Fixture(protocol);
+      Teleport nativeTeleport = f.serverTeleport(42, 70);
+      assertTrue(f.respond(nativeTeleport, 70));
 
-    f.controller.teleport(f.user, change(80), EnumSet.noneOf(Relative.class));
-    Teleport correction = f.sent.get(0);
-    assertTrue(correction.id().getAsInt() < 0);
-    f.controller.beforeTeleportTransactionReceive(f.user, correction);
-    assertTrue(f.respond(correction, 80));
-    assertTrue(correction.wasAccepted());
-    assertFalse(f.respond(nativeTeleport, 70));
-    assertEquals(1, f.serverAccepts);
+      f.controller.teleport(f.user, change(80), EnumSet.noneOf(Relative.class));
+      Teleport correction = f.sent.get(0);
+      assertTrue(correction.id().getAsInt() < 0);
+      f.controller.beforeTeleportTransactionReceive(f.user, correction);
+      assertFalse(f.respond(correction, 80));
+      assertTrue(correction.wasAccepted());
+      assertFalse(f.respond(nativeTeleport, 70));
+      assertEquals(1, f.serverAccepts);
+      assertEquals(f.combined ? List.of(new PositionAndRotation(0, 80, 0, 0, 0)) : List.of(), f.forwardedMovements);
+      assertEquals(f.combined, f.movement.serverReceivedPositionThisTick);
+    }
   }
 
   @Test
@@ -158,7 +163,8 @@ class TeleportAcknowledgementForwardingTest {
     final User user;
     final MovementMetadata movement;
     final List<Teleport> sent = new ArrayList<>();
-    final TeleportController controller = new TestTeleportController(Runnable::run, sent::add);
+    final List<PositionAndRotation> forwardedMovements = new ArrayList<>();
+    final TeleportController controller = new TestTeleportController(Runnable::run, sent::add, event -> {}, forwardedMovements::add);
     final boolean combined;
     int serverId;
     boolean serverAwaitingPosition;

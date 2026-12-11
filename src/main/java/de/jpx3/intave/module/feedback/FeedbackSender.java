@@ -14,96 +14,64 @@ package de.jpx3.intave.module.feedback;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.math.random.RandomGenerator;
+import de.jpx3.intave.math.random.RandomGenerators;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.key.*;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
-import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.CookieRequestPacket;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
-import de.jpx3.intave.packet.contract.immutable.WindowTransaction;
+import de.jpx3.intave.packet.contract.immutable.ResourcePackPushPacket;
+import de.jpx3.intave.packet.contract.immutable.TransactionOutPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
-import de.jpx3.intave.packet.wire.connection.PingWirePacket;
-import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
-import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 
-import java.util.Arrays;
+import java.security.SecureRandom;
 import java.util.List;
 import java.util.Queue;
-import java.util.Random;
 import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 import static de.jpx3.intave.module.feedback.FeedbackOptions.*;
+import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.ListenerPriority.FIRST;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.PacketSender.sendSilently;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
+import static de.jpx3.intave.packet.contract.PacketType.Server.LOGIN;
 
 public final class FeedbackSender extends Module {
   public static final short MIN_USER_KEY = Short.MIN_VALUE + 2000;
   public static final short MAX_USER_KEY = Short.MAX_VALUE - 2000;
-  public static final int PING_MASK = 0xf5550000;
+  public static final int PING_MASK = randomPingMask();
+
+  private static int randomPingMask() {
+    SecureRandom random = new SecureRandom();
+    int upper;
+    do {
+      upper = 1 + random.nextInt(0x7ffe);
+    } while (upper == 0x4000);
+    return upper << 16;
+  }
   private static final long OPTIONAL_PENDING_LIMIT = 20;
   private static final long OPTIONAL_SENT_LIMIT = 150;
 
-  private static final long bootTime = System.currentTimeMillis();
-  private @Nullable IdGeneratorMode obfuscatedTransactionIds;
   private boolean dumpFeedback;
 
   @Override
   public void enable() {
     dumpFeedback = plugin.settings().getBoolean("logging.feedback-dump", false);
-    boolean disabledTransactionObfuscation = plugin.settings().getBoolean("compatibility.no-transaction-obfuscation", false);
-    obfuscatedTransactionIds = disabledTransactionObfuscation || shouldRefrainFromObfuscation()
-      ? null : IdGeneratorMode.modeOfTheDay();
-  }
-
-  private final List<String> compatibilityModePlugins = Arrays.asList("Vulcan", "Grim", "Verus", "Karhu", "Polar");
-
-  private boolean shouldRefrainFromObfuscation() {
-    return compatibilityModePlugins.stream().anyMatch(pluginName -> Bukkit.getPluginManager().isPluginEnabled(pluginName));
-  }
-
-  public void simulateNoFeedback(User user) {
-    Binding binding = user.binding();
-    binding.executeOnEventLoop(() -> {
-      if (binding.isActivePlayConnection()) {
-        user.meta().connection().simulatedFeedbackLossUntilNanos = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
-        user.sendMessage(ChatColor.RED + "You will need to wait one minute to get feedback again.");
-      }
-    });
-  }
-
-  @OnSend(priority = FIRST)
-  public void onPing(User user, PingPacket packet, Cancellable cancellation) {
-    cancelSimulatedFeedback(user, cancellation);
-  }
-
-  @OnSend(priority = FIRST)
-  public void onTransaction(User user, WindowTransaction packet, Cancellable cancellation) {
-    cancelSimulatedFeedback(user, cancellation);
-  }
-
-  private void cancelSimulatedFeedback(User user, Cancellable cancellation) {
-    ConnectionMetadata connection = user.meta().connection();
-    long deadline = connection.simulatedFeedbackLossUntilNanos;
-    if (deadline == 0 || !user.binding().isActivePlayConnection()) return;
-    if (System.nanoTime() - deadline < 0) {
-      cancellation.setCancelled(true);
-    } else {
-      connection.simulatedFeedbackLossUntilNanos = 0;
-      user.sendMessage(IntavePlugin.prefix() + ChatColor.GREEN + "You can now get feedback again.");
-    }
   }
 
   public void synchronize(User user, PacketSendEvent event, EmptyFeedbackCallback callback) {
@@ -125,11 +93,13 @@ public final class FeedbackSender extends Module {
     ReentrantLock lock = userLock(user);
     lock.lock();
     try {
-      event.addSendAfter(createRequestWithPacket(user, callback, observer, options));
       // Proxies can start forwarding at Join Game and discard a preceding bundle delimiter.
-      if (event.packetType() != PacketType.Server.LOGIN) {
+      boolean allowBundle = event.packetType() != LOGIN;
+      if (allowBundle) {
         event.requireInBundle();
+        options |= IN_BUNDLE;
       }
+      event.addSendAfter(createRequestWithPacket(user, callback, observer, options));
     } finally {
       lock.unlock();
     }
@@ -156,9 +126,13 @@ public final class FeedbackSender extends Module {
     ReentrantLock lock = userLock(user);
     lock.lock();
     try {
+      boolean allowBundle = event.packetType() != LOGIN;
+      if (allowBundle) {
+        event.requireInBundle();
+        options |= IN_BUNDLE;
+      }
       event.addSendBefore(createRequestWithPacket(user, before, observer, options));
       event.addSendAfter(createRequestWithPacket(user, after, observer, options));
-      event.requireInBundle();
     } finally {
       lock.unlock();
     }
@@ -174,24 +148,72 @@ public final class FeedbackSender extends Module {
     User user, T target, FeedbackCallback<T> callback, @Nullable FeedbackObserver observer, int options,
     @Nullable String debugSource
   ) {
-    countTransactionPacket(user);
-    FeedbackRequest<T> request = createRequest(user, target, callback, observer, options);
+    ConnectionMetadata connection = user.meta().connection();
+    int protocol = user.protocolVersion();
+
+    KeyGenerator generator = selectGenerator(connection, protocol, matches(IN_BUNDLE, options));
+
+    long key = generator.next(user, connection.lastFeedbackUserKey);
+    Packet packet = generator.packetFor(user, key);
+    if (target == null) {
+      //noinspection unchecked
+      target = (T) FALLBACK_OBJECT;
+    }
+    FeedbackRequest<T> request = new FeedbackRequest<>(
+      callback, observer, target, generator, packet, key,
+      connection.transactionNumCounter++, options
+    );
     request.setDebugSource(debugSource);
+    enqueue(user, request);
+    return packet;
+  }
+
+  private KeyGenerator selectGenerator(ConnectionMetadata connection, int protocol, boolean inBundle) {
+    synchronized (connection.generatorSwapLock) {
+      if (connection.generatorProtocol != protocol) {
+        connection.generators.clear();
+        connection.weightedChoiceGenerator = null;
+        connection.bundledGenerators.clear();
+        connection.bundledWeightedChoiceGenerator = null;
+        connection.generatorProtocol = protocol;
+      }
+      List<KeyGenerator> pool = inBundle ? connection.bundledGenerators : connection.generators;
+      RandomGenerator choice = inBundle ? connection.bundledWeightedChoiceGenerator : connection.weightedChoiceGenerator;
+      if (pool.isEmpty() || choice == null) {
+        List<KeyGenerator> matching = KeyGenerators.activeGenerators(protocol, inBundle);
+        if (matching.isEmpty()) {
+          throw new IllegalArgumentException("Unsupported feedback protocol " + protocol);
+        }
+        pool.clear();
+        pool.addAll(matching);
+        choice = RandomGenerators.weightedChoice(
+          IntStream.range(0, matching.size()).mapToDouble(value -> value).toArray(),
+          IntStream.range(0, matching.size()).mapToDouble(value -> matching.get(value).weight()).toArray()
+        );
+        if (inBundle) {
+          connection.bundledWeightedChoiceGenerator = choice;
+        } else {
+          connection.weightedChoiceGenerator = choice;
+        }
+      }
+      int index = (int) choice.next(connection.feedbackUserKeyRandom);
+      return pool.get(index);
+    }
+  }
+
+  private void enqueue(User user, FeedbackRequest<?> request) {
+    ConnectionMetadata connection = user.meta().connection();
+    countTransactionPacket(user);
+    connection.lastFeedbackUserKey = request.userKey();
+    connection.feedbackQueue().add(request);
     if (dumpFeedback) {
       Thread.dumpStack();
     }
     Modules.feedbackAnalysis().sentTransaction(user, request);
     request.sent();
     if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
-//      System.out.println("Received " + transactionIdentifier + "/" +transactionResponse.num() + " from " + player.getName());
-      System.out.println("Sent " + request.userKey() + "/"+request.num() + " to " + user.name() + " on " + Thread.currentThread().getName() + " " + request.debugContext());
+      System.out.println("Sent " + request.userKey() + "/" + request.num() + " to " + user.name() + " on " + Thread.currentThread().getName() + " " + request.debugContext());
     }
-    if (usesPing(user.protocolVersion())) {
-      return new PingWirePacket(request.pingId());
-    }
-    return new TransactionWirePacket(
-      0, request.userKey(), false
-    );
   }
 
   public void synchronize(Player player, Consumer<Void> callback) {
@@ -233,9 +255,9 @@ public final class FeedbackSender extends Module {
             || connection.transactionPacketCounter > OPTIONAL_SENT_LIMIT;
           if (matches(APPEND, options) || matches(APPEND_ON_OVERFLOW, options) && overflow) {
             appendRequest(user, target, callback, options);
-          } else if (connection.simulatedFeedbackLossUntilNanos != 0) {
+          } else if (simulateLoss(user, connection)) {
             // Count the request normally so the missing acknowledgement exercises timeout handling.
-            PacketSender.send(user, createRequestWithPacket(user, target, callback, null, options, debugSource));
+            createRequestWithPacket(user, target, callback, null, options, debugSource);
           } else {
             sendSilently(user, () -> createRequestWithPacket(user, target, callback, null, options, debugSource));
           }
@@ -280,63 +302,7 @@ public final class FeedbackSender extends Module {
       //noinspection unchecked
       obj = (T) FALLBACK_OBJECT;
     }
-    queue.add(new FeedbackRequest<>(callback, null, obj, (short) -1, -1, options));
-  }
-
-  private <T> FeedbackRequest<T> createRequest(
-    User user, T obj, FeedbackCallback<T> callback, FeedbackObserver tracker, int options
-  ) {
-    ConnectionMetadata connection = user.meta().connection();
-    if (obj == null) {
-      //noinspection unchecked
-      obj = (T) FALLBACK_OBJECT;
-    }
-    short userKey = findUserKey(user);
-    long transactionNumCounter = connection.transactionNumCounter++;
-    FeedbackRequest<T> feedbackEntry = new FeedbackRequest<T>(callback, tracker, obj, userKey, transactionNumCounter, options);
-    connection.feedbackQueue().add(feedbackEntry);
-    return feedbackEntry;
-  }
-
-  private static boolean usesPing(int clientProtocol) {
-    return clientProtocol >= VER_1_17;
-  }
-
-  static IdGeneratorMode idGeneratorFor(int clientProtocol, @Nullable IdGeneratorMode obfuscatedTransactionIds) {
-    if (obfuscatedTransactionIds == null) return IdGeneratorMode.highestCompatibility();
-    return usesPing(clientProtocol) ? IdGeneratorMode.FULL_RANDOM : obfuscatedTransactionIds;
-  }
-
-  private short findUserKey(User user) {
-    ConnectionMetadata connection = user.meta().connection();
-    FeedbackQueue feedbackQueue = connection.feedbackQueue();
-    Random selectedRandom = connection.feedbackUserKeyRandom;
-
-    int pending = feedbackQueue.size();
-    int attempts = 100;
-    short counter = Short.MIN_VALUE;
-    // select a random seed every time to prevent players from predicting the user key in RAND mode
-    // predicted transactions could be a security issue, at least theoretically
-    selectedRandom.setSeed(System.currentTimeMillis() ^ System.nanoTime() ^ pending ^ user.id().hashCode());
-    connection.generatorRunningNum = 0;
-    boolean recentlyBooted = System.currentTimeMillis() - bootTime < 120_000;
-    IdGeneratorMode selectedGenerator = idGeneratorFor(user.protocolVersion(), recentlyBooted ? null : obfuscatedTransactionIds);
-
-    int lastGeneration;
-    do {
-      lastGeneration = counter;
-      int generatedKey = selectedGenerator.generate(user, connection.lastFeedbackUserKey);
-      if (generatedKey <= MIN_USER_KEY || generatedKey >= MAX_USER_KEY) {
-        generatedKey = IdGeneratorMode.highestCompatibility().generate(user, connection.lastFeedbackUserKey);
-      }
-      counter = (short) generatedKey;
-    } while (feedbackQueue.hasUserKey(counter) && lastGeneration != counter && --attempts > 0);
-    // if 100 searches are not enough
-    if (attempts <= 0) {
-      // relax uniqueness requirements
-      counter = (short) IdGeneratorMode.FULL_RANDOM.generate(user, connection.lastFeedbackUserKey);
-    }
-    return (short) (connection.lastFeedbackUserKey = counter);
+    queue.add(new FeedbackRequest<>(callback, null, obj, null, null, -1, -1, options));
   }
 
   private void countTransactionPacket(User user) {
@@ -352,5 +318,94 @@ public final class FeedbackSender extends Module {
   private static ReentrantLock userLock(User user) {
     return user.meta().connection().feedbackAndTeleportLock;
   }
+
+  @OnSend(stage = AFTER, state = PLAY)
+  public void trackPing(User user, PingPacket packet) {
+    trackExternal(user, KeyGenerators.PING, packet);
+  }
+
+  @OnSend(stage = AFTER, state = PLAY)
+  public void trackTransaction(User user, TransactionOutPacket packet) {
+    trackExternal(user, KeyGenerators.TRANSACTION, packet);
+  }
+
+  @OnSend(stage = AFTER, state = PLAY)
+  public void trackCookie(User user, CookieRequestPacket packet) {
+    trackExternal(user, KeyGenerators.COOKIE, packet);
+  }
+
+  @OnSend(stage = AFTER, state = PLAY)
+  public void trackResourcePack(User user, ResourcePackPushPacket packet) {
+    trackExternal(user, KeyGenerators.RESOURCE_PACK, packet);
+  }
+
+  private void trackExternal(User user, KeyGenerator generator, Packet packet) {
+    Long key = generator.keyFromPacket(packet);
+    if (key == null || !generator.supportedOn(user.protocolVersion())) {
+      return;
+    }
+    ConnectionMetadata connection = user.meta().connection();
+    ReentrantLock lock = userLock(user);
+    lock.lock();
+    try {
+      if (connection.feedbackQueue().peek(generator, key, packet) != null) {
+        return;
+      }
+      enqueue(user, new FeedbackRequest<>(null, null, null, generator, null, key, connection.transactionNumCounter++, 0));
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  // DEBUGGING ONLY //
+
+  public void simulateNoFeedback(User user) {
+    Binding binding = user.binding();
+    binding.executeOnEventLoop(() -> {
+      if (binding.isActivePlayConnection()) {
+        user.meta().connection().simulatedFeedbackLossUntilNanos = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
+        user.sendMessage(ChatColor.RED + "You will need to wait one minute to get feedback again.");
+      }
+    });
+  }
+
+  @OnSend(priority = FIRST)
+  public void onPing(User user, PingPacket packet, Cancellable cancellation) {
+    cancelSimulatedFeedback(user, KeyGenerators.PING, packet, cancellation);
+  }
+
+  @OnSend(priority = FIRST)
+  public void onTransaction(User user, TransactionOutPacket packet, Cancellable cancellation) {
+    cancelSimulatedFeedback(user, KeyGenerators.TRANSACTION, packet, cancellation);
+  }
+
+  @OnSend(priority = FIRST)
+  public void onCookie(User user, CookieRequestPacket packet, Cancellable cancellation) {
+    cancelSimulatedFeedback(user, KeyGenerators.COOKIE, packet, cancellation);
+  }
+
+  @OnSend(priority = FIRST)
+  public void onResourcePack(User user, ResourcePackPushPacket packet, Cancellable cancellation) {
+    cancelSimulatedFeedback(user, KeyGenerators.RESOURCE_PACK, packet, cancellation);
+  }
+
+  private void cancelSimulatedFeedback(User user, KeyGenerator generator, Packet packet, Cancellable cancellation) {
+    ConnectionMetadata connection = user.meta().connection();
+    if (connection.simulatedFeedbackLossUntilNanos == 0 || !user.binding().isActivePlayConnection()) return;
+    Long key = generator.keyFromPacket(packet);
+    if (key == null || connection.feedbackQueue().peek(generator, key, packet) == null) return;
+    if (simulateLoss(user, connection)) cancellation.setCancelled(true);
+  }
+
+  private boolean simulateLoss(User user, ConnectionMetadata connection) {
+    long deadline = connection.simulatedFeedbackLossUntilNanos;
+    if (deadline == 0) return false;
+    if (System.nanoTime() - deadline < 0) return true;
+    connection.simulatedFeedbackLossUntilNanos = 0;
+    user.sendMessage(IntavePlugin.prefix() + ChatColor.GREEN + "You can now get feedback again.");
+    return false;
+  }
+
+  // DEBUGGING ONLY //
 
 }

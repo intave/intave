@@ -25,7 +25,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import org.bukkit.Bukkit;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.CUSTOM_PAYLOAD_OUT;
 
@@ -41,12 +40,6 @@ public final class CustomClientSupportService implements EventProcessor {
   }
 
   public void setup() {
-    try {
-      Bukkit.getServer().getMessenger().registerOutgoingPluginChannel(plugin, CUSTOM_CLIENT_CHANNEL);
-      Bukkit.getServer().getMessenger().registerOutgoingPluginChannel(plugin, MINECRAFT_CHANNEL);
-    } catch (Exception exception) {
-//      IntaveLogger.logger().info("Failed to register output channel: " + exception.getClass().getSimpleName());
-    }
     Modules.linker().packetPerfect().linkSubscriptionsIn(this);
   }
 

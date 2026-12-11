@@ -111,7 +111,7 @@ final class WorldBorderFeedbackTest {
     var sent = PacketEventBus.dispatch(event);
     assertEquals(2, sent.size());
     assertSame(event.packet(), sent.get(0));
-    assertEquals(event.user().protocolVersion() < 755 ? TRANSACTION_OUT : PING, sent.get(1).type());
+    NativeFeedbackTestSupport.assertFeedbackType(event.user().protocolVersion(), sent.get(1).type(), true);
     return NativeFeedbackTestSupport.acknowledgement(event.user(), sent.get(1));
   }
 

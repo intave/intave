@@ -315,7 +315,7 @@ final class ProtocolScannerPacketTest {
 
   private void acknowledgeFeedback(User user, Packet marker) {
     var reply = NativeFeedbackTestSupport.acknowledgement(user, marker);
-    receive(user, PONG, reply.packet());
+    receive(user, reply.packetId(), reply.packet());
   }
 
   @Test

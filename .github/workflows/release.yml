@@ -47,12 +47,13 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         if: github.event_name != 'release'
         uses: actions/setup-java@v6
         with:
-          java-version: '21'
+          java-version: '25'
           distribution: 'temurin'
+          cache-jdk: true
 
       - uses: gradle/actions/setup-gradle@v6
         if: github.event_name != 'release'
@@ -67,7 +68,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ORG_GRADLE_PROJECT_mavenCentralMirror: https://maven-central.storage-download.googleapis.com/maven2/
-        run: ./gradlew build
+        run: bash .github/scripts/retry.sh ./gradlew build
 
       - name: Determine artifact suffix
         if: github.event_name != 'release'

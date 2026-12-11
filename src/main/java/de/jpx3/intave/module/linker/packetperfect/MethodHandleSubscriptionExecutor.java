@@ -27,6 +27,7 @@ import org.bukkit.event.Cancellable;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.util.Arrays;
@@ -64,7 +65,7 @@ public final class MethodHandleSubscriptionExecutor {
 		if (user == null || !user.hasPlayer()) {
 			return;
 		}
-		if (!states.isEmpty() && !states.contains(user.binding().connectionState())) {
+		if (!states.isEmpty() && !states.contains(connectionStateOf(user))) {
 			return;
 		}
 		if (!IntaveControl.USE_TIMINGS) {
@@ -82,6 +83,13 @@ public final class MethodHandleSubscriptionExecutor {
 			timing.recordDuration(elapsed);
 			Timings.EXE_NETTY.recordDuration(elapsed);
 		}
+	}
+
+	private static ConnectionState connectionStateOf(User user) {
+		if (Proxy.isProxyClass(user.getClass())) {
+			return user.binding().connectionState();
+		}
+		return user.connectionState();
 	}
 
 	private void invokeHandler(PacketEventSubscriber subscriber, PacketEvent event, @Nullable Cancellable cancellation) {

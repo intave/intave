@@ -1193,9 +1193,8 @@ final class EntityDestroyFeedbackTest {
       assertNotNull(output, "Expected a native feedback packet");
       try {
         int protocol = user.protocolVersion();
-        Server type = protocol < 755 ? Server.TRANSACTION_OUT : Server.PING;
         Packet packet = WirePackets.decodePacket(CLIENTBOUND, ConnectionState.PLAY, protocol, output);
-        assertSame(type, packet.type());
+        NativeFeedbackTestSupport.assertFeedbackType(protocol, packet.type(), true);
         var ack = NativeFeedbackTestSupport.acknowledgement(user, packet);
         PacketEventBus.dispatch(ack);
         assertTrue(ack.isCancelled());

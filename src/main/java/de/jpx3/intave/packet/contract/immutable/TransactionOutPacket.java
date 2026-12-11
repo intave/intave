@@ -19,4 +19,8 @@ public interface TransactionOutPacket extends Packet, WindowTransaction {
 	default PacketType type() {
 		return PacketType.Server.TRANSACTION_OUT;
 	}
+
+	default boolean isResponsePrompting() {
+		return containerId() == 0 && !accepted();
+	}
 }

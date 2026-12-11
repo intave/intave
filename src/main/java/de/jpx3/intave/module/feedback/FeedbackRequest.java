@@ -14,6 +14,8 @@ package de.jpx3.intave.module.feedback;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.module.feedback.key.KeyGenerator;
+import de.jpx3.intave.packet.contract.Packet;
 import org.bukkit.entity.Player;
 
 import java.util.concurrent.TimeUnit;
@@ -22,7 +24,9 @@ public class FeedbackRequest<T> {
   private final FeedbackCallback<T> callback;
   private final FeedbackObserver observer;
   private final T obj;
-  private final short userKey;
+  private final @Nullable KeyGenerator generator;
+  private final @Nullable Packet sentPacket;
+  private final long userKey;
   private final long key;
   private final long created;
   private final int options;
@@ -30,27 +34,19 @@ public class FeedbackRequest<T> {
   private boolean preThreadInjectionPassed = false;
   private @Nullable String debugSource;
 
-  void setDebugSource(@Nullable String debugSource) {
-    this.debugSource = debugSource;
-  }
-
-  String debugContext() {
-    return debugSource == null ? "[transport=native]" : "[transport=native, source=" + debugSource + "]";
-  }
-
-  int pingId() {
-    return FeedbackSender.PING_MASK | Short.toUnsignedInt(userKey);
-  }
-
   FeedbackRequest(
     FeedbackCallback<T> callback,
     FeedbackObserver observer,
-    T obj, short userKey,
+    T obj, @Nullable KeyGenerator generator,
+    @Nullable Packet sentPacket,
+    long userKey,
     long key, int options
   ) {
     this.callback = callback;
     this.observer = observer;
     this.obj = obj;
+    this.generator = generator;
+    this.sentPacket = sentPacket;
     this.userKey = userKey;
     this.key = key;
     this.options = options;
@@ -64,6 +60,7 @@ public class FeedbackRequest<T> {
   }
 
   void acknowledge(Player player) {
+    if (callback == null) return;
     try {
       callback.success(player, obj);
       if (observer != null) {
@@ -85,12 +82,33 @@ public class FeedbackRequest<T> {
     return callback;
   }
 
-  short userKey() {
+  long userKey() {
     return userKey;
+  }
+
+  boolean uses(KeyGenerator generator) {
+    return this.generator == generator;
+  }
+
+  boolean isIntaveRequest() {
+    return sentPacket != null;
+  }
+
+  boolean sentAs(Packet packet) {
+    return sentPacket == packet;
   }
 
   long num() {
     return key;
+  }
+
+  void setDebugSource(@Nullable String debugSource) {
+    this.debugSource = debugSource;
+  }
+
+  String debugContext() {
+    if (!isIntaveRequest()) return "[transport=external]";
+    return debugSource == null ? "[transport=native]" : "[transport=native, source=" + debugSource + "]";
   }
 
   public boolean preThreadInjectionPassed() {

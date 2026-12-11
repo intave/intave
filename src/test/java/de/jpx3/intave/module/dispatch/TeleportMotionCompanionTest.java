@@ -47,7 +47,7 @@ class TeleportMotionCompanionTest {
 			var flags = additive ? EnumSet.of(Relative.DELTA_Y) : EnumSet.noneOf(Relative.class);
 			client.controller.teleport(client.user, target, flags);
 
-			client.read(client.feedbackType);
+			client.readFeedback(false);
 			PlayerTeleportPacket position = client.read(Server.POSITION);
 			assertEquals(target.position(), position.position());
 			if (protocol >= 768) {
@@ -60,7 +60,7 @@ class TeleportMotionCompanionTest {
 					assertEquals(0, ((MutableExplosionPacket) companion).power());
 				}
 			}
-			client.read(client.feedbackType);
+			client.readFeedback(false);
 			assertNull(client.channel.readOutbound());
 			Motion expected = motion.copy();
 			motion.setMotionY(99);

@@ -18,7 +18,10 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.key.KeyGenerator;
+import de.jpx3.intave.module.feedback.key.KeyGenerators;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.user.User;
@@ -32,8 +35,6 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.TimeUnit;
 
-import static de.jpx3.intave.module.feedback.FeedbackSender.MAX_USER_KEY;
-import static de.jpx3.intave.module.feedback.FeedbackSender.MIN_USER_KEY;
 import static de.jpx3.intave.packet.ListenerPriority.FIRST;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.user.MessageChannel.DEBUG_PING;
@@ -94,32 +95,31 @@ public final class FeedbackReceiver extends Module {
 
   @OnReceive(priority = FIRST)
   public void receivePong(User user, PongPacket packet, Cancellable cancellable) {
-    FeedbackRequest<?> response = pendingRequest(user, (short) packet.id());
-    if (response != null && packet.id() == response.pingId()) {
-      receiveAcknowledgement(user, response, cancellable);
-    }
+    receiveReply(user, KeyGenerators.PING, packet, cancellable);
   }
 
   @OnReceive(priority = FIRST)
-  public void receiveTransaction(User user, WindowTransaction packet, Cancellable cancellable) {
-    if (packet.containerId() != 0) {
-      return;
-    }
-    FeedbackRequest<?> response = pendingRequest(user, packet.actionNumber());
+  public void receiveTransaction(User user, TransactionInPacket packet, Cancellable cancellable) {
+    receiveReply(user, KeyGenerators.TRANSACTION, packet, cancellable);
+  }
+
+  @OnReceive(priority = FIRST)
+  public void receiveCookie(User user, CookieResponsePacket packet, Cancellable cancellable) {
+    receiveReply(user, KeyGenerators.COOKIE, packet, cancellable);
+  }
+
+  @OnReceive(priority = FIRST)
+  public void receiveResourcePack(User user, ResourcePackStatusPacket packet, Cancellable cancellable) {
+    receiveReply(user, KeyGenerators.RESOURCE_PACK, packet, cancellable);
+  }
+
+  private void receiveReply(User user, KeyGenerator generator, Packet packet, Cancellable cancellable) {
+    Long key = generator.keyFromPacket(packet);
+    if (key == null) return;
+    FeedbackRequest<?> response = user.meta().connection().feedbackQueue().peek(generator, key, null);
     if (response != null) {
       receiveAcknowledgement(user, response, cancellable);
     }
-  }
-
-  private FeedbackRequest<?> pendingRequest(User user, short key) {
-    if (key < MIN_USER_KEY || key > MAX_USER_KEY) {
-      return null;
-    }
-    FeedbackRequest<?> response = user.meta().connection().feedbackQueue().peek(key);
-    if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
-      System.out.println("Received " + key + " from " + user.player().getName() + " and found " + (response == null ? "no request" : response.userKey() + "/" + response.num()));
-    }
-    return response;
   }
 
   private void receiveAcknowledgement(User user, FeedbackRequest<?> response, Cancellable event) {
@@ -129,7 +129,7 @@ public final class FeedbackReceiver extends Module {
     Player player = user.player();
     ConnectionMetadata connection = user.meta().connection();
     FeedbackQueue feedbackQueue = connection.feedbackQueue();
-    short userKey = response.userKey();
+    long userKey = response.userKey();
 
     long expected = connection.lastReceivedTransactionNum + 1;
     long received = response.num();
@@ -165,20 +165,17 @@ public final class FeedbackReceiver extends Module {
     connection.receivedTransactionAfter(passedTime);
     Modules.feedbackAnalysis().receivedTransaction(user, response);
 
-//    Balance.BalanceMeta balanceMeta = (Balance.BalanceMeta) user.checkMetadata(Balance.BalanceMeta.class);
-//
-//    if (balanceMeta.confirmedBalance != Integer.MAX_VALUE) {
-//      balanceMeta.timerBalance = Math.max(balanceMeta.timerBalance, balanceMeta.confirmedBalance);
-//      balanceMeta.confirmedBalance = Integer.MAX_VALUE;
-//    }
-
-//    long nextConfirmedBalance = -passedTimeNs;
-//    connection.nextFeedbackSubscribers.add(() -> {
-//      balanceMeta.nextConfirmedBalance = nextConfirmedBalance - TimeUnit.MILLISECONDS.toNanos(1);
-//    });
-
     LatencyStudy.receivedTransactionAfter(passedTime);
-    event.setCancelled(true);
+    if (response.isIntaveRequest()) {
+      event.setCancelled(true);
+      if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
+        System.out.println("Cancelling " + response.debugContext());
+      }
+    } else {
+      if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
+        System.out.println("Not cancelling " + response.debugContext());
+      }
+    }
   }
 
   private void receiveRequest(User user, FeedbackRequest<?> feedbackRequest) {

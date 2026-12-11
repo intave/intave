@@ -23,13 +23,18 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.nayoro.SampleTypes;
 import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.immutable.PlayerTeleportPacket;
 import de.jpx3.intave.packet.contract.immutable.TeleportAcceptPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.share.*;
@@ -53,7 +58,9 @@ import java.util.concurrent.locks.ReentrantLock;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.LONG_TELEPORT;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.module.feedback.FeedbackOptions.SELF_SYNCHRONIZATION;
+import static de.jpx3.intave.packet.CancellationPolicy.DONT_RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.contract.PacketType.Server;
 import static de.jpx3.intave.share.Teleport.LegacyMotionPacket.NONE;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
@@ -183,9 +190,44 @@ public class TeleportController implements PacketEventSubscriber {
 		// A retry still confirms Intave's recovery even when the native server has
 		// consumed this ID already. Forwarding it twice would disconnect the player.
 		if (acceptedState != null && user.meta().protocol().teleportAcceptIncludesPositionAndRotation()) {
-			confirmTeleport(user, acceptedState.position(), acceptedState.rotation());
+			boolean confirmed = confirmTeleport(user, acceptedState.position(), acceptedState.rotation());
+			if (confirmed && !forwardToServer && !movementData.serverReceivedPositionThisTick) {
+				movementData.serverReceivedPositionThisTick = true;
+				forwardTeleportMovement(user, acceptedState);
+			}
 		}
 		return forwardToServer;
+	}
+
+	@OnReceive(stage = AFTER, priority = LAST, cancellationPolicy = DONT_RECEIVE_CANCELLED)
+	public void observeForwardedMovement(User user, PlayerMovement packet) {
+		if (user.meta().protocol().teleportAcceptIncludesPositionAndRotation()
+			&& !packet.isVehicleMove() && packet.hasPosition()) {
+			user.meta().movement().serverReceivedPositionThisTick = true;
+		}
+	}
+
+	@OnReceive(stage = AFTER, priority = LAST, cancellationPolicy = DONT_RECEIVE_CANCELLED)
+	public void observeForwardedClientTickEnd(User user, ClientTickEndPacket packet) {
+		user.meta().movement().serverReceivedPositionThisTick = false;
+	}
+
+	void forwardTeleportMovement(User user, PositionAndRotation acceptedState) {
+		Binding binding = user.binding();
+		if (binding == null) {
+			return;
+		}
+		int protocol = binding.protocolVersion();
+		MutablePlayerPositionLookPacket packet = WirePackets.createPlayPacket(
+			PacketType.Client.POSITION_LOOK, protocol
+		);
+		packet.setPosition(acceptedState.position());
+		packet.setRotation(acceptedState.rotation());
+		packet.setOnGround(false);
+		if (protocol >= VER_1_21_2) {
+			packet.setHorizontalCollision(false);
+		}
+		binding.sendServerboundPacketSilently(packet);
 	}
 
 	public boolean setbackTeleportsAllowed(User user) {

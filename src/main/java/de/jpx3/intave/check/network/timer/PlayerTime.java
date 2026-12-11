@@ -21,14 +21,17 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.feedback.FeedbackOptions;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.JoinGamePacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.share.GameMode;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
@@ -47,6 +50,8 @@ import java.util.Map;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
+import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> {
   private static final long DEFAULT_DELAY = 500;
@@ -85,6 +90,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     if (timer.time == -1) {
       timer.time = System.nanoTime();
     }
+    timer.preTickPosition = null;
     Modules.feedback().synchronize(user, event, awaitJoinAcknowledgement(timer));
   }
 
@@ -105,24 +111,61 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
 
   @DispatchTarget
   public void receiveMovement(User user) {
-    Player player = user.player();
     PlayerTimeMeta checkMeta = metaOf(user);
-    MetadataBundle bundle = user.meta();
-    MovementMetadata movementData = bundle.movement();
-    AbilityMetadata abilityData = user.meta().abilities();
+    ensureJoinInitialized(user, checkMeta);
+    MovementMetadata movementData = user.meta().movement();
+    if (user.meta().protocol().sendsClientTickEnd()) {
+      if (checkMeta.preTickPosition == null) {
+        checkMeta.preTickPosition = movementData.verifiedLastPosition();
+      }
+      return;
+    }
+    receiveTick(user, checkMeta, false, movementData.verifiedLastPosition());
+  }
 
+  @OnReceive(stage = AFTER, priority = NORMAL)
+  public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
+    if (!user.meta().protocol().sendsClientTickEnd()) {
+      return;
+    }
+    PlayerTimeMeta checkMeta = metaOf(user);
+    Position preTickPosition = checkMeta.preTickPosition;
+    checkMeta.preTickPosition = null;
+    ensureJoinInitialized(user, checkMeta);
+    Position setbackPosition = preTickPosition != null
+      ? preTickPosition
+      : user.meta().movement().verifiedLastPosition();
+    receiveTick(user, checkMeta, true, setbackPosition);
+  }
+
+  private void ensureJoinInitialized(User user, PlayerTimeMeta checkMeta) {
     if (checkMeta.time == -1) {
       long joined = checkMeta.bukkitJoinTime;
       checkMeta.time = joined == -1 ? System.nanoTime() : joined;
     }
     if (checkMeta.joinSequence == 0 && checkMeta.bukkitJoinTime != -1) {
-      // If the wire login was missed, inbound movement confirms the client has entered PLAY.
+      // If the wire login was missed, inbound play traffic confirms the client has entered PLAY.
       Modules.feedback().synchronize(user, awaitJoinAcknowledgement(checkMeta));
     }
+  }
+
+  private void receiveTick(User user, PlayerTimeMeta checkMeta, boolean fromClientTickEnd, Position setbackPosition) {
+    Player player = user.player();
+    MetadataBundle bundle = user.meta();
+    MovementMetadata movementData = bundle.movement();
+    AbilityMetadata abilityData = bundle.abilities();
+
+    // We have to check if the player received the initial join packet due to proxies doing weird things
+    if (!checkMeta.gameJoinReceived) {
+      return;
+    }
     // Exclude players in certain states such as creative, spectator or teleport
-    // We also have to check if the player received the initial join packet due to proxies doing weird things
-    if (!checkMeta.gameJoinReceived || movementData.ticksPast(TELEPORT) == 0
-      || abilityData.inGameModeIncludePending(GameMode.CREATIVE) || abilityData.ignoringMovementPackets() || user.meta().movement().isInVehicle()) {
+    boolean excluded = movementData.ticksPast(TELEPORT) == 0
+      || abilityData.inGameModeIncludePending(GameMode.CREATIVE)
+      || abilityData.ignoringMovementPackets()
+      || (fromClientTickEnd ? player.isDead() : movementData.isInVehicle());
+    if (excluded) {
+      checkMeta.limitToBeApplied = checkMeta.queuedLimit;
       return;
     }
 
@@ -130,12 +173,9 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     checkMeta.limitToBeApplied = checkMeta.queuedLimit;
     long diff = checkMeta.time - System.nanoTime();
     statisticApply(user, CheckStatistics::increaseTotal);
-    double experimentalLimit = (-user.latency()) * 1_000_000f;
-
-    boolean bad = diff > experimentalLimit + 25_000_000;
 
     int limit = 40_000_000;
-    if ((diff > limit) && !user.meta().movement().isInVehicle()) {
+    if (diff > limit) {
       double displayValue = diff / (50 * 1_000_000f);
       if (displayValue < 0.01) {
         displayValue = 0.01;
@@ -149,9 +189,13 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       ViolationContext violationContext = Modules.violationProcessor().processViolation(violation);
       if (violationContext.shouldCounterThreat()) {
         checkMeta.lastTimerFlag = System.currentTimeMillis();
-        movementData.invalidMovement = true;
+        if (!fromClientTickEnd) {
+          movementData.invalidMovement = true;
+        }
         statisticApply(user, CheckStatistics::increaseFails);
-        user.teleport(movementData.verifiedLastPosition());
+        if (!movementData.isInVehicle()) {
+          user.teleport(setbackPosition);
+        }
         if (violationContext.violationLevelAfter() > 50) {
           user.nerfPermanently(AttackNerfStrategy.DMG_HIGH, "timer");
         }
@@ -162,7 +206,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       decrementer.decrement(user, 0.005);
     }
     int blinkLimit = parentCheck().blinkLimit();
-    if (!checkMeta.inTeleport && !user.justJoined() && !user.meta().abilities().probablyFlying() && blinkLimit > 0 && diff < -Math.abs(blinkLimit * 50_000_000L)/*-2_500_000_000L*/) {
+    if (!checkMeta.inTeleport && !user.justJoined() && !abilityData.probablyFlying() && blinkLimit > 0 && diff < -Math.abs(blinkLimit * 50_000_000L)/*-2_500_000_000L*/) {
       checkMeta.inTeleport = true;
       Modules.feedback().synchronize(user, () -> checkMeta.inTeleport = false, FeedbackOptions.SELF_SYNCHRONIZATION);
       double displayValue = -diff / (50 * 1_000_000f);
@@ -172,8 +216,10 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
         .withDetails(balanceAsString + " ticks behind")
         .withVL(0)
         .build();
-	    Modules.violationProcessor().processViolation(violation);
-      user.teleport(movementData.verifiedLastPosition());
+      Modules.violationProcessor().processViolation(violation);
+      if (!movementData.isInVehicle()) {
+        user.teleport(setbackPosition);
+      }
     }
     statisticApply(user, CheckStatistics::increasePasses);
   }
@@ -244,6 +290,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
   public static class PlayerTimeMeta extends CheckCustomMetadata {
     private volatile long bukkitJoinTime = -1;
     private int joinSequence;
+    private Position preTickPosition;
     public long time = -1;
     public long queuedLimit = System.nanoTime();
     public long limitToBeApplied = System.nanoTime();
