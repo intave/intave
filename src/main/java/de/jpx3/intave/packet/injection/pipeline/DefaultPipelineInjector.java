@@ -25,19 +25,37 @@ public final class DefaultPipelineInjector extends ChannelPipelineInjector {
 
 	private final Set<Channel> listeningChannels = ConcurrentHashMap.newKeySet();
 	private final ChannelHandler acceptedConnectionHandler = new AcceptedConnectionHandler();
+	private volatile ServerConnection.Watch channelWatcher;
 
 	@Override
 	protected void injectServerChannels() {
-		for (Channel channel : ServerConnection.find().listeningChannels()) {
+		ServerConnection connection = ServerConnection.find();
+		for (Channel channel : connection.listeningChannels()) {
 			injectListeningChannel(channel);
 		}
-		if (this.listeningChannels.isEmpty()) {
-			throw new IllegalStateException("Could not find Minecraft's listening channel");
+		if (!this.listeningChannels.isEmpty()) {
+			return;
+		}
+		ServerConnection.Watch watcher = connection.watchListeningChannels(this::injectListeningChannel);
+		if (watcher == null) {
+			throw new IllegalStateException(
+				"Could not find Minecraft's listening channel (" + connection.describeListeningChannelState() + ")"
+			);
+		}
+		this.channelWatcher = watcher;
+		IntaveLogger logger = IntaveLogger.logger();
+		if (this.listeningChannels.isEmpty() && logger != null) {
+			logger.info("No listening channel bound yet; waiting for late-bind (" + connection.describeListeningChannelState() + ")");
 		}
 	}
 
 	@Override
 	protected void uninjectServerChannels() {
+		ServerConnection.Watch watcher = this.channelWatcher;
+		this.channelWatcher = null;
+		if (watcher != null) {
+			watcher.close();
+		}
 		for (Channel channel : new ArrayList<>(this.listeningChannels)) {
 			uninjectListeningChannel(channel);
 		}

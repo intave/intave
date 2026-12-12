@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.reflect;
 
+import de.jpx3.intave.packet.injection.pipeline.DefaultPipelineInjector;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelPromise;
@@ -546,6 +547,51 @@ final class ServerConnectionTest {
       private final List<?> unrelated = Collections.singletonList(decoy);
     }
     assertTrue(wrap(new GenericConnection<ChannelFuture, ChannelFuture>()).listeningChannels().isEmpty());
+  }
+
+  @Test
+  void watchListeningChannelsNotifiesOnLateBindAndRestoresOriginalList() throws Exception {
+    Legacy.ServerConnection handle = new Legacy.ServerConnection();
+    List<Channel> observed = new ArrayList<>();
+    AutoCloseable watcher = wrap(handle).watchListeningChannels(observed::add);
+    assertNotNull(watcher);
+    assertTrue(observed.isEmpty());
+
+    ChannelFuture first = channelFuture();
+    handle.listeners.add(first);
+    assertEquals(Collections.singletonList(first.channel()), observed);
+
+    watcher.close();
+    ChannelFuture second = channelFuture();
+    handle.listeners.add(second);
+    assertEquals(Collections.singletonList(first.channel()), observed);
+  }
+
+  @Test
+  void describeListeningChannelStateIncludesClassAndFieldDetails() throws Exception {
+    ChannelFuture listening = channelFuture();
+    String state = wrap(new Legacy.ServerConnection(listening)).describeListeningChannelState();
+    assertTrue(state.contains("serverConnection=" + Legacy.ServerConnection.class.getName()), state);
+    assertTrue(state.contains("listeners:java.util.List<io.netty.channel.ChannelFuture>="), state);
+    assertTrue(state.contains("size=1"), state);
+  }
+
+  @Test
+  void defaultPipelineInjectorHandlesLateBoundListeningChannel() throws Exception {
+    Legacy.ServerConnection connectionHandle = new Legacy.ServerConnection();
+    installCraftServer(new MinecraftServer() {
+      private final Legacy.ServerConnection connection = connectionHandle;
+    });
+    DefaultPipelineInjector injector = new DefaultPipelineInjector();
+    injector.inject();
+    try {
+      ChannelFuture future = channelFuture();
+      connectionHandle.listeners.add(future);
+      assertNotNull(future.channel().pipeline().get("intave-channel-acceptor"));
+    } finally {
+      injector.uninject();
+    }
+    assertNull(((EmbeddedChannel) connectionHandle.listeners.get(0).channel()).pipeline().get("intave-channel-acceptor"));
   }
 
   private Server installCraftServer(MinecraftServer minecraftServer) throws IllegalAccessException {
