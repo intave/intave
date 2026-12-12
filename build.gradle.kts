@@ -561,7 +561,7 @@ val mcpJvm16 = McpRebornJvm(16, gradleHeap = "3G")
 val mcpJvm17Legacy = McpRebornJvm(17, gradleHeap = "4G")
 val mcpJvm17 = McpRebornJvm(17)
 val mcpJvm21 = McpRebornJvm(21)
-val mcpJvm25 = McpRebornJvm(21, 25, compilerHeap = "8G")
+val mcpJvm25 = McpRebornJvm(25, 25, compilerHeap = "8G")
 
 fun mcpClient(
   version: String,

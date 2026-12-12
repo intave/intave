@@ -48,6 +48,7 @@ interface DebugOverlay {
     PACKETS(DEBUG_PACKETS, PacketTrafficOverlay::new),
     INPUT(DEBUG_INPUT, InputOverlay::new),
     ENTITY(DEBUG_ENTITY, EntityInspectionOverlay::new),
+    HITBOX_CHANGES(DEBUG_HITBOX_CHANGES, HitboxChangeOverlay::new),
     HITRAY(DEBUG_HITRAY, HitRayOverlay::new),
     INVENTORY(DEBUG_INVENTORY, InventoryOverlay::new);
 
@@ -60,7 +61,7 @@ interface DebugOverlay {
     }
 
     boolean active(User user, ViewerDisplays displays) {
-      if (this == REACH || this == ACTIONS) return user.protocolVersion() >= VER_1_19_4;
+      if (this == REACH || this == ACTIONS || this == HITBOX_CHANGES) return user.protocolVersion() >= VER_1_19_4;
       if (this == HITRAY || this == INVENTORY || this == BLOCK_CACHE) return displays != null && displays.isTicking(channel);
       return true;
     }

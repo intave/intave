@@ -13,8 +13,11 @@ package de.jpx3.intave.module.player;
 
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
+import de.jpx3.intave.packet.injection.Binding;
+import de.jpx3.intave.reflect.PlayerChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import io.netty.channel.Channel;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
@@ -36,7 +39,23 @@ public final class UserLifetimeService extends Module {
   @BukkitEventSubscription(priority = EventPriority.LOWEST)
   public void receiveJoin(PlayerJoinEvent event) {
     Player player = event.getPlayer();
-    User user = UserRepository.registerJoiningUser(player);
+    User user = UserRepository.userOf(player);
+    if (!user.hasPlayer() || user.player() != player) {
+      Channel channel = PlayerChannel.findChannel(player);
+      if (channel == null || !channel.isActive()) {
+        return;
+      }
+      Binding binding;
+      try {
+        binding = Binding.of(channel);
+      } catch (IllegalStateException noBinding) {
+        if (!channel.isActive()) {
+          return;
+        }
+        throw noBinding;
+      }
+      user = UserRepository.registerJoiningUser(player, binding);
+    }
     user.meta().connection().playerWorldId = player.getWorld().getUID();
   }
 

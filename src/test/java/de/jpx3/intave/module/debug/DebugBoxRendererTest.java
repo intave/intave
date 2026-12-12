@@ -32,6 +32,7 @@ import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.EntityDestroyPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
@@ -40,6 +41,7 @@ import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.packet.contract.immutable.MountEntityPacket;
 import de.jpx3.intave.packet.contract.immutable.SetActionBarTextPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerActionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerInputPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -79,8 +81,12 @@ import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_METADATA;
+import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_TELEPORT;
+import static de.jpx3.intave.packet.contract.PacketType.Server.REL_ENTITY_MOVE;
 import static de.jpx3.intave.packet.contract.PacketType.Server.RESPAWN;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.user.MessageChannel.DEBUG_HITBOXES;
+import static de.jpx3.intave.user.MessageChannel.DEBUG_HITBOX_CHANGES;
 import static de.jpx3.intave.user.MessageChannel.DEBUG_WATER;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -1883,11 +1889,209 @@ class DebugBoxRendererTest {
     return ids;
   }
 
-  private static void assertRemoved(EmbeddedChannel wire, Set<Integer> ids) {
+  @Test
+  void hitboxChangesCommandRequiresDisplaysAndTracesNearestEntityCauses() throws Exception {
+    try (var legacy = new Viewer(761)) {
+      var chat = new ArrayList<String>();
+      var player = FakePlayerFactory.createPlayer();
+      var legacyUser = debugUser(legacy.user, player, null, chat::add);
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "hitboxchanges", "");
+      assertEquals(BaseStage.DebugType.HITBOX_CHANGES, type);
+      assertTrue(TypeTranslators.findTabCompletes(player, BaseStage.DebugType.class, "", "").contains("hitboxchanges"));
+      BaseStage.singletonInstance().debug(legacyUser, type);
+      assertFalse(legacyUser.receives(DEBUG_HITBOX_CHANGES));
+      assertTrue(chat.get(0).contains("1.19.4"));
+      assertNull(legacy.wire.readOutbound());
+    }
+
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      var tracker = new EntityTracker();
+      modules.register(renderer);
+      modules.linker.linkSubscriptionsIn(renderer);
+      modules.linker.linkSubscriptionsIn(tracker);
+      renderer.enable();
+      var player = FakePlayerFactory.createPlayer((name, args) -> name.equals("getEntityId") ? 999 : null);
+      var messages = new ArrayList<String>();
+      var user = debugUser(viewer.user, player, null, messages::add);
+      viewer.meta.protocol().setProtocolVersion(777);
+      viewer.meta.movement().setPosition(0.5, 64, 0.5);
+      var command = BaseStage.singletonInstance();
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "hitboxchanges", "");
+      Runnable tick = () -> PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777)));
+      try {
+        command.debug(user, type);
+        assertTrue(user.receives(DEBUG_HITBOX_CHANGES));
+        assertTrue(messages.get(0).contains("Hitbox change debug enabled."));
+
+        var near = trackedEntity(viewer, 11, 2.5);
+        near.immediateServerPosition.setX(0.5);
+        near.immediateServerPosition.setY(64.0);
+        near.immediateServerPosition.setZ(2.5);
+        near.immediateCodec.setBase(new Position(0.5, 64.0, 2.5));
+        var far = trackedEntity(viewer, 22, 1000.0);
+        far.immediateServerPosition.setX(0.5);
+        far.immediateServerPosition.setY(64.0);
+        far.immediateServerPosition.setZ(1000.0);
+        far.immediateCodec.setBase(new Position(0.5, 64.0, 1000.0));
+
+        // Changes on the farther entity are ignored.
+        Packet farMove = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 777, out -> {
+          VARINT.encode(out, far.entityId());
+          out.writeByte(1).writeShort(4096).writeZero(4);
+        });
+        PacketEventBus.dispatch(new PacketSendEvent(user, farMove));
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+
+        // Relative move on the nearest living entity triggers client-tick LERP across ticks.
+        Packet nearMove = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 777, out -> {
+          VARINT.encode(out, near.entityId());
+          out.writeByte(1).writeShort(4096).writeZero(4);
+        });
+        PacketEventBus.dispatch(new PacketSendEvent(user, nearMove));
+        assertNull(viewer.wire.readOutbound());
+
+        tick.run();
+        var lerp1 = readHitboxChangeDisplay(viewer.wire, near.boundingBox());
+        assertTrue(lerp1.text().contains("Lerp (client tick)"), lerp1.text());
+        assertTrue(lerp1.text().contains("2 left"), lerp1.text());
+        assertTrue(lerp1.text().contains("Δ "), lerp1.text());
+        assertNull(viewer.wire.readOutbound());
+
+        tick.run();
+        var lerp2 = readHitboxChangeDisplay(viewer.wire, near.boundingBox());
+        assertTrue(lerp2.text().contains("1 left"), lerp2.text());
+        assertNull(viewer.wire.readOutbound());
+
+        tick.run();
+        var lerp3 = readHitboxChangeDisplay(viewer.wire, near.boundingBox());
+        assertTrue(lerp3.text().contains("final"), lerp3.text());
+        assertNull(viewer.wire.readOutbound());
+
+        // Metadata resize (baby zombie) produces a resize entry with new Size.
+        MutableEntityMetadataPacket babyPacket = WirePackets.createPlayPacket(ENTITY_METADATA, 777);
+        babyPacket.setEntityId(near.entityId());
+        babyPacket.setBaby(near.typeData(), true);
+        PacketEventBus.dispatch(new PacketSendEvent(user, babyPacket));
+        tick.run();
+        var resize = readHitboxChangeDisplay(viewer.wire, near.boundingBox());
+        assertTrue(resize.text().contains("Metadata resize"), resize.text());
+        assertTrue(resize.text().contains("Size 0.49 × 0.98 × 0.49"), resize.text());
+        assertNull(viewer.wire.readOutbound());
+
+        // Far teleport snaps immediately with Teleport + snap label.
+        var teleport = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
+        teleport.setEntityId(near.entityId());
+        teleport.setPosition(new Position(100.5, 64, 2.5));
+        PacketEventBus.dispatch(new PacketSendEvent(user, teleport));
+        tick.run();
+        var snap = readHitboxChangeDisplay(viewer.wire, near.boundingBox());
+        assertTrue(snap.text().contains("Teleport"), snap.text());
+        assertTrue(snap.text().contains("snap"), snap.text());
+        assertNull(viewer.wire.readOutbound());
+
+        // Additional changes evict the oldest entry once MAX_CHANGES (6) is exceeded.
+        var activeIds = new ArrayList<Set<Integer>>(List.of(lerp1.ids(), lerp2.ids(), lerp3.ids(), resize.ids(), snap.ids()));
+        for (int i = 0; i < 2; i++) {
+          var step = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
+          step.setEntityId(near.entityId());
+          step.setPosition(new Position(200.5 + i * 100.0, 64, 2.5));
+          PacketEventBus.dispatch(new PacketSendEvent(user, step));
+          tick.run();
+          if (i == 1) {
+            assertRemoved(viewer.wire, activeIds.remove(0), false);
+          }
+          activeIds.add(readHitboxChangeDisplay(viewer.wire, near.boundingBox()).ids());
+          assertNull(viewer.wire.readOutbound());
+        }
+        assertEquals(6, activeIds.size());
+
+        // Switching to a closer entity retires the previous entity's displays.
+        var closer = trackedEntity(viewer, 33, 1.0);
+        tick.run();
+        var retiredAll = new HashSet<Integer>();
+        activeIds.forEach(retiredAll::addAll);
+        assertRemoved(viewer.wire, retiredAll);
+
+        // New change on the newly-nearest entity renders and then expires after 60 ticks.
+        var closerSnap = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
+        closerSnap.setEntityId(closer.entityId());
+        closerSnap.setPosition(new Position(100.5, 64, 1.0));
+        PacketEventBus.dispatch(new PacketSendEvent(user, closerSnap));
+        tick.run();
+        Set<Integer> closerIds = readHitboxChangeDisplay(viewer.wire, closer.boundingBox()).ids();
+        assertNull(viewer.wire.readOutbound());
+        for (int i = 0; i < 60; i++) tick.run();
+        assertRemoved(viewer.wire, closerIds);
+
+        // Disabling clears everything and leaves no stray packets on subsequent ticks.
+        var finalSnap = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
+        finalSnap.setEntityId(closer.entityId());
+        finalSnap.setPosition(new Position(200.5, 64, 1.0));
+        PacketEventBus.dispatch(new PacketSendEvent(user, finalSnap));
+        tick.run();
+        Set<Integer> finalIds = readHitboxChangeDisplay(viewer.wire, closer.boundingBox()).ids();
+        command.debug(user, type);
+        assertFalse(user.receives(DEBUG_HITBOX_CHANGES));
+        assertRemoved(viewer.wire, finalIds);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  private record ChangeDisplay(Set<Integer> ids, String text) {
+  }
+
+  private static ChangeDisplay readHitboxChangeDisplay(EmbeddedChannel wire, BoundingBox expectedBox) {
+    Set<Integer> ids = new HashSet<>(readDisplayIds(wire));
+    EntitySpawnData label = assertInstanceOf(EntitySpawnData.class, read(wire));
+    assertEquals("text_display", label.entityType().path());
+    assertEquals(Position.of(expectedBox.centerX(), expectedBox.maxY + 0.12, expectedBox.centerZ()), label.position());
+    assertTrue(ids.add(label.entityId()));
+    ByteBuf packet = wire.readOutbound();
+    assertNotNull(packet);
+    String text = null;
+    try {
+      VARINT.decode(packet);
+      assertEquals(label.entityId(), VARINT.decode(packet));
+      int index;
+      while ((index = packet.readUnsignedByte()) != 255) {
+        int serializer = VARINT.decode(packet);
+        switch (index) {
+          case 12 -> {
+            packet.readFloat();
+            packet.readFloat();
+            packet.readFloat();
+          }
+          case 15, 27 -> packet.readByte();
+          case 16, 24 -> VARINT.decode(packet);
+          case 23 -> {
+            assertEquals(5, serializer);
+            text = ComponentSerializer.parse(ChatComponent.NBT_CODEC.decode(packet).json())[0].toPlainText();
+          }
+          default -> fail("Unexpected text display metadata " + index);
+        }
+      }
+    } finally {
+      packet.release();
+    }
+    assertNotNull(text);
+    return new ChangeDisplay(ids, text);
+  }
+
+  private static void assertRemoved(EmbeddedChannel wire, Set<Integer> ids, boolean expectEmptyAfter) {
     EntityDestroyPacket destroy = assertInstanceOf(EntityDestroyPacket.class, read(wire));
     assertEquals(ids.size(), destroy.entityCount());
     assertEquals(ids, Arrays.stream(destroy.entityIds()).boxed().collect(Collectors.toSet()));
-    assertNull(wire.readOutbound());
+    if (expectEmptyAfter) assertNull(wire.readOutbound());
+  }
+
+  private static void assertRemoved(EmbeddedChannel wire, Set<Integer> ids) {
+    assertRemoved(wire, ids, true);
   }
 
   private static Object read(EmbeddedChannel wire) {

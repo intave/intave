@@ -451,6 +451,78 @@ final class EntityTrackerMovementTest {
     assertFalse(entity.clientSynchronized);
   }
 
+  @Test
+  void weighted264InterpolationUsesPlayerThreeTickWindowAndStartImmediatelyCancelsQueuedSteps() {
+    User user = client(778);
+    Entity player = spawn(user);
+    var linear = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 778, out -> {
+      VARINT.encode(out, ID);
+      out.writeByte(1).writeShort(12288).writeZero(4);
+    });
+    send(user, REL_ENTITY_MOVE, linear, false);
+    player.onUpdate();
+    assertEquals(-11.5, player.position.posX, 1e-6);
+    player.onUpdate();
+    assertEquals(-10.5, player.position.posX, 1e-6);
+    player.onUpdate();
+    assertEquals(-9.5, player.position.posX, 1e-6);
+    assertFalse(player.isInterpolating());
+
+    // Start another 3-block linear move, advance 1 tick to -8.5, then interrupt via startImmediately=true.
+    send(user, REL_ENTITY_MOVE, linear, false);
+    player.onUpdate();
+    assertEquals(-8.5, player.position.posX, 1e-6);
+    var interrupt = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE_LOOK, 778, out -> {
+      VARINT.encode(out, ID);
+      out.writeByte(2).writeBoolean(true);
+      out.writeByte(1).writeShort(12288).writeZero(4);
+      out.writeByte(64).writeByte(0);
+    });
+    send(user, REL_ENTITY_MOVE_LOOK, interrupt, false);
+    player.onUpdate();
+    assertEquals(-8.5 + 5.0 / 3.0, player.position.posX, 1e-5);
+    player.onUpdate();
+    assertEquals(-8.5 + 10.0 / 3.0, player.position.posX, 1e-5);
+    player.onUpdate();
+    assertEquals(-3.5, player.position.posX, 1e-5);
+    assertFalse(player.isInterpolating());
+
+    // Also verify ENTITY_POSITION_SYNC stepped startImmediately=true on protocol 778.
+    send(user, REL_ENTITY_MOVE, linear, false);
+    player.onUpdate();
+    assertEquals(-2.5, player.position.posX, 1e-6);
+    var sync = roundTrip(CLIENTBOUND, ENTITY_POSITION_SYNC, 778, out -> {
+      VARINT.encode(out, ID);
+      out.writeByte(1).writeByte(1);
+      out.writeDouble(0.5).writeDouble(64).writeDouble(3).writeByte(2);
+      out.writeBoolean(true);
+      out.writeFloat(0).writeFloat(0).writeFloat(0).writeBoolean(true);
+    });
+    send(user, ENTITY_POSITION_SYNC, sync, false);
+    player.onUpdate();
+    assertEquals(-1.5, player.position.posX, 1e-5);
+    player.onUpdate();
+    assertEquals(-0.5, player.position.posX, 1e-5);
+    player.onUpdate();
+    assertEquals(0.5, player.position.posX, 1e-5);
+    assertFalse(player.isInterpolating());
+  }
+
+  @Test
+  void weightedInterpolationDistributesUnequalStepWeightsAcrossInterpolationTicks() {
+    var interpolation = new SteppedEntityInterpolation(2, 3, true);
+    var path = new EntityPositionPath(true, List.of(
+      new EntityPositionPath.Step(new Position(1, 64, 0), 1),
+      new EntityPositionPath.Step(new Position(3, 64, 0), 2)));
+    interpolation.enqueue(new Position(0, 64, 0), path, Rotation.zero());
+    assertEquals(1.0, interpolation.tick(1).getX(), 1e-5);
+    assertTrue(interpolation.active());
+    assertEquals(2.0, interpolation.tick(1).getX(), 1e-5);
+    assertTrue(interpolation.active());
+    assertEquals(3.0, interpolation.tick(1).getX(), 1e-5);
+    assertFalse(interpolation.active());
+  }
+
   private User client(int protocol) {
     var world = FakeWorldFactory.createWorld((name, args) -> null);
     UUID uuid = UUID.randomUUID();

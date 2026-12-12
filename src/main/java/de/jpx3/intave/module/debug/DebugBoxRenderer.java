@@ -180,6 +180,17 @@ public final class DebugBoxRenderer extends Module {
     });
   }
 
+  public void recordHitboxChange(User user, Entity entity, Entity.HitboxChange change) {
+    if (!enabled || entity == null || change == null || entity instanceof Entity.Destroyed) return;
+    if (!user.receives(DEBUG_HITBOX_CHANGES) || user.protocolVersion() < VER_1_19_4) return;
+    if (entity.entityId() == user.player().getEntityId()) return;
+    user.binding().executeOnEventLoop(() -> {
+      if (enabled && user.receives(DEBUG_HITBOX_CHANGES) && user.binding().isActivePlayConnection()) {
+        viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).recordHitboxChange(user, entity, change);
+      }
+    });
+  }
+
   public void channelDisabled(User user, MessageChannel channel) {
     if (viewers.containsKey(user)) user.binding().executeOnEventLoop(() -> clear(user, channel));
   }

@@ -126,6 +126,42 @@ final class EntityRelativeMoveWirePacketCodecsTest {
 	}
 
 	@Test
+	void relativeMovesIn264EncodeAndDecodeStartImmediatelyOnlyWhenStepped() {
+		for (PacketType packetType : new PacketType[] {PacketType.Server.REL_ENTITY_MOVE, PacketType.Server.REL_ENTITY_MOVE_LOOK}) {
+			de.jpx3.intave.packet.contract.immutable.EntityRelativeMovement linear = roundTrip(
+				CLIENTBOUND,
+				packetType,
+				778,
+				b -> {
+					b.writeByte(42).writeByte(1);
+					b.writeShort(4096).writeShort(0).writeShort(0);
+					if (packetType == PacketType.Server.REL_ENTITY_MOVE_LOOK) b.writeByte(64).writeByte(16);
+				});
+			EntityPositionPath.TimedDeltas linearTimed = (EntityPositionPath.TimedDeltas) linear;
+			assertFalse(linearTimed.stepped());
+			assertFalse(linearTimed.startImmediately());
+
+			for (boolean startImmediately : new boolean[] {false, true}) {
+				de.jpx3.intave.packet.contract.immutable.EntityRelativeMovement stepped = roundTrip(
+					CLIENTBOUND,
+					packetType,
+					778,
+					b -> {
+						b.writeByte(42).writeByte(5).writeBoolean(startImmediately);
+						b.writeByte(2).writeShort(4096).writeShort(0).writeShort(0);
+						b.writeByte(3).writeShort(0).writeShort(4096).writeShort(0);
+						if (packetType == PacketType.Server.REL_ENTITY_MOVE_LOOK) b.writeByte(64).writeByte(16);
+					});
+				EntityPositionPath.TimedDeltas steppedTimed = (EntityPositionPath.TimedDeltas) stepped;
+				assertTrue(steppedTimed.stepped());
+				assertEquals(startImmediately, steppedTimed.startImmediately());
+				assertEquals(2, stepped.steps().size());
+				assertEquals(3, stepped.steps().get(1).delayTicks());
+			}
+		}
+	}
+
+	@Test
 	void exposedNestedStepsMarkPossibleChanges() {
 		RawVector3d[] delta = {new RawVector3d(1, 2, 3)};
 		EntityRelativeMoveStep step = new EntityRelativeMoveStep() {

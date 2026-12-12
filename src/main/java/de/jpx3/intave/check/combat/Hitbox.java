@@ -972,7 +972,9 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     }
 
     void replayIfHeld() {
-      if (replay != null) replay.run();
+      if (replay != null) {
+        replay.run();
+      }
     }
   }
 

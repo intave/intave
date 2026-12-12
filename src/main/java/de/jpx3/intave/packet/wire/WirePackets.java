@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.packet.wire;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.ConnectionState;
@@ -24,11 +25,16 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 public final class WirePackets {
+	private final PacketDirection direction;
 	private final PacketTypeRegistry<?> registry;
-	private static final WirePackets SERVERBOUND = new WirePackets(PacketTypeRegistries.serverbound());
-	private static final WirePackets CLIENTBOUND = new WirePackets(PacketTypeRegistries.clientbound());
+	private static final WirePackets SERVERBOUND = new WirePackets(PacketDirection.SERVERBOUND, PacketTypeRegistries.serverbound());
+	private static final WirePackets CLIENTBOUND = new WirePackets(PacketDirection.CLIENTBOUND, PacketTypeRegistries.clientbound());
+	private static final Set<String> WARNED_LEFTOVER_PACKETS = ConcurrentHashMap.newKeySet();
+	static volatile @Nullable Consumer<String> leftoverWarningSink;
 	private final Int2ObjectMap<Map<ConnectionState, WirePacketDefinition<?>[]>> packets = new Int2ObjectOpenHashMap<>();
 
 	static {
@@ -39,11 +45,16 @@ public final class WirePackets {
 		}
 	}
 
-	private WirePackets(PacketTypeRegistry<?> registry) {
+	private WirePackets(PacketDirection direction, PacketTypeRegistry<?> registry) {
+		this.direction = direction;
 		this.registry = registry;
 		for (int protocolVersion : registry.supportedProtocolVersions()) {
 			packets.put(protocolVersion, new EnumMap<>(ConnectionState.class));
 		}
+	}
+
+	static void resetLeftoverWarningsForTest() {
+		WARNED_LEFTOVER_PACKETS.clear();
 	}
 
 	public static <T extends Packet> T createPlayPacket(PacketType type, int protocolVersion) {
@@ -194,7 +205,13 @@ public final class WirePackets {
 		ByteBuf input = packet.duplicate();
 		int packetId = ByteBufStreamCodecs.VARINT.decode(input);
 		WirePacketDefinition<?> packetType = findVersionIndependentPacketType(state, packetId);
-		return packetType == null ? null : (T) packetType.decode(input);
+		if (packetType == null) {
+			return null;
+		}
+		int payloadBytes = input.readableBytes();
+		Packet decoded = packetType.decode(input);
+		warnIfLeftoverBytes(state, -1, packetId, packetType, decoded, payloadBytes, input.readableBytes());
+		return (T) decoded;
 	}
 
 	@SuppressWarnings("unchecked")
@@ -208,7 +225,45 @@ public final class WirePackets {
 	}
 
 	private Packet decodePayload(ConnectionState state, int packetId, int protocolVersion, ByteBuf payload) {
-		return find(state, packetId, protocolVersion).decode(payload);
+		WirePacketDefinition<?> definition = find(state, packetId, protocolVersion);
+		int payloadBytes = payload.readableBytes();
+		Packet decoded = definition.decode(payload);
+		warnIfLeftoverBytes(state, protocolVersion, packetId, definition, decoded, payloadBytes, payload.readableBytes());
+		return decoded;
+	}
+
+	private void warnIfLeftoverBytes(
+		ConnectionState state,
+		int protocolVersion,
+		int packetId,
+		WirePacketDefinition<?> definition,
+		Packet decoded,
+		int payloadBytes,
+		int leftoverBytes
+	) {
+		if (leftoverBytes <= 0) {
+			return;
+		}
+		String key = direction + ":" + state + ":" + protocolVersion + ":" + definition.packetClass().getName();
+		if (!WARNED_LEFTOVER_PACKETS.add(key)) {
+			return;
+		}
+		String name = decoded.type() != null ? decoded.type().registryName() : definition.packetClass().getSimpleName();
+		String message = "Decoded " + direction + " packet " + name
+			+ " (" + definition.packetClass().getName()
+			+ ", id=" + packetId + ", state=" + state + ", protocol=" + protocolVersion
+			+ ") with " + leftoverBytes + " leftover byte(s) out of " + payloadBytes + " payload byte(s)";
+		Consumer<String> sink = leftoverWarningSink;
+		if (sink != null) {
+			sink.accept(message);
+			return;
+		}
+		IntaveLogger logger = IntaveLogger.logger();
+		if (logger != null) {
+			logger.warn(message);
+		} else {
+			System.err.println("[Intave] " + message);
+		}
 	}
 
 	private boolean packetIdKnown0(ConnectionState state, int packetId, int protocolVersion) {

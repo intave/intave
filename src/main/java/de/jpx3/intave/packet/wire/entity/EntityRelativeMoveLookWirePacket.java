@@ -34,7 +34,8 @@ public final class EntityRelativeMoveLookWirePacket {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
 			Protocol47.class,
 			Protocol107.class,
-			Protocol777.class
+			Protocol777.class,
+			Protocol778.class
 		));
 	}
 
@@ -206,51 +207,83 @@ public final class EntityRelativeMoveLookWirePacket {
 		}
 	}
 
-	static final class Protocol777 extends Base implements EntityPositionPath.TimedDeltas, Rotated {
+	private static void encodeTimed(
+		ByteBuf output, Base packet, boolean withStartImmediately, boolean startImmediately) {
+		ByteBufStreamCodecs.VARINT.encode(output, packet.entityId);
+		ByteBufStreamCodecs.VARINT.encode(output, (packet.onGround ? 1 : 0)
+			| (packet.stepped ? packet.steps.size() << 1 : 0));
+		if (!packet.stepped && packet.steps.size() != 1)
+			throw new IllegalArgumentException("Linear movement requires one step");
+		if (withStartImmediately && packet.stepped)
+			ByteBufStreamCodecs.BOOLEAN.encode(output, startImmediately);
+		for (EntityRelativeMoveStep step : packet.steps) {
+			if (packet.stepped) ByteBufStreamCodecs.VARINT.encode(output, step.delayTicks());
+			RawVector3d.SHORT_DELTA_STREAM_CODEC.encode(output, step.delta());
+		}
+		output.writeByte(packet.yaw);
+		output.writeByte(packet.pitch);
+	}
+
+	private interface TimedFactory<T> {
+		T create(int entityId, boolean onGround, boolean stepped, boolean startImmediately,
+			List<EntityRelativeMoveStep> steps, byte yaw, byte pitch);
+	}
+
+	private static <T> T decodeTimed(ByteBuf input, boolean withStartImmediately, TimedFactory<T> factory) {
+		int entityId = ByteBufStreamCodecs.VARINT.decode(input);
+		int properties = ByteBufStreamCodecs.VARINT.decode(input);
+		boolean onGround = (properties & 1) != 0;
+		int stepCount = properties >>> 1;
+		boolean stepped = stepCount != 0;
+		boolean startImmediately = withStartImmediately && stepped && ByteBufStreamCodecs.BOOLEAN.decode(input);
+		int count = stepped ? stepCount : 1;
+
+		if (count > input.readableBytes() / (stepped ? 7 : 6))
+			throw new IllegalArgumentException("Too many movement steps");
+		List<EntityRelativeMoveStep> steps = new ArrayList<>(count);
+		for (int i = 0; i < count; i++) {
+			final int ticks = stepped ? ByteBufStreamCodecs.VARINT.decode(input) : 0;
+			final RawVector3d delta = RawVector3d.SHORT_DELTA_STREAM_CODEC.decode(input);
+			steps.add(new Step(delta, ticks));
+		}
+		byte yaw = input.readByte();
+		byte pitch = input.readByte();
+		return factory.create(entityId, onGround, stepped, startImmediately, steps, yaw, pitch);
+	}
+
+	static abstract class TimedBase extends Base implements EntityPositionPath.TimedDeltas, Rotated {
+		protected TimedBase() {
+			super();
+		}
+
+		protected TimedBase(
+			int entityId, boolean onGround, boolean stepped, List<EntityRelativeMoveStep> steps,
+			byte yaw, byte pitch) {
+			super(entityId, onGround, stepped, steps, yaw, pitch);
+		}
+
 		@Override public boolean stepped() { return stepped; }
 		@Override public int tickOffset(int index) { return steps.get(index).delayTicks(); }
 		@Override public Rotation rotation() { return EntityPositionPath.unpackRotation(yaw, pitch); }
 
+		@Override
+		public void setSteps(List<? extends EntityRelativeMoveStep> value) {
+			markMutated();
+			boolean requiresSteps = value.size() != 1 || value.get(0).delayTicks() != 0;
+
+			if (value.isEmpty()) throw new IllegalArgumentException("Empty movement");
+			steps = new ArrayList<>(value);
+			stepped = requiresSteps;
+		}
+	}
+
+	static final class Protocol777 extends TimedBase {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
 			StreamCodec.of(
-				(output, packet) -> {
-					ByteBufStreamCodecs.VARINT.encode(output, packet.entityId);
-					ByteBufStreamCodecs.VARINT.encode(output, (packet.onGround ? 1 : 0)
-						| (packet.stepped ? packet.steps.size() << 1 : 0));
-					if (!packet.stepped && packet.steps.size() != 1)
-						throw new IllegalArgumentException(
-							"Linear movement requires one step");
-					for (EntityRelativeMoveStep step : packet.steps) {
-						if (packet.stepped) ByteBufStreamCodecs.VARINT.encode(output, step.delayTicks());
-						RawVector3d.SHORT_DELTA_STREAM_CODEC.encode(output, step.delta());
-					}
-					output.writeByte(packet.yaw);
-					output.writeByte(packet.pitch);
-				},
-				input -> {
-					int entityId = ByteBufStreamCodecs.VARINT.decode(input);
-					int count = 1;
-
-					int properties = ByteBufStreamCodecs.VARINT.decode(input);
-					boolean onGround = (properties & 1) != 0;
-					int stepCount = properties >>> 1;
-					boolean stepped = stepCount != 0;
-					count = stepped ? stepCount : 1;
-
-					if (count > input.readableBytes() / 6)
-						throw new IllegalArgumentException("Too many movement steps");
-					List<EntityRelativeMoveStep> steps = new ArrayList<>(count);
-					for (int i = 0; i < count; i++) {
-						final int ticks = stepped ? ByteBufStreamCodecs.VARINT.decode(input) : 0;
-						final RawVector3d delta =
-							RawVector3d.SHORT_DELTA_STREAM_CODEC.decode(input);
-						steps.add(new Step(delta, ticks));
-					}
-					byte yaw = input.readByte();
-					byte pitch = input.readByte();
-					return new Protocol777(
-						entityId, onGround, stepped, steps, yaw, pitch);
-				});
+				(output, packet) -> encodeTimed(output, packet, false, false),
+				input -> decodeTimed(input, false,
+					(entityId, onGround, stepped, startImmediately, steps, yaw, pitch) ->
+						new Protocol777(entityId, onGround, stepped, steps, yaw, pitch)));
 
 		public Protocol777() {
 			super();
@@ -268,17 +301,47 @@ public final class EntityRelativeMoveLookWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 777;
+			return protocolVersion == 777;
+		}
+	}
+
+	static final class Protocol778 extends TimedBase {
+		private boolean startImmediately;
+
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC =
+			StreamCodec.of(
+				(output, packet) -> encodeTimed(output, packet, true, packet.startImmediately),
+				input -> decodeTimed(input, true, Protocol778::new));
+
+		public Protocol778() {
+			super();
+		}
+
+		public Protocol778(
+			int entityId,
+			boolean onGround,
+			boolean stepped,
+			boolean startImmediately,
+			List<EntityRelativeMoveStep> steps,
+			byte yaw,
+			byte pitch) {
+			super(entityId, onGround, stepped, steps, yaw, pitch);
+			this.startImmediately = startImmediately;
 		}
 
 		@Override
-		public void setSteps(List<? extends EntityRelativeMoveStep> value) {
-			markMutated();
-			boolean requiresSteps = value.size() != 1 || value.get(0).delayTicks() != 0;
+		public boolean startImmediately() {
+			return stepped && startImmediately;
+		}
 
-			if (value.isEmpty()) throw new IllegalArgumentException("Empty movement");
-			steps = new ArrayList<>(value);
-			stepped = requiresSteps;
+		public void setStartImmediately(boolean value) {
+			markMutated();
+			this.startImmediately = value;
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 778;
 		}
 	}
 

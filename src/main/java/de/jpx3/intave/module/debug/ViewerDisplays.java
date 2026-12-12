@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.debug;
 
+import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityDestroyPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -41,6 +42,10 @@ final class ViewerDisplays {
   void recordHitRay(RawVector3d from, RawVector3d to) {
     HitRayOverlay ray = (HitRayOverlay) overlay(DebugOverlay.Kind.HITRAY);
     ray.record(from, to);
+  }
+
+  void recordHitboxChange(User user, Entity entity, Entity.HitboxChange change) {
+    ((HitboxChangeOverlay) overlay(DebugOverlay.Kind.HITBOX_CHANGES)).record(user, entity, change);
   }
 
   void recordBlockCacheEvent(BlockPosition pos, String event) {

@@ -182,6 +182,30 @@ final class EntityPositionWirePacketTest {
 	}
 
 	@Test
+	void steppedSyncIn264EncodesAndDecodesStartImmediately() {
+		for (boolean startImmediately : new boolean[] {false, true}) {
+			EntityPositionSyncWirePacket.Protocol778 packet = roundTrip(
+				EntityPositionSyncWirePacket.Protocol778.STREAM_CODEC,
+				buffer -> buffer.writeByte(42).writeByte(1).writeByte(2)
+					.writeDouble(1).writeDouble(2).writeDouble(3).writeByte(2)
+					.writeDouble(4).writeDouble(5).writeDouble(6).writeByte(5)
+					.writeBoolean(startImmediately)
+					.writeFloat(90).writeFloat(45).writeFloat(-123.75f).writeBoolean(true));
+			assertTrue(packet.path().stepped());
+			assertEquals(startImmediately, packet.path().startImmediately());
+			assertEquals(new Position(4, 5, 6), packet.position());
+			packet.setPosition(new Position(7, 8, 9));
+			assertEquals(startImmediately, packet.path().startImmediately());
+			assertEncoding(EntityPositionSyncWirePacket.Protocol778.STREAM_CODEC, packet, buffer ->
+				buffer.writeByte(42).writeByte(1).writeByte(2)
+					.writeDouble(1).writeDouble(2).writeDouble(3).writeByte(2)
+					.writeDouble(7).writeDouble(8).writeDouble(9).writeByte(5)
+					.writeBoolean(startImmediately)
+					.writeFloat(90).writeFloat(45).writeFloat(-123.75f).writeBoolean(true));
+		}
+	}
+
+	@Test
 	void malformedPositionPathsAreRejected() {
 		for (byte[] bytes : new byte[][] {{2}, {1, 0}, {1, 127}, {0, 0}}) {
 			ByteBuf buffer = Unpooled.wrappedBuffer(bytes);

@@ -17,6 +17,7 @@ import de.jpx3.intave.cleanup.ShutdownTasks;
 import de.jpx3.intave.diagnostic.MemoryWatchdog;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.mitigate.HurttimeModifier;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.share.opt.CopyOnWriteHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -49,7 +50,15 @@ public final class UserRepository {
     return registerUser(player, true);
   }
 
+  public static User registerJoiningUser(Player player, Binding binding) {
+    return registerUser(player, binding, true);
+  }
+
   private static synchronized User registerUser(Player player, boolean scheduleDelayedSetup) {
+    return registerUser(player, null, scheduleDelayedSetup);
+  }
+
+  private static synchronized User registerUser(Player player, @Nullable Binding binding, boolean scheduleDelayedSetup) {
     UUID id = player.getUniqueId();
     User existing = repository.get(id);
     if (existing != null) {
@@ -58,7 +67,7 @@ public final class UserRepository {
       }
       unregisterUser(existing.player());
     }
-    User user = UserFactory.createUserFor(player);
+    User user = binding != null ? UserFactory.createUserFor(player, binding) : UserFactory.createUserFor(player);
     manuallyRegisterUser(player, user);
     if (IntaveControl.RESET_HURT_TIME_ON_JOIN) {
       Synchronizer.synchronizeDelayed(user, () -> {

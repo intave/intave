@@ -18,6 +18,7 @@ import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.fluid.FluidFlow;
@@ -120,6 +121,11 @@ final class PlayerUser implements User {
   private boolean disconnectQueued = false;
 
   PlayerUser(Player player) {
+    this(player, null);
+  }
+
+  PlayerUser(Player player, @Nullable Binding binding) {
+    this.binding = binding;
     this.player = new WeakReference<>(player);
     this.playerHandle = new WeakReference<>(ReflectiveHandleAccess.handleOf(player));
 	  this.metadata = new MetadataBundle(player, this);
@@ -426,7 +432,6 @@ final class PlayerUser implements User {
 
   @Override
   public int protocolVersion() {
-//    return meta().protocol().protocolVersion();
     return binding().protocolVersion();
   }
 

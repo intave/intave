@@ -29,6 +29,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -107,6 +108,7 @@ public class Entity {
   private boolean wasTracedLastCycle;
   // An untraced move applies immediately and supersedes older pending movement callbacks.
   long untracedMovementGeneration;
+  private Consumer<HitboxChange> hitboxChangeObserver;
 
   /**
    * Internal value - do not change
@@ -168,6 +170,7 @@ public class Entity {
 
   void applyMetadataEntries(EntityMetadataEntries update, int protocol) {
     EntityDimensions dimensions = dimensions(protocol);
+    BoundingBox before = currentBoxIfObserving();
     update.collectMetadata(protocol, typeData, (index, field, value, description) -> {
       dimensions.update(field, value);
       if (metadataFields == null) metadataFields = new TreeMap<>();
@@ -175,7 +178,7 @@ public class Entity {
       metadataSnapshot = null;
       metadataDescription = null;
     });
-    refreshDimensions();
+    refreshDimensions(HitboxChange.Cause.METADATA_DIMENSIONS, before);
   }
 
   /** Latest outbound value of each metadata index for this particular viewer and spawn. */
@@ -209,25 +212,33 @@ public class Entity {
   }
 
   void updateScale(int protocol, double scale) {
+    BoundingBox before = currentBoxIfObserving();
     dimensions(protocol).setScale(scale);
-    refreshDimensions();
+    refreshDimensions(HitboxChange.Cause.SCALE_ATTRIBUTE, before);
   }
 
   void updateLegacySleep(int protocol, boolean sleeping) {
     if (!isPlayer || !hasTypeData()) return;
+    BoundingBox before = currentBoxIfObserving();
     dimensions(protocol).setLegacySleeping(sleeping);
-    refreshDimensions();
+    refreshDimensions(HitboxChange.Cause.LEGACY_SLEEP, before);
   }
 
   void refreshDimensions() {
+    refreshDimensions(HitboxChange.Cause.METADATA_DIMENSIONS, currentBoxIfObserving());
+  }
+
+  private void refreshDimensions(HitboxChange.Cause cause, BoundingBox before) {
     if (typeData == null || !dimensions.needsRefresh()) return;
     HitboxSize size = dimensions.compute();
     if (size.width() != typeData.size().width() || size.height() != typeData.size().height()) {
-      setTypeData(spawnTypeData.withSize(size));
+      applyTypeData(spawnTypeData.withSize(size));
+      emitHitboxChange(cause, null, before);
     } else if (spawnTypeData.isShulker()) {
       // Changing the opening direction can move the box without changing its dimensions.
       boundingBox = null;
       hitboxShape = null;
+      emitHitboxChange(cause, null, before);
     }
   }
 
@@ -236,9 +247,93 @@ public class Entity {
   }
 
   public void setTypeData(EntityTypeData typeData) {
+    BoundingBox before = currentBoxIfObserving();
+    applyTypeData(typeData);
+    if (typeData != null) {
+      emitHitboxChange(HitboxChange.Cause.TYPE_CHANGE, null, before);
+    }
+  }
+
+  private void applyTypeData(EntityTypeData typeData) {
     boundingBox = null;
     hitboxShape = null;
     this.typeData = typeData;
+  }
+
+  public void observeHitboxChanges(Consumer<HitboxChange> observer, Runnable action) {
+    Consumer<HitboxChange> previous = hitboxChangeObserver;
+    hitboxChangeObserver = observer;
+    try {
+      action.run();
+    } finally {
+      hitboxChangeObserver = previous;
+    }
+  }
+
+  private BoundingBox currentBoxIfObserving() {
+    return hitboxChangeObserver == null || !hasTypeData() ? null : boundingBox();
+  }
+
+  private void emitHitboxChange(HitboxChange.Cause cause, String detail, BoundingBox before) {
+    if (hitboxChangeObserver == null || !hasTypeData()) return;
+    BoundingBox after = boundingBox();
+    if (before == null || !after.equals(before)) {
+      hitboxChangeObserver.accept(new HitboxChange(before, after, cause, detail));
+    }
+  }
+
+  public static final class HitboxChange {
+    private final BoundingBox previousBox;
+    private final BoundingBox newBox;
+    private final Cause cause;
+    private final String detail;
+
+    public HitboxChange(BoundingBox previousBox, BoundingBox newBox, Cause cause, String detail) {
+      this.previousBox = previousBox;
+      this.newBox = Objects.requireNonNull(newBox, "newBox");
+      this.cause = Objects.requireNonNull(cause, "cause");
+      this.detail = detail;
+    }
+
+    public BoundingBox previousBox() {
+      return previousBox;
+    }
+
+    public BoundingBox newBox() {
+      return newBox;
+    }
+
+    public Cause cause() {
+      return cause;
+    }
+
+    public String detail() {
+      return detail;
+    }
+
+    public enum Cause {
+      LERP("Lerp (client tick)"),
+      SNAP_RECONCILE("Snap reconcile (client tick)"),
+      CLIENT_TICK_DIMENSIONS("Dimensions (client tick)"),
+      RELATIVE_MOVE("Relative move"),
+      TELEPORT("Teleport"),
+      POSITION_SYNC("Position sync"),
+      METADATA_DIMENSIONS("Metadata resize"),
+      SCALE_ATTRIBUTE("Scale attribute"),
+      LEGACY_SLEEP("Legacy sleep"),
+      SPAWN("Spawn"),
+      TYPE_CHANGE("Type change");
+
+      private final String label;
+
+      Cause(String label) {
+        this.label = label;
+      }
+
+      public String label() {
+        return label;
+      }
+    }
   }
 
   public static class EntityPositionContext implements Cloneable {
@@ -278,8 +373,9 @@ public class Entity {
     this.ticksAlive++;
     if (horseAttachment != null) horseAttachment.tick();
     if (dimensions != null) {
+      BoundingBox before = currentBoxIfObserving();
       dimensions.tick();
-      refreshDimensions();
+      refreshDimensions(HitboxChange.Cause.CLIENT_TICK_DIMENSIONS, before);
     }
     this.onEntityUpdate();
     this.onLivingUpdate(tickSpeed);
@@ -301,15 +397,20 @@ public class Entity {
   void onLivingUpdate(float tickSpeed) {
     if (interpolation != null) {
       if (interpolation.active()) {
+        boolean reconciledSnap = interpolation.hasPendingSnap();
+        BoundingBox before = currentBoxIfObserving();
         Position sample = interpolation.tick(tickSpeed);
         setMovementEndpoint(interpolation.targetOr(sample));
         setPosition(sample.getX(), sample.getY(), sample.getZ());
         setShiftedPositionY(sample.getY());
         pushDebug("LERP", -1, sample.getX(), sample.getY(), sample.getZ());
+        String detail = !interpolation.active() ? "final" : formatDouble(interpolation.remaining(), 1) + "t left";
+        emitHitboxChange(reconciledSnap ? HitboxChange.Cause.SNAP_RECONCILE : HitboxChange.Cause.LERP, detail, before);
       }
       return;
     }
     if (typeData().isLivingEntity() && position.newPosRotationIncrements > 0) {
+      BoundingBox before = currentBoxIfObserving();
       double newPosX = position.posX + (position.newPosX - position.posX) / (double) position.newPosRotationIncrements;
       double newPosY = position.posY + (position.newPosY - position.posY) / (double) position.newPosRotationIncrements;
       double shiftedNewY = alternativePosition.posY + (alternativePosition.newPosY - alternativePosition.posY) / (double) position.newPosRotationIncrements;
@@ -319,6 +420,8 @@ public class Entity {
       setShiftedPositionY(shiftedNewY);
       --position.newPosRotationIncrements;
       pushDebug("LERP", position.newPosRotationIncrements, newPosX, newPosY, newPosZ);
+      String detail = position.newPosRotationIncrements == 0 ? "final" : position.newPosRotationIncrements + " left";
+      emitHitboxChange(HitboxChange.Cause.LERP, detail, before);
     }
   }
 
@@ -385,24 +488,33 @@ public class Entity {
   }
 
   void spawnAt(Position spawn, int protocol) {
-    dimensions(protocol);
-    refreshDimensions();
-    if (protocol >= ProtocolMetadata.VER_1_20_5 && "Horse".equalsIgnoreCase(entityName())) {
-      horseAttachment = new HorsePassengerAttachment(protocol);
+    Consumer<HitboxChange> observer = hitboxChangeObserver;
+    hitboxChangeObserver = null;
+    try {
+      dimensions(protocol);
+      refreshDimensions();
+      if (protocol >= ProtocolMetadata.VER_1_20_5 && "Horse".equalsIgnoreCase(entityName())) {
+        horseAttachment = new HorsePassengerAttachment(protocol);
+      }
+      blockAlignedShulker = protocol >= ProtocolMetadata.VER_26_3 && "Shulker".equals(entityName());
+      if (protocol >= ProtocolMetadata.VER_26_3 && typeData.isLivingEntity() && !blockAlignedShulker) {
+        int updateInterval = isPlayer || "Allay".equals(entityName()) || "Mannequin".equals(entityName()) ? 2 : 3;
+        boolean weighted = protocol >= ProtocolMetadata.VER_26_4;
+        int interpolationSteps = weighted && isPlayer ? 3 : updateInterval;
+        interpolation = new SteppedEntityInterpolation(updateInterval, interpolationSteps, weighted);
+      }
+      if (protocol < ProtocolMetadata.VER_1_9) {
+        spawn = new Position(fixedCoordinate(spawn.getX(), protocol) / 32.0,
+          fixedCoordinate(spawn.getY(), protocol) / 32.0, fixedCoordinate(spawn.getZ(), protocol) / 32.0);
+      }
+      updateImmediatePosition(spawn, protocol, false);
+      setConfirmedBase(spawn, protocol);
+      if (blockAlignedShulker) spawn = shulkerPosition(spawn);
+      setPositionAndRotationSpawnMob(spawn.getX(), spawn.getY(), spawn.getZ(), spawn.getY());
+    } finally {
+      hitboxChangeObserver = observer;
     }
-    blockAlignedShulker = protocol >= ProtocolMetadata.VER_26_3 && "Shulker".equals(entityName());
-    if (protocol >= ProtocolMetadata.VER_26_3 && typeData.isLivingEntity() && !blockAlignedShulker) {
-      int interval = isPlayer || "Allay".equals(entityName()) || "Mannequin".equals(entityName()) ? 2 : 3;
-      interpolation = new SteppedEntityInterpolation(interval);
-    }
-    if (protocol < ProtocolMetadata.VER_1_9) {
-      spawn = new Position(fixedCoordinate(spawn.getX(), protocol) / 32.0,
-        fixedCoordinate(spawn.getY(), protocol) / 32.0, fixedCoordinate(spawn.getZ(), protocol) / 32.0);
-    }
-    updateImmediatePosition(spawn, protocol, false);
-    setConfirmedBase(spawn, protocol);
-    if (blockAlignedShulker) spawn = shulkerPosition(spawn);
-    setPositionAndRotationSpawnMob(spawn.getX(), spawn.getY(), spawn.getZ(), spawn.getY());
+    emitHitboxChange(HitboxChange.Cause.SPAWN, null, null);
   }
 
   void setSpawnRotation(Rotation rotation) {
@@ -454,6 +566,11 @@ public class Entity {
 
   EmptyFeedbackCallback prepareRelativeMove(int steps, IntFunction<RawVector3d> delta, int[] offsets,
                                           Rotation rotation, int protocol, boolean hasPosition) {
+    return prepareRelativeMove(steps, delta, offsets, false, rotation, protocol, hasPosition);
+  }
+
+  EmptyFeedbackCallback prepareRelativeMove(int steps, IntFunction<RawVector3d> delta, int[] offsets,
+                                          boolean startImmediately, Rotation rotation, int protocol, boolean hasPosition) {
     List<EntityPositionPath.Step> path = interpolation != null && offsets != null ? new ArrayList<>(steps) : null;
     Position target = immediateServerPosition;
     if (steps == 0 && protocol < PROTOCOL_1_16_2) target = applyImmediateDelta(RawVector3d.ZERO, protocol);
@@ -462,7 +579,7 @@ public class Entity {
       if (path != null) path.add(new EntityPositionPath.Step(target, offsets[i]));
     }
     Position end = target.immutable();
-    EntityPositionPath timed = path == null ? null : new EntityPositionPath(true, path);
+    EntityPositionPath timed = path == null ? null : new EntityPositionPath(true, path, startImmediately);
     return () -> {
       if (hasPosition) setConfirmedBase(end, protocol);
       if (interpolation != null) {
@@ -471,9 +588,15 @@ public class Entity {
         enqueueMovement(current, timed == null ? EntityPositionPath.linear(destination) : timed,
           rotation == null ? interpolation.rotation() : rotation);
       } else if (blockAlignedShulker) {
-        if (hasPosition) setShulkerPosition(end);
+        if (hasPosition) {
+          BoundingBox before = currentBoxIfObserving();
+          setShulkerPosition(end);
+          emitHitboxChange(HitboxChange.Cause.RELATIVE_MOVE, "shulker", before);
+        }
       } else {
+        BoundingBox before = currentBoxIfObserving();
         setRelativeMoveTarget(end.getX(), end.getY(), end.getZ());
+        emitHitboxChange(HitboxChange.Cause.RELATIVE_MOVE, null, before);
       }
     };
   }
@@ -527,7 +650,9 @@ public class Entity {
       if (interpolation == null) {
         if (blockAlignedShulker) {
           if (!teleport) setConfirmedBase(sent, protocol);
+          BoundingBox before = currentBoxIfObserving();
           setShulkerPosition(teleport ? update.apply(position.toPosition()) : sent);
+          emitHitboxChange(teleport ? HitboxChange.Cause.TELEPORT : HitboxChange.Cause.POSITION_SYNC, "shulker", before);
         } else {
           confirmPosition(sent, protocol, teleport);
         }
@@ -539,11 +664,13 @@ public class Entity {
       Rotation angles = rotation.apply(interpolation.rotation());
       if (!teleport) setConfirmedBase(end, protocol);
       if (base.distanceSquared(end) > 4096) {
+        BoundingBox before = currentBoxIfObserving();
         interpolation.snap(current, end, angles, shifted -> Collision.nonePresent(observer, observer.meta().movement(),
           hitboxShape().offset(shifted.getX(), shifted.getY(), shifted.getZ())));
         setMovementEndpoint(end);
         setPosition(end.getX(), end.getY(), end.getZ());
         setShiftedPositionY(end.getY());
+        emitHitboxChange(teleport ? HitboxChange.Cause.TELEPORT : HitboxChange.Cause.POSITION_SYNC, "snap", before);
       } else {
         enqueueMovement(current, path == null ? EntityPositionPath.linear(end) : path, angles);
       }
@@ -558,6 +685,7 @@ public class Entity {
     if (protocol < ProtocolMetadata.VER_1_21_2) setConfirmedBase(target, protocol);
     double newPosX = target.getX(), newPosY = target.getY(), newPosZ = target.getZ();
     boolean immediateTeleport = protocol >= ProtocolMetadata.VER_1_21_2 && squaredDistanceTo(newPosX, newPosY, newPosZ) > 4096;
+    BoundingBox before = currentBoxIfObserving();
     if (immediateTeleport) {
       position.newPosRotationIncrements = 0;
       setPosition(newPosX, newPosY, newPosZ);
@@ -570,6 +698,7 @@ public class Entity {
       }
       pushDebug("TP(Set lerp target)", -1, newPosX, newPosY, newPosZ);
     }
+    emitHitboxChange(HitboxChange.Cause.TELEPORT, immediateTeleport ? "snap" : null, before);
     double alternativeNewPosY = protocol < ProtocolMetadata.VER_1_9 ? newPosY + 0.015625 : newPosY;
     if (Math.abs(position.posX - newPosX) < 0.03125d &&
       Math.abs(alternativePosition.posY - alternativeNewPosY) < 0.015625d &&
@@ -590,6 +719,7 @@ public class Entity {
     double newPosZ = position.getZ();
     setConfirmedBase(position, ProtocolMetadata.VER_1_21_2);
     boolean instantTeleport = squaredDistanceTo(newPosX, newPosY, newPosZ) > 4096;
+    BoundingBox before = currentBoxIfObserving();
     if (instantTeleport) {
       this.position.newPosRotationIncrements = 0;
       setPosition(newPosX, newPosY, newPosZ);
@@ -598,6 +728,7 @@ public class Entity {
       setPositionAndRotationEntityLiving(newPosX, newPosY, newPosZ, 3);
       pushDebug("TP(Set lerp target)", -1, newPosX, newPosY, newPosZ);
     }
+    emitHitboxChange(HitboxChange.Cause.POSITION_SYNC, instantTeleport ? "snap" : null, before);
   }
 
   private double squaredDistanceTo(double newX, double newY, double newZ) {

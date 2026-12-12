@@ -24,6 +24,7 @@ import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
@@ -39,10 +40,12 @@ import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeInstance;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.share.*;
+import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import org.bukkit.ChatColor;
@@ -224,7 +227,7 @@ public final class EntityTracker extends Module {
     ConnectionMetadata synchronizeData = user.meta().connection();
     for (Entity entity : synchronizeData.entitiesForClientTick()) {
       boolean interpolating = entity.isInterpolating();
-      entity.onUpdate(synchronizeData.relativeEntityTickSpeed());
+      observeHitboxChanges(user, entity, () -> entity.onUpdate(synchronizeData.relativeEntityTickSpeed()));
       if (entity.tracingEnabled() && interpolating) {
         nayoroEntityPositionUpdate(user, entity);
       }
@@ -280,8 +283,10 @@ public final class EntityTracker extends Module {
     boolean hasPosition = event.packetType() != ENTITY_LOOK;
     if (entity instanceof Entity.Destroyed) return;
     Rotation rotation = packet instanceof Rotated ? ((Rotated) packet).rotation() : null;
-    int[] offsets = packet instanceof EntityPositionPath.TimedDeltas
-      ? ((EntityPositionPath.TimedDeltas) packet).snapshotTickOffsets() : null;
+    EntityPositionPath.TimedDeltas timedDeltas = packet instanceof EntityPositionPath.TimedDeltas
+      ? (EntityPositionPath.TimedDeltas) packet : null;
+    int[] offsets = timedDeltas != null ? timedDeltas.snapshotTickOffsets() : null;
+    boolean startImmediately = timedDeltas != null && timedDeltas.startImmediately();
     if (entity == null) {
       Queue<Consumer<Entity>> moves = user.meta().connection().pendingEntityMoves().get(packet.entityId());
       if (moves == null) {
@@ -292,13 +297,13 @@ public final class EntityTracker extends Module {
 	      deltas[i] = packet.delta(i);
       }
       moves.add(recovered -> recovered.prepareRelativeMove(deltas.length, i -> deltas[i], offsets,
-        rotation, protocol, hasPosition).success());
+        startImmediately, rotation, protocol, hasPosition).success());
       return;
     }
 
     double before = distanceToPlayer(user, entity);
     trackMovement(user, event, entity, before,
-      entity.prepareRelativeMove(packet.stepCount(), packet::delta, offsets, rotation, protocol, hasPosition));
+      entity.prepareRelativeMove(packet.stepCount(), packet::delta, offsets, startImmediately, rotation, protocol, hasPosition));
   }
 
   @OnSend(priority = LATER)
@@ -396,7 +401,7 @@ public final class EntityTracker extends Module {
   ) {
     if (!entity.typeData().isLivingEntity() || !entity.tracingEnabled()) {
       entity.untracedMovementGeneration++;
-      update.success();
+      observeHitboxChanges(user, entity, update::success);
       entity.clientSynchronized = false;
       return;
     }
@@ -414,7 +419,7 @@ public final class EntityTracker extends Module {
 	      return;
       }
       entity.verifiedPosition = false;
-      update.success();
+      observeHitboxChanges(user, entity, update::success);
       if (absolute) {
 	      entity.clientSynchronized = true;
       }
@@ -470,7 +475,30 @@ public final class EntityTracker extends Module {
     Entity entity = new Entity(entityId, type, player, entry);
     entity.spawnAt(spawn, user.protocolVersion());
     registerEntity(user, entity);
+    if (user.receives(MessageChannel.DEBUG_HITBOX_CHANGES) && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {
+      DebugBoxRenderer debugBoxes = Modules.debugBoxes();
+      if (debugBoxes != null) {
+        debugBoxes.recordHitboxChange(
+          user, entity,
+          new Entity.HitboxChange(null, entity.boundingBox(), Entity.HitboxChange.Cause.SPAWN, null)
+        );
+      }
+    }
     return entity;
+  }
+
+  private static void observeHitboxChanges(User user, Entity entity, Runnable action) {
+    if (!user.receives(MessageChannel.DEBUG_HITBOX_CHANGES)
+      || user.protocolVersion() < ProtocolMetadata.VER_1_19_4) {
+      action.run();
+      return;
+    }
+    DebugBoxRenderer debugBoxes = Modules.debugBoxes();
+    if (debugBoxes == null) {
+      action.run();
+      return;
+    }
+    entity.observeHitboxChanges(change -> debugBoxes.recordHitboxChange(user, entity, change), action);
   }
 
   private void registerEntity(User user, Entity entity) {
@@ -575,7 +603,7 @@ public final class EntityTracker extends Module {
     if (protocol >= VER_1_14 || id == user.player().getEntityId()) return;
     Entity entity = entityByIdentifier(user, id);
     if (entity != null) {
-      entity.updateLegacySleep(protocol, sleeping);
+      observeHitboxChanges(user, entity, () -> entity.updateLegacySleep(protocol, sleeping));
     } else {
       Queue<Consumer<Entity>> recovery = user.meta().connection().pendingEntityMoves().get(id);
       if (recovery != null) recovery.add(target -> target.updateLegacySleep(protocol, sleeping));
@@ -597,7 +625,7 @@ public final class EntityTracker extends Module {
           recovery.add(target -> target.updateScale(protocol, scale));
           continue;
         }
-        entity.updateScale(protocol, scale);
+        observeHitboxChanges(user, entity, () -> entity.updateScale(protocol, scale));
         HorsePassengerAttachment attachment = entity.horseAttachment();
         if (attachment != null) Modules.feedback().synchronize(user, event, () -> attachment.setScale(scale));
       }
@@ -616,7 +644,7 @@ public final class EntityTracker extends Module {
         recovery.add(target -> target.applyMetadataEntries(snapshot, protocol));
       }
     } else if (!(entity instanceof Entity.Destroyed) && entity.hasTypeData()) {
-      entity.applyMetadataEntries(packet, protocol);
+      observeHitboxChanges(user, entity, () -> entity.applyMetadataEntries(packet, protocol));
     }
   }
 

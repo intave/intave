@@ -226,6 +226,10 @@ public final class BaseStage extends CommandStage {
         user.sendMessage(IntavePlugin.prefix() + "Reach debug disabled.");
         return;
       }
+      if (type == DebugType.HITBOX_CHANGES) {
+        user.sendMessage(IntavePlugin.prefix() + "Hitbox change debug disabled.");
+        return;
+      }
 			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.RED + "no longer " + IntavePlugin.defaultColor() + "receiving " + ChatColor.RED + cleanType + IntavePlugin.defaultColor() + " debug messages");
     } else if (type == DebugType.ACTIONS) {
       user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
@@ -259,6 +263,8 @@ public final class BaseStage extends CommandStage {
       user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
         ? "Aim at an entity within reach to see its hitbox and the metadata sent to your client."
         : "Aim at an entity within reach. Particles mark its hitbox and chat shows its metadata."));
+    } else if (type == DebugType.HITBOX_CHANGES) {
+      user.sendMessage(IntavePlugin.prefix() + "Hitbox change debug enabled. Outlines and labels trace the nearest entity's latest hitbox changes and their causes.");
     } else if (type == DebugType.WATER) {
       user.sendMessage(IntavePlugin.prefix() + "Water debug enabled. Arrows show the current, dots mark still water.");
     } else if (type == DebugType.COOLDOWN) {
@@ -289,6 +295,7 @@ public final class BaseStage extends CommandStage {
     NERFS(MessageChannel.DEBUG_NERFS),
     HITBOXES(MessageChannel.DEBUG_HITBOXES),
     HITBOX(MessageChannel.DEBUG_HITBOX),
+    HITBOX_CHANGES(MessageChannel.DEBUG_HITBOX_CHANGES, "hitbox change display"),
     HITRAY(MessageChannel.DEBUG_HITRAY),
     MOVEMENT(MessageChannel.DEBUG_MOVEMENT),
     MOTION(MessageChannel.DEBUG_MOTION),

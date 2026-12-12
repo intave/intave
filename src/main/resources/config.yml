@@ -10,7 +10,7 @@ prefix: "&8[&c&lIntave&8]&7 "
 
 kick-commands:
   - "intave internals kickip {player} &cYou have been kicked, as an account with your ip address was removed from the game"
-  - "kick {player} You have been removed from the game based on data that was collected by the anti-cheat ({log-id})"
+  - "kick {player} &cYou have been removed from the game based on data that was collected by the anti-cheat ({log-id})"
 
 ban-commands:
   - "intave internals kickip {player} &cYou have been kicked, as an account with your ip address was removed from the game"

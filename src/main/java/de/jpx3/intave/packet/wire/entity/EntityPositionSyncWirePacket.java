@@ -197,7 +197,7 @@ public final class EntityPositionSyncWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol778::entityId,
-				EntityPositionPath.STREAM_CODEC, Protocol778::path,
+				EntityPositionPath.STREAM_CODEC_778, Protocol778::path,
 				Rotation.STREAM_CODEC, Protocol778::rotation,
 				ByteBufStreamCodecs.FLOAT, packet -> packet.headYaw,
 				ByteBufStreamCodecs.BOOLEAN, Protocol778::onGround,
