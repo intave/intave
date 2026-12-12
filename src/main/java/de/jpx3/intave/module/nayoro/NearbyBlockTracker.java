@@ -17,6 +17,7 @@ import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.world.WorldHeight;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import org.bukkit.Material;
 import org.bukkit.util.Vector;
@@ -38,6 +39,10 @@ final class NearbyBlockTracker {
 	private final Long2ObjectLinkedOpenHashMap<RecordedBlock> recordedBlocks =
 		new Long2ObjectLinkedOpenHashMap<>();
 	private double lookAheadDistance;
+	private BlockCache previousCache;
+	private WorldHeight.Bounds previousHeight;
+	private BlockCache.Region previousRegion;
+	private boolean evicted;
 
 	public List<BlockUpdate> dirtyNearbyBlocks(
 		BlockCache blockCache,
@@ -70,13 +75,35 @@ final class NearbyBlockTracker {
 		int maxX = floor(playerBoundingBox.maxX + NEARBY_BLOCK_RADIUS + Math.max(0.0D, extendX));
 		int maxY = floor(playerBoundingBox.maxY + NEARBY_BLOCK_RADIUS + Math.max(0.0D, extendY));
 		int maxZ = floor(playerBoundingBox.maxZ + NEARBY_BLOCK_RADIUS + Math.max(0.0D, extendZ));
+		WorldHeight.Bounds height = blockCache.heightBounds();
+		BlockCache.Region previous = previousCache == blockCache && previousHeight == height ? previousRegion : null;
+		BlockCache.Region next = previous != null && previous.matches(minX, minY, minZ, maxX, maxY, maxZ)
+			? previous : new BlockCache.Region(minX, minY, minZ, maxX, maxY, maxZ);
+		// Publish before scanning so invalidations during this scan are visible on the next one.
+		if (!blockCache.trackRegion(previous, next)) {
+			previous = null;
+		} else if (previous == next) {
+			return Collections.emptyList();
+		}
+
+		previousRegion = null;
+		evicted = false;
 		List<BlockUpdate> updates = Collections.emptyList();
 		for (int x = minX; x <= maxX; x++) {
 			for (int y = minY; y <= maxY; y++) {
 				for (int z = minZ; z <= maxZ; z++) {
+					if (previous != null && !evicted && previous.contains(x, y, z)) {
+						z = Math.min(previous.maxZ, maxZ);
+						continue;
+					}
 					updates = sampleBlock(blockCache, x, y, z, updates);
 				}
 			}
+		}
+		if (!evicted) {
+			previousCache = blockCache;
+			previousHeight = height;
+			previousRegion = next;
 		}
 		return updates;
 	}
@@ -111,6 +138,7 @@ final class NearbyBlockTracker {
 		}
 		if (previous == null && recordedBlocks.size() >= MAX_RECORDED_BLOCKS) {
 			recordedBlocks.removeFirst();
+			evicted = true;
 		}
 		recordedBlocks.put(positionKey, new RecordedBlock(state, current));
 		return addUpdate(updates, x, y, z, current);

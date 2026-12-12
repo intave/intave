@@ -18,9 +18,10 @@ Intave supports type translations, so you can translate blocktypes.
 This system is not used in practice :(
 
 ## Variants and Variant Indexes
-All IBlockDatas from the server are mapped to a **random** and unique variant index.
-It is strongly discouraged to use the index directly except when dealing with 1.8 shenanigans.
-Variant Index 0 is always the default variant (and is therefore not random).
+On 1.13+ servers, variant index `0` is the block's native default state.
+Every other state gets a unique random positive index within its material.
+Older servers use legacy metadata values. Recordings retain the indices captured at recording time.
+Placement rules can override default properties such as facing and waterlogging.
 ```java
 Material type = ...;
 int variantIndex = ...;

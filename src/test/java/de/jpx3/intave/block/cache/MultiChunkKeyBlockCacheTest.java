@@ -117,6 +117,43 @@ class MultiChunkKeyBlockCacheTest {
   }
 
   @Test
+  void trackedRegionIgnoresDistantUpdatesButTracksInvalidationAndOverrideLifetime() {
+    Fixture fixture = fixture();
+    MultiChunkKeyBlockCache cache = fixture.cache;
+    int x = -17, y = 64, z = 31;
+    fixture.initializeOrigin(x, y, z);
+    fixture.put(x, y, z, BlockCacheEntry.stone());
+    BlockCache.Region region = new BlockCache.Region(x, y, z, x, y, z);
+    assertFalse(cache.trackRegion(null, region));
+    assertSame(BlockCacheEntry.stone(), cache.stateAt(x, y, z));
+    fixture.overrideWithAir(120, y, z);
+    cache.invalidateCacheAround(120, y, z);
+    assertTrue(cache.trackRegion(region, region));
+    fixture.overrideWithAir(x, y, z);
+    assertFalse(cache.trackRegion(region, region));
+    assertSame(BlockCacheEntry.empty(), cache.peekStateAt(x, y, z));
+    cache.lockOverride(x, y, z);
+    cache.invalidateOverridesInBounds(-32, -16, 16, 32);
+    assertTrue(cache.trackRegion(region, region));
+    assertTrue(cache.currentlyInOverride(x, y, z));
+    cache.unlockOverride(x, y, z);
+    cache.invalidateOverridesInBounds(-32, -16, 16, 32);
+    assertFalse(cache.trackRegion(region, region));
+    assertEquals(1, cache.numOfIndexedReplacements());
+    assertEquals(1, cache.numOfLocatedReplacements());
+    assertSame(BlockCacheEntry.stone(), cache.peekStateAt(x, y, z));
+    fixture.overrideWithAir(x, y, z);
+    assertFalse(cache.trackRegion(region, region));
+    cache.invalidateOverride(x, y, z);
+    assertFalse(cache.trackRegion(region, region));
+    cache.invalidateCacheAt(x, y, z);
+    assertFalse(cache.trackRegion(region, region));
+    assertNull(cache.peekStateAt(x, y, z));
+    cache.invalidateAll();
+    assertFalse(cache.trackRegion(region, region));
+  }
+
+  @Test
   void cachedStateIsReturnedWithoutAccessingTheWorld() {
     Fixture fixture = fixture();
     fixture.initializeOrigin(1600, 160, -1600);

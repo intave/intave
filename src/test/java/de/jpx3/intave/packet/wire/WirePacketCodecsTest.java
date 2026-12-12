@@ -231,6 +231,20 @@ final class WirePacketCodecsTest {
 	}
 
 	@Test
+	void clientboundHeldSlotSwitchesFromSignedByteToVarIntInProtocol769() {
+		HeldItemSlotOutPacket legacy = roundTrip(CLIENTBOUND, PacketType.Server.HELD_ITEM_SLOT_OUT, 768,
+			out -> out.writeByte(-1));
+		assertEquals(-1, legacy.slot());
+		for (int protocol : new int[]{769, 778}) {
+			for (int slot : new int[]{-1, 300}) {
+				HeldItemSlotOutPacket packet = roundTrip(CLIENTBOUND, PacketType.Server.HELD_ITEM_SLOT_OUT, protocol,
+					out -> ByteBufStreamCodecs.VARINT.encode(out, slot));
+				assertEquals(slot, packet.slot());
+			}
+		}
+	}
+
+	@Test
 	void jsonSuggestionsAndObjectivesRemainAvailableBeforeNbt() {
 		TabCompleteResponsePacket suggestions =
 				roundTrip(

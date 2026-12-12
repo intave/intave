@@ -16,11 +16,56 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ClientScoreboardTest {
+  @Test
+  void duplicatePacketsDoNotRescheduleARecordedSidebar() {
+    ClientScoreboard board = new ClientScoreboard();
+    board.setObjective("match", "Title");
+    board.setDisplayObjective("sidebar", "match");
+    board.setScore("line", "match", 1, null);
+    board.recordingSnapshot("Player");
+    board.setObjective("match", "Title");
+    board.setDisplayObjective("sidebar", "match");
+    board.setScore("line", "match", 1, null);
+    board.resetScore("other", null);
+    assertFalse(board.sidebarDirty());
+    board.setScore("line", "match", 1, "new text");
+    board.setScore("line", "match", 1, "new text");
+    assertTrue(board.sidebarDirty());
+    assertEquals(Collections.singletonList("new text"), board.recordingSnapshot("Player").lines());
+  }
+
+  @Test
+  void onlyRecordingSnapshotsConsumeSidebarChanges() {
+    ClientScoreboard board = new ClientScoreboard();
+    assertFalse(board.sidebarDirty());
+    List<String> entries = Collections.singletonList("line");
+    for (Runnable change : Arrays.<Runnable>asList(
+      () -> board.setObjective("match", "Title"),
+      () -> board.setDisplayObjective("sidebar", "match"),
+      () -> board.setScore("line", "match", 1, null),
+      () -> board.createTeam("team", "", "", "red", entries),
+      () -> board.updateTeam("team", "prefix", "", "red"),
+      () -> board.removeTeamEntries("team", entries),
+      () -> board.addTeamEntries("team", entries),
+      () -> board.removeTeam("team"),
+      () -> board.resetScore("line", "match"),
+      () -> board.removeObjective("match")
+    )) {
+      change.run();
+      ClientScoreboard.Snapshot expected = board.snapshot("Player");
+      assertTrue(board.sidebarDirty());
+      assertEquals(expected, board.recordingSnapshot("Player"));
+      assertFalse(board.sidebarDirty());
+      assertEquals(expected, board.recordingSnapshot("Player"), "a new recording needs the full sidebar");
+    }
+  }
+
   @Test
   void bothTeamsCanPreventPushesAsMembershipAndRulesChange() {
     ClientScoreboard board = new ClientScoreboard();

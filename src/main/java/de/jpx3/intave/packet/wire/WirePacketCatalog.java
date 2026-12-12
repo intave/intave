@@ -76,7 +76,6 @@ final class WirePacketCatalog {
 			MountEntityWirePacket.class,
 			EntityStatusWirePacket.class,
 			InteractEntityWirePacket.class,
-			CarriedItemSlotWirePacket.class,
 			HeldItemSlotWirePacket.class,
 			PickItemWirePacket.class,
 			PayloadInWirePacket.class,
@@ -113,6 +112,7 @@ final class WirePacketCatalog {
 		packets.addAll(BlockBreakAnimationWirePacket.registeredClasses());
 		packets.addAll(BlockDigWirePacket.registeredClasses());
 		packets.addAll(BlockInteractionWirePacket.registeredClasses());
+		packets.addAll(CarriedItemSlotWirePacket.registeredClasses());
 		packets.addAll(ChatInWirePacket.registeredClasses());
 		packets.addAll(ChatOutWirePacket.registeredClasses());
 		packets.addAll(SetActionBarTextWirePacket.registeredClasses());

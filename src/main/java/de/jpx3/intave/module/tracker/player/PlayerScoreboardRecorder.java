@@ -33,6 +33,7 @@ import de.jpx3.intave.user.meta.ClientScoreboard;
 import de.jpx3.intave.user.meta.ClientScoreboard.Snapshot;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -50,9 +51,11 @@ public final class PlayerScoreboardRecorder extends Module {
   public void enable() {
     task = Tasks.periodicNamed(
       "PlayerScoreboardRecorder.flush",
-      () -> UserRepository.applyOnOnlineUsers(user ->
-        Synchronizer.synchronize(user, () -> flush(user))
-      ),
+      () -> UserRepository.applyOnOnlineUsers(user -> {
+        if (user.meta().connection().clientScoreboard().sidebarDirty()) {
+          Synchronizer.synchronize(user, () -> flush(user));
+        }
+      }),
       40, 40
     ).startAsync();
   }
@@ -101,6 +104,9 @@ public final class PlayerScoreboardRecorder extends Module {
   }
 
   private void flush(User user) {
+    if (!user.meta().connection().clientScoreboard().sidebarDirty()) {
+      return;
+    }
     Snapshot current = snapshot(user);
     EmissionState state = emissionStates.get(user);
     for (ScoreboardEvent event : eventsBetween(state.last, current)) {
@@ -110,7 +116,7 @@ public final class PlayerScoreboardRecorder extends Module {
   }
 
   private Snapshot snapshot(User user) {
-    return user.meta().connection().clientScoreboard().snapshot(user.player().getName());
+    return user.meta().connection().clientScoreboard().recordingSnapshot(user.player().getName());
   }
 
   @OnSend(priority = LAST)
@@ -156,6 +162,9 @@ public final class PlayerScoreboardRecorder extends Module {
   }
 
   static List<ScoreboardEvent> eventsBetween(Snapshot previous, Snapshot current) {
+    if (previous.equals(current)) {
+      return Collections.emptyList();
+    }
     boolean titleChanged = !Objects.equals(previous.title(), current.title());
     String title = current.title() == null ? "" : current.title();
     int lineCount = Math.max(previous.lines().size(), current.lines().size());

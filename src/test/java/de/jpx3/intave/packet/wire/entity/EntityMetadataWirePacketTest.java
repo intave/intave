@@ -256,7 +256,7 @@ final class EntityMetadataWirePacketTest {
 
 	@TestFactory
 	Stream<DynamicTest> unrelatedItemParticlesBeforePlayerFlagsArePreserved() {
-		return Stream.of("393,15,27", "477,15,32", "735,15,34", "755,15,36", "757,15,35", "759,15,39", "761,16,39", "762,17,42", "763,17,40", "764,17,40", "765,17,42", "766,17,44", "767,17,44", "768,17,44", "769,17,45", "770,17,46", "771,17,46", "772,17,46", "773,16,47", "774,16,47", "775,16,47", "776,16,54", "777,16,57").map(row -> DynamicTest.dynamicTest(row, () -> {
+		return Stream.of("393,15,27", "477,15,32", "735,15,34", "755,15,36", "757,15,35", "759,15,39", "761,16,39", "762,17,42", "763,17,40", "764,17,40", "765,17,42", "766,17,44", "767,17,44", "768,17,44", "769,17,45", "770,17,46", "771,17,46", "772,17,46", "773,16,47", "774,16,47", "775,16,47", "776,16,54", "777,16,57", "778,16,58").map(row -> DynamicTest.dynamicTest(row, () -> {
 			String[] values = row.split(",");
 			unrelatedItemParticlesBeforePlayerFlagsArePreservedCase(Integer.parseInt(values[0]), Integer.parseInt(values[1]), Integer.parseInt(values[2]));
 		}));
@@ -266,7 +266,15 @@ final class EntityMetadataWirePacketTest {
 		MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, protocol, out -> {
 			VARINT.encode(out, 1);
 			header(out, 30, particleType); VARINT.encode(out, itemParticle);
-			ItemStack.codecFor(protocol).encode(out, null);
+			if (protocol >= 775) {
+				VARINT.encode(out, 1); // Stone template
+				VARINT.encode(out, 2000); // A count outside the item ID registry
+				out.writeByte(1).writeByte(0); // One component added, none removed
+				VARINT.encode(out, 3); // Damage
+				VARINT.encode(out, 400);
+			} else {
+				ItemStack.codecFor(protocol).encode(out, null);
+			}
 			header(out, 0, 0); out.writeByte(0x80);
 			out.writeByte(255);
 		});
@@ -276,7 +284,7 @@ final class EntityMetadataWirePacketTest {
 
 	@TestFactory
 	Stream<DynamicTest> skipsBothVibrationDestinationLayouts() {
-		return Stream.of("755,15,37", "757,15,36", "759,15,40", "761,16,40", "762,17,43", "764,17,41", "765,17,43", "766,17,45", "777,16,58").map(row -> DynamicTest.dynamicTest(row, () -> {
+		return Stream.of("755,15,37", "757,15,36", "759,15,40", "761,16,40", "762,17,43", "764,17,41", "765,17,43", "766,17,45", "777,16,58", "778,16,59").map(row -> DynamicTest.dynamicTest(row, () -> {
 			String[] values = row.split(",");
 			skipsBothVibrationDestinationLayoutsCase(Integer.parseInt(values[0]), Integer.parseInt(values[1]), Integer.parseInt(values[2]));
 		}));
@@ -302,7 +310,7 @@ final class EntityMetadataWirePacketTest {
 
 	@TestFactory
 	Stream<DynamicTest> readsPotionParticleListsBeforeTheBedField() {
-		return Stream.of("766,18,13,14,20,35,99", "768,18,13,14,20,35,100", "773,17,14,15,21,38,103", "777,17,21,22,28,48,115").map(row -> DynamicTest.dynamicTest(row, () -> {
+		return Stream.of("766,18,13,14,20,35,99", "768,18,13,14,20,35,100", "773,17,14,15,21,38,103", "777,17,21,22,28,48,115", "778,17,21,22,28,49,115").map(row -> DynamicTest.dynamicTest(row, () -> {
 			String[] values = row.split(",");
 			readsPotionParticleListsBeforeTheBedFieldCase(Integer.parseInt(values[0]), Integer.parseInt(values[1]), Integer.parseInt(values[2]), Integer.parseInt(values[3]), Integer.parseInt(values[4]), Integer.parseInt(values[5]), Integer.parseInt(values[6]));
 		}));
@@ -323,9 +331,27 @@ final class EntityMetadataWirePacketTest {
 		assertEquals(Optional.empty(), reencode(packet).bedPosition());
 	}
 
+	@Test
+	void consumesWaterParticleParametersBeforeTheNextMetadataField() {
+		MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, 778, out -> {
+			VARINT.encode(out, 1);
+			header(out, 10, 17); // Effect particle list
+			VARINT.encode(out, 2);
+			VARINT.encode(out, 83); // current_down
+			out.writeFloat(0.5F);
+			VARINT.encode(out, 84); // bubble_column_up
+			out.writeFloat(0.25F);
+			header(out, 0, 0);
+			out.writeByte(0x40).writeByte(255);
+		});
+		assertEquals((byte) 0x40, packet.entityFlags());
+		packet.setEntityId(2);
+		assertEquals((byte) 0x40, reencode(packet).entityFlags());
+	}
+
 	@TestFactory
 	Stream<DynamicTest> preservesInlinePaintingVariants() {
-		return Stream.of("767,26", "768,26", "770,30", "773,29", "774,30", "775,34", "777,34").map(row -> DynamicTest.dynamicTest(row, () -> {
+		return Stream.of("767,26", "768,26", "770,30", "773,29", "774,30", "775,34", "777,34", "778,34").map(row -> DynamicTest.dynamicTest(row, () -> {
 			String[] values = row.split(",");
 			preservesInlinePaintingVariantsCase(Integer.parseInt(values[0]), Integer.parseInt(values[1]));
 		}));
@@ -343,7 +369,7 @@ final class EntityMetadataWirePacketTest {
 
 	@TestFactory
 	Stream<DynamicTest> preservesBothResolvableProfileForms() {
-		return Stream.of("773,36", "774,37", "775,41", "776,41", "777,41").map(row -> DynamicTest.dynamicTest(row, () -> {
+		return Stream.of("773,36", "774,37", "775,41", "776,41", "777,41", "778,41").map(row -> DynamicTest.dynamicTest(row, () -> {
 			String[] values = row.split(",");
 			preservesBothResolvableProfileFormsCase(Integer.parseInt(values[0]), Integer.parseInt(values[1]));
 		}));
@@ -371,7 +397,7 @@ final class EntityMetadataWirePacketTest {
 
 	@TestFactory
 	Stream<DynamicTest> preservesItemAndComponentBytesDuringUnrelatedMutation() {
-		return Stream.of("47", "335", "393", "764", "765", "766", "773", "777").map(row -> DynamicTest.dynamicTest(row, () -> {
+		return Stream.of("47", "335", "393", "764", "765", "766", "773", "777", "778").map(row -> DynamicTest.dynamicTest(row, () -> {
 			String[] values = row.split(",");
 			preservesItemAndComponentBytesDuringUnrelatedMutationCase(Integer.parseInt(values[0]));
 		}));

@@ -60,6 +60,37 @@ final class HandshakeWirePacketsTest {
 	}
 
 	@Test
+	void preservesTransferIntentWhenEnteringLogin() {
+		ByteBuf input = Unpooled.buffer(), output = Unpooled.buffer();
+		try {
+			ByteBufStreamCodecs.VARINT.encode(input, 0);
+			ByteBufStreamCodecs.VARINT.encode(input, 778);
+			ByteBufStreamCodecs.VARINT_STRING.encode(input, "localhost");
+			input.writeShort(25565).writeByte(3);
+
+			HandshakeWirePacket packet = WirePackets.createPacket(SERVERBOUND, HANDSHAKING, input);
+			assertEquals(LOGIN, packet.nextConnectionState());
+			assertNotEquals(new HandshakeWirePacket(778, "localhost", 25565, LOGIN), packet);
+			WirePackets.encodePacket(HANDSHAKING, packet, 778, output);
+			assertEquals(input, output);
+
+			packet.setServerPort(25566);
+			packet.setNextConnectionState(LOGIN);
+			WirePackets.encodePacket(HANDSHAKING, packet, 778, output.clear());
+			input.setShort(input.writerIndex() - 3, 25566);
+			assertEquals(input, output);
+
+			packet.setNextConnectionState(STATUS);
+			WirePackets.encodePacket(HANDSHAKING, packet, 778, output.clear());
+			input.setByte(input.writerIndex() - 1, 1);
+			assertEquals(input, output);
+		} finally {
+			input.release();
+			output.release();
+		}
+	}
+
+	@Test
 	void decodesTheHandshakeBeforeItsProtocolVersionIsKnown() {
 		HandshakeWirePacket expected = new HandshakeWirePacket(
 			Integer.MAX_VALUE,

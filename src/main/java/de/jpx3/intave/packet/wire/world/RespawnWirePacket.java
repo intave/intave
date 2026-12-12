@@ -45,7 +45,8 @@ public final class RespawnWirePacket {
 			Protocol764.class,
 			Protocol766.class,
 			Protocol768.class,
-			Protocol777.class
+			Protocol777.class,
+			Protocol778.class
 		));
 	}
 
@@ -505,12 +506,23 @@ public final class RespawnWirePacket {
 	}
 
 	static final class Protocol777 extends Base {
-		private static final Layout LAYOUT = new Layout(777, Integer.MAX_VALUE,
+		private static final Layout LAYOUT = new Layout(777, 778,
 			DIMENSION_VARINT, WORLD, SEED, GAME_MODE_VARINT, PREVIOUS_MODE_VARINT, DEBUG, FLAT,
 			DEATH_LOCATION, COOLDOWN, SEA_LEVEL, KEEP_MASK);
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC = LAYOUT.codec(Protocol777::new);
 
 		public Protocol777() {
+			super(LAYOUT);
+		}
+	}
+
+	static final class Protocol778 extends Base {
+		private static final Layout LAYOUT = new Layout(778, Integer.MAX_VALUE,
+			DIMENSION_VARINT, WORLD, GAME_MODE_VARINT, PREVIOUS_MODE_VARINT, FLAT,
+			DEATH_LOCATION, COOLDOWN, SEA_LEVEL, KEEP_MASK);
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = LAYOUT.codec(Protocol778::new);
+
+		public Protocol778() {
 			super(LAYOUT);
 		}
 	}

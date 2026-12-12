@@ -20,11 +20,11 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotOutPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.packet.wire.item.CarriedItemSlotWirePacket;
 import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.*;
@@ -175,10 +175,10 @@ final class PlayerHandTrackerPacketPerfectTest {
 
 	@Test
 	void serverSlotSwitchWaitsForNativeAcknowledgement() {
-		for (int protocol : new int[]{47, 107, 777}) {
+		for (int protocol : new int[]{47, 107, 777, 778}) {
 			User user = user(protocol);
 			held(user, Material.GOLDEN_APPLE);
-			Packet slot = new CarriedItemSlotWirePacket(2);
+			Packet slot = carriedItemSlot(protocol, 2);
 			assertTrue(send(user, HELD_ITEM_SLOT_OUT, slot, true).isEmpty());
 			List<Packet> sent = send(user, HELD_ITEM_SLOT_OUT, slot, false);
 			assertEquals(0, user.meta().inventory().handSlot());
@@ -200,13 +200,13 @@ final class PlayerHandTrackerPacketPerfectTest {
 		for (int i = 0; i < 11; i++) receive(user, CLIENT_TICK_END, tick, false);
 		assertTrue(cooldown.definitelyCharged(1.6));
 
-		acknowledge(user, send(user, HELD_ITEM_SLOT_OUT, new CarriedItemSlotWirePacket(1), false));
+		acknowledge(user, send(user, HELD_ITEM_SLOT_OUT, carriedItemSlot(777, 1), false));
 		assertTrue(cooldown.definitelyCharged(1.6));
 		receive(user, CLIENT_TICK_END, tick, false);
 		assertEquals(12, cooldown.minimumTicksSinceLastAttack());
 
 		receive(user, HELD_ITEM_SLOT_IN, new HeldItemSlotWirePacket(0), false);
-		acknowledge(user, send(user, HELD_ITEM_SLOT_OUT, new CarriedItemSlotWirePacket(2), false));
+		acknowledge(user, send(user, HELD_ITEM_SLOT_OUT, carriedItemSlot(777, 2), false));
 		user.meta().inventory().updateSlotSwitch(); // Finish the earlier client switch.
 		assertEquals(2, user.meta().inventory().handSlot());
 		assertTrue(cooldown.definitelyCharged(1.6));
@@ -288,6 +288,12 @@ final class PlayerHandTrackerPacketPerfectTest {
 				assertTrue(user.meta().inventory().handActive(), "First use after expiry");
 			}
 		}
+	}
+
+	private static Packet carriedItemSlot(int protocol, int slot) {
+		MutableHeldItemSlotOutPacket packet = WirePackets.createPlayPacket(HELD_ITEM_SLOT_OUT, protocol);
+		packet.setSlot(slot);
+		return packet;
 	}
 
 	private static Packet cooldown(int protocol, MinecraftKey group, int ticks) {

@@ -431,6 +431,17 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 		};
 	}
 
+	/** Decode a standalone ItemStackTemplate, as used by item particles. */
+	public ItemComponentValue decodeTemplate(ByteBuf input) {
+		int start = input.readerIndex();
+		try {
+			return itemTemplate().read(input, 0);
+		} catch (RuntimeException failure) {
+			input.readerIndex(start);
+			throw failure;
+		}
+	}
+
 	/** ItemStackTemplate puts the item ID first and keeps its own count and patch. */
 	private ValueCodec itemTemplate() {
 		return new ValueCodec() {

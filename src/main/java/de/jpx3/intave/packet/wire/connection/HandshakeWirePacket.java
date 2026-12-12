@@ -38,10 +38,8 @@ public final class HandshakeWirePacket extends AbstractMutable implements Mutabl
 				input.readBytes(bytes);
 				return new String(bytes, StandardCharsets.UTF_8);
 			});
-	private static final StreamCodec<ByteBuf, ByteBuf, ConnectionState> NEXT_STATE =
-		ByteBufStreamCodecs.VARINT.beforeAndAfter(
-			HandshakeWirePacket::decodeNextConnectionState,
-			HandshakeWirePacket::encodeNextConnectionState);
+	private static final StreamCodec<ByteBuf, ByteBuf, Intent> INTENT = ByteBufStreamCodecs.enumCodec(
+		Intent.values(), ByteBufStreamCodecs.VARINT.beforeAndAfter(id -> id - 1, index -> index + 1));
 	public static final StreamCodec<ByteBuf, ByteBuf, HandshakeWirePacket> STREAM_CODEC =
 		StreamCodec.compound(
 			ByteBufStreamCodecs.VARINT,
@@ -50,20 +48,17 @@ public final class HandshakeWirePacket extends AbstractMutable implements Mutabl
 			HandshakeWirePacket::serverAddress,
 			ByteBufStreamCodecs.UNSIGNED_SHORT,
 			HandshakeWirePacket::serverPort,
-			NEXT_STATE,
-			HandshakeWirePacket::nextConnectionState,
+			INTENT,
+			packet -> packet.intent,
 			HandshakeWirePacket::new);
 
 	private int protocolVersion;
 	private String serverAddress;
 	private int serverPort;
-	private ConnectionState nextConnectionState;
+	private Intent intent;
 
 	public HandshakeWirePacket() {
-		this.protocolVersion = 0;
-		this.serverAddress = "";
-		this.serverPort = 0;
-		this.nextConnectionState = ConnectionState.STATUS;
+		this(0, "", 0, Intent.STATUS);
 	}
 
 	public HandshakeWirePacket(
@@ -71,10 +66,14 @@ public final class HandshakeWirePacket extends AbstractMutable implements Mutabl
 		String serverAddress,
 		int serverPort,
 		ConnectionState nextConnectionState) {
+		this(protocolVersion, serverAddress, serverPort, Intent.forState(nextConnectionState));
+	}
+
+	private HandshakeWirePacket(int protocolVersion, String serverAddress, int serverPort, Intent intent) {
 		this.protocolVersion = protocolVersion;
 		this.serverAddress = serverAddress;
 		this.serverPort = serverPort;
-		this.nextConnectionState = nextConnectionState;
+		this.intent = intent;
 	}
 
 	@Override
@@ -94,7 +93,7 @@ public final class HandshakeWirePacket extends AbstractMutable implements Mutabl
 
 	@Override
 	public ConnectionState nextConnectionState() {
-		return this.nextConnectionState;
+		return intent.nextState;
 	}
 
 	@Override
@@ -118,7 +117,9 @@ public final class HandshakeWirePacket extends AbstractMutable implements Mutabl
 	@Override
 	public void setNextConnectionState(ConnectionState nextConnectionState) {
 		markMutated();
-		this.nextConnectionState = nextConnectionState;
+		if (intent.nextState != nextConnectionState) {
+			intent = Intent.forState(nextConnectionState);
+		}
 	}
 
 	@Override
@@ -131,8 +132,8 @@ public final class HandshakeWirePacket extends AbstractMutable implements Mutabl
 			+ '\''
 			+ ", serverPort="
 			+ serverPort
-			+ ", nextConnectionState="
-			+ nextConnectionState
+			+ ", intent="
+			+ intent
 			+ '}';
 	}
 
@@ -141,7 +142,7 @@ public final class HandshakeWirePacket extends AbstractMutable implements Mutabl
 		int result = Integer.hashCode(this.protocolVersion);
 		result = 31 * result + this.serverAddress.hashCode();
 		result = 31 * result + Integer.hashCode(this.serverPort);
-		result = 31 * result + this.nextConnectionState.hashCode();
+		result = 31 * result + this.intent.hashCode();
 		return result;
 	}
 
@@ -157,27 +158,25 @@ public final class HandshakeWirePacket extends AbstractMutable implements Mutabl
 		return this.protocolVersion == other.protocolVersion
 			&& this.serverAddress.equals(other.serverAddress)
 			&& this.serverPort == other.serverPort
-			&& this.nextConnectionState == other.nextConnectionState;
+			&& this.intent == other.intent;
 	}
 
-	private static ConnectionState decodeNextConnectionState(int intention) {
-		if (intention == 1) {
-			return ConnectionState.STATUS;
-		}
-		if (intention == 2 || intention == 3) {
-			return ConnectionState.LOGIN;
-		}
-		throw new IllegalArgumentException("Invalid handshake intention: " + intention);
-	}
+	// Both LOGIN and TRANSFER enter the login state, but the server distinguishes their wire IDs.
+	private enum Intent {
+		STATUS(ConnectionState.STATUS),
+		LOGIN(ConnectionState.LOGIN),
+		TRANSFER(ConnectionState.LOGIN);
 
-	private static int encodeNextConnectionState(ConnectionState connectionState) {
-		if (connectionState == ConnectionState.STATUS) {
-			return 1;
+		private final ConnectionState nextState;
+
+		Intent(ConnectionState nextState) {
+			this.nextState = nextState;
 		}
-		if (connectionState == ConnectionState.LOGIN) {
-			return 2;
+
+		private static Intent forState(ConnectionState state) {
+			if (state == ConnectionState.STATUS) return STATUS;
+			if (state == ConnectionState.LOGIN) return LOGIN;
+			throw new IllegalArgumentException("Invalid handshake connection state: " + state);
 		}
-		throw new IllegalArgumentException(
-			"Invalid handshake connection state: " + connectionState);
 	}
 }

@@ -22,6 +22,42 @@ import org.bukkit.World;
 import org.jetbrains.annotations.NotNull;
 
 public interface BlockCache {
+  /**
+   * Start tracking the next region. Return true only if the previous region is still
+   * unchanged. Caches without change tracking require a full scan.
+   */
+  default boolean trackRegion(@Nullable Region previous, Region next) {
+    return false;
+  }
+
+  /** Inclusive block coordinates. A region's identity also identifies its scan. */
+  final class Region {
+    public final int minX, minY, minZ, maxX, maxY, maxZ;
+
+    public Region(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+      this.minX = minX;
+      this.minY = minY;
+      this.minZ = minZ;
+      this.maxX = maxX;
+      this.maxY = maxY;
+      this.maxZ = maxZ;
+    }
+
+    public boolean contains(int x, int y, int z) {
+      return minX <= x && x <= maxX && minY <= y && y <= maxY && minZ <= z && z <= maxZ;
+    }
+
+    public boolean matches(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+      return this.minX == minX && this.minY == minY && this.minZ == minZ
+        && this.maxX == maxX && this.maxY == maxY && this.maxZ == maxZ;
+    }
+
+    boolean insideSection(int x, int y, int z) {
+      return minX >> 4 == x && maxX >> 4 == x && minY >> 4 == y && maxY >> 4 == y
+        && minZ >> 4 == z && maxZ >> 4 == z;
+    }
+  }
+
   default WorldHeight.Bounds heightBounds() {
     return WorldHeight.Bounds.UNBOUNDED;
   }

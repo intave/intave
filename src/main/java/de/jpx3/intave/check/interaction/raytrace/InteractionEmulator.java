@@ -20,6 +20,7 @@ import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.fluid.Fluid;
+import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.interact.BlockInteractionPatches;
 import de.jpx3.intave.block.physics.MaterialMagic;
 import de.jpx3.intave.block.type.BlockTypeAccess;
@@ -51,6 +52,8 @@ import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.util.Vector;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -228,17 +231,17 @@ public final class InteractionEmulator implements EventProcessor {
     Material placedBlockType = itemTypeInHand;
     int variant = 0;
     EstimationResult estimationResult = emulateBlockBehavior(
-      user, itemTypeInHand, interaction.targetDirection(),
+      user.protocolVersion(), user.meta().movement().rotationYaw(), itemTypeInHand, interaction.targetDirection(),
       blockStates.typeAt(blockX, blockY, blockZ),
       blockStates.variantIndexAt(blockX, blockY, blockZ),
-      blockStates.typeAt(originBlockX, originBlockY, originBlockZ),
-      blockStates.variantIndexAt(originBlockX, originBlockY, originBlockZ),
-      blockX, blockY, blockZ,
-      interaction.facingX(), interaction.facingY(), interaction.facingZ()
+      interaction.facingY()
     );
     if (estimationResult != null) {
       placedBlockType = estimationResult.type();
       variant = estimationResult.variantIndex();
+      if (variant < 0) {
+        return EmulationResult.FAILED_NON_CRITICAL;
+      }
     }
     boolean raytraceCollidesWithPosition = Collision.playerInImaginaryBlock(
       user, user.meta().movement(), world,
@@ -395,16 +398,28 @@ public final class InteractionEmulator implements EventProcessor {
   }
 
   private static final Set<Material> STEP_BLOCKS = MaterialSearch.materialsThatContain("STEP", "SLAB");
+  private static final Set<Material> RAIL_BLOCKS = MaterialSearch.filterBy(
+    type -> type.name().equals("RAIL") || type.name().endsWith("_RAIL")
+  );
   private static final boolean DOUBLE_IN_STEP_TYPE = MinecraftVersions.VER1_13_0.atOrAbove();
 
-  private EstimationResult emulateBlockBehavior(
-    User user, Material placementType, Direction targetDirection,
-    Material presentType, int presentVariantIndex,
-    Material originType, int originVariantIndex,
-    int blockX, int blockY, int blockZ,
-    float facingX, float facingY, float facingZ
+  static EstimationResult emulateBlockBehavior(
+    int protocolVersion, float playerYaw, Material placementType, Direction targetDirection,
+    Material presentType, int presentVariantIndex, float facingY
   ) {
-    float playerYaw = user.meta().movement().rotationYaw();
+    if (RAIL_BLOCKS.contains(placementType) && MinecraftVersions.VER1_17_0.atOrAbove()) {
+      // BaseRailBlock.getStateForPlacement uses the fluid at the position being replaced.
+      Fluid fluid = Fluids.fluidStateOf(presentType, presentVariantIndex);
+      boolean waterlogged = protocolVersion >= ProtocolMetadata.VER_1_17 && fluid.isOfWater() && fluid.isSource();
+      boolean eastWest = Direction.fromAngle(playerYaw).axis() == Direction.Axis.X_AXIS;
+      Map<String, Comparable<?>> properties = new HashMap<>();
+      properties.put("shape", eastWest ? "EAST_WEST" : "NORTH_SOUTH");
+      properties.put("waterlogged", waterlogged);
+      if (!placementType.name().equals("RAIL")) {
+        properties.put("powered", false);
+      }
+      return new EstimationResult(placementType, BlockVariantRegister.variantIdOfProperties(placementType, properties));
+    }
     if (placementType == Material.LADDER) {
       Direction playerDirection = Direction.getHorizontal(floor((double)(playerYaw * 4.0F / 360.0F) + 0.5) & 3).getOpposite();
       int uniqueId = playerDirection.hashCode();

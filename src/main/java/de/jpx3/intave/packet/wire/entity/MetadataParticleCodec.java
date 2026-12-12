@@ -12,6 +12,7 @@
 package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.item.codec.ComponentItemStackCodec;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Arrays;
@@ -23,6 +24,7 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
 final class MetadataParticleCodec {
 	private final int protocol;
 	private final Payload[] payloads;
+	private volatile ComponentItemStackCodec templates;
 
 	MetadataParticleCodec(int protocol) {
 		this.protocol = protocol;
@@ -40,15 +42,26 @@ final class MetadataParticleCodec {
 			case SHRIEK: VARINT.decode(in); break;
 			case COLOR:
 			case POWER:
+			case WATER:
 			case GEYSER: in.skipBytes(4); break;
 			case SPELL:
 			case GEYSER_BASE: in.skipBytes(8); break;
 			case DUST: in.skipBytes(protocol < 768 ? 16 : 8); break;
 			case TRANSITION: in.skipBytes(protocol < 768 ? 28 : 12); break;
-			case ITEM: ItemStack.codecFor(protocol).decode(in); break;
+			case ITEM: readItem(in); break;
 			case TRAIL: readTrail(in); break;
 			case VIBRATION: readVibration(in); break;
 		}
+	}
+
+	private void readItem(ByteBuf in) {
+		if (protocol < 775) {
+			ItemStack.codecFor(protocol).decode(in);
+			return;
+		}
+		ComponentItemStackCodec codec = templates;
+		if (codec == null) templates = codec = new ComponentItemStackCodec(protocol);
+		codec.decodeTemplate(in);
 	}
 
 	private void readTrail(ByteBuf in) {
@@ -304,11 +317,12 @@ final class MetadataParticleCodec {
 			.with(Payload.ITEM, 58)
 			.with(Payload.VIBRATION, 59)
 			.with(Payload.TRAIL, 60)
+			.with(Payload.WATER, 83, 84) // current_down radius and bubble_column_up pop chance
 			.with(Payload.SHRIEK, 115);
 	}
 
 	private enum Payload {
-		SIMPLE, BLOCK, SHRIEK, COLOR, POWER, SPELL, GEYSER, GEYSER_BASE,
+		SIMPLE, BLOCK, SHRIEK, COLOR, POWER, WATER, SPELL, GEYSER, GEYSER_BASE,
 		DUST, TRANSITION, ITEM, TRAIL, VIBRATION
 	}
 

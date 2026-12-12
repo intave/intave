@@ -15,8 +15,8 @@ import de.jpx3.intave.annotate.Nullable;
 
 public enum GameStateChangeType {
   INVALID_BED(0),
-  END_RAIN(1),
-  BEGIN_RAIN(2),
+  BEGIN_RAIN(1),
+  END_RAIN(2),
   CHANGE_GAME_MODE(3),
   ENTER_CREDITS(4),
   DEMO_MESSAGE(5),
@@ -25,7 +25,9 @@ public enum GameStateChangeType {
   THUNDER_LEVEL_CHANGE(8),
   PLAY_MOB_APPEARANCE(9),
   PLAY_MOB2_APPEARANCE(10),
-  ENABLE_RESPAWN_SCREEN(11);
+  ENABLE_RESPAWN_SCREEN(11),
+  LIMITED_CRAFTING(12),
+  LEVEL_CHUNKS_LOAD_START(13);
 
   private final int id;
 

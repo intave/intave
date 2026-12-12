@@ -12,93 +12,89 @@
 package de.jpx3.intave.block.cache;
 
 import de.jpx3.intave.share.BlockCacheEntry;
-import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.BlockPosition;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceMap;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceMaps;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
 
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
+import java.util.function.ToLongFunction;
 
 final class BlockStateReplacementCache {
-  private final Map<Position, BlockCacheEntry> located = new ConcurrentHashMap<>(96);
-  private final Map<Position, Long> locked = new ConcurrentHashMap<>(96);
+  private final Map<BlockPosition, BlockCacheEntry> located = new ConcurrentHashMap<>(96);
+  private final Map<BlockPosition, Long> locked = new ConcurrentHashMap<>(96);
   private final Long2ReferenceMap<BlockCacheEntry> indexed = Long2ReferenceMaps.synchronize(new Long2ReferenceOpenHashMap<>(96));
 
-	private final Function<? super Position, ? extends Long> keyer;
+  private final ToLongFunction<BlockPosition> keyer;
 
-  BlockStateReplacementCache(Function<? super Position, ? extends Long> keyer) {
-	  this.keyer = keyer;
+  BlockStateReplacementCache(ToLongFunction<BlockPosition> keyer) {
+    this.keyer = keyer;
   }
 
   public BlockCacheEntry byKey(long index) {
     return indexed.get(index);
   }
 
-  public void insert(Position position, BlockCacheEntry blockCacheEntry) {
+  public void insert(BlockPosition position, BlockCacheEntry blockCacheEntry) {
     located.put(position, blockCacheEntry);
-    indexed.put(keyer.apply(position).longValue(), blockCacheEntry);
+    indexed.put(keyer.applyAsLong(position), blockCacheEntry);
   }
 
-  public void lock(Position position) {
+  public void lock(BlockPosition position) {
     locked.put(position, System.currentTimeMillis());
   }
 
-  public boolean unlock(Position position) {
+  public boolean hasLocks() {
+    return !locked.isEmpty();
+  }
+
+  public boolean unlock(BlockPosition position) {
     return locked.remove(position) != null;
   }
 
-  private boolean isLocked(Position position) {
-    return locked.containsKey(position) && System.currentTimeMillis() - locked.get(position) < 5000L;
+  private boolean isLocked(BlockPosition position) {
+    Long since = locked.get(position);
+    return since != null && System.currentTimeMillis() - since < 5000L;
   }
 
-  public void remove(long key) {
-    indexed.remove(key);
+  public boolean remove(long key) {
+    return indexed.remove(key) != null;
   }
 
   public boolean contains(long key) {
     return indexed.containsKey(key);
   }
 
-  public void internalRefresh() {
-    for (Position location : located.keySet()) {
-      if (isLocked(location)) {
-        continue;
-      }
-      BlockCacheEntry blockCacheEntry = located.get(location);
-      if (blockCacheEntry == null || blockCacheEntry.expired()) {
-        located.remove(location);
-        BlockCacheEntry old = indexed.remove(keyer.apply(location));
-        if (old != null) {
-        }
+  public boolean internalRefresh() {
+    boolean changed = false;
+    for (Map.Entry<BlockPosition, BlockCacheEntry> entry : located.entrySet()) {
+      BlockPosition location = entry.getKey();
+      if (entry.getValue().expired() && !isLocked(location) && located.remove(location, entry.getValue())) {
+        changed |= remove(keyer.applyAsLong(location));
         locked.remove(location);
       }
     }
-    // remove locked entries that are older than 10 seconds
-    locked.entrySet().removeIf(entry -> System.currentTimeMillis() - entry.getValue() > 10000L);
+    long cutoff = System.currentTimeMillis() - 10000L;
+    locked.entrySet().removeIf(entry -> entry.getValue() < cutoff);
+    return changed;
   }
 
-  public void chunkReset(int chunkXMinPos, int chunkXMaxPos, int chunkZMinPos, int chunkZMaxPos) {
-    for (Position location : located.keySet()) {
-      if (isLocked(location)) {
-        continue;
-      }
+  public boolean chunkReset(int chunkXMinPos, int chunkXMaxPos, int chunkZMinPos, int chunkZMaxPos) {
+    boolean changed = false;
+    for (BlockPosition location : located.keySet()) {
       if (location.getX() >= chunkXMinPos && location.getX() < chunkXMaxPos &&
-        location.getZ() >= chunkZMinPos && location.getZ() < chunkZMaxPos) {
-        long key = keyer.apply(location);
+        location.getZ() >= chunkZMinPos && location.getZ() < chunkZMaxPos && !isLocked(location)) {
         located.remove(location);
-        BlockCacheEntry old = indexed.remove(key);
-        if (old != null) {
-        }
+        changed |= remove(keyer.applyAsLong(location));
         locked.remove(location);
       }
     }
+    return changed;
   }
 
   public boolean hasOverridesInBounds(int chunkXMinPos, int chunkXMaxPos, int chunkZMinPos, int chunkZMaxPos) {
-    for (Position location : located.keySet()) {
+    for (BlockPosition location : located.keySet()) {
       if (location.getX() >= chunkXMinPos && location.getX() < chunkXMaxPos &&
         location.getZ() >= chunkZMinPos && location.getZ() < chunkZMaxPos) {
         return true;
@@ -113,15 +109,11 @@ final class BlockStateReplacementCache {
     indexed.clear();
   }
 
-  public Map<Position, BlockCacheEntry> located() {
-    return located;
+  public int locatedSize() {
+    return located.size();
   }
 
-  public Map<Long, BlockCacheEntry> indexed() {
-    return indexed;
-  }
-
-  public Set<Position> locations() {
-    return located.keySet();
+  public int indexedSize() {
+    return indexed.size();
   }
 }

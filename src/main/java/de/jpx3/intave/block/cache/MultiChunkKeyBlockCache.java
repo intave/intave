@@ -24,7 +24,6 @@ import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -39,11 +38,14 @@ import org.jetbrains.annotations.NotNull;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static de.jpx3.intave.IntaveControl.DISABLE_BLOCK_CACHING_ENTIRELY;
 
 final class MultiChunkKeyBlockCache implements BlockCache {
   private static final int CACHE_RESET_DISTANCE_CHUNKS = 2;
+  private static final int CACHE_RESET_SIZE = 4096;
+  private static final long PURGE_INTERVAL_MILLIS = 500L;
 
   private final Player player;
   private final ShapeResolverPipeline shapeResolver;
@@ -53,6 +55,7 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   private final HashSet<Long> speculationKeys = new HashSet<>(8);
 
   private final BlockStateReplacementCache replacementCache;
+  private final AtomicReference<Region> watched = new AtomicReference<>();
   private int originChunkX, originChunkY, originChunkZ;
   private int chunkX, chunkY, chunkZ;
 
@@ -69,6 +72,23 @@ final class MultiChunkKeyBlockCache implements BlockCache {
     this.shapeResolver = resolver;
     this.blockCache = blockCache;
     this.replacementCache = new BlockStateReplacementCache(MultiChunkKeyBlockCache::bigKey);
+  }
+
+  @Override
+  public boolean trackRegion(Region previous, Region next) {
+    if (watched.getAndSet(next) != previous || previous == null) {
+      return false;
+    }
+    // Let stateAt perform its usual cleanup when the scan crosses a section boundary.
+    return next.insideSection(chunkX, chunkY, chunkZ)
+      || (blockCache.size() <= CACHE_RESET_SIZE && System.currentTimeMillis() - lastPurge <= PURGE_INTERVAL_MILLIS);
+  }
+
+  private void invalidateRegionAt(int x, int y, int z) {
+    Region region = watched.get();
+    if (region != null && region.contains(x, y, z)) {
+      watched.set(null);
+    }
   }
 
   @Override
@@ -108,11 +128,11 @@ final class MultiChunkKeyBlockCache implements BlockCache {
       int verticalDistance = Math.abs(chunkY - originChunkY);
       if (horizontalDistance > CACHE_RESET_DISTANCE_CHUNKS
         || verticalDistance > CACHE_RESET_DISTANCE_CHUNKS
-        || cachedBlocks > 4096) {
+        || cachedBlocks > CACHE_RESET_SIZE) {
         this.originChunkX = chunkX;
         this.originChunkY = chunkY;
         this.originChunkZ = chunkZ;
-        blockCache.clear();
+        invalidateCache();
       }
       purgeOverrides();
     }
@@ -125,11 +145,13 @@ final class MultiChunkKeyBlockCache implements BlockCache {
     if (blockCacheEntry == null) {
       Block block = VolatileBlockAccess.blockAccess(world, posX, posY, posZ);
       if (!bounds.contains(block.getY())) {
+        watched.set(null);
         return BlockCacheEntry.empty();
       }
       blockCacheEntry = resolveStateAt(world, block, posX, posY, posZ);
-      if (!DISABLE_BLOCK_CACHING_ENTIRELY) {
-        blockCache.put(posX, posY, posZ, blockCacheEntry);
+      if (DISABLE_BLOCK_CACHING_ENTIRELY || !blockCache.put(posX, posY, posZ, blockCacheEntry)) {
+        // A state that could not be retained must be sampled again.
+        watched.set(null);
       }
     }
     return blockCacheEntry;
@@ -234,8 +256,8 @@ final class MultiChunkKeyBlockCache implements BlockCache {
 
   @Override
   public void invalidateAll() {
-    invalidateCache();
     replacementCache.clear();
+    invalidateCache();
     speculativeHeads.clear();
     speculativeSequenceNumbers.clear();
     speculationKeys.clear();
@@ -244,11 +266,13 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   @Override
   public void invalidateCache() {
     blockCache.clear();
+    watched.set(null);
   }
 
   @Override
   public void invalidateCacheAt(int posX, int posY, int posZ) {
     blockCache.remove(posX, posY, posZ);
+    invalidateRegionAt(posX, posY, posZ);
   }
 
   @Override
@@ -262,18 +286,20 @@ final class MultiChunkKeyBlockCache implements BlockCache {
       BlockShape collisionShape = shapeResolver.collisionShapeOf(world, user, type, variant, posX, posY, posZ);
       blockCacheEntry = new BlockCacheEntry(outlineShape, collisionShape, type, variant);
     }
-    // Overwrite existing entry in-place without shifting map keys
-    Position position = new Position(posX, posY, posZ);
+    BlockPosition position = BlockPosition.of(posX, posY, posZ);
     replacementCache.insert(position, blockCacheEntry);
+    invalidateRegionAt(posX, posY, posZ);
     if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
       user.sendMessage(ChatColor.LIGHT_PURPLE + "OVERRIDE " + ChatColor.AQUA  + type + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + position + ChatColor.LIGHT_PURPLE + " for " + ChatColor.RED + reason);
-      Modules.debugBoxes().recordBlockCacheEvent(user, position.toBlockPosition(), "Override " + type + " (" + reason + ")");
+      Modules.debugBoxes().recordBlockCacheEvent(user, position, "Override " + type + " (" + reason + ")");
     }
   }
 
   @Override
   public void invalidateOverridesInBounds(int chunkXMinPos, int chunkXMaxPos, int chunkZMinPos, int chunkZMaxPos) {
-    replacementCache.chunkReset(chunkXMinPos, chunkXMaxPos, chunkZMinPos, chunkZMaxPos);
+    if (replacementCache.chunkReset(chunkXMinPos, chunkXMaxPos, chunkZMinPos, chunkZMaxPos)) {
+      watched.set(null);
+    }
   }
 
   @Override
@@ -289,21 +315,26 @@ final class MultiChunkKeyBlockCache implements BlockCache {
 
   @Override
   public void lockOverride(int posX, int posY, int posZ) {
-    replacementCache.lock(Position.of(posX, posY, posZ));
+    BlockPosition position = BlockPosition.of(posX, posY, posZ);
+    replacementCache.lock(position);
     User user = UserRepository.userOf(player);
     if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
-      user.sendMessage(ChatColor.LIGHT_PURPLE + "LOCK " + ChatColor.GRAY + Position.of(posX, posY, posZ));
-      Modules.debugBoxes().recordBlockCacheEvent(user, BlockPosition.of(posX, posY, posZ), "Lock");
+      user.sendMessage(ChatColor.LIGHT_PURPLE + "LOCK " + ChatColor.GRAY + position);
+      Modules.debugBoxes().recordBlockCacheEvent(user, position, "Lock");
     }
   }
 
   @Override
   public void unlockOverride(int posX, int posY, int posZ) {
-    if (replacementCache.unlock(Position.of(posX, posY, posZ))) {
+    if (!replacementCache.hasLocks()) {
+      return;
+    }
+    BlockPosition position = BlockPosition.of(posX, posY, posZ);
+    if (replacementCache.unlock(position)) {
       User user = UserRepository.userOf(player);
       if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
-        user.sendMessage(ChatColor.LIGHT_PURPLE + "UNLOCK " + ChatColor.GRAY + Position.of(posX, posY, posZ));
-        Modules.debugBoxes().recordBlockCacheEvent(user, BlockPosition.of(posX, posY, posZ), "Unlock");
+        user.sendMessage(ChatColor.LIGHT_PURPLE + "UNLOCK " + ChatColor.GRAY + position);
+        Modules.debugBoxes().recordBlockCacheEvent(user, position, "Unlock");
       }
     }
   }
@@ -311,41 +342,37 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   @Override
   public void invalidateOverride(int posX, int posY, int posZ) {
     long key = bigKey(posX, posY, posZ);
-    replacementCache.remove(key);
+    if (replacementCache.remove(key)) {
+      invalidateRegionAt(posX, posY, posZ);
+    }
   }
 
   private long lastPurge = System.currentTimeMillis();
 
   public void purgeOverrides() {
-    if (System.currentTimeMillis() - lastPurge > 500) {
+    if (System.currentTimeMillis() - lastPurge > PURGE_INTERVAL_MILLIS) {
       lastPurge = System.currentTimeMillis();
-      replacementCache.internalRefresh();
+      if (replacementCache.internalRefresh()) {
+        watched.set(null);
+      }
     }
   }
 
   @Override
   public int numOfIndexedReplacements() {
-    return replacementCache.indexed().size();
+    return replacementCache.indexedSize();
   }
 
   @Override
   public int numOfLocatedReplacements() {
-    return replacementCache.located().size();
+    return replacementCache.locatedSize();
   }
 
-  private static long bigKey(Position location) {
-    return bigKey(location.getBlockX(), location.getBlockY(), location.getBlockZ());
+  private static long bigKey(BlockPosition location) {
+    return bigKey(location.getX(), location.getY(), location.getZ());
   }
 
   private static long bigKey(int posX, int posY, int posZ) {
     return (posX & 0x3fffffL) << 42 | (posY & 0xfffffL) | (posZ & 0x3fffffL) << 20;
-  }
-
-  private static int smallKey(Position position) {
-    return smallKey(position.getBlockX(), position.getBlockY(), position.getBlockZ());
-  }
-
-  private static int smallKey(int posX, int posY, int posZ) {
-    return (posX & 0x3fff) << 20 | (posY & 0x3ff) << 8 | (posZ & 0x3fff);
   }
 }

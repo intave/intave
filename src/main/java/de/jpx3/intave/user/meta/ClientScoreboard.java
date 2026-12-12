@@ -33,42 +33,64 @@ public final class ClientScoreboard {
   private final Map<String, Map<String, Score>> scores = new HashMap<>();
   private final Map<String, Team> teams = new HashMap<>();
   private final Map<String, String> teamsByEntry = new HashMap<>();
+  private volatile boolean sidebarDirty;
+
+  public boolean sidebarDirty() {
+    return sidebarDirty;
+  }
+
+  /** Only the recorder consumes changes. Other snapshot readers must not clear them. */
+  public synchronized Snapshot recordingSnapshot(String playerName) {
+    Snapshot current = snapshot(playerName);
+    sidebarDirty = false;
+    return current;
+  }
 
   public synchronized void setObjective(String name, String title) {
-    objectives.put(name, title);
+    if (!Objects.equals(objectives.put(name, title), title)) {
+      sidebarDirty = true;
+    }
   }
 
   public synchronized void removeObjective(String name) {
     objectives.remove(name);
     scores.remove(name);
     displayObjectives.values().removeIf(name::equals);
+    sidebarDirty = true;
   }
 
   public synchronized void setDisplayObjective(String slot, String objective) {
-    if (objective == null || objective.isEmpty()) {
-      displayObjectives.remove(slot);
-    } else {
-      displayObjectives.put(slot, objective);
+    String next = objective == null || objective.isEmpty() ? null : objective;
+    String previous = next == null ? displayObjectives.remove(slot) : displayObjectives.put(slot, next);
+    if (!Objects.equals(previous, next)) {
+      sidebarDirty = true;
     }
   }
 
   public synchronized void setScore(
     String owner, String objective, int value, String displayName
   ) {
-    scores.computeIfAbsent(objective, ignored -> new HashMap<>())
-      .put(owner, new Score(owner, value, displayName));
+    Map<String, Score> objectiveScores = scores.computeIfAbsent(objective, ignored -> new HashMap<>());
+    Score previous = objectiveScores.get(owner);
+    if (previous != null && previous.value == value && Objects.equals(previous.displayName, displayName)) {
+      return;
+    }
+    objectiveScores.put(owner, new Score(owner, value, displayName));
+    sidebarDirty = true;
   }
 
   public synchronized void resetScore(String owner, String objective) {
     if (objective != null && !objective.isEmpty()) {
       Map<String, Score> objectiveScores = scores.get(objective);
-      if (objectiveScores != null) {
-        objectiveScores.remove(owner);
+      if (objectiveScores != null && objectiveScores.remove(owner) != null) {
+        sidebarDirty = true;
       }
       return;
     }
     for (Map<String, Score> objectiveScores : scores.values()) {
-      objectiveScores.remove(owner);
+      if (objectiveScores.remove(owner) != null) {
+        sidebarDirty = true;
+      }
     }
   }
 
@@ -131,6 +153,7 @@ public final class ClientScoreboard {
       team.color = color;
       team.rule = rule;
     }
+    sidebarDirty = true;
   }
 
   public synchronized boolean permitsEntityPush(String playerEntry, String otherEntry) {
@@ -149,6 +172,7 @@ public final class ClientScoreboard {
     for (String entry : removed.entries) {
       teamsByEntry.remove(entry, name);
     }
+    sidebarDirty = true;
   }
 
   public synchronized void addTeamEntries(String name, List<String> entries) {
@@ -163,6 +187,7 @@ public final class ClientScoreboard {
       }
       team.entries.add(entry);
     }
+    sidebarDirty = true;
   }
 
   public synchronized void removeTeamEntries(String name, List<String> entries) {
@@ -174,6 +199,7 @@ public final class ClientScoreboard {
       team.entries.remove(entry);
       teamsByEntry.remove(entry, name);
     }
+    sidebarDirty = true;
   }
 
   public synchronized Snapshot snapshot(String playerName) {

@@ -21,6 +21,7 @@ import org.bukkit.util.Vector;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -84,19 +85,93 @@ final class SampleTypesTest {
   }
 
   @Test
+  void trackedScansReadOnlyNewCellsAndRescanOnChanges() {
+    NearbyBlockTracker tracker = new NearbyBlockTracker();
+    Position start = new Position(0.5, 64, 0.5);
+    Position moved = new Position(1.5, 64, 0.5);
+    BlockPosition target = new BlockPosition(0, 64, 0);
+    AtomicReference<BlockCache.Region> watched = new AtomicReference<>();
+    AtomicReference<BlockCacheEntry> state = new AtomicReference<>(BlockCacheEntry.stone());
+    List<BlockPosition> reads = new ArrayList<>();
+    BlockCache cache = trackingCache(watched, pos -> {
+      reads.add(pos);
+      return pos.equals(target) ? state.get() : BlockCacheEntry.empty();
+    });
+
+    assertEquals(1, sampleAt(tracker, cache, start).size());
+    int volume = reads.size();
+    reads.clear();
+    assertTrue(sampleAt(tracker, cache, start).isEmpty());
+    assertTrue(reads.isEmpty());
+    assertTrue(sampleAt(tracker, cache, moved).isEmpty());
+    assertEquals(volume / 5, reads.size());
+    assertTrue(reads.stream().allMatch(pos -> pos.getX() == 3));
+    reads.clear();
+
+    state.set(BlockCacheEntry.empty());
+    watched.set(null);
+    List<BlockUpdate> changed = sampleAt(tracker, cache, moved);
+    assertEquals(volume, reads.size());
+    assertEquals(1, changed.size());
+    assertSame(Block.AIR, changed.getFirst().block());
+    assertTrue(containsUpdateAt(changed, target));
+
+    BlockCache replacement = trackingCache(new AtomicReference<>(), pos -> pos.equals(target)
+      ? BlockCacheEntry.stone() : BlockCacheEntry.empty());
+    assertEquals(1, sampleAt(tracker, replacement, moved).size());
+  }
+
+  @Test
+  void trackedAndFullScansEmitIdenticalUpdatesAcrossTurnsAndEvictions() {
+    NearbyBlockTracker full = new NearbyBlockTracker();
+    NearbyBlockTracker tracked = new NearbyBlockTracker();
+    AtomicReference<BlockCache.Region> watched = new AtomicReference<>();
+    Set<BlockPosition> air = new HashSet<>();
+    Function<BlockPosition, BlockCacheEntry> states = pos ->
+      air.contains(pos) ? BlockCacheEntry.empty() : BlockCacheEntry.stone();
+    BlockCache baseline = blockCache(states);
+    BlockCache optimized = trackingCache(watched, states);
+    for (int tick = 0; tick < 500; tick++) {
+      int x = tick <= 250 ? tick : 500 - tick;
+      Position position = new Position(x + 0.5, 64, 0.5);
+      Vector look = new Vector(tick % 8 < 4 ? 1 : -1, 0, tick % 5 - 2).normalize();
+      if (tick % 11 == 0) {
+        BlockPosition changed = new BlockPosition(x, 64, 0);
+        air.add(changed);
+        watched.set(null);
+      }
+      assertEquals(sampleAt(full, baseline, position, look, 1),
+        sampleAt(tracked, optimized, position, look, 1), "tick " + tick);
+      assertEquals(full.recordedBlockCount(), tracked.recordedBlockCount());
+    }
+    assertEquals(10_000, tracked.recordedBlockCount());
+  }
+
+  @Test
+  void invalidationDuringScanCannotHideAChangedBlock() {
+    NearbyBlockTracker tracker = new NearbyBlockTracker();
+    AtomicReference<BlockCache.Region> watched = new AtomicReference<>();
+    AtomicInteger reads = new AtomicInteger();
+    Position position = new Position(0.5, 64, 0.5);
+    BlockPosition first = new BlockPosition(-2, 62, -2);
+    BlockCache cache = trackingCache(watched, pos -> {
+      if (pos.equals(first) && reads.getAndIncrement() == 0) {
+        watched.set(null);
+        return BlockCacheEntry.stone();
+      }
+      return BlockCacheEntry.empty();
+    });
+    assertEquals(1, sampleAt(tracker, cache, position).size());
+    assertSame(Block.AIR, sampleAt(tracker, cache, position).getFirst().block());
+  }
+
+  @Test
   void stationarySamplingOnlyScansNormalSurroundings() {
     AtomicInteger accesses = new AtomicInteger();
-    BlockCache blockCache = (BlockCache) Proxy.newProxyInstance(
-      BlockCache.class.getClassLoader(),
-      new Class<?>[]{BlockCache.class},
-      (proxy, method, arguments) -> {
-        if (method.getName().equals("stateAt")) {
-          accesses.incrementAndGet();
-          return BlockCacheEntry.empty();
-        }
-        throw new UnsupportedOperationException(method.getName());
-      }
-    );
+    BlockCache blockCache = blockCache(position -> {
+      accesses.incrementAndGet();
+      return BlockCacheEntry.empty();
+    });
     BoundingBox playerBox = BoundingBox.fromBounds(
       10.0, 64.0, 20.0,
       10.6, 65.8, 20.6
@@ -443,16 +518,23 @@ final class SampleTypesTest {
   }
 
   private static BlockCache blockCache(Function<BlockPosition, BlockCacheEntry> stateAt) {
+    return trackingCache(null, stateAt);
+  }
+
+  private static BlockCache trackingCache(AtomicReference<BlockCache.Region> watched, Function<BlockPosition, BlockCacheEntry> stateAt) {
     return (BlockCache) Proxy.newProxyInstance(
       BlockCache.class.getClassLoader(),
       new Class<?>[]{BlockCache.class},
       (proxy, method, arguments) -> {
+        if (watched != null && method.getName().equals("trackRegion")) {
+          return watched.getAndSet((BlockCache.Region) arguments[1]) == arguments[0] && arguments[0] != null;
+        }
         if (method.getName().equals("stateAt")) {
           return stateAt.apply(new BlockPosition(
             (Integer) arguments[0], (Integer) arguments[1], (Integer) arguments[2]
           ));
         }
-        throw new UnsupportedOperationException(method.getName());
+        return InvocationHandler.invokeDefault(proxy, method, arguments);
       }
     );
   }

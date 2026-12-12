@@ -46,6 +46,8 @@ check:
     # Very effective against blink in combat
     reverse-blink: true
 
+    #### Migrate
+
     # The maximum ticks a player is allowed to exist behind server tick, aka. "blink", -1 to disable
     # An aggressive setting would be 3 seconds = 60 ticks
     blink-limit: 5

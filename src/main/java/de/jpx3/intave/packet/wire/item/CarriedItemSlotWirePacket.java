@@ -17,36 +17,70 @@ import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotOutPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
 
-public class CarriedItemSlotWirePacket extends AbstractMutable implements MutableHeldItemSlotOutPacket {
-	public static final StreamCodec<ByteBuf, ByteBuf, CarriedItemSlotWirePacket> STREAM_CODEC =
-		StreamCodec.compound(
-			ByteBufStreamCodecs.SIGNED_BYTE, CarriedItemSlotWirePacket::slot,
-			CarriedItemSlotWirePacket::new
-		);
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
-	protected int slot = 0;
-
-	public CarriedItemSlotWirePacket() {
-		this(0);
+public final class CarriedItemSlotWirePacket {
+	private CarriedItemSlotWirePacket() {
 	}
 
-	public CarriedItemSlotWirePacket(int slot) {
-		this.slot = slot;
+	public static List<Class<?>> registeredClasses() {
+		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol47.class, Protocol769.class));
 	}
 
-	@Override
-	public int slot() {
-		return this.slot;
+	abstract static class Base extends AbstractMutable implements MutableHeldItemSlotOutPacket {
+		private int slot;
+
+		Base(int slot) {
+			this.slot = slot;
+		}
+
+		@Override
+		public int slot() {
+			return slot;
+		}
+
+		@Override
+		public void setSlot(int value) {
+			markMutated();
+			slot = value;
+		}
 	}
 
-	@Override
-	public void setSlot(int value) {
-		markMutated();
-		this.slot = value;
+	static final class Protocol47 extends Base {
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+			ByteBufStreamCodecs.SIGNED_BYTE.beforeAndAfter(Protocol47::new, Protocol47::slot);
+
+		Protocol47() {
+			this(0);
+		}
+
+		private Protocol47(int slot) {
+			super(slot);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 47 && protocolVersion < 769;
+		}
 	}
 
-	@Override
-	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 47;
+	static final class Protocol769 extends Base {
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol769> STREAM_CODEC =
+			ByteBufStreamCodecs.VARINT.beforeAndAfter(Protocol769::new, Protocol769::slot);
+
+		Protocol769() {
+			this(0);
+		}
+
+		private Protocol769(int slot) {
+			super(slot);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 769;
+		}
 	}
 }

@@ -50,9 +50,9 @@ final class RespawnWirePacketCodecsTest {
 		assertEquals(protocol >= 735, packet.isWorldKeyAvailable(), "WorldKey in " + protocol);
 		assertEquals(protocol < 735, packet.isLevelTypeAvailable(), "LevelType in " + protocol);
 		assertEquals(protocol < 477, packet.isDifficultyIdAvailable(), "DifficultyId in " + protocol);
-		assertEquals(protocol >= 573, packet.isHashedSeedAvailable(), "HashedSeed in " + protocol);
+		assertEquals(protocol >= 573 && protocol < 778, packet.isHashedSeedAvailable(), "HashedSeed in " + protocol);
 		assertEquals(protocol >= 735, packet.isPreviousGameModeAvailable(), "PreviousGameMode in " + protocol);
-		assertEquals(protocol >= 735, packet.isDebugWorldAvailable(), "DebugWorld in " + protocol);
+		assertEquals(protocol >= 735 && protocol < 778, packet.isDebugWorldAvailable(), "DebugWorld in " + protocol);
 		assertEquals(protocol >= 735, packet.isFlatWorldAvailable(), "FlatWorld in " + protocol);
 		assertEquals(protocol >= 735 && protocol < 761, packet.isKeepAttributesAvailable(), "KeepAttributes in " + protocol);
 		assertEquals(protocol >= 761, packet.isKeepMaskAvailable(), "KeepMask in " + protocol);
@@ -170,6 +170,11 @@ final class RespawnWirePacketCodecsTest {
 		assertThrows(UnsupportedOperationException.class, () -> modern.setKeepAttributes(true));
 		assertThrows(IllegalArgumentException.class, () -> modern.setPreviousGameModeId(128));
 		assertEquals(-1, modern.previousGameModeId());
+		MutableRespawnPacket latest = WirePackets.createPlayPacket(RESPAWN, 778);
+		assertThrows(UnsupportedOperationException.class, latest::hashedSeed);
+		assertThrows(UnsupportedOperationException.class, () -> latest.setHashedSeed(1L));
+		assertThrows(UnsupportedOperationException.class, latest::debugWorld);
+		assertThrows(UnsupportedOperationException.class, () -> latest.setDebugWorld(true));
 	}
 
 	private static void writeRespawn(ByteBuf buf, int protocol, boolean hasPrevious) {
@@ -194,14 +199,15 @@ final class RespawnWirePacketCodecsTest {
 			VARINT_STRING.encode(buf, "the_nether");
 		}
 		VARINT_STRING.encode(buf, "example:test_world");
-		buf.writeLong(seed);
+		if (protocol < 778) buf.writeLong(seed);
 		if (protocol >= 777) {
 			VARINT.encode(buf, 2);
 			VARINT.encode(buf, hasPrevious ? 4 : 0);
 		} else {
 			buf.writeByte(2).writeByte(hasPrevious ? 3 : -1);
 		}
-		buf.writeBoolean(false).writeBoolean(true);
+		if (protocol < 778) buf.writeBoolean(false);
+		buf.writeBoolean(true);
 		if (protocol < 761) buf.writeBoolean(hasPrevious);
 		if (protocol >= 761 && protocol < 764) buf.writeByte(3);
 

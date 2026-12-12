@@ -49,6 +49,24 @@ final class MapChunkWirePacketCodecsTest {
 	}
 
 	@Test
+	void protocol777ChunkWith4097NonAirAndZeroFluidCountRoundTrips() {
+		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 777, output -> {
+			output.writeInt(167).writeInt(11).writeByte(0); // empty heightmap table
+			varInt(output, 5 * 8); // five sections with single-value palettes
+			output.writeZero(4 * 8);
+			output.writeShort(4097).writeShort(0);
+			output.writeByte(0).writeByte(1).writeByte(0).writeByte(0);
+			output.writeByte(0); // empty block entity list
+			ChunkPacketFixtures.light(output, 777);
+		});
+		ChunkSection section = packet.chunkData().sections().get(4);
+		assertEquals(4097, section.nonAirCount());
+		assertTrue(section.hasFluidCount());
+		assertEquals(0, section.fluidCount());
+		assertEquals(1, section.blockStates().value(4095));
+	}
+
+	@Test
 	void issue289ChunkWithNegativeFluidCountRoundTrips() throws IOException {
 		byte[] payload = Resources.resourceFromJarOrTestBuild("packets/chunk-section-count-777.bin").readAll();
 		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 777, output -> output.writeBytes(payload));
@@ -93,10 +111,10 @@ final class MapChunkWirePacketCodecsTest {
 			assertTrue(message.contains("payload saved to " + file), message);
 			assertArrayEquals(expected, Files.readAllBytes(file));
 
-			input.setShort(payloadStart + payloadOffset, 4097).setShort(payloadStart + payloadOffset + 2, 0);
+			input.setShort(payloadStart + payloadOffset, 8193).setShort(payloadStart + payloadOffset + 2, 0);
 			input.readerIndex(payloadStart);
 			failure = assertThrows(IllegalArgumentException.class, () -> packet.read(input));
-			assertTrue(failure.getMessage().contains("nonAirCount=4097, fluidCount=0"));
+			assertTrue(failure.getMessage().contains("nonAirCount=8193, fluidCount=0"));
 			assertTrue(failure.getMessage().contains("earlier payload already at " + file));
 			assertArrayEquals(expected, Files.readAllBytes(file));
 		} finally {
@@ -112,7 +130,7 @@ final class MapChunkWirePacketCodecsTest {
 		ByteBuf input = Unpooled.buffer();
 		try {
 			input.writeInt(7).writeInt(-3).writeByte(0).writeByte(8);
-			input.writeShort(4097).writeShort(3).writeInt(0);
+			input.writeShort(8193).writeShort(3).writeInt(0);
 			IllegalArgumentException failure = assertThrowsExactly(IllegalArgumentException.class, () -> packet.read(input));
 			assertTrue(failure.getMessage().contains("could not save payload"));
 			assertTrue(failure.getMessage().contains("payloadOffset=10"));

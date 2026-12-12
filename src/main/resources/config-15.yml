@@ -1,0 +1,57 @@
+# Prefix
+prefix: "&8[&c&lIntave&8]&7 "
+
+# Commands to execute when a player should be kicked.
+kick-commands:
+  - "intave tempban {player} 5m &cCheating / {log-id}"
+
+# Commands to execute when a player should be banned.
+ban-commands:
+  - "intave tempban {player} 12h &cCheating / {log-id}"
+
+# Cloud token
+#   Required for cloud features, such as cloud-based detection, logging and cross-account analysis.
+#   Obtainable at https://intave.ac
+cloud-token: "ct_EXAMPLE-TOKEN"
+
+# Staff alerts
+# Give your staff the intave.staff permission
+alerts:
+  # Should we alert staff when a player is kicked?
+  on-kick: true
+  # Should we alert staff when a player is banned?
+  on-ban: true
+  # Command that is executed when a staff clicks on an alert message
+  # (ideally make this a command that moves the staff to the server of the player)
+  move-command: "tp {staff} {player}"
+
+# Use real-time information for some detections
+# (can cause some false positives, but is more accurate)
+timing-based-detections: false
+
+# Cloud privacy control
+#   HIGHEST_PRIVACY - only the most critical data is sent (player UUID and usage data)
+#   BEST_DETECTION  - also use IP address for cross-account analysis & detection
+privacy: BEST_DETECTION
+
+checks:
+  autoclicker:
+    # Set CPS limits (-1 to disable)
+    cps-limits:
+      left: 20
+      right: 20
+
+  movement:
+    # Movement tolerance
+    #   Choose between AGGRESSIVE, CAREFUL, LENIENT, BARELY and SILENT
+    #   FALSE POSITIVES? -> REPORT THEM!!!
+    tolerance: LENIENT
+
+  timer:
+
+    # How many seconds a player is allowed to queue packets before we consider it a violation, -1 to disable
+    blink-limit: 2
+
+    reverse-blink: true
+
+    reverse-lag: false

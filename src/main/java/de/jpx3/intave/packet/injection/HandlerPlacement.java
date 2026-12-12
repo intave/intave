@@ -15,9 +15,12 @@ import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPipeline;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.List;
 
 final class HandlerPlacement {
+	private static final Field NEXT_CONTEXT = nextContextField();
 	private final String handlerName;
 	private final String initialAnchorName;
 	private final CodecAnchor codecAnchor;
@@ -97,9 +100,39 @@ final class HandlerPlacement {
 	}
 
 	private boolean isImmediatelyBefore(ChannelPipeline pipeline, String anchorName) {
+		// Netty's names() builds a list for every call. Read the live link instead of
+		// caching the order: other plugins may insert a handler between two packets.
+		if (NEXT_CONTEXT != null) {
+			ChannelHandlerContext context = pipeline.context(handlerName);
+			if (context == null) {
+				return false;
+			}
+			if (context.pipeline() == pipeline && NEXT_CONTEXT.getDeclaringClass().isInstance(context)) {
+				try {
+					ChannelHandlerContext next = (ChannelHandlerContext) NEXT_CONTEXT.get(context);
+					return next != null && anchorName.equals(next.name());
+				} catch (IllegalAccessException ignored) {
+					// Use the public API when the runtime restricts access.
+				}
+			}
+		}
 		List<String> names = pipeline.names();
 		int handlerIndex = names.indexOf(this.handlerName);
 		return handlerIndex >= 0 && names.indexOf(anchorName) == handlerIndex + 1;
+	}
+
+	private static Field nextContextField() {
+		try {
+			Class<?> context = Class.forName("io.netty.channel.AbstractChannelHandlerContext", false, ChannelHandlerContext.class.getClassLoader());
+			Field next = context.getDeclaredField("next");
+			if (!Modifier.isVolatile(next.getModifiers()) || !ChannelHandlerContext.class.isAssignableFrom(next.getType())) {
+				return null;
+			}
+			next.setAccessible(true);
+			return next;
+		} catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+			return null;
+		}
 	}
 
 	private String currentAnchorName(ChannelPipeline pipeline) {

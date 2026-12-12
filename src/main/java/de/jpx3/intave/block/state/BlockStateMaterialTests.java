@@ -39,6 +39,8 @@ public final class BlockStateMaterialTests extends IntegrationTests {
       assertLegacyState(material, block, 0);
     } else {
       Object state = Lookup.serverMethod("Block", "getBlockData", Lookup.serverClass("IBlockData")).invoke(block);
+      assertEquals(0, BlockVariantRegister.variantIndexOf(material, state));
+      assertSame(state, BlockVariantRegister.rawVariantOf(material, 0));
       assertNativeState(material, state);
     }
   }
