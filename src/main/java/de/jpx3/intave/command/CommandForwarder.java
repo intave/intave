@@ -54,6 +54,9 @@ public final class CommandForwarder implements CommandExecutor, TabCompleter {
     }
     String rawCommand = String.join(" ", arguments);
     List<String> tabCompletions = rootCommandStage.tabComplete(commandSender, rawCommand);
+    if (tabCompletions == null) {
+      return null;
+    }
     List<String> completions = new ArrayList<>();
     StringUtil.copyPartialMatches(arguments[arguments.length - 1], tabCompletions, completions);
     return completions;
