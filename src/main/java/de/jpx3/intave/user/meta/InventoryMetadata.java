@@ -187,7 +187,7 @@ public final class InventoryMetadata {
       // 1.8-1.13 retain the exact ItemStack object captured at use start, so
       // any clientbound replacement ends use. 1.14+ compare only the item type.
       if (user.protocolVersion() < ProtocolMetadata.VER_1_14 || !sameItem) {
-        deactivateHand();
+        deactivateHand(UseEnd.INTERRUPTION);
       }
       return true;
     } finally {
@@ -420,6 +420,8 @@ public final class InventoryMetadata {
       if (handActive) {
         return;
       }
+      this.releaseItemNextTick = false;
+      this.releaseItemType = Material.AIR;
       this.handActive = true;
       this.activeItemUseSequence++;
       this.clientConfirmedItemUseSequence = -1;
@@ -450,15 +452,21 @@ public final class InventoryMetadata {
     }
   }
 
+  private enum UseEnd {
+    RELEASE,
+    INTERRUPTION,
+    SERVER_STOP
+  }
+
   public void deactivateHand() {
-    deactivateHand(true);
+    deactivateHand(UseEnd.RELEASE);
   }
 
   public void deactivateHandFromServer() {
-    deactivateHand(false);
+    deactivateHand(UseEnd.SERVER_STOP);
   }
 
-  private void deactivateHand(boolean trackRelease) {
+  private void deactivateHand(UseEnd reason) {
     handActiveLock.lock();
     try {
       deactivateHandAtTickEnd = false;
@@ -473,7 +481,7 @@ public final class InventoryMetadata {
         activeItemUseSpeedMultiplier = 0.2F;
         return;
       }
-      int riptide = Math.max(riptideLevel(EquipmentSlot.MAIN_HAND), riptideLevel(EquipmentSlot.OFF_HAND));
+      int riptide = reason == UseEnd.RELEASE ? activeRiptideLevel() : 0;
       if (riptide > 0) {
         movement.activeTick(RIPTIDE_SPIN);
         movement.highestLocalRiptideLevel = Math.max(movement.highestLocalRiptideLevel, riptide);
@@ -485,7 +493,7 @@ public final class InventoryMetadata {
       this.serverCompletedItemUseSequence = -1;
       this.pastItemUsageTransition = 0;
       this.handActiveTicks = 0;
-      if (trackRelease) {
+      if (reason != UseEnd.SERVER_STOP) {
         this.deactivatedItemThisTick |= !activeItemAllowsSprinting || activeItemUseSpeedMultiplier < 1.0F;
         if (activatedItemThisTick && deactivatedItemThisTick) {
           suspiciousNoSlowdownPacketPatternThisTick = true;
@@ -511,9 +519,9 @@ public final class InventoryMetadata {
     return activeItemType;
   }
 
-  private int riptideLevel(EquipmentSlot slot) {
-    de.jpx3.intave.item.ItemStack stack = playerInventory.equipped(slot);
-    return stack == null ? 0 : stack.riptideLevel();
+  private int activeRiptideLevel() {
+    de.jpx3.intave.item.ItemStack stack = playerInventory.equipped(activeHand().equipmentSlot());
+    return stack != null && matchesActiveItem(stack) ? stack.riptideLevel() : 0;
   }
 
   public void releaseItemNextTick() {
@@ -556,7 +564,7 @@ public final class InventoryMetadata {
       boolean primaryItemUsable = ItemProperties.clientUseProfile(user, playerInventory.item(slot)) != null;
       boolean offhandItemUsage = handUseProfile(PlayerHand.OFF_HAND) != null;
       if ((!primaryItemUsable && !offhandItemUsage) || !handActive()) {
-        deactivateHand();
+        deactivateHand(UseEnd.INTERRUPTION);
       }
       setHeldItemSlot(slot);
       pastHotBarSlotChange = 0;
@@ -604,7 +612,7 @@ public final class InventoryMetadata {
           pastItemUsageTransition
         );
       }
-      deactivateHand();
+      deactivateHand(UseEnd.INTERRUPTION);
     }
     setHeldItemSlot(slot);
     pendingHotbarSlot = slot;
@@ -767,7 +775,7 @@ public final class InventoryMetadata {
     if (deactivateHandAtTickEnd) {
       deactivateHandAtTickEnd = false;
       boolean wasHandActive = handActive();
-      deactivateHand();
+      deactivateHand(UseEnd.INTERRUPTION);
       if (wasHandActive && !user.meta().protocol().combatUpdate()) {
         user.meta().movement().setLegacyItemUseReleaseUncertain(true);
         user.meta().movement().setLegacyItemUseForcedReleaseApplied(false);

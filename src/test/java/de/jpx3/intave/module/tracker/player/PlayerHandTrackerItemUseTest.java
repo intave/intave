@@ -16,6 +16,7 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.test.record.action.ItemUsePacketAction;
@@ -29,6 +30,7 @@ import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
@@ -126,6 +128,132 @@ final class PlayerHandTrackerItemUseTest {
 
     assertFalse(user.meta().inventory().releaseItemNextTick);
     assertFalse(user.meta().inventory().handActive());
+  }
+
+  @Test
+  void scheduledReleaseDoesNotCarryOverToANewShieldUse() {
+    User user = user(ProtocolMetadata.VER_1_21_11);
+    InventoryMetadata inventory = user.meta().inventory();
+    setHotbarItem(user, 0, "shield");
+    inventory.setHeldItemSlot(0);
+
+    assertTrue(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
+    inventory.releaseItemNextTick();
+    inventory.deactivateHand();
+    assertTrue(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
+
+    assertNull(inventory.deferScheduledItemReleaseUntilTickEnd(true));
+    inventory.tickComplete();
+    assertTrue(inventory.handActive());
+    assertEquals(Material.AIR, inventory.releaseItemType);
+  }
+
+  @Test
+  void repeatedRequestKeepsTheScheduledReleaseForTheSameShieldUse() {
+    User user = user(ProtocolMetadata.VER_1_21_11);
+    InventoryMetadata inventory = user.meta().inventory();
+    setHotbarItem(user, 0, "shield");
+    inventory.setHeldItemSlot(0);
+
+    assertTrue(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
+    inventory.releaseItemNextTick();
+    assertTrue(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
+
+    assertEquals(Material.SHIELD, inventory.deferScheduledItemReleaseUntilTickEnd(true));
+    inventory.tickComplete();
+    assertFalse(inventory.handActive());
+  }
+
+  @Test
+  void loweringAShieldDoesNotStartRiptideFromTheOtherHand() {
+    for (PlayerHand shieldHand : PlayerHand.values()) {
+      User user = wetUser();
+      InventoryMetadata inventory = user.meta().inventory();
+
+      if (shieldHand == PlayerHand.MAIN_HAND) {
+        setHotbarItem(user, 0, "shield");
+        equipRiptide(user, PlayerHand.OFF_HAND, 3);
+      } else {
+        setOffhandItem(user, "shield");
+        equipRiptide(user, PlayerHand.MAIN_HAND, 3);
+      }
+
+      assertTrue(inventory.activateHandIfUsable(shieldHand));
+      inventory.deactivateHand();
+      assertFalse(inventory.handActive());
+      assertEquals(0, user.meta().movement().highestLocalRiptideLevel, shieldHand.name());
+    }
+  }
+
+  @Test
+  void switchingAwayFromATridentCancelsTheCharge() {
+    User user = wetUser();
+    InventoryMetadata inventory = user.meta().inventory();
+
+    equipRiptide(user, PlayerHand.MAIN_HAND, 3);
+    setHotbarItem(user, 1, "shield");
+
+    assertTrue(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
+    inventory.receiveHeldItemSlot(1);
+    assertFalse(inventory.handActive());
+    assertEquals(0, user.meta().movement().highestLocalRiptideLevel);
+  }
+
+  @Test
+  void serverEndingATridentUseDoesNotStartRiptide() {
+    User user = wetUser();
+    InventoryMetadata inventory = user.meta().inventory();
+
+    equipRiptide(user, PlayerHand.MAIN_HAND, 3);
+
+    assertTrue(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
+    long sequence = inventory.activeItemUseSequence();
+    inventory.applyClientItemUseFlags(sequence, true);
+    assertTrue(inventory.applyClientItemUseFlags(sequence, false));
+    assertFalse(inventory.handActive());
+    assertEquals(0, user.meta().movement().highestLocalRiptideLevel);
+  }
+
+  @Test
+  void riptideLevelComesFromTheHandThatReleasedTheTrident() {
+    for (PlayerHand hand : PlayerHand.values()) {
+      User user = wetUser();
+      InventoryMetadata inventory = user.meta().inventory();
+
+      equipRiptide(user, PlayerHand.MAIN_HAND, hand == PlayerHand.MAIN_HAND ? 1 : 3);
+      equipRiptide(user, PlayerHand.OFF_HAND, hand == PlayerHand.OFF_HAND ? 1 : 3);
+
+      assertTrue(inventory.activateHandIfUsable(hand));
+      inventory.deactivateHand();
+      assertEquals(1, user.meta().movement().highestLocalRiptideLevel, hand.name());
+    }
+  }
+
+  @Test
+  void replacingTheChargedTridentDoesNotStartRiptide() {
+    User user = wetUser();
+    InventoryMetadata inventory = user.meta().inventory();
+    equipRiptide(user, PlayerHand.MAIN_HAND, 3);
+
+    assertTrue(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
+    long sequence = inventory.activeItemUseSequence();
+    assertTrue(inventory.applyClientActiveItemReplacement(sequence, Material.STONE));
+    assertFalse(inventory.handActive());
+    assertEquals(0, user.meta().movement().highestLocalRiptideLevel);
+  }
+
+  @Test
+  void forcedReleaseEndsTheUseWithoutStartingRiptide() {
+    User user = wetUser();
+    InventoryMetadata inventory = user.meta().inventory();
+    equipRiptide(user, PlayerHand.MAIN_HAND, 3);
+
+    assertTrue(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
+    inventory.releaseItemNextTick();
+    assertEquals(Material.TRIDENT, inventory.deferScheduledItemReleaseUntilTickEnd(true));
+    inventory.tickComplete();
+    assertFalse(inventory.handActive());
+    assertEquals(0, user.meta().movement().highestLocalRiptideLevel);
   }
 
   @Test
@@ -656,6 +784,28 @@ final class PlayerHandTrackerItemUseTest {
     );
     assertTrue(user.meta().inventory().handActive());
     assertEquals(Material.BRUSH, user.meta().inventory().activeItemType());
+  }
+
+  private static User wetUser() {
+    var world = FakeWorldFactory.createWorld((method, args) -> null);
+    var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+      case "getWorld" -> world;
+      case "getLocation" -> new Location(world, 0, 64, 0);
+      default -> null;
+    });
+    User user = UserFactory.createTestUserFor(player, ProtocolMetadata.VER_1_21_11);
+    UserRepository.manuallyRegisterUser(player, user);
+    user.meta().inventory().setHeldItemSlot(0);
+    user.meta().movement().setInWater(true);
+    return user;
+  }
+
+  private static void equipRiptide(User user, PlayerHand hand, int level) {
+    var trident = new de.jpx3.intave.item.ItemStack(
+      MinecraftKey.withDefaultNamespace("trident"), 1, user.protocolVersion());
+    trident.setEnchantments(ItemEnchantments.of(
+      Map.of(MinecraftKey.withDefaultNamespace("riptide"), level)));
+    user.meta().inventory().playerInventory().updateHandEquipment(hand, trident).getAsBoolean();
   }
 
   private static User legacyUser() {
