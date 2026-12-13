@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.tracker.entity;
 
 import com.google.gson.JsonArray;
@@ -55,7 +66,6 @@ class EntityRecordingReachTests {
     @BeforeEach
     void setUp() {
         MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
-        com.comphenix.protocol.utility.MinecraftVersion.setCurrentVersion(com.comphenix.protocol.utility.MinecraftVersion.v1_21_4);
     }
 
     @Test
@@ -169,7 +179,7 @@ class EntityRecordingReachTests {
 
     /**
      * Intave doesn't know exactly which tick a given attack packet was sent on relative to the entity's movement
-     * packets, so (like {@code AttackRaytrace}'s own iterative reach search) it has to accept a hit if any recent
+     * packets, so (like {@code Hitbox}'s own iterative reach search) it has to accept a hit if any recent
      * candidate position of the entity places it within reach. Mirrors {@link #closestSimulatedDistance} by scanning
      * the entity's current position plus its whole {@code positionHistory} and keeping the smallest deviation from
      * the client's recorded reach.

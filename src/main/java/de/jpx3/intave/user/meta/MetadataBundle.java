@@ -18,7 +18,6 @@ public final class MetadataBundle {
   private final AbilityMetadata ability;
   private final AttackMetadata attack;
   private final ConnectionMetadata connection;
-  private final EffectMetadata effect;
   private final InventoryMetadata inventory;
   private final MovementMetadata movement;
   private final ProtocolMetadata protocol;
@@ -26,13 +25,12 @@ public final class MetadataBundle {
   private final ViolationMetadata violation;
 
   public MetadataBundle(Player player, User user) {
-    this.ability = new AbilityMetadata(player);
+    this.protocol = new ProtocolMetadata(player, user);
+    this.ability = new AbilityMetadata(player, protocol.protocolVersion());
     this.attack = new AttackMetadata(player);
     this.connection = new ConnectionMetadata(player);
-    this.effect = new EffectMetadata(player);
     this.inventory = new InventoryMetadata(player, user);
     this.movement = new MovementMetadata(player, user);
-    this.protocol = new ProtocolMetadata(player, user);
     this.punishment = new PunishmentMetadata(player);
     this.violation = new ViolationMetadata();
   }
@@ -47,10 +45,6 @@ public final class MetadataBundle {
 
   public ConnectionMetadata connection() {
     return connection;
-  }
-
-  public EffectMetadata potions() {
-    return effect;
   }
 
   public InventoryMetadata inventory() {
@@ -71,6 +65,13 @@ public final class MetadataBundle {
 
   public ViolationMetadata violationLevel() {
     return violation;
+  }
+
+  public void completeClientTick() {
+    attack.tickComplete();
+    movement.completeClientTick();
+    ability.tickComplete();
+    inventory.tickComplete();
   }
 
   public void setup() {

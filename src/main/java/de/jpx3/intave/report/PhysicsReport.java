@@ -11,13 +11,14 @@
 
 package de.jpx3.intave.report;
 
+import de.jpx3.intave.player.effect.Effects;
 import com.google.gson.*;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.check.movement.physics.config.MovementConfiguration;
-import de.jpx3.intave.check.movement.physics.environment.MoveMetric;
-import de.jpx3.intave.check.movement.physics.environment.PostTickSimulation;
-import de.jpx3.intave.check.movement.physics.evaluation.MaskedMotionTolerance;
+import de.jpx3.intave.check.movement.config.MovementConfiguration;
+import de.jpx3.intave.check.movement.environment.MoveMetric;
+import de.jpx3.intave.check.movement.environment.PostTickSimulation;
+import de.jpx3.intave.check.movement.evaluation.MaskedMotionTolerance;
 import de.jpx3.intave.codec.JsonStreamCodecs;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.*;
@@ -69,7 +70,7 @@ public final class PhysicsReport implements Report {
     report.add("movement", movementToJson(movement, metadata.violationLevel(), surroundingBlocks));
     report.add("protocol", protocolToJson(metadata.protocol()));
     report.add("abilities", abilitiesToJson(metadata.abilities(), suspect.hasPlayer()));
-    report.add("effects", effectsToJson(metadata.potions()));
+    report.add("effects", effectsToJson(metadata.abilities().potions(), metadata.movement().currentTick()));
     report.add("inventory", inventoryToJson(metadata.inventory()));
     return report;
   }
@@ -247,12 +248,13 @@ public final class PhysicsReport implements Report {
       .grow(1);
     int minX = floor(region.minX);
     int maxX = floor(region.maxX);
-    int minY = clampWorldY(floor(region.minY) - 1);
-    int maxY = clampWorldY(floor(region.maxY));
+    BlockCache blockCache = user.blockCache();
+    WorldHeight.Bounds bounds = blockCache.heightBounds();
+    int minY = bounds.clamp(floor(region.minY) - 1);
+    int maxY = bounds.clamp(floor(region.maxY));
     int minZ = floor(region.minZ);
     int maxZ = floor(region.maxZ);
 
-    BlockCache blockCache = user.blockCache();
     List<PositionedBlockState> nonAirBlocks = new ArrayList<>();
     int visited = 0;
     boolean complete = true;
@@ -265,7 +267,7 @@ public final class PhysicsReport implements Report {
             complete = false;
             break scan;
           }
-          BlockState state = blockCache.peekStateAt(x, y, z);
+          BlockCacheEntry state = blockCache.peekStateAt(x, y, z);
           if (state == null) {
             complete = false;
             continue;
@@ -306,13 +308,6 @@ public final class PhysicsReport implements Report {
     return sweep;
   }
 
-  private static int clampWorldY(int positionY) {
-    return Math.max(
-      WorldHeight.LOWER_WORLD_LIMIT,
-      Math.min(positionY, WorldHeight.UPPER_WORLD_LIMIT)
-    );
-  }
-
   private static JsonObject protocolToJson(ProtocolMetadata protocol) {
     JsonObject json = new JsonObject();
     json.addProperty("protocolVersion", protocol.protocolVersion());
@@ -322,13 +317,14 @@ public final class PhysicsReport implements Report {
     json.addProperty("applyModernCollider", protocol.applyModernCollider());
     json.addProperty("swimmingMechanics", protocol.swimmingMechanics());
     json.addProperty("canUseElytra", protocol.canUseElytra());
-    json.addProperty("clientsideElytra", protocol.clientsideElytra());
-    json.addProperty("serversideElytra", protocol.serversideElytra());
+    json.addProperty("predictsFallFlyingStart", protocol.predictsFallFlyingStart());
+    // Historical field names are part of the report format.
+    json.addProperty("clientsideElytra", protocol.canUseElytra() && !protocol.predictsFallFlyingStart());
+    json.addProperty("serversideElytra", protocol.predictsFallFlyingStart());
     json.addProperty("combatUpdate", protocol.combatUpdate());
     json.addProperty("roundEnvironmentNumbers", protocol.roundEnvironmentNumbers());
     json.addProperty("canSprintWhileSneaking", protocol.canSprintWhileSneaking());
     json.addProperty("sprintWhenHandActive", protocol.sprintWhenHandActive());
-    json.addProperty("viaVersionShieldBlockReplacement", protocol.viaVersionShieldBlockReplacement());
     json.addProperty("delayedSneak", protocol.delayedSneak());
     json.addProperty("alternativeSneak", protocol.alternativeSneak());
     json.addProperty("motionResetOnCollision", protocol.motionResetOnCollision());
@@ -353,21 +349,21 @@ public final class PhysicsReport implements Report {
     addNumber(json, "flySpeed", abilities.flySpeed());
     json.addProperty("ignoringMovementPackets", abilities.ignoringMovementPackets());
     json.addProperty("foodLevel", abilities.foodLevel);
-    addNumber(json, "movementSpeed", abilities.attributeValue("generic.movementSpeed"));
-    addNumber(json, "sneakingSpeed", abilities.attributeValue("player.sneaking_speed"));
+    addNumber(json, "movementSpeed", abilities.movementSpeed());
+    addNumber(json, "sneakingSpeed", abilities.sneakingSpeedAttribute());
     addNumber(json, "jumpStrength", abilities.jumpStrength());
     addNumber(json, "scale", abilities.scale());
     return json;
   }
 
-  private static JsonObject effectsToJson(EffectMetadata effects) {
+  private static JsonObject effectsToJson(Effects effects, long tick) {
     JsonObject json = new JsonObject();
-    json.addProperty("speedAmplifier", effects.potionEffectSpeedAmplifier());
-    json.addProperty("speedDuration", effects.potionEffectSpeedDuration);
-    json.addProperty("slownessAmplifier", effects.potionEffectSlownessAmplifier());
-    json.addProperty("slownessDuration", effects.potionEffectSlownessDuration);
-    json.addProperty("jumpAmplifier", effects.potionEffectJumpAmplifier());
-    json.addProperty("jumpDuration", effects.potionEffectJumpDuration);
+    json.addProperty("speedAmplifier", effects.speed().level());
+    json.addProperty("speedDuration", effects.speed().durationAt(tick));
+    json.addProperty("slownessAmplifier", effects.slowness().level());
+    json.addProperty("slownessDuration", effects.slowness().durationAt(tick));
+    json.addProperty("jumpAmplifier", effects.jumpBoost().amplifier());
+    json.addProperty("jumpDuration", effects.jumpBoost().durationAt(tick));
     return json;
   }
 

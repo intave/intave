@@ -19,12 +19,19 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
+buildscript {
+  dependencies {
+    // Keep the Bukkit descriptor generator's Jackson modules on the patched LTS line.
+    classpath(platform("com.fasterxml.jackson:jackson-bom:2.21.9"))
+  }
+}
+
 plugins {
   java
   jacoco
   id("com.github.gmazzo.buildconfig") version "6.0.9"
   id("net.minecrell.plugin-yml.bukkit") version "0.6.0"
-  id("com.gradleup.shadow") version "9.4.1"
+  id("com.gradleup.shadow") version "9.6.1"
   id("xyz.jpenilla.run-paper") version "3.1.0"
 }
 
@@ -47,9 +54,24 @@ val gitCommitHash by lazy {
 val simpleName = "Intave"
 val githubToken = providers.environmentVariable("GITHUB_TOKEN")
   .orElse(providers.environmentVariable("GH_TOKEN"))
-val githubAuthors = providers.provider {
-  fetchGitHubContributors("intave/intave", githubToken.orNull)
+// Retain the original credits when GitHub is unavailable or Gradle runs offline.
+val fallbackAuthors = listOf("DarkAndBlue", "Jpx3", "vento", "vxcus", "lennoxlotl", "NotLucky", "Trattue")
+val resolvedGithubAuthors by lazy {
+  if (gradle.startParameter.isOffline) {
+    fallbackAuthors
+  } else {
+    try {
+      fetchGitHubContributors("intave/intave", githubToken.orNull).ifEmpty {
+        throw GradleException("GitHub returned an empty contributor list for intave/intave")
+      }
+    } catch (exception: Exception) {
+      logger.warn("${exception.message}; using the fallback plugin authors.")
+      fallbackAuthors
+    }
+  }
 }
+// Input fingerprinting and task execution must use the same result without fetching twice.
+val githubAuthors = providers.provider { resolvedGithubAuthors }
 group = "de.jpx3"
 version = "$gitTag-$gitCommitHash"
 description = "Automated cheat detection and prevention"
@@ -65,20 +87,41 @@ object IntaveTaskGroups {
  * Dependencies
  */
 repositories {
+  providers.gradleProperty("mavenCentralMirror").orNull?.let { maven(it) }
   mavenCentral()
+  exclusiveContent {
+    forRepository { maven("https://repo.viaversion.com") }
+    filter {
+      includeModule("com.viaversion", "nbt")
+      includeModule("com.viaversion", "viaversion")
+      includeModule("com.viaversion", "viabackwards")
+    }
+  }
   maven { url = uri("https://repo.papermc.io/repository/maven-public/") }
   maven { url = uri("https://hub.spigotmc.org/nexus/content/repositories/snapshots/") }
   maven { url = uri("https://oss.sonatype.org/content/repositories/snapshots") }
   maven { url = uri("https://oss.sonatype.org/content/repositories/central") }
   maven("https://repo.opencollab.dev/maven-snapshots")
   maven("https://repo.opencollab.dev/maven-releases")
-  maven("https://repo.codemc.io/repository/maven-releases/")
+}
+
+val viaRunPlugins = configurations.create("viaRunPlugins") {
+  isCanBeConsumed = false
+  isTransitive = false
+  resolutionStrategy.cacheDynamicVersionsFor(0, "seconds")
 }
 
 dependencies {
+  viaRunPlugins("com.viaversion:viaversion:latest.release")
+  viaRunPlugins("com.viaversion:viabackwards:latest.release")
+
   // Spigot
   compileOnly("org.spigotmc:spigot-api:1.12.2-R0.1-SNAPSHOT")
-  compileOnly("dev.folia:folia-api:1.20.1-R0.1-SNAPSHOT")
+  compileOnly("dev.folia:folia-api:1.20.1-R0.1-SNAPSHOT") {
+    // Intave uses Folia's scheduler API independently of its Maven resolver and Log4j API.
+    exclude(group = "org.apache.maven", module = "maven-resolver-provider")
+    exclude(group = "org.apache.logging.log4j", module = "log4j-api")
+  }
   // It is important to explicitly define the .jar dependency order, since the order of fileTree
   // is  file system dependent and may lead to compilation errors. If issues occur in the future,
   // it may be needed to create the list explicitly instead of just sorting.
@@ -87,24 +130,29 @@ dependencies {
   )
 
   // Bundled libraries.
-  implementation("ac.intave:samples:0.0.12") { isTransitive = false }
-  implementation("ac.intave:cloud-protocol:0.0.11") { isTransitive = false }
-  implementation("it.unimi.dsi:fastutil:8.5.12")
+  implementation("ac.intave:samples:0.0.17") { isTransitive = false }
+  implementation("ac.intave:cloud-protocol:0.0.12") { isTransitive = false }
+  implementation("it.unimi.dsi:fastutil:8.5.18")
+  implementation("com.viaversion:nbt:5.4.1")
   implementation("net.bytebuddy:byte-buddy:1.18.2")
-  implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
-  implementation("com.github.luben:zstd-jni:1.5.7-12")
+  implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
+  implementation("com.github.luben:zstd-jni:1.6.0-1")
 
   // Server-provided APIs and compile-time annotations.
   compileOnly("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
   compileOnly("org.jetbrains:annotations:23.1.0")
   compileOnly("org.geysermc.floodgate:api:2.2.5-SNAPSHOT")
-  compileOnly("com.github.retrooper:packetevents-spigot:2.13.0")
+  compileOnly("io.netty:netty-handler:4.1.142.Final")
+
+  constraints {
+    // Spigot supplies Guava to the server and to the test fixtures.
+    implementation("com.google.guava:guava:33.7.2-jre")
+  }
 
   // Test environment.
   testImplementation("org.spigotmc:spigot-api:26.3-R0.1-SNAPSHOT")
-  testImplementation("net.dmulloy2:ProtocolLib:5.4.0")
   testCompileOnly("org.jetbrains:annotations:23.1.0")
-  testImplementation("io.netty:netty-all:4.2.15.Final")
+  testImplementation("io.netty:netty-handler:4.2.22.Final")
   testImplementation("org.junit.jupiter:junit-jupiter-api:5.10.2")
   testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.10.2")
   testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -122,6 +170,12 @@ configurations[benchmarkSourceSet.implementationConfigurationName].extendsFrom(
 configurations[benchmarkSourceSet.runtimeOnlyConfigurationName].extendsFrom(
   configurations.testRuntimeOnly.get()
 )
+
+dependencies {
+  add(benchmarkSourceSet.implementationConfigurationName, sourceSets.test.get().output)
+  add(benchmarkSourceSet.implementationConfigurationName, "org.openjdk.jmh:jmh-core:1.37")
+  add(benchmarkSourceSet.annotationProcessorConfigurationName, "org.openjdk.jmh:jmh-generator-annprocess:1.37")
+}
 
 fun registerBenchmarkTask(
   taskName: String,
@@ -148,6 +202,12 @@ fun registerBenchmarkTask(
     }
   }
 }
+
+registerBenchmarkTask(
+  "benchmarkJmh",
+  "Runs JMH benchmarks. Pass a workload filter and JMH options with --args.",
+  "org.openjdk.jmh.Main",
+)
 
 registerBenchmarkTask(
   "benchmarkPhysics",
@@ -196,58 +256,88 @@ bukkit {
 
   main = "de.jpx3.intave.IntavePlugin"
   apiVersion = "1.13"
-  softDepend = listOf("packetevents", "ProtocolLib", "ViaVersion")
+  softDepend = listOf("ViaVersion")
 
   commands { register("intave") { aliases = listOf("iac") } }
 
   defaultPermission = FALSE
 
   permissions {
-    register("intave.bypass") { default = FALSE }
-    register("intave.trust.green") { default = OP }
-    register("intave.trust.yellow") { default = FALSE }
-    register("intave.trust.orange") { default = FALSE }
-    register("intave.trust.red") { default = FALSE }
-    register("intave.trust.darkred") { default = FALSE }
-    register("intave.command") { default = OP }
-    register("intave.command.notify") { default = OP }
-    register("intave.command.verbose") { default = OP }
-    register("intave.command.combatmodifiers") { default = OP }
-    register("intave.command.cps") { default = OP }
-    register("intave.command.check") { default = OP }
-    register("intave.command.cloud") { default = OP }
-    register("intave.command.proxy") { default = FALSE }
-    register("intave.command.noupdate") { default = FALSE }
-    register("intave.command.diagnostics") {
-      default = OP
-      children =
-        listOf(
-          "intave.command.diagnostics.performance",
-          "intave.command.diagnostics.statistics"
-        )
+    fun node(key: String, summary: String, vararg grants: String, op: Boolean = false) {
+      register("intave.$key") {
+        description = summary
+        default = if (op) OP else FALSE
+        if (grants.isNotEmpty()) children = grants.map { "intave.$it" }
+      }
     }
-    register("intave.command.diagnostics.performance") { default = OP }
-    register("intave.command.diagnostics.statistics") { default = OP }
-    register("intave.command.internals") {
-      default = FALSE
-      children =
-        listOf(
-          "intave.command.internals.delay",
-          "intave.command.internals.rejoinblock",
-          "intave.command.internals.sendnotify",
-          "intave.command.internals.collectivekick",
-          "intave.command.internals.bot"
-        )
-    }
-    register("intave.command.internals.delay") { default = FALSE }
-    register("intave.command.internals.rejoinblock") { default = FALSE }
-    register("intave.command.internals.sendnotify") { default = FALSE }
-    register("intave.command.internals.collectivekick") { default = FALSE }
-    register("intave.command.internals.bot") { default = FALSE }
+
+    node("staff", "Investigate player violations.",
+      "alert.receive", "command.version", "command.info", "command.cps", "command.history", "command.violations"
+    )
+    node("admin", "Manage checks, cloud operations and server diagnostics.",
+      "staff", "command", "command.verbose", "command.check", "command.cloud", "command.diagnostics",
+      "command.diagnostics.lootchest", op = true)
+
+    node("alert.receive", "Receive staff alerts.")
+    node("alert.send", "Send staff alerts.")
+    node("command.version", "View the installed Intave version.")
+    node("command.info", "Inspect a player's protocol, latency, trust and playtime.")
+    node("command.cps", "Watch a player's click rate.")
+    node("command.history", "Read a player's violation history.")
+    node("command.violations", "Receive verbose violation output.")
+    node("command.debug", "Toggle live debug channels and overlays.")
+    node("command.check.enable", "Enable a check.")
+    node("command.check.disable", "Temporarily disable a check.")
+    node("command.cloud.status", "View cloud connection and player transmission status.")
+    node("command.cloud.command", "Send commands to the connected cloud.")
+    node("command.diagnostics.view", "Read environment, performance and timing information.")
+    node("command.diagnostics.stats", "Read check and packet resynchronization statistics.")
+    node("command.diagnostics.record", "Record physics, samples and player traces.")
+    node("command.diagnostics.logs", "Capture packet logs and server thread dumps.")
+    node("command.diagnostics.modify", "Run live experiments and invalidate caches.")
+    node("command.diagnostics.lootchest", "Open the diagnostic loot chest.")
+    node("notices.system", "See configuration, proxy setup and update details.")
+
+    // Existing grants expand into the actions they previously covered.
+    node("command", "View the Intave version and receive system notices.", "command.version", "notices.system")
+    node("command.verbose", "Verbose output, player information and debug overlays.",
+      "command.violations", "command.info", "command.debug")
+    node("command.check", "Manage check state.", "command.check.enable", "command.check.disable")
+    node("command.cloud", "Use cloud status and operations.", "command.cloud.status", "command.cloud.command")
+    node("command.diagnostics", "Use diagnostic tools.", "command.diagnostics.performance", "command.diagnostics.statistics")
+    node("command.diagnostics.performance", "Use performance, recording and live experiment tools.",
+      "command.diagnostics.view", "command.diagnostics.record", "command.diagnostics.modify")
+    node("command.diagnostics.statistics", "Inspect statistics and capture logs.",
+      "command.diagnostics.stats", "command.diagnostics.logs")
+
+    node("command.internals", "Run internal automation commands.", "command.internals.delay",
+      "command.internals.rejoinblock", "alert.send", "command.internals.collectivekick",
+      "command.internals.bot")
+    node("command.internals.storelog", "Write a violation history entry.")
+    node("command.internals.collectivekick", "Disconnect players sharing a target's IP.")
+    node("command.internals.delay", "Reserved legacy delay permission.")
+    node("command.internals.rejoinblock", "Reserved legacy rejoin permission.")
+    node("command.internals.bot", "Reserved legacy bot permission.")
+    node("command.proxy", "Reserved legacy proxy permission.")
+    node("command.noupdate", "Suppress update notices on join.")
+
+    node("bypass", "Apply the bypass trust factor.")
+    node("trust.green", "Apply the green trust factor.", op = true)
+    node("trust.yellow", "Apply the yellow trust factor.")
+    node("trust.orange", "Apply the orange trust factor.")
+    node("trust.red", "Apply the red trust factor.")
+    node("trust.darkred", "Apply the dark red trust factor.")
   }
 }
 
 val bukkitPluginDescription = extensions.getByType<net.minecrell.pluginyml.bukkit.BukkitPluginDescription>()
+
+buildConfig.forClass("de.jpx3.intave.user.permission", "IntavePermissions").apply {
+  for (node in bukkitPluginDescription.permissions.names) {
+    val field = node.removePrefix("intave.").replace('.', '_').uppercase()
+    buildConfigField(String::class.java, field, node)
+  }
+}
 
 tasks.named("generateBukkitPluginDescription") {
   inputs.property("githubAuthors", githubAuthors)
@@ -427,6 +517,7 @@ val paperRunConfigs = mapOf(
   Pair("26.1.2", 25),
   Pair("26.2", 25),
   Pair("26.3", 25),
+  Pair("26.4", 25),
 )
 
 // CI reads the same version list used to register the native server test tasks.
@@ -467,7 +558,7 @@ val mcpJvm16 = McpRebornJvm(16, gradleHeap = "3G")
 val mcpJvm17Legacy = McpRebornJvm(17, gradleHeap = "4G")
 val mcpJvm17 = McpRebornJvm(17)
 val mcpJvm21 = McpRebornJvm(21)
-val mcpJvm25 = McpRebornJvm(21, 25, compilerHeap = "8G")
+val mcpJvm25 = McpRebornJvm(25, 25, compilerHeap = "8G")
 
 fun mcpClient(
   version: String,
@@ -511,12 +602,13 @@ val mcpRebornClientConfigs = mapOf(
   mcpClient("1.21.11", "96335c336964e51c7c4392afb33790b045630078", "20251209.095502", mcpJvm21),
   mcpClient("26.1.2", "84820b4daefaf79ec6238840e4be9fb736196398", "20260409.101008", mcpJvm25),
   mcpClient("26.2", "727d72ffc66bcdf1a8c16ee92b120db2eaa46e26", "20260616.103818", mcpJvm25),
+  mcpClient("26.3", "04f64be1b49cd74a7aa5ee646dd2abcb7dc24c68", "20260918.230105", mcpJvm25),
+  mcpClient("26.4", "ae3eabe7be50eb66e1b39379b95598871d10b495", "20261208.100910", mcpJvm25),
 )
 
 run {
   val clientVersions = paperRunConfigs.keys.filter(::supportsMcpRebornClient)
-  // MCP-Reborn has no 26.3 source template yet; its official client is already unobfuscated.
-  val missingClientConfigs = clientVersions.filterNot { it == "26.3" || it in mcpRebornClientConfigs }
+  val missingClientConfigs = clientVersions.filterNot { it in mcpRebornClientConfigs }
   check(missingClientConfigs.isEmpty()) {
     "Missing MCP-Reborn client configuration for: ${missingClientConfigs.joinToString()}"
   }
@@ -533,6 +625,12 @@ run {
     build = 175,
     javaVersion = 21,
     expectedSha256 = "6b12678404efd09b353911df60a09724d4732a25725168e77b72e5d07a35378e",
+  )
+  registerLeafRunTask(
+    serverVersion = "1.21.11",
+    build = 179,
+    javaVersion = 25,
+    expectedSha256 = "5da79782215c1a25edcd7c73b3523b7ecb7f4b86dc8a5846a176ed69bc2cd020",
   )
   mcpRebornClientConfigs.forEach { (client, config) ->
     run {
@@ -836,7 +934,7 @@ fun registerPaperRunTask(serverVersion: String, javaVersion: Int) {
     group = IntaveTaskGroups.SERVER_RUNS
     description = "Runs Intave on Paper $serverVersion"
     dependsOn("shadowJar")
-    pluginJars.from(tasks.named("shadowJar"))
+    pluginJars.from(tasks.named("shadowJar"), viaRunPlugins)
     minecraftVersion(serverVersion)
     // Minecraft 1.8.8 requires special patches to work with Java 17
     if (serverVersion == "1.8.8") {
@@ -847,10 +945,6 @@ fun registerPaperRunTask(serverVersion: String, javaVersion: Int) {
     }
     if (serverVersion == "1.21.7") {
       serverJar(File("libs/servers/paper-1.21.7-15.jar"))
-    }
-    downloadPlugins {
-      modrinth("viaversion", "5.12.0")
-      modrinth("viabackwards", "5.12.0")
     }
     runDirectory(File("runs/paper_${serverVersion}-j$javaVersion"))
     jvmArgs("-Dcom.mojang.eula.agree=true")
@@ -869,7 +963,7 @@ fun registerFoliaRunTask(serverVersion: String, javaVersion: Int) {
     group = IntaveTaskGroups.SERVER_RUNS
     description = "Runs Intave on Folia $serverVersion"
     dependsOn("shadowJar")
-    pluginJars.from(tasks.named("shadowJar"))
+    pluginJars.from(tasks.named("shadowJar"), viaRunPlugins)
     minecraftVersion(serverVersion)
     runDirectory(File("runs/folia_${serverVersion}-j$javaVersion"))
     jvmArgs("-Dcom.mojang.eula.agree=true")
@@ -941,13 +1035,9 @@ fun registerLeafRunTask(
     group = IntaveTaskGroups.SERVER_RUNS
     description = "Runs Intave on Leaf $serverVersion build $build"
     dependsOn("shadowJar", downloadTask)
-    pluginJars.from(tasks.named("shadowJar"))
+    pluginJars.from(tasks.named("shadowJar"), viaRunPlugins)
     minecraftVersion(serverVersion)
     serverJar(leafServerJar.asFile)
-    downloadPlugins {
-      modrinth("viaversion", "5.12.0")
-      modrinth("viabackwards", "5.12.0")
-    }
     runDirectory(File("runs/leaf_${serverVersion}-j$javaVersion"))
     jvmArgs("-Dcom.mojang.eula.agree=true")
     args("-o", "false")

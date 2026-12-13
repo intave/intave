@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.diagnostic;
 
-import de.jpx3.intave.check.movement.physics.config.MovementConfiguration;
+import de.jpx3.intave.check.movement.config.MovementConfiguration;
 
 import java.util.HashMap;
 import java.util.Map;

@@ -11,13 +11,19 @@
 
 package de.jpx3.intave.entity.size;
 
+import de.jpx3.intave.IntaveLogger;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.klass.Lookup;
+import de.jpx3.intave.entity.EntityLookup;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.entity.type.EntityTypeDataAccessor;
+import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.klass.Lookup;
+import de.jpx3.intave.module.tracker.entity.EntityTypeResolver;
 import de.jpx3.intave.module.tracker.entity.LazyEntityCollisionService;
-import de.jpx3.intave.reflect.access.ReflectiveHandleAccess;
+import de.jpx3.intave.version.ServerProtocolVersion;
+import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.IntegrationTests;
 import de.jpx3.intave.test.Severity;
@@ -27,7 +33,9 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Ageable;
@@ -35,14 +43,25 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Sheep;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.plugin.Plugin;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 public final class EntitySizeTests extends IntegrationTests {
+  private static final int MAX_TRACKING_TICKS = 200;
+  private Chunk sheepChunk;
+  private boolean addedTicket;
+  private Sheep sheep;
+
   public EntitySizeTests() {
     super("ES");
   }
@@ -74,20 +93,110 @@ public final class EntitySizeTests extends IntegrationTests {
     if (EntityTypeDataAccessor.resolveFromId(count, false) != null) fail("Unexpected stored entity ID " + count);
   }
 
-  @Test(
-    severity = Severity.ERROR
-  )
-  public void testSheep() {
+  @Test(testCode = "tracked-sheep", severity = Severity.ERROR)
+  public CompletableFuture<Void> testTrackedSheep() {
     World world = Bukkit.getWorlds().get(0);
-    // spawn sheep
-    Sheep sheep = world.spawn(new Location(world, 0,0,0), Sheep.class);
-    Object handle = ReflectiveHandleAccess.handleOf(sheep);
-    // get size
-    Class<?> entityClass = handle.getClass();
-    HitboxSize size = HitboxSizeAccess.dimensionsOfNMSEntityClass(entityClass);
-    sheep.remove();
-    if (size == null || Math.abs(size.width() - 0.9) > 0.01 || Math.abs(size.height() - 1.3) > 0.01) {
-      fail("Failed to fetch sheep size, is " + size);
+    CompletableFuture<Void> checked = new CompletableFuture<>();
+    CompletableFuture<Void> finished = checked.whenComplete((ignored, failure) -> removeSheep());
+    Location spawn = world.getSpawnLocation();
+    int chunkX = spawn.getBlockX() >> 4;
+    int chunkZ = spawn.getBlockZ() >> 4;
+    Synchronizer.synchronize(world, chunkX, chunkZ, () -> {
+      try {
+        sheepChunk = world.getChunkAt(chunkX, chunkZ);
+        if (MinecraftVersions.VER1_17_0.atOrAbove()) {
+          addedTicket = (boolean) Chunk.class.getMethod("addPluginChunkTicket", Plugin.class)
+            .invoke(sheepChunk, IntavePlugin.singletonInstance());
+        }
+        int x = (chunkX << 4) + 8;
+        int z = (chunkZ << 4) + 8;
+        Location surface = new Location(world, x + 0.5, world.getHighestBlockYAt(x, z) + 1, z + 0.5);
+        spawnAndCheckSheep(world, surface, checked);
+      } catch (Throwable failure) {
+        checked.completeExceptionally(failure);
+      }
+    });
+    return finished;
+  }
+
+  private void spawnAndCheckSheep(World world, Location surface, CompletableFuture<Void> checked) {
+    Thread spawnThread = Thread.currentThread();
+    List<CreatureSpawnEvent> sheepSpawns = new ArrayList<>();
+    Listener listener = new Listener() {
+      @EventHandler(priority = EventPriority.MONITOR)
+      public void onSpawn(CreatureSpawnEvent event) {
+        if (Thread.currentThread() == spawnThread && event.getEntity() instanceof Sheep) {
+          sheepSpawns.add(event);
+        }
+      }
+    };
+    Bukkit.getPluginManager().registerEvents(listener, IntavePlugin.singletonInstance());
+    try {
+      sheep = world.spawn(surface, Sheep.class);
+    } finally {
+      CreatureSpawnEvent.getHandlerList().unregister(listener);
+    }
+
+    // A spawn handler can spawn another sheep or change cancellation before dispatch finishes.
+    for (CreatureSpawnEvent event : sheepSpawns) {
+      if (sheep.equals(event.getEntity()) && event.isCancelled()) {
+        IntaveLogger.logger().info("Skipping ES::tracked-sheep because its spawn was cancelled in " + world.getName());
+        checked.complete(null);
+        return;
+      }
+    }
+    checkWhenTracked(checked, 0);
+  }
+
+  private void checkWhenTracked(CompletableFuture<Void> checked, int ticksWaited) {
+    try {
+      World world = sheepChunk.getWorld();
+      Entity target = EntityLookup.findEntityUncached(world, sheep.getEntityId());
+      if (target == null && !sheep.isDead() && ticksWaited < MAX_TRACKING_TICKS) {
+        Synchronizer.synchronizeDelayed(world, sheepChunk.getX(), sheepChunk.getZ(),
+          () -> checkWhenTracked(checked, ticksWaited + 1), 1);
+        return;
+      }
+      if (!sheep.equals(target)) {
+        fail("Could not resolve sheep " + sheep.getEntityId() + " in " + world.getName() + " chunk ("
+          + sheepChunk.getX() + ", " + sheepChunk.getZ() + ") after " + ticksWaited + " ticks");
+      }
+      checkDimensions(target);
+      checked.complete(null);
+    } catch (Throwable failure) {
+      checked.completeExceptionally(failure);
+    }
+  }
+
+  private void checkDimensions(Entity target) {
+    int protocol = ServerProtocolVersion.current();
+    EntityTypeResolver resolver = new EntityTypeResolver();
+    EntityTypeData sheepType = resolver.entityTypeDataOfBukkitEntity(target, protocol);
+    if (sheepType == null || !sheepType.isLivingEntity()
+      || Math.abs(sheepType.size().width() - 0.9) > 0.01 || Math.abs(sheepType.size().height() - 1.3) > 0.01) {
+      fail("Failed to resolve sheep spawn dimensions");
+    }
+    de.jpx3.intave.module.tracker.entity.Entity tracked =
+      new de.jpx3.intave.module.tracker.entity.Entity(target.getEntityId(), sheepType, false);
+    sheep.setBaby();
+    resolver.recoverDimensions(target, tracked, protocol);
+    assertTrue(tracked.typeData().size().height() == sheepType.size().height() * 0.5F);
+    sheep.setAdult();
+    resolver.recoverDimensions(target, tracked, protocol);
+    assertTrue(tracked.typeData().size().height() == sheepType.size().height());
+  }
+
+  private void removeSheep() {
+    try {
+      if (sheep != null) sheep.remove();
+    } finally {
+      if (addedTicket) {
+        try {
+          Chunk.class.getMethod("removePluginChunkTicket", Plugin.class).invoke(sheepChunk, IntavePlugin.singletonInstance());
+        } catch (ReflectiveOperationException exception) {
+          throw new IllegalStateException("Could not release the sheep's chunk ticket", exception);
+        }
+      }
     }
   }
 
@@ -116,7 +225,13 @@ public final class EntitySizeTests extends IntegrationTests {
       MovementMetadata movement = user.meta().movement();
       LazyEntityCollisionService service = new LazyEntityCollisionService();
       PlayerMoveEvent move = new PlayerMoveEvent(player, location, location);
-      double top = location.getY() + HitboxSizeAccess.dimensionsOfBukkit(ghast).height();
+      int protocol = user.protocolVersion();
+      EntityTypeData type = EntitySpawnWirePacket.typeByName(protocol, "happy_ghast", true);
+      de.jpx3.intave.module.tracker.entity.Entity tracked =
+        new de.jpx3.intave.module.tracker.entity.Entity(ghast.getEntityId(), type, false);
+      user.meta().connection().enterEntity(tracked);
+      EntityTypeResolver resolver = new EntityTypeResolver();
+      double top = location.getY() + type.size().height();
       for (double[] offset : new double[][]{
         {0, 0, 0}, {1.9, 0, 1.9}, {-1.9, 0, -1.9}, {-1.9, 0, 1.9}, {1.9, 0, -1.9}, {0, 1.25, 0}
       }) {
@@ -139,9 +254,11 @@ public final class EntitySizeTests extends IntegrationTests {
 
       movement.verifiedLastPositionX = location.getX();
       ghast.setBaby();
+      resolver.recoverDimensions(ghast, tracked, protocol);
       service.on(move);
       assertFalse(movement.collidedWithEntity());
       ghast.setAdult();
+      resolver.recoverDimensions(ghast, tracked, protocol);
       user.meta().protocol().setProtocolVersion(ProtocolMetadata.VER_1_21_5);
       service.on(move);
       assertFalse(movement.collidedWithEntity());

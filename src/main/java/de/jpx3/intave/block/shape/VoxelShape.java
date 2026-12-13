@@ -45,6 +45,7 @@ public final class VoxelShape implements BlockShape {
 	private static final double[] EMPTY_SHAPE_OFFSETS = {0.0D, 0.0D};
 
 	private final BitSet sectorBits;
+	private volatile BoundingBox[] clipBoxes;
 
 	private final int xSectors;
 	private final int ySectors;
@@ -365,6 +366,29 @@ public final class VoxelShape implements BlockShape {
 				}
 				break;
 		}
+	}
+
+	@Override
+	public boolean clip(BlockClip ray) {
+		if (isEmpty()) {
+			return false;
+		}
+		if (xSectors == 1 && ySectors == 1 && zSectors == 1) {
+			return ray.clipBox(min(X_AXIS), min(Y_AXIS), min(Z_AXIS), max(X_AXIS), max(Y_AXIS), max(Z_AXIS));
+		}
+		if (isSetAndInSector(findIndex(X_AXIS, ray.probeX()), findIndex(Y_AXIS, ray.probeY()), findIndex(Z_AXIS, ray.probeZ()))) {
+			return true;
+		}
+		// Decomposing an immutable grid for every outside ray would copy and scan its bit set each time.
+		BoundingBox[] boxes = clipBoxes;
+		if (boxes == null) {
+			boxes = elementaryBoxes().toArray(new BoundingBox[0]);
+			clipBoxes = boxes;
+		}
+		for (BoundingBox box : boxes) {
+			ray.clipEntry(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+		}
+		return false;
 	}
 
 	@Override

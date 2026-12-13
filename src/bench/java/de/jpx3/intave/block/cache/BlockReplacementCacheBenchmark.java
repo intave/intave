@@ -1,8 +1,19 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.cache;
 
 import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.share.BlockState;
-import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.BlockCacheEntry;
+import de.jpx3.intave.share.BlockPosition;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceMap;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceMaps;
@@ -12,8 +23,8 @@ import org.bukkit.Material;
 import java.lang.reflect.Field;
 import java.nio.file.Paths;
 import java.util.*;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
@@ -47,12 +58,12 @@ public final class BlockReplacementCacheBenchmark {
   }
 
   private interface Cache {
-    BlockState get(long key);
+    BlockCacheEntry get(long key);
     boolean contains(long key);
-    void insert(Position position, BlockState state);
+    void insert(BlockPosition position, BlockCacheEntry state);
     void remove(long key);
-    void lock(Position position);
-    boolean unlock(Position position);
+    void lock(BlockPosition position);
+    boolean unlock(BlockPosition position);
     void refresh();
     void reset(int minX, int maxX, int minZ, int maxZ);
     boolean bounds(int minX, int maxX, int minZ, int maxZ);
@@ -62,48 +73,48 @@ public final class BlockReplacementCacheBenchmark {
 
   private static final class Current implements Cache {
     final BlockStateReplacementCache cache = new BlockStateReplacementCache(BlockReplacementCacheBenchmark::key);
-    public BlockState get(long key) { return cache.byKey(key); }
+    public BlockCacheEntry get(long key) { return cache.byKey(key); }
     public boolean contains(long key) { return cache.contains(key); }
-    public void insert(Position p, BlockState s) { cache.insert(p, s); }
+    public void insert(BlockPosition p, BlockCacheEntry s) { cache.insert(p, s); }
     public void remove(long key) { cache.remove(key); }
-    public void lock(Position p) { cache.lock(p); }
-    public boolean unlock(Position p) { return cache.unlock(p); }
+    public void lock(BlockPosition p) { cache.lock(p); }
+    public boolean unlock(BlockPosition p) { return cache.unlock(p); }
     public void refresh() { cache.internalRefresh(); }
     public void reset(int a, int b, int c, int d) { cache.chunkReset(a, b, c, d); }
     public boolean bounds(int a, int b, int c, int d) { return cache.hasOverridesInBounds(a, b, c, d); }
     public void clear() { cache.clear(); }
-    public int size() { return cache.indexed().size(); }
+    public int size() { return cache.indexedSize(); }
   }
 
   // Benchmark-only candidate. The production cache is deliberately untouched.
   private static final class Shared implements Cache {
-    final Map<Position, BlockState> located;
-    final Map<Position, Long> locked;
-    final Long2ReferenceOpenHashMap<BlockState> indexed;
+    final Map<BlockPosition, BlockCacheEntry> located;
+    final Map<BlockPosition, Long> locked;
+    final Long2ReferenceOpenHashMap<BlockCacheEntry> indexed;
     Shared() { this(96); }
     Shared(int expected) {
       located = new HashMap<>(expected);
       locked = new HashMap<>(expected);
       indexed = new Long2ReferenceOpenHashMap<>(expected);
     }
-    public synchronized BlockState get(long key) { return indexed.get(key); }
+    public synchronized BlockCacheEntry get(long key) { return indexed.get(key); }
     public synchronized boolean contains(long key) { return indexed.containsKey(key); }
-    public synchronized void insert(Position p, BlockState state) {
+    public synchronized void insert(BlockPosition p, BlockCacheEntry state) {
       located.put(p, state);
       indexed.put(key(p), state);
     }
     public synchronized void remove(long key) { indexed.remove(key); }
-    public synchronized void lock(Position p) { locked.put(p, System.currentTimeMillis()); }
-    public synchronized boolean unlock(Position p) { return locked.remove(p) != null; }
-    private boolean isLocked(Position p) {
+    public synchronized void lock(BlockPosition p) { locked.put(p, System.currentTimeMillis()); }
+    public synchronized boolean unlock(BlockPosition p) { return locked.remove(p) != null; }
+    private boolean isLocked(BlockPosition p) {
       Long time = locked.get(p);
       return time != null && System.currentTimeMillis() - time < 5000L;
     }
     public synchronized void refresh() {
-      Iterator<Map.Entry<Position, BlockState>> iterator = located.entrySet().iterator();
+      Iterator<Map.Entry<BlockPosition, BlockCacheEntry>> iterator = located.entrySet().iterator();
       while (iterator.hasNext()) {
-        Map.Entry<Position, BlockState> entry = iterator.next();
-        Position p = entry.getKey();
+        Map.Entry<BlockPosition, BlockCacheEntry> entry = iterator.next();
+        BlockPosition p = entry.getKey();
         if (!isLocked(p) && entry.getValue().expired()) {
           iterator.remove();
           indexed.remove(key(p));
@@ -113,9 +124,9 @@ public final class BlockReplacementCacheBenchmark {
       locked.entrySet().removeIf(entry -> System.currentTimeMillis() - entry.getValue() > 10000L);
     }
     public synchronized void reset(int minX, int maxX, int minZ, int maxZ) {
-      Iterator<Position> iterator = located.keySet().iterator();
+      Iterator<BlockPosition> iterator = located.keySet().iterator();
       while (iterator.hasNext()) {
-        Position p = iterator.next();
+        BlockPosition p = iterator.next();
         if (!isLocked(p) && inside(p, minX, maxX, minZ, maxZ)) {
           iterator.remove();
           indexed.remove(key(p));
@@ -124,7 +135,7 @@ public final class BlockReplacementCacheBenchmark {
       }
     }
     public synchronized boolean bounds(int minX, int maxX, int minZ, int maxZ) {
-      for (Position p : located.keySet()) if (inside(p, minX, maxX, minZ, maxZ)) return true;
+      for (BlockPosition p : located.keySet()) if (inside(p, minX, maxX, minZ, maxZ)) return true;
       return false;
     }
     public synchronized void clear() { located.clear(); locked.clear(); indexed.clear(); }
@@ -134,22 +145,22 @@ public final class BlockReplacementCacheBenchmark {
   // Same read-side synchronization as production, with duplicate bookkeeping removed.
   // This intentionally does not claim to fix the production cache's cross-map races.
   private static class Deduplicated implements Cache {
-    final Map<Position, BlockState> located = new ConcurrentHashMap<>(96);
-    final Map<Position, Long> locked = new ConcurrentHashMap<>(96);
-    final Long2ReferenceMap<BlockState> indexed = Long2ReferenceMaps.synchronize(new Long2ReferenceOpenHashMap<>(96));
-    public BlockState get(long key) { return indexed.get(key); }
+    final Map<BlockPosition, BlockCacheEntry> located = new ConcurrentHashMap<>(96);
+    final Map<BlockPosition, Long> locked = new ConcurrentHashMap<>(96);
+    final Long2ReferenceMap<BlockCacheEntry> indexed = Long2ReferenceMaps.synchronize(new Long2ReferenceOpenHashMap<>(96));
+    public BlockCacheEntry get(long key) { return indexed.get(key); }
     public boolean contains(long key) { return indexed.containsKey(key); }
-    public void insert(Position p, BlockState s) { located.put(p, s); indexed.put(key(p), s); }
+    public void insert(BlockPosition p, BlockCacheEntry s) { located.put(p, s); indexed.put(key(p), s); }
     public void remove(long key) { indexed.remove(key); }
-    public void lock(Position p) { locked.put(p, System.currentTimeMillis()); }
-    public boolean unlock(Position p) { return locked.remove(p) != null; }
-    private boolean isLocked(Position p) {
+    public void lock(BlockPosition p) { locked.put(p, System.currentTimeMillis()); }
+    public boolean unlock(BlockPosition p) { return locked.remove(p) != null; }
+    private boolean isLocked(BlockPosition p) {
       Long time = locked.get(p);
       return time != null && System.currentTimeMillis() - time < 5000L;
     }
     public void refresh() {
-      for (Map.Entry<Position, BlockState> entry : located.entrySet()) {
-        Position p = entry.getKey();
+      for (Map.Entry<BlockPosition, BlockCacheEntry> entry : located.entrySet()) {
+        BlockPosition p = entry.getKey();
         if (!isLocked(p) && entry.getValue().expired()) {
           located.remove(p);
           indexed.remove(key(p));
@@ -159,7 +170,7 @@ public final class BlockReplacementCacheBenchmark {
       locked.entrySet().removeIf(entry -> System.currentTimeMillis() - entry.getValue() > 10000L);
     }
     public void reset(int a, int b, int c, int d) {
-      for (Position p : located.keySet()) {
+      for (BlockPosition p : located.keySet()) {
         if (!isLocked(p) && inside(p, a, b, c, d)) {
           located.remove(p);
           indexed.remove(key(p));
@@ -168,7 +179,7 @@ public final class BlockReplacementCacheBenchmark {
       }
     }
     public boolean bounds(int a, int b, int c, int d) {
-      for (Position p : located.keySet()) if (inside(p, a, b, c, d)) return true;
+      for (BlockPosition p : located.keySet()) if (inside(p, a, b, c, d)) return true;
       return false;
     }
     public void clear() { locked.clear(); located.clear(); indexed.clear(); }
@@ -184,7 +195,7 @@ public final class BlockReplacementCacheBenchmark {
     public int size() {
       synchronized (indexed) {
         int visible = 0;
-        for (BlockState state : indexed.values()) if (state != null) visible++;
+        for (BlockCacheEntry state : indexed.values()) if (state != null) visible++;
         return visible;
       }
     }
@@ -196,12 +207,12 @@ public final class BlockReplacementCacheBenchmark {
     final Shared[] partitions = new Shared[16];
     Striped() { for (int i = 0; i < partitions.length; i++) partitions[i] = new Shared(8); }
     Shared partition(long key) { return partitions[(int) HashCommon.mix(key) & (partitions.length - 1)]; }
-    public BlockState get(long key) { return partition(key).get(key); }
+    public BlockCacheEntry get(long key) { return partition(key).get(key); }
     public boolean contains(long key) { return partition(key).contains(key); }
-    public void insert(Position p, BlockState s) { partition(key(p)).insert(p, s); }
+    public void insert(BlockPosition p, BlockCacheEntry s) { partition(key(p)).insert(p, s); }
     public void remove(long key) { partition(key).remove(key); }
-    public void lock(Position p) { partition(key(p)).lock(p); }
-    public boolean unlock(Position p) { return partition(key(p)).unlock(p); }
+    public void lock(BlockPosition p) { partition(key(p)).lock(p); }
+    public boolean unlock(BlockPosition p) { return partition(key(p)).unlock(p); }
     public void refresh() { for (Shared partition : partitions) partition.refresh(); }
     public void reset(int a, int b, int c, int d) { for (Shared partition : partitions) partition.reset(a, b, c, d); }
     public boolean bounds(int a, int b, int c, int d) {
@@ -212,18 +223,18 @@ public final class BlockReplacementCacheBenchmark {
     public int size() { int size = 0; for (Shared partition : partitions) size += partition.size(); return size; }
   }
 
-  private static boolean inside(Position p, int a, int b, int c, int d) {
+  private static boolean inside(BlockPosition p, int a, int b, int c, int d) {
     return p.getX() >= a && p.getX() < b && p.getZ() >= c && p.getZ() < d;
   }
-  private static long key(Position p) {
+  private static long key(BlockPosition p) {
     return (p.getBlockX() & 0x3fffffL) << 42 | (p.getBlockY() & 0xfffffL) | (p.getBlockZ() & 0x3fffffL) << 20;
   }
-  private static BlockState state() {
-    return new BlockState(BlockShapes.emptyShape(), BlockShapes.emptyShape(), Material.STONE, 0);
+  private static BlockCacheEntry state() {
+    return new BlockCacheEntry(BlockShapes.emptyShape(), BlockShapes.emptyShape(), Material.STONE, 0);
   }
-  private static BlockState expiredState() throws Exception {
-    BlockState state = state();
-    Field creation = BlockState.class.getDeclaredField("creation");
+  private static BlockCacheEntry expiredState() throws Exception {
+    BlockCacheEntry state = state();
+    Field creation = BlockCacheEntry.class.getDeclaredField("creation");
     creation.setAccessible(true);
     creation.setLong(state, System.currentTimeMillis() - 20_000);
     if (!state.expired()) throw new AssertionError("Expiry fixture is not expired");
@@ -289,11 +300,11 @@ public final class BlockReplacementCacheBenchmark {
 
   private static void run(String variant, Scenario scenario, int fork) throws Exception {
     Cache[] caches = new Cache[scenario.caches];
-    Position[] positions = new Position[scenario.entries];
+    BlockPosition[] positions = new BlockPosition[scenario.entries];
     long[] keys = new long[positions.length];
-    BlockState fresh = state(), expired = expiredState();
+    BlockCacheEntry fresh = state(), expired = expiredState();
     for (int i = 0; i < positions.length; i++) {
-      positions[i] = new Position(1000 + (i & 63), 64 + ((i >> 12) & 63), 1000 + ((i >> 6) & 63));
+      positions[i] = new BlockPosition(1000 + (i & 63), 64 + ((i >> 12) & 63), 1000 + ((i >> 6) & 63));
       keys[i] = key(positions[i]);
     }
     for (int i = 0; i < caches.length; i++) {
@@ -322,7 +333,7 @@ public final class BlockReplacementCacheBenchmark {
             long key = keys[random & (keys.length - 1)] ^ ((random & 12) == 0 ? 1L << 19 : 0);
             boolean sample = measured && ((sequence++ & 255) == 0);
             long start = sample ? System.nanoTime() : 0;
-            BlockState value = caches[player].get(key);
+            BlockCacheEntry value = caches[player].get(key);
             if (sample) stats.sample(System.nanoTime() - start);
             if (value != null) { checksum += value.variantIndex() + 1; if (measured) stats.hits++; }
           }
@@ -343,9 +354,9 @@ public final class BlockReplacementCacheBenchmark {
         // 128 updates every 50 ms, or continuous writes in saturation scenarios.
         for (int j = 0; j < 128; j++, index++) {
           Cache cache = caches[index & (caches.length - 1)];
-          Position p = positions[(index / caches.length) & (positions.length - 1)];
-          Position update = new Position(p.getX(), p.getY(), p.getZ());
-          BlockState state = scenario.expiry && (index & 3) == 0 ? expired : state();
+          BlockPosition p = positions[(index / caches.length) & (positions.length - 1)];
+          BlockPosition update = new BlockPosition(p.getX(), p.getY(), p.getZ());
+          BlockCacheEntry state = scenario.expiry && (index & 3) == 0 ? expired : state();
           boolean sample = measured && (index & 15) == 0;
           long start = sample ? System.nanoTime() : 0;
           cache.remove(key(update));
@@ -413,12 +424,12 @@ public final class BlockReplacementCacheBenchmark {
       throw new AssertionError("Invalid latency histogram merge");
     }
     Cache current = new Current(), shared = cache(variant);
-    BlockState fresh = state(), expired = expiredState();
-    Position[] ps = new Position[64];
-    for (int i = 0; i < ps.length; i++) ps[i] = new Position(i - 32, 64, i & 7);
+    BlockCacheEntry fresh = state(), expired = expiredState();
+    BlockPosition[] ps = new BlockPosition[64];
+    for (int i = 0; i < ps.length; i++) ps[i] = new BlockPosition(i - 32, 64, i & 7);
     Random random = new Random(12345);
     for (int i = 0; i < 2000; i++) {
-      Position p = ps[random.nextInt(ps.length)];
+      BlockPosition p = ps[random.nextInt(ps.length)];
       int operation = random.nextInt(9);
       for (Cache cache : new Cache[]{current, shared}) {
         switch (operation) {
@@ -433,7 +444,7 @@ public final class BlockReplacementCacheBenchmark {
           default -> cache.bounds(-32, 0, 0, 8);
         }
       }
-      for (Position position : ps) {
+      for (BlockPosition position : ps) {
         if (current.get(key(position)) != shared.get(key(position)) || current.contains(key(position)) != shared.contains(key(position))) {
           throw new AssertionError("Different state after operation " + operation);
         }
@@ -441,7 +452,7 @@ public final class BlockReplacementCacheBenchmark {
       if (current.size() != shared.size() || current.bounds(-32, 0, 0, 8) != shared.bounds(-32, 0, 0, 8)) throw new AssertionError("Different cache contents");
     }
     if (shared instanceof Retained retained) {
-      Position p = new Position(1, 64, 1);
+      BlockPosition p = new BlockPosition(1, 64, 1);
       long key = key(p);
       retained.clear();
       retained.remove(key);

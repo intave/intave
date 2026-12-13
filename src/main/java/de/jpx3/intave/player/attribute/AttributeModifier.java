@@ -11,14 +11,11 @@
 
 package de.jpx3.intave.player.attribute;
 
-import com.comphenix.protocol.wrappers.WrappedAttributeModifier;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.share.MinecraftKey;
 import io.netty.buffer.ByteBuf;
 
-import java.util.HashSet;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.*;
@@ -26,14 +23,14 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.*;
 public final class AttributeModifier {
 	public static final StreamCodec<ByteBuf, ByteBuf, AttributeModifier> STREAM_CODEC = StreamCodec.of(
 		(buffer, modifier) -> {
-			MinecraftKey.STREAM_CODEC.nullable(BOOLEAN).encode(buffer, modifier.key);
+			MinecraftKey.INTERNAL_STREAM_CODEC.nullable(BOOLEAN).encode(buffer, modifier.key);
 			UUID.nullable(BOOLEAN).encode(buffer, modifier.uuid);
 			STRING.encode(buffer, modifier.name == null ? "" : modifier.name);
 			INTEGER.encode(buffer, modifier.operation.getId());
 			DOUBLE.encode(buffer, modifier.amount);
 		},
 		buffer -> {
-			MinecraftKey key = MinecraftKey.STREAM_CODEC.nullable(BOOLEAN).decode(buffer);
+			MinecraftKey key = MinecraftKey.INTERNAL_STREAM_CODEC.nullable(BOOLEAN).decode(buffer);
 			java.util.UUID uuid = UUID.nullable(BOOLEAN).decode(buffer);
 			String name = STRING.decode(buffer);
 			return new AttributeModifier(
@@ -82,50 +79,6 @@ public final class AttributeModifier {
 
 	public double amount() {
 		return amount;
-	}
-
-	public static Set<AttributeModifier> fromProtocolLib(
-		Set<com.comphenix.protocol.wrappers.WrappedAttributeModifier> modifiers
-	) {
-		Set<AttributeModifier> set = new HashSet<>();
-		for (WrappedAttributeModifier modifier : modifiers) {
-			set.add(fromProtocolLib(modifier));
-		}
-		return set;
-	}
-
-	private final static boolean KEY_EXISTS;
-
-	static {
-		boolean keyExists;
-		try {
-			keyExists = com.comphenix.protocol.wrappers.WrappedAttributeModifier.class.getDeclaredMethod("getKey") != null;
-		} catch (Throwable e) {
-			keyExists = false;
-		}
-		KEY_EXISTS = keyExists;
-	}
-
-	private static AttributeModifier fromProtocolLib(
-		com.comphenix.protocol.wrappers.WrappedAttributeModifier protocolLibModifier
-	) {
-		if (KEY_EXISTS) {
-			return new AttributeModifier(
-				MinecraftKey.fromProtocolLib(protocolLibModifier.getKey()),
-				protocolLibModifier.getUUID(),
-				protocolLibModifier.getName(),
-				Operation.fromId(protocolLibModifier.getOperation().getId()),
-				protocolLibModifier.getAmount()
-			);
-		} else {
-			return new AttributeModifier(
-				MinecraftKey.withDefaultNamespace(protocolLibModifier.getName()),
-				protocolLibModifier.getUUID(),
-				protocolLibModifier.getName(),
-				Operation.fromId(protocolLibModifier.getOperation().getId()),
-				protocolLibModifier.getAmount()
-			);
-		}
 	}
 
 	@Override

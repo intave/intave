@@ -1,39 +1,39 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.nayoro;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.module.dispatch.AttackDispatcher;
+import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 
 public final class LiveEnvironment implements Environment {
   private final User user;
   private final UserPlayerContainer player;
-  private final Map<String, BooleanSupplier> propertySupplier = new HashMap<>();
 
   public LiveEnvironment(User user) {
     this.user = user;
     this.player = new UserPlayerContainer(user, this);
-    setupProperties();
   }
 
-  public void setupProperties() {
-    setupProperty("reducingDisabled", () -> AttackDispatcher.REDUCING_DISABLED);
-  }
-
-  private void setupProperty(String name, BooleanSupplier supplier) {
-    propertySupplier.put(name, supplier);
-  }
-
-  public Map<String, Boolean> properties() {
-    Map<String, Boolean> properties = new HashMap<>();
-    propertySupplier.forEach((name, supplier) -> properties.put(name, supplier.getAsBoolean()));
-    return properties;
+  @Override
+  public Map<String, String> properties() {
+    return Collections.emptyMap();
   }
 
   @Override
@@ -62,6 +62,21 @@ public final class LiveEnvironment implements Environment {
     return entity.position.toPosition();
   }
 
+  @Override
+  @Nullable
+  public HitboxSize hitboxSizeOf(int id) {
+    Entity entity = user.meta().connection().entityBy(id);
+    if (entity == null || entity instanceof Entity.Destroyed || !entity.hasTypeData()) return null;
+    return entity.typeData().size();
+  }
+
+  @Override
+  @Nullable
+  public PlayerHand blockingHand(int id) {
+    Entity entity = user.meta().connection().entityBy(id);
+    return entity == null ? null : entity.blockingHand();
+  }
+
   // not used
   @Override
   public boolean inSight(int entity) {
@@ -70,7 +85,7 @@ public final class LiveEnvironment implements Environment {
 
   @Override
   public boolean property(String name) {
-    return propertySupplier.getOrDefault(name, () -> false).getAsBoolean();
+    return false;
   }
 
   @Override

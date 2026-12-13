@@ -14,8 +14,8 @@
     "internalId": 1,
     "name": "armor_stand",
     "displayName": "ArmorStand",
-    "width": null,
-    "height": null,
+    "width": 0.5,
+    "height": 1.975,
     "type": "mob",
     "category": "Immobile"
   },
@@ -84,8 +84,8 @@
     "internalId": 8,
     "name": "cod",
     "displayName": "Cod",
-    "width": 0.9,
-    "height": 1.4,
+    "width": 0.5,
+    "height": 0.3,
     "type": "mob"
   },
   {
@@ -142,8 +142,8 @@
     "internalId": 14,
     "name": "drowned",
     "displayName": "Drowned",
-    "width": null,
-    "height": null,
+    "width": 0.6,
+    "height": 1.95,
     "type": "mob"
   },
   {
@@ -151,8 +151,8 @@
     "internalId": 15,
     "name": "elder_guardian",
     "displayName": "ElderGuardian",
-    "width": null,
-    "height": null,
+    "width": 1.9975,
+    "height": 1.9975,
     "type": "mob",
     "category": "Hostile mobs"
   },
@@ -485,8 +485,8 @@
     "internalId": 49,
     "name": "painting",
     "displayName": "Painting",
-    "width": null,
-    "height": null,
+    "width": 0.5,
+    "height": 0.5,
     "type": "mob",
     "category": "Immobile"
   },
@@ -515,8 +515,8 @@
     "internalId": 52,
     "name": "pufferfish",
     "displayName": "Pufferfish",
-    "width": null,
-    "height": null,
+    "width": 0.7,
+    "height": 0.7,
     "type": "mob"
   },
   {
@@ -564,8 +564,8 @@
     "internalId": 57,
     "name": "salmon",
     "displayName": "Salmon",
-    "width": null,
-    "height": null,
+    "width": 0.7,
+    "height": 0.4,
     "type": "mob"
   },
   {
@@ -905,8 +905,8 @@
     "internalId": 92,
     "name": "player",
     "displayName": "Player",
-    "width": null,
-    "height": null,
+    "width": 0.6,
+    "height": 1.8,
     "type": "mob"
   },
   {
@@ -914,8 +914,8 @@
     "internalId": 93,
     "name": "fishing_bobber",
     "displayName": "Fishing bobber",
-    "width": null,
-    "height": null,
+    "width": 0.25,
+    "height": 0.25,
     "type": "mob"
   },
   {
@@ -923,8 +923,8 @@
     "internalId": 94,
     "name": "trident",
     "displayName": "Trident",
-    "width": null,
-    "height": null,
+    "width": 0.5,
+    "height": 0.5,
     "type": "mob"
   },
   {
@@ -1139,8 +1139,8 @@
     "internalId": 78,
     "name": "armorstand",
     "displayName": "ArmorStand",
-    "width": null,
-    "height": null,
+    "width": 0.5,
+    "height": 1.975,
     "type": "object"
   },
   {
@@ -1187,8 +1187,8 @@
     "internalId": 94,
     "name": "trident",
     "displayName": "Trident",
-    "width": null,
-    "height": null,
+    "width": 0.5,
+    "height": 0.5,
     "type": "object"
   }
 ]

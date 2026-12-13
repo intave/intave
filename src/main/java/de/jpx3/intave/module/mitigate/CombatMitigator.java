@@ -11,16 +11,16 @@
 
 package de.jpx3.intave.module.mitigate;
 
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.PacketId;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.reader.EntityVelocityReader;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.ArmSwing;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
@@ -45,8 +45,10 @@ import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.access.player.trust.TrustFactor.RED;
+import static de.jpx3.intave.access.player.trust.TrustFactor.BYPASS;
 import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.RECEIVE_MORE_KNOCKBACK;
 
 public final class CombatMitigator extends Module {
@@ -87,8 +89,11 @@ public final class CombatMitigator extends Module {
 
   public void storageSave(User user) {
     NerferStorage nerferStorage = user.storageOf(NerferStorage.class);
-    for (AttackNerfer activeNerfer : user.meta().punishment().activeNerfers()) {
-      nerferStorage.addNerfer(activeNerfer.strategy().typeName(), activeNerfer.expiry());
+    // IP rules are restored by the cloud after checking the new connection's network and IP.
+    for (AttackNerfer nerfer : user.meta().punishment().allNerfers()) {
+      if (nerfer.activeForAccount()) {
+        nerferStorage.addNerfer(nerfer.strategy().typeName(), nerfer.accountExpiry());
+      }
     }
   }
 
@@ -109,23 +114,15 @@ public final class CombatMitigator extends Module {
     return y;
   }
 
-  @PacketSubscription(
-    packetsIn = PacketId.Client.ARM_ANIMATION
-  )
-  public void onArmAnimationPacket(
-    User user, PacketEvent event
-  ) {
+  @OnReceive
+  public void onArmAnimationPacket(User user, ArmSwing packet) {
     user.meta().punishment().lastSwing = System.currentTimeMillis();
   }
 
-  @PacketSubscription(
-    packetsOut = PacketId.Server.ENTITY_VELOCITY
-  )
-  public void onVelocityPacket(
-    User user, PacketEvent event, EntityVelocityReader reader
-  ) {
+  @OnSend
+  public void onVelocityPacket(User user, MutableEntityVelocityPacket packet) {
     int entityId = user.player().getEntityId();
-    if (reader.entityId() != entityId) {
+    if (packet.entityId() != entityId) {
       return;
     }
     for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
@@ -151,9 +148,6 @@ public final class CombatMitigator extends Module {
         continue;
       }
 
-      double motionX = reader.motionX();
-      double motionZ = reader.motionZ();
-
       double ratio = 1;
       int reduceTicks = ThreadLocalRandom.current().nextInt(0, 3);
       if (reduceTicks == 0) {
@@ -162,8 +156,7 @@ public final class CombatMitigator extends Module {
       for (int i = 0; i < reduceTicks; i++) {
         ratio *= 0.6;
       }
-      reader.setMotionX(motionX * ratio);
-      reader.setMotionZ(motionZ * ratio);
+      packet.motion().multiplyXZByFactor(ratio);
       return;
     }
 
@@ -172,18 +165,14 @@ public final class CombatMitigator extends Module {
       punishment.nerferOfType(RECEIVE_MORE_KNOCKBACK).active() &&
       punishment.velocityIncreaseTokens > 0
     ) {
-      double motionX = reader.motionX();
-      double motionZ = reader.motionZ();
-
-      double horizontal = Math.sqrt(motionX * motionX + motionZ * motionZ);
-      double velocityAdd = polyEval(MathHelper.minmax(0, horizontal, 1));
+      Motion motion = packet.motion();
+      double velocityAdd = polyEval(MathHelper.minmax(0, motion.horizontalLength(), 1));
 
       // randomize a bit
       velocityAdd += ThreadLocalRandom.current().nextGaussian() * 0.333;
 
-      double factor = (MathHelper.minmax(0, velocityAdd,0.6) + 1);
-      reader.setMotionX(motionX * factor);
-      reader.setMotionZ(motionZ * factor);
+      double factor = 1 + MathHelper.minmax(0, velocityAdd, 0.6);
+      motion.multiplyXZByFactor(factor);
       punishment.velocityIncreaseTokens--;
     }
 
@@ -293,13 +282,34 @@ public final class CombatMitigator extends Module {
     });
   }
 
+  public void mitigateForIp(User user, AttackNerfStrategy type, long remainingMillis) {
+    if (remainingMillis <= 0 || remainingMillis > TimeUnit.DAYS.toMillis(1)) {
+      return;
+    }
+    long expires = System.currentTimeMillis() + remainingMillis;
+    Synchronizer.synchronize(user, () -> {
+      if (!user.hasPlayer() || !user.player().isOnline() || user.trustFactor().atLeast(BYPASS)) {
+        return;
+      }
+      AttackNerfer nerfer = user.meta().punishment().nerferOfType(type);
+      if (nerfer == null) {
+        return;
+      }
+      boolean wasActive = nerfer.active();
+      nerfer.activateForIpUntil(expires);
+      if (!wasActive) {
+        notify(user, nerfer, "cc");
+      }
+    });
+  }
+
   public void mitigatePermanently(User user, AttackNerfStrategy type, String checkId) {
     Synchronizer.synchronize(user, () -> {
       AttackNerfer nerfer = user.meta().punishment().nerferOfType(type);
       boolean wasActive = nerfer.active();
       nerfer.activatePermanently();
       if (!wasActive) {
-        notify(user, nerfer, checkId, true);
+        notify(user, nerfer, checkId);
       }
     });
   }
@@ -317,10 +327,6 @@ public final class CombatMitigator extends Module {
   }
 
   private void notify(User user, AttackNerfer attackNerfer, String checkId) {
-    notify(user, attackNerfer, checkId, false);
-  }
-
-  private static void notify(User user, AttackNerfer attackNerfer, String checkId, boolean hide) {
     if (!attackNerfer.active()) {
       return;
     }
@@ -347,18 +353,6 @@ public final class CombatMitigator extends Module {
 
     if (IntaveControl.DEBUG_HEURISTICS) {
       user.sendMessage(message);
-    }
-
-    if (attackNerfer.strategy().showToUsers() && !attackNerfer.hidden() && !hide) {
-      String kMessage = IntavePlugin.prefix() + " Issued " + attackNerfer.strategy().description() + " on " + ChatColor.RED + player.getName() + ChatColor.GRAY + "/" + user.trustFactor().coloredBaseName() + ChatColor.GRAY + " " + durationText;
-      for (Player player1 : MessageChannelSubscriptions.receiverOf(MessageChannel.COMBAT_MODIFIERS)) {
-        User user1 = UserRepository.userOf(player1);
-        if (user1.receives(MessageChannel.COMBAT_MODIFIERS)) {
-          Synchronizer.synchronizeDelayed(user1, () -> {
-            user1.sendMessage(kMessage);
-          }, 4);
-        }
-      }
     }
 
     for (Player debugReceiver : MessageChannelSubscriptions.debugReceivers()) {

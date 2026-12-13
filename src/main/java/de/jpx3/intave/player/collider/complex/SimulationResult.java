@@ -13,14 +13,11 @@ package de.jpx3.intave.player.collider.complex;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
-import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.block.tick.piston.PistonPush;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.share.Motion;
 
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Objects;
 
 public final class SimulationResult {
@@ -35,10 +32,10 @@ public final class SimulationResult {
 
 	private final double yStepHeight;
 	private final Motion actualMotion;
-
-	private final Map<String, Double> debugData = IntaveControl.ENABLE_MOVEMENT_DEBUGGER_COLLECTOR ? new HashMap<>() : Collections.emptyMap();
+	private final PistonPush.Impact pistonPush;
 
 	private SimulationResult() {
+		this.pistonPush = null;
 		this.offsetMotion = null;
 		this.intermittentResult = null;
 		this.onGround = false;
@@ -62,6 +59,17 @@ public final class SimulationResult {
 		boolean step, boolean edgeSneak,
 		double yStepHeight
 	) {
+		this(actualMotion, offsetMotion, intermittentResult, onGround, collidedHorizontally, collidedVertically,
+			resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, null);
+	}
+
+	private SimulationResult(
+		Motion actualMotion, Motion offsetMotion, Motion intermittentResult,
+		boolean onGround, boolean collidedHorizontally, boolean collidedVertically,
+		boolean resetMotionX, boolean resetMotionZ, boolean step, boolean edgeSneak,
+		double yStepHeight, PistonPush.Impact pistonPush
+	) {
+		this.pistonPush = pistonPush;
 		if (offsetMotion == null) {
 			throw new IllegalArgumentException("Context cannot be null");
 		}
@@ -80,6 +88,22 @@ public final class SimulationResult {
 
 	public Motion actualMotion() {
 		return actualMotion;
+	}
+
+	public PistonPush.Impact pistonPush(SimulationEnvironment environment) {
+		// A positionless packet may still have the preceding tick's collider.
+		return pistonPush != null && pistonPush.appliesTo(environment) ? pistonPush : null;
+	}
+
+	public Motion travelOffset() {
+		return pistonPush == null ? offsetMotion : pistonPush.travelOffset();
+	}
+
+	public SimulationResult withPistonPush(
+		Motion offset, boolean grounded, boolean horizontal, boolean vertical, PistonPush.Impact push
+	) {
+		return new SimulationResult(actualMotion, offset, intermittentResult, grounded, horizontal, vertical,
+			resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, push);
 	}
 
 	public Motion offsetMotion() {
@@ -164,18 +188,8 @@ public final class SimulationResult {
 		}
 	}
 
-	public void debugAttach(String key, double value) {
-		if (IntaveControl.ENABLE_MOVEMENT_DEBUGGER_COLLECTOR) {
-			debugData.put(key, value);
-		}
-	}
-
 	public boolean isValid() {
 		return this != INVALID_SIMULATION;
-	}
-
-	public Map<String, Double> debugData() {
-		return debugData;
 	}
 
 	@Override
@@ -311,7 +325,7 @@ public final class SimulationResult {
 		return new SimulationResult(
 			actualMotion, offsetMotion, intermittentResult,
 			onGround, collidedHorizontally, collidedVertically,
-			resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight
+			resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, pistonPush
 		);
 	}
 
@@ -319,6 +333,6 @@ public final class SimulationResult {
 		if (this == INVALID_SIMULATION) {
 			return INVALID_SIMULATION;
 		}
-		return new SimulationResult(actualMotion, offsetMotion, intermittentResult, onGround, collidedHorizontally, collidedVertically, resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight);
+		return new SimulationResult(actualMotion, offsetMotion, intermittentResult, onGround, collidedHorizontally, collidedVertically, resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, pistonPush);
 	}
 }

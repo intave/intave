@@ -16,15 +16,18 @@ import ac.intave.cloud.protocol.listener.Serverbound;
 import ac.intave.cloud.protocol.packets.ServerboundCommand;
 import ac.intave.cloud.protocol.packets.ServerboundRequestTrustfactor;
 import ac.intave.cloud.protocol.packets.base.ServerboundIncidentIdRequest;
+import ac.intave.cloud.protocol.packets.player.ServerboundBroadcast;
+import ac.intave.cloud.protocol.packets.player.ServerboundICER;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerKicked;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreSet;
 import ac.intave.cloud.protocol.packets.player.ServerboundRequestPlaytime;
 import ac.intave.cloud.protocol.packets.player.ServerboundViolationHistoryRequest;
 import ac.intave.cloud.protocol.packets.player.playtime.PlaytimeOfDay;
 import ac.intave.cloud.protocol.packets.player.violation.ViolationHistorySession;
 import ac.intave.cloud.protocol.packets.sampling.ServerboundPassSample;
+import com.google.gson.JsonObject;
 import de.jpx3.intave.IntaveAccessor;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.access.IntaveAccess;
 import de.jpx3.intave.annotate.HighOrderService;
 import de.jpx3.intave.cleanup.ShutdownTasks;
 import de.jpx3.intave.cloud.protocol.CloudToken;
@@ -36,15 +39,20 @@ import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import net.md_5.bungee.api.chat.TextComponent;
+import org.bukkit.ChatColor;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
 import java.nio.ByteBuffer;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.LongFunction;
+
+import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
 
 @HighOrderService
 public final class Cloud {
@@ -52,6 +60,7 @@ public final class Cloud {
 	private volatile Session session;
 	private volatile int reconnectAttempts = 0;
 	private final ObjectStore objectStore = new ObjectStore();
+	private final CloudStorageGateaway storageGateway = new CloudStorageGateaway(this);
 
 	private CloudConfig cloudConfig;
 	private Task keepAliveTask;
@@ -119,9 +128,17 @@ public final class Cloud {
 						IntaveLogger.logger().info("Successfully reconnected to cloud");
 						lastAttemptFailed = false;
 					}
-					setTrustAndStorage();
+					setupPlayerStorage(session);
 					Synchronizer.synchronize(() -> UserRepository.applyOnAll(user ->
-						Synchronizer.synchronize(user, () -> playerLogin(user.player()))
+						Synchronizer.synchronize(user, () -> {
+							if (this.session != session || UserRepository.userOf(user.id()) != user) {
+								return;
+							}
+							session.announceUser(user);
+							if (Modules.storage().storageGateway() == storageGateway && !user.storageLoaded()) {
+								Modules.storage().requestStorageFor(user.player());
+							}
+						})
 					));
 				});
 			} else {
@@ -134,37 +151,34 @@ public final class Cloud {
 				if (this.session != null && this.session != session) {
 					return;
 				}
-				boolean reconnectingClosedSession = this.session == session;
+				String reason = this.session == session ? "Cloud connection closed" : "Cloud reconnect unsuccessful";
+				this.session = null;
 				lastAttemptFailed = true;
-				// called on failure or connection closure
-				int attempts = reconnectAttempts;
-				int retryingIn = (int) (Math.pow(2, attempts + 1.75) * 2) + 10;
-				retryingIn += (int) (retryingIn * (Math.random() * 0.25));
-
-				String retryReason = reconnectingClosedSession
-					? "Cloud connection closed"
-					: "Cloud reconnect unsuccessful";
-				IntaveLogger.logger().warning(String.format(
-					"%s, retrying in %d seconds, attempt %d/20",
-					retryReason,
-					retryingIn,
-					attempts + 1
-				));
-				if (attempts < 20) {
-					reconnectAttempts = attempts + 1;
-					Synchronizer.synchronizeDelayed(() ->
-						BackgroundExecutors.executeWhenever(() -> openSession(cloudToken)), 20 * retryingIn);
+				long delayTicks = reconnectDelayTicks(session.reconnectDelayMillis());
+				if (reconnectAttempts < 20) {
+					IntaveLogger.logger().warning(reason + ", retrying in " + (delayTicks / 20.0)
+						+ " seconds, attempt " + (++reconnectAttempts) + "/20");
+				} else if (session.reconnectDelayMillis() > 0) {
+					IntaveLogger.logger().warning(reason + ", retrying in " + (delayTicks / 20.0) + " seconds");
 				} else {
-					IntaveLogger.logger().warning("Unable to connect to " + cloudToken + " after 20 attempts");
-					IntaveLogger.logger().warning("We will try to reconnect every 12 hours now");
-					Synchronizer.synchronizeDelayed(() ->
-						BackgroundExecutors.executeWhenever(() -> openSession(cloudToken)), 20 * 60 * 60 * 12);
+					IntaveLogger.logger().warning("Unable to connect to cloud after 20 attempts, retrying in 12 hours");
 				}
-				if (this.session == session) {
-					this.session = null;
-				}
+				Tasks.delayedNamed("Cloud.reconnect", () ->
+					BackgroundExecutors.executeWhenever(() -> openSession(cloudToken)), delayTicks).startSync();
 			}
 		});
+	}
+
+	long reconnectDelayTicks(long requestedMillis) {
+		if (requestedMillis > 0) {
+			// Round up to a full tick without overflowing for large delays.
+			return 1 + (requestedMillis - 1) / 50;
+		}
+		if (reconnectAttempts >= 20) {
+			return 20L * 60 * 60 * 12;
+		}
+		int seconds = (int) (Math.pow(2, reconnectAttempts + 1.75) * 2) + 10;
+		return 20L * (seconds + (int) (seconds * Math.random() * 0.25));
 	}
 
 	private void setupKeepAliveTick() {
@@ -173,11 +187,10 @@ public final class Cloud {
 		).startAsync();
 	}
 
-	private void setTrustAndStorage() {
-		IntaveAccess access = IntaveAccessor.unsafeAccess();
-		CloudConfig.CloudFeatures features = cloudConfig.features();
-		if (features.cloudStorageEnabled()) {
-			access.setStorageGateway(new CloudStorageGateaway());
+	private void setupPlayerStorage(Session target) {
+		if (cloudConfig.features().cloudStorageEnabled() && target.canRequestPlayerStore()
+			&& target.canSend(ServerboundPlayerStoreSet.class) && !Modules.storage().hasStorageGateway()) {
+			IntaveAccessor.unsafeAccess().setStorageGateway(storageGateway);
 		}
 	}
 
@@ -257,6 +270,57 @@ public final class Cloud {
 
 	public void requestTrustfactor(User user) {
 		sendPlayerPacket(user, ServerboundRequestTrustfactor::new);
+	}
+
+	/** Returns whether the request was queued. A missing key is delivered as null. */
+	public boolean requestPlayerStore(User user, String key, Consumer<JsonObject> callback) {
+		Session target = session;
+		if (target == null || !user.hasPlayer() || !cloudConfig.features().cloudStorageEnabled()
+			|| !target.canRequestPlayerStore()) {
+			return false;
+		}
+		target.requestPlayerStore(user, key, callback);
+		return true;
+	}
+
+	public boolean setPlayerStore(User user, String key, JsonObject value) {
+		Session target = session;
+		if (target == null || !user.hasPlayer() || !cloudConfig.features().cloudStorageEnabled()
+			|| !target.canSend(ServerboundPlayerStoreSet.class)) {
+			return false;
+		}
+		Objects.requireNonNull(key, "key");
+		Objects.requireNonNull(value, "value");
+		target.sendUserPacket(user, id -> new ServerboundPlayerStoreSet(id, key, value));
+		return true;
+	}
+
+	public void reportCommandExecution(User user, String rawCommand, String command, String check, String threshold) {
+		Session target = session;
+		if (target == null || !target.canSend(ServerboundICER.class) || UserRepository.userOf(user.id()) != user) {
+			return;
+		}
+		try {
+			// Queue before dispatch since the command itself can log the player out.
+			target.sendUserPacket(user, id -> new ServerboundICER(id, rawCommand, command, check, threshold));
+		} catch (RuntimeException exception) {
+			IntaveLogger.logger().warn("Failed to report command execution to cloud: " + Session.describeFailure(exception));
+		}
+	}
+
+	public void broadcastStaffAlert(String alert) {
+		String message = ChatColor.translateAlternateColorCodes('&', alert);
+		Session target = session;
+		if (target != null && target.canSend(ServerboundBroadcast.class)) {
+			TextComponent text = new TextComponent(TextComponent.fromLegacyText(message));
+			target.sendPacket(new ServerboundBroadcast(text, Collections.singletonList(ALERT_RECEIVE)));
+			return;
+		}
+		UserRepository.applyOnOnlineUsers(user -> {
+			if (user.player().hasPermission(ALERT_RECEIVE)) {
+				user.sendMessage(message);
+			}
+		});
 	}
 
 	public boolean sendCommand(User user, String command) {

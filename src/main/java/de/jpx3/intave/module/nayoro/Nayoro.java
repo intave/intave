@@ -31,7 +31,6 @@ import de.jpx3.intave.module.tracker.player.PlayerVitalsTracker;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.jetbrains.annotations.NotNull;
@@ -56,6 +55,7 @@ public final class Nayoro extends Module {
   private final PacketEventDispatch packetEventDispatch = new PacketEventDispatch(this::emit);
   private final PlayerEnvironmentRecorder playerEnvironmentRecorder = new PlayerEnvironmentRecorder(this::emit);
   private final PlayerFlightRecorder playerFlightRecorder = new PlayerFlightRecorder(this::emit);
+  private final ClientMetadataRecorder clientMetadataRecorder = new ClientMetadataRecorder(eventSinks::get);
   private final List<Playback> playbacks = new ArrayList<>();
   private Task markerTask;
 
@@ -65,9 +65,10 @@ public final class Nayoro extends Module {
 
   @Override
   public void enable() {
-    Modules.linker().packetEvents().linkSubscriptionsIn(packetEventDispatch);
-    Modules.linker().packetEvents().linkSubscriptionsIn(playerEnvironmentRecorder);
-    Modules.linker().packetEvents().linkSubscriptionsIn(playerFlightRecorder);
+    Modules.linker().packetPerfect().linkSubscriptionsIn(packetEventDispatch);
+    Modules.linker().packetPerfect().linkSubscriptionsIn(playerEnvironmentRecorder);
+    Modules.linker().packetPerfect().linkSubscriptionsIn(playerFlightRecorder);
+    Modules.linker().packetPerfect().linkSubscriptionsIn(clientMetadataRecorder);
     Modules.linker().bukkitEvents().registerEventsIn(playerFlightRecorder);
     markerTask = Tasks.periodicNamed(
       "Nayoro.marker", this::emitGlobalMarker, 20L * 60, 20L * 60
@@ -76,9 +77,10 @@ public final class Nayoro extends Module {
 
   @Override
   public void disable() {
-    Modules.linker().packetEvents().removeSubscriptionsOf(packetEventDispatch);
-    Modules.linker().packetEvents().removeSubscriptionsOf(playerEnvironmentRecorder);
-    Modules.linker().packetEvents().removeSubscriptionsOf(playerFlightRecorder);
+    Modules.linker().packetPerfect().removeSubscriptionsOf(packetEventDispatch);
+    Modules.linker().packetPerfect().removeSubscriptionsOf(playerEnvironmentRecorder);
+    Modules.linker().packetPerfect().removeSubscriptionsOf(playerFlightRecorder);
+    Modules.linker().packetPerfect().removeSubscriptionsOf(clientMetadataRecorder);
     Modules.linker().bukkitEvents().unregisterEventsIn(playerFlightRecorder);
     if (markerTask != null) {
       markerTask.cancel();
@@ -133,7 +135,7 @@ public final class Nayoro extends Module {
       playerEnvironmentRecorder.start(user, recordEventSink, () ->
         Modules.find(PlayerScoreboardRecorder.class).start(
           user, recordEventSink, () -> playerFlightRecorder.start(
-            user, recordEventSink, () -> eventSinks.get(user).add(recordEventSink)
+            user, recordEventSink, () -> clientMetadataRecorder.start(user, recordEventSink)
           )
         )
       );
@@ -150,7 +152,7 @@ public final class Nayoro extends Module {
         Synchronizer.synchronize(user, () -> pushSink(user, sink));
         return;
       }
-      eventSinks.get(user).add(sink);
+      clientMetadataRecorder.start(user, sink);
     } finally {
       localRecordingLock.unlock();
     }

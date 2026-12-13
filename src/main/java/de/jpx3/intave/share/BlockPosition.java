@@ -32,9 +32,16 @@ public final class BlockPosition extends RawVector3d {
   private static final long Y_MASK = (1L << NUM_Y_BITS) - 1L;
   private static final long Z_MASK = (1L << NUM_Z_BITS) - 1L;
 
-  /** Packed Minecraft position format retained for decoding previously serialized data. */
   public static final StreamCodec<ByteBuf, ByteBuf, BlockPosition> LEGACY_STREAM_CODEC = ByteBufStreamCodecs.LONG.beforeAndAfter(
     BlockPosition::fromLong, BlockPosition::toLong
+  );
+  public static final StreamCodec<ByteBuf, ByteBuf, BlockPosition> WIRE_STREAM_CODEC = ByteBufStreamCodecs.LONG.beforeAndAfter(
+    packed -> new BlockPosition((int) (packed >> 38), (int) (packed << 52 >> 52), (int) (packed << 26 >> 38)),
+    position -> (position.getX() & 0x3ffffffL) << 38 | (position.getZ() & 0x3ffffffL) << 12 | (position.getY() & 0xfffL)
+  );
+  public static final StreamCodec<ByteBuf, ByteBuf, BlockPosition> SECTION_STREAM_CODEC = ByteBufStreamCodecs.LONG.beforeAndAfter(
+    packed -> new BlockPosition((int) (packed >> 42), (int) (packed << 44 >> 44), (int) (packed << 22 >> 42)),
+    position -> (position.getX() & 0x3fffffL) << 42 | (position.getZ() & 0x3fffffL) << 20 | (position.getY() & 0xfffffL)
   );
   public static final StreamCodec<ByteBuf, ByteBuf, BlockPosition> STREAM_CODEC = StreamCodec.compound(
     ByteBufStreamCodecs.INTEGER, BlockPosition::getX,
@@ -63,10 +70,6 @@ public final class BlockPosition extends RawVector3d {
 
   public BlockPosition(Location source) {
     this(source.getBlockX(), source.getBlockY(), source.getBlockZ());
-  }
-
-  public BlockPosition(com.comphenix.protocol.wrappers.BlockPosition blockPosition) {
-    this(blockPosition.getX(), blockPosition.getY(), blockPosition.getZ());
   }
 
   /**
@@ -307,17 +310,6 @@ public final class BlockPosition extends RawVector3d {
     return ((long) x & X_MASK) << X_SHIFT
       | ((long) y & Y_MASK) << Y_SHIFT
       | ((long) z & Z_MASK);
-  }
-
-  public static BlockPosition fromProtocolLib(com.comphenix.protocol.wrappers.BlockPosition blockPosition) {
-    return new BlockPosition(blockPosition.getX(), blockPosition.getY(), blockPosition.getZ());
-  }
-
-  public static BlockPosition fromNative(Object nativeBlockPosition) {
-    if (nativeBlockPosition instanceof com.comphenix.protocol.wrappers.BlockPosition) {
-      return fromProtocolLib((com.comphenix.protocol.wrappers.BlockPosition) nativeBlockPosition);
-    }
-    return fromProtocolLib(com.comphenix.protocol.wrappers.BlockPosition.getConverter().getSpecific(nativeBlockPosition));
   }
 
   /**

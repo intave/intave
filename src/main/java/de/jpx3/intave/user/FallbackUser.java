@@ -13,7 +13,6 @@ package de.jpx3.intave.user;
 
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.access.UnsupportedFallbackOperationException;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.BlockCache;
@@ -22,7 +21,7 @@ import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
 import de.jpx3.intave.block.inside.BlockInsideChecks;
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.module.actionbar.DisplayType;
@@ -31,14 +30,15 @@ import de.jpx3.intave.module.feedback.FeedbackObserver;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
-import de.jpx3.intave.packet.Relative;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
-import de.jpx3.intave.player.fake.FakePlayer;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.MovementCorrection;
 import de.jpx3.intave.share.PositionMoveRotation;
+import de.jpx3.intave.share.Relative;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.permission.ExpiringPermissionCache;
@@ -46,6 +46,7 @@ import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
+import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
@@ -111,9 +112,9 @@ final class FallbackUser implements User {
     throw UnsupportedFallbackOperationException.INSTANCE;//new UnsupportedFallbackOperationException("Can't locate a player here");
   }
 
-  @Override
-  public Object playerConnection() {
-    throw UnsupportedFallbackOperationException.INSTANCE;//new UnsupportedFallbackOperationException("Can't locate a player here");
+	@Override
+  public Binding binding() {
+    throw UnsupportedFallbackOperationException.INSTANCE;
   }
 
   @Override
@@ -162,32 +163,6 @@ final class FallbackUser implements User {
 
   @Override
   public void setCustomClientSupport(CustomClientSupportConfig customClientSupportConfig) {
-  }
-
-  @Override
-  public boolean shouldIgnoreNextInboundPacket() {
-    return false;
-  }
-
-  @Override
-  public boolean shouldIgnoreNextOutboundPacket() {
-    return false;
-  }
-
-  @Override
-  public void ignoreNextInboundPacket() {
-  }
-
-  @Override
-  public void ignoreNextOutboundPacket() {
-  }
-
-  @Override
-  public void receiveNextInboundPacketAgain() {
-  }
-
-  @Override
-  public void receiveNextOutboundPacketAgain() {
   }
 
   @Override
@@ -407,6 +382,10 @@ final class FallbackUser implements User {
   }
 
   @Override
+  public void sendRichMessage(BaseComponent message) {
+  }
+
+  @Override
   public void teleport(PositionMoveRotation change, Set<Relative> relativeSet) {
 
   }
@@ -428,10 +407,6 @@ final class FallbackUser implements User {
 
   @Override
   public void unregister() {
-    FakePlayer fakePlayer = meta().attack().fakePlayer();
-    if (fakePlayer != null) {
-      fakePlayer.remove();
-    }
   }
 
   @Override
@@ -455,42 +430,32 @@ final class FallbackUser implements User {
   }
 
   @Override
-  public void packetTickFeedback(PacketEvent event, EmptyFeedbackCallback callback) {
+  public void packetTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback) {
 
   }
 
   @Override
-  public void packetTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, int options) {
+  public void packetTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, int options) {
     User.super.packetTickFeedback(event, callback, options);
   }
 
   @Override
-  public void tracedTickFeedback(EmptyFeedbackCallback callback, FeedbackObserver tracker) {
+  public void doubleTickFeedback(PacketSendEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after) {
 
   }
 
   @Override
-  public void tracedPacketTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, FeedbackObserver tracker) {
-
-  }
-
-  @Override
-  public void doubleTickFeedback(PacketEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after) {
-
-  }
-
-  @Override
-  public void doubleTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, int options) {
+  public void doubleTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, int options) {
     User.super.doubleTickFeedback(event, callback, callback2, options);
   }
 
   @Override
-  public void doubleTracedTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker) {
+  public void doubleTracedTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker) {
 
   }
 
   @Override
-  public void doubleTracedTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker, int options) {
+  public void doubleTracedTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker, int options) {
     User.super.doubleTracedTickFeedback(event, callback, callback2, tracker, options);
   }
 }

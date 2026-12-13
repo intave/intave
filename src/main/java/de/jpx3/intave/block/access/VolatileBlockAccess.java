@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.access;
 
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShape;
@@ -20,7 +21,10 @@ import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.cleanup.GarbageCollector;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -29,14 +33,15 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.metadata.MetadataValue;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import static de.jpx3.intave.world.WorldHeight.LOWER_WORLD_LIMIT;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class VolatileBlockAccess {
+  private static boolean legacyChunkAccess;
+
   public static void setup() {
+    legacyChunkAccess = MinecraftVersions.VER1_9_0.below();
   }
 
   public static Block fakeBlockAccess(User user, Location location) {
@@ -111,6 +116,13 @@ public final class VolatileBlockAccess {
   }
 
   public static Block blockAccess(World blockAccess, int x, int y, int z) {
+    if (legacyChunkAccess) {
+      // On 1.8 even an already loaded chunk is removed from the unload queue by World.getBlockAt.
+      Chunk chunk = ChunkProviderServerAccess.legacyChunkIfLoaded(blockAccess, x >> 4, z >> 4);
+      return chunk == null
+        ? EMERGENCY_FALLBACK_BLOCKS.computeIfAbsent(blockAccess, FakeFallbackBlock::new)
+        : chunk.getBlock(x & 15, y, z & 15);
+    }
     if (isInLoadedChunk(blockAccess, x, z) || Bukkit.isPrimaryThread()) {
       try {
         return blockAccess.getBlockAt(x, y, z);
@@ -123,22 +135,14 @@ public final class VolatileBlockAccess {
     return fallbackBlock(blockAccess);
   }
 
-  private static final Map<World, Block> EMERGENCY_FALLBACK_BLOCKS = GarbageCollector.watch(new HashMap<>());
+  private static final Map<World, Block> EMERGENCY_FALLBACK_BLOCKS = GarbageCollector.watch(new ConcurrentHashMap<>());
 
   private static Block fallbackBlock(World world) {
     Location spawnLocation = world.getSpawnLocation();
     if (!isInLoadedChunk(world, spawnLocation.getBlockX(), spawnLocation.getBlockZ())) {
-      // too expensive
-//      try {
-//        Chunk[] loadedChunks = world.getLoadedChunks();
-//        if (loadedChunks.length > 0) {
-//          Chunk anyChunk = loadedChunks[0];
-//          return world.getBlockAt(anyChunk.getX() << 4, LOWER_WORLD_LIMIT - 1, anyChunk.getZ() << 4);
-//        }
-//      } catch (ConcurrentModificationException ignored) {}
       return EMERGENCY_FALLBACK_BLOCKS.computeIfAbsent(world, FakeFallbackBlock::new);
     }
-    return world.getBlockAt(spawnLocation.getBlockX(), LOWER_WORLD_LIMIT - 1, spawnLocation.getBlockZ());
+    return world.getBlockAt(spawnLocation.getBlockX(), WorldHeight.minimum(world) - 1, spawnLocation.getBlockZ());
   }
 
 
@@ -210,9 +214,9 @@ public final class VolatileBlockAccess {
   }
 
   public static @NotNull Material typeAccess(User user, World blockAccess, int blockX, int blockY, int blockZ) {
-    BlockState blockState = user.blockCache().peekStateAt(blockX, blockY, blockZ);
-    if (blockState != null) {
-      return blockState.type();
+    BlockCacheEntry blockCacheEntry = user.blockCache().peekStateAt(blockX, blockY, blockZ);
+    if (blockCacheEntry != null) {
+      return blockCacheEntry.type();
     }
     if (isInLoadedChunk(blockAccess, blockX, blockZ) || Bukkit.isPrimaryThread()) {
       return user.blockCache().typeAt(blockX, blockY, blockZ);
@@ -242,6 +246,15 @@ public final class VolatileBlockAccess {
     return BlockVariantRegister.variantOf(type, variantIndex);
   }
 
+  static Object rawVariantAccess(User user, World world, BlockPosition position) {
+    int x = position.getX();
+    int y = position.getY();
+    int z = position.getZ();
+    Material type = typeAccess(user, world, x, y, z);
+    int variant = variantIndexAccess(user, world, x, y, z);
+    return BlockVariantRegister.rawVariantOf(type, variant);
+  }
+
   public static int variantIndexAccess(User user, Position position) {
     return variantIndexAccess(user, user.player().getWorld(), position.getBlockX(), position.getBlockY(), position.getBlockZ());
   }
@@ -259,9 +272,9 @@ public final class VolatileBlockAccess {
   }
 
   public static int variantIndexAccess(User user, World blockAccess, int blockX, int blockY, int blockZ) {
-    BlockState blockState = user.blockCache().peekStateAt(blockX, blockY, blockZ);
-    if (blockState != null) {
-      return blockState.variantIndex();
+    BlockCacheEntry blockCacheEntry = user.blockCache().peekStateAt(blockX, blockY, blockZ);
+    if (blockCacheEntry != null) {
+      return blockCacheEntry.variantIndex();
     }
     if (isInLoadedChunk(blockAccess, blockX, blockZ) || Bukkit.isPrimaryThread()) {
       return user.blockCache().variantIndexAt(blockX, blockY, blockZ);
@@ -278,9 +291,9 @@ public final class VolatileBlockAccess {
   }
 
   public static BlockShape collisionShapeAccess(User user, int x, int y, int z) {
-    BlockState blockState = user.blockCache().peekStateAt(x, y, z);
-    if (blockState != null) {
-      return blockState.collisionShape();
+    BlockCacheEntry blockCacheEntry = user.blockCache().peekStateAt(x, y, z);
+    if (blockCacheEntry != null) {
+      return blockCacheEntry.collisionShape();
     }
     if (isInLoadedChunk(user.player().getWorld(), x, z) || Bukkit.isPrimaryThread()) {
       return user.blockCache().collisionShapeAt(x, y, z);

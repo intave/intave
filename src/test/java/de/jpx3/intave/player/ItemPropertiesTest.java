@@ -13,6 +13,9 @@ package de.jpx3.intave.player;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.player.inventory.PlayerInventory;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
@@ -32,10 +35,7 @@ import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ItemPropertiesTest {
 
@@ -61,16 +61,23 @@ class ItemPropertiesTest {
 
   @Test
   void crossbowAcceptsHeldFireworksButOnlyArrowsFromInventory() {
-    assertTrue(ItemProperties.crossbowProjectile(Material.ARROW, false));
-    assertTrue(ItemProperties.crossbowProjectile(Material.TIPPED_ARROW, false));
-    assertTrue(ItemProperties.crossbowProjectile(Material.SPECTRAL_ARROW, false));
-    assertTrue(ItemProperties.crossbowProjectile(Material.FIREWORK_ROCKET, true));
-    assertFalse(ItemProperties.crossbowProjectile(Material.FIREWORK_ROCKET, false));
-
-    Material potterySherd = Material.getMaterial("ARROW_POTTERY_SHERD");
-    if (potterySherd != null) {
-      assertFalse(ItemProperties.crossbowProjectile(potterySherd, true));
+    PlayerInventory inventory = new PlayerInventory();
+    for (String name : new String[]{"arrow", "tipped_arrow", "spectral_arrow"}) {
+      inventory.restoreContents(Map.of(15, new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace(name), 1, 777)));
+      assertTrue(inventory.hasProjectile(777, true));
+      assertTrue(inventory.hasProjectile(777, false));
     }
+    var rocket = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("firework_rocket"), 1, 777);
+    inventory.restoreContents(Map.of(2, rocket));
+    inventory.selectHotbarSlot(1);
+    assertFalse(inventory.hasProjectile(777, true));
+    inventory.selectHotbarSlot(2);
+    assertTrue(inventory.hasProjectile(777, true));
+    assertFalse(inventory.hasProjectile(777, false));
+    inventory.restoreContents(Map.of(40, rocket));
+    assertTrue(inventory.hasProjectile(777, true));
+    inventory.restoreContents(Map.of(0, new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("archer_pottery_sherd"), 1, 777)));
+    assertFalse(inventory.hasProjectile(777, true));
   }
 
   @Test
@@ -121,13 +128,26 @@ class ItemPropertiesTest {
   @Test
   void activeUseCapturesTheExact12111UseEffectsProfile() {
     User user = userWithFoodLevel(10);
-    ItemStack item = componentItem(false, 1.6F, true, 0.5F);
-    user.player().getInventory().setItem(0, item);
-    user.meta().inventory().setHeldItemSlot(0);
+    equipSprintingConsumable(user, 0.5F);
 
     assertTrue(user.meta().inventory().activateHandIfUsable(null));
     assertTrue(user.meta().inventory().activeItemAllowsSprinting());
     assertEquals(0.5F, user.meta().inventory().activeItemUseSpeedMultiplier());
+  }
+
+  @Test
+  void unrestrictedItemUseDoesNotCreateSlowdownSpamPatterns() {
+    User user = userWithFoodLevel(10);
+    equipSprintingConsumable(user, 1.0F);
+    assertTrue(user.meta().inventory().activateHandIfUsable(null));
+    user.meta().inventory().tickComplete();
+    user.meta().inventory().activateHandIfUsable(null);
+    assertFalse(user.meta().inventory().repeatedItemUseRequestThisTick());
+    user.meta().inventory().deactivateHand();
+    user.meta().inventory().activateHandIfUsable(null);
+    assertFalse(user.meta().inventory().suspiciousNoSlowdownPacketPatternThisTick());
+    assertFalse(user.meta().inventory().activatedItemThisTick);
+    assertFalse(user.meta().inventory().deactivatedItemThisTick);
   }
 
   @Test
@@ -143,6 +163,16 @@ class ItemPropertiesTest {
     assertTrue(ItemProperties.drinkablePotion(Material.POTION, 0));
     assertFalse(ItemProperties.drinkablePotion(Material.POTION, 0x4000));
     assertFalse(ItemProperties.drinkablePotion(Material.SPLASH_POTION, 0));
+  }
+
+  private static void equipSprintingConsumable(User user, float speedMultiplier) {
+    var item = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("stick"), 1, user.protocolVersion());
+    item.setComponents(item.components()
+      .with(MinecraftKey.withDefaultNamespace("consumable"), ItemComponentValue.fields(Map.of("consume_seconds", ItemComponentValue.of(1.6F))))
+      .with(MinecraftKey.withDefaultNamespace("use_effects"), ItemComponentValue.fields(Map.of(
+        "can_sprint", ItemComponentValue.of(true), "speed_multiplier", ItemComponentValue.of(speedMultiplier)))));
+    user.meta().inventory().playerInventory().update(user.protocolVersion(), 0, false, Map.of(36, item), false, null).run();
+    user.meta().inventory().setHeldItemSlot(0);
   }
 
   private static void assertAvailableSince(String materialName, int minimumProtocol) {

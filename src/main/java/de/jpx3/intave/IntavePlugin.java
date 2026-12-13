@@ -13,9 +13,8 @@ package de.jpx3.intave;
 
 import de.jpx3.intave.access.IntaveAccess;
 import de.jpx3.intave.access.IntaveInternalException;
+import de.jpx3.intave.access.InvalidDependencyException;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
-import de.jpx3.intave.adapter.ComponentLoader;
-import de.jpx3.intave.adapter.ProtocolLibraryAdapter;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
 import de.jpx3.intave.agent.AgentAccessor;
 import de.jpx3.intave.block.access.BlockAccess;
@@ -24,6 +23,7 @@ import de.jpx3.intave.block.access.BlockWrapper;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.modifier.CollisionModifiers;
 import de.jpx3.intave.block.fluid.Fluids;
+import de.jpx3.intave.block.interact.BlockInteractionPatches;
 import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.block.shape.resolve.DrillResolver;
 import de.jpx3.intave.block.shape.resolve.patch.BlockShapePatcher;
@@ -31,7 +31,6 @@ import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.check.CheckService;
-import de.jpx3.intave.block.interact.BlockInteractionPatches;
 import de.jpx3.intave.cleanup.GarbageCollector;
 import de.jpx3.intave.cleanup.ShutdownTasks;
 import de.jpx3.intave.cleanup.StartupTasks;
@@ -42,7 +41,6 @@ import de.jpx3.intave.connect.IntaveDomains;
 import de.jpx3.intave.connect.customclient.CustomClientSupportService;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.entity.EntityLookup;
-import de.jpx3.intave.entity.size.HitboxSizeAccess;
 import de.jpx3.intave.entity.type.EntityTypeDataAccessor;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.Synchronizer;
@@ -58,14 +56,14 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
 import de.jpx3.intave.module.nayoro.Inventory;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.packet.reader.PacketReaders;
+import de.jpx3.intave.packet.injection.InjectionService;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.player.ItemProperties;
-import de.jpx3.intave.player.fake.IdentifierReserve;
-import de.jpx3.intave.player.fake.event.FakePlayerEventService;
 import de.jpx3.intave.reflect.access.ReflectiveAccess;
+import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.resource.legacy.EncryptedLegacyResource;
+import de.jpx3.intave.security.Base64RuntimeCheck;
 import de.jpx3.intave.security.PlayerListService;
 import de.jpx3.intave.share.FriendlyByteBuf;
 import de.jpx3.intave.share.link.WrapperConverter;
@@ -79,10 +77,8 @@ import de.jpx3.intave.version.IntaveVersionList;
 import de.jpx3.intave.version.JavaVersion;
 import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import de.jpx3.intave.world.permission.WorldPermission;
-import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.ByteArrayInputStream;
@@ -117,7 +113,6 @@ public final class IntavePlugin extends JavaPlugin {
   private IntaveLogger logger;
   private Cloud cloud;
 
-  private FakePlayerEventService fakePlayerEventService; // module candidate
   private ConfigurationService configService;
   private CheckService checkService;
   private TrustFactorService trustFactorService; // module candidate
@@ -129,9 +124,9 @@ public final class IntavePlugin extends JavaPlugin {
   private PlayerListService blackListService; // module candidate
   private Metrics metrics;
   private IntegrationTestService integrationTestService;
+  private InjectionService clientPacketInjection;
   // only the first shutdown pass runs, repeats are ignored quietly
   private final AtomicBoolean shutdownStarted = new AtomicBoolean(false);
-  private boolean viaBackwardsPingAcknowledgementsMisconfigured;
 
   public IntavePlugin() {
     // stage 2
@@ -146,13 +141,14 @@ public final class IntavePlugin extends JavaPlugin {
     createDataFolder();
 
     this.logger = new IntaveLogger(this);
-    this.logger.checkColorAvailability();
+    Base64RuntimeCheck.check(logger);
     Modules.prepareModules();
     Modules.proceedBoot(BootSegment.STAGE_2);
     redirectPluginLogger();
     checkClassLoaderAvailability();
 
     Libraries.setupLibraries(message -> logger.info(message));
+    logger.checkColorAvailability();
 
     TickEnd.start();
 
@@ -183,6 +179,7 @@ public final class IntavePlugin extends JavaPlugin {
       logger.info("Using agent :{~-~}:");
     }
 
+    PacketTypeRegistries.setup();
     DrillResolver.serverInit();
 
     IntaveDomains.setup();
@@ -190,17 +187,6 @@ public final class IntavePlugin extends JavaPlugin {
     prefix = ChatColor.translateAlternateColorCodes('&', prefix);
 
     try {
-      // We need to put this here before setting up the Synchronizer
-      ComponentLoader componentLoader = new ComponentLoader(this);
-      componentLoader.prepareComponents();
-      componentLoader.loadComponents();
-
-      ProtocolLibraryAdapter.checkIfOutdated();
-      ProtocolLibraryAdapter.prepareItemStackConversion();
-
-      // check again, after ProtocolLibs availability is guaranteed
-      logger.checkColorAvailability();
-
       // version mambo jumbo
       // stage 5
       Modules.proceedBoot(BootSegment.STAGE_5);
@@ -214,9 +200,7 @@ public final class IntavePlugin extends JavaPlugin {
       ServerHealth.setup();
 
       Synchronizer.setup();
-      PacketReaders.setup();
 
-      IdentifierReserve.setup();
       Inventory.populateCache();
       EntityTypeDataAccessor.setup();
 
@@ -226,6 +210,8 @@ public final class IntavePlugin extends JavaPlugin {
       blackListService = new PlayerListService(this);
       cloud = new Cloud();
       cloud.init();
+
+      clientPacketInjection = new InjectionService();
 
       // stage 6
       Modules.proceedBoot(BootSegment.STAGE_6);
@@ -269,7 +255,6 @@ public final class IntavePlugin extends JavaPlugin {
 
       BlockVariantRegister.index();
 
-//      PacketReaders.setup();
       BlockWrapper.setup();
 //      ShapeResolver.setup();
 
@@ -277,7 +262,6 @@ public final class IntavePlugin extends JavaPlugin {
       Modules.proceedBoot(BootSegment.STAGE_7);
 
       Entity.setup();
-      HitboxSizeAccess.setup();
       UserRepository.setup();
       WrapperConverter.setup();
       Fluids.setup();
@@ -329,7 +313,6 @@ public final class IntavePlugin extends JavaPlugin {
       customClientSupportService = new CustomClientSupportService(this);
       customClientSupportService.setup();
       checkService = new CheckService(this);
-      fakePlayerEventService = new FakePlayerEventService(this);
       integrationTestService = new IntegrationTestService();
       integrationTestService.setup();
 
@@ -349,7 +332,6 @@ public final class IntavePlugin extends JavaPlugin {
 
       trustFactorService.setup();
       checkService.setup();
-      fakePlayerEventService.setup();
       blackListService.setup();
 //      analytics.setup();
 
@@ -358,6 +340,10 @@ public final class IntavePlugin extends JavaPlugin {
       } catch (Exception exception) {
         logger.info("Unable to connect to cloud: " + exception.getMessage());
       }
+    } catch (InvalidDependencyException exception) {
+      logger.error(exception.getMessage());
+      getServer().getPluginManager().disablePlugin(this);
+      return;
     } catch (Exception exception) {
       logger.error("Unable to boot: " + exception.getMessage());
       exception.printStackTrace();
@@ -408,20 +394,6 @@ public final class IntavePlugin extends JavaPlugin {
       logger.info(ChatColor.YELLOW + "This version assigns only the red trustfactor for debugging");
     }
 
-    Plugin viaBackwards = Bukkit.getPluginManager().getPlugin("ViaBackwards");
-    viaBackwardsPingAcknowledgementsMisconfigured = viaBackwards != null &&
-      !viaBackwards.getConfig().getBoolean("handle-pings-as-inv-acknowledgements", false);
-    if (viaBackwardsPingAcknowledgementsMisconfigured) {
-      logger.warn("============================================================");
-      logger.warn("CRITICAL VIABACKWARDS CONFIGURATION ERROR");
-      logger.warn("Teleport confirmations can fail and cause false positives or repeated teleport resends");
-      logger.warn("Edit plugins/ViaBackwards/config.yml and set:");
-      logger.warn("handle-pings-as-inv-acknowledgements: true");
-      logger.warn("Restart the server after changing the setting");
-      logger.warn("============================================================");
-    }
-
-    Modules.linker().packetEvents().refreshLinkages();
     displayVersionInformation();
     successfullyBooted = true;
     randomExitMessages = Resources.localServiceCacheResource("exitmessages", "exitmessages", TimeUnit.DAYS.toMillis(7)).readLines();
@@ -694,10 +666,6 @@ public final class IntavePlugin extends JavaPlugin {
     return logger;
   }
 
-  public boolean viaBackwardsPingAcknowledgementsMisconfigured() {
-    return viaBackwardsPingAcknowledgementsMisconfigured;
-  }
-
   public Cloud cloud() {
     return cloud;
   }
@@ -712,10 +680,6 @@ public final class IntavePlugin extends JavaPlugin {
 
   public String invalidConfigurationFile() {
     return configService.invalidConfigurationFile();
-  }
-
-  public FakePlayerEventService fakePlayerEventService() {
-    return fakePlayerEventService;
   }
 
   @Deprecated

@@ -11,68 +11,64 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.ProtocolLibrary;
-import com.comphenix.protocol.ProtocolManager;
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
-import com.comphenix.protocol.reflect.StructureModifier;
-import com.comphenix.protocol.wrappers.EnumWrappers;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
-import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.special.BedWakeupPositionSearch;
-import de.jpx3.intave.block.type.MaterialSearch;
+import de.jpx3.intave.block.tick.piston.PistonMovement;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.check.CheckService;
-import de.jpx3.intave.check.movement.Physics;
-import de.jpx3.intave.check.movement.Timer;
-import de.jpx3.intave.check.movement.physics.update.PistonActionUpdate;
-import de.jpx3.intave.check.movement.physics.update.ShulkerBoxActionUpdate;
-import de.jpx3.intave.check.movement.physics.update.MotionUpdate;
-import de.jpx3.intave.check.world.InteractionRaytrace;
+import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.movement.Movement;
+import de.jpx3.intave.check.movement.update.MotionUpdate;
+import de.jpx3.intave.check.movement.update.PistonActionUpdate;
+import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
+import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.module.linker.packet.PrioritySlot;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.TickRange;
+import de.jpx3.intave.module.test.record.action.PistonAction;
 import de.jpx3.intave.module.test.record.action.PistonSlimeAction;
 import de.jpx3.intave.module.test.record.action.ShulkerBoxAction;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.packet.PacketSender;
-import de.jpx3.intave.packet.converter.InputConverter;
-import de.jpx3.intave.packet.reader.*;
+import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.packet.contract.immutable.AddEntityMotionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.injection.Binding;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.player.ItemProperties;
-import de.jpx3.intave.player.fake.FakePlayer;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
-import de.jpx3.intave.world.Particles;
+import de.jpx3.intave.user.meta.MovementMetadata.IgnoredMovement;
 import de.jpx3.intave.world.border.WorldBorder;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.World;
-import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventPriority;
@@ -83,86 +79,53 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.IntaveControl.DEBUG_MOVEMENT_IGNORE;
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.*;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.*;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
-import static de.jpx3.intave.module.feedback.FeedbackOptions.SELF_SYNCHRONIZATION;
-import static de.jpx3.intave.module.linker.packet.PacketId.Client.*;
-import static de.jpx3.intave.module.linker.packet.PacketId.Client.POSITION;
-import static de.jpx3.intave.module.linker.packet.PacketId.Client.VEHICLE_MOVE;
-import static de.jpx3.intave.module.linker.packet.PacketId.Server.*;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
+import static de.jpx3.intave.packet.ListenerPriority.*;
+import static de.jpx3.intave.packet.ListenerStage.*;
+import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_DIG;
 import static de.jpx3.intave.user.MessageChannel.DEBUG_TELEPORT;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
 
 public final class MovementDispatcher extends Module {
-  private static final long PISTON_SNAPSHOT_RETENTION_NANOS = TimeUnit.SECONDS.toNanos(2);
-  private static final double PISTON_SLIME_SYNC_DISTANCE = 8;
+  private static final double PISTON_SYNC_DISTANCE = 8;
+  // A sticky retraction can start a twelve-block chain two cells from the base.
+  private static final double MAX_PISTON_DISTANCE = PISTON_SYNC_DISTANCE + 13;
+  private final PistonSnapshotCache pistonSnapshots = new PistonSnapshotCache();
 
-	private Physics physicsCheck;
+	private Movement physicsCheck;
   private TeleportController teleportController;
-  private InteractionRaytrace interactionRaytraceCheck;
+  private Interaction interactionRaytraceCheck;
   private Timer timerCheck;
-  private final Map<PistonSnapshotKey, PistonSnapshot> pistonSnapshots = new ConcurrentHashMap<>();
-  private final AtomicLong nextPistonSnapshotCleanup = new AtomicLong(System.nanoTime());
 
   @BukkitEventSubscription(priority = EventPriority.MONITOR, ignoreCancelled = true)
   public void capturePistonExtension(BlockPistonExtendEvent event) {
-    capturePistonAction(event.getBlock(), event.getBlocks(), true);
+    if (event.isCancelled()) return;
+    pistonSnapshots.capture(event.getBlock(), event.getBlocks(), true);
   }
 
   @BukkitEventSubscription(priority = EventPriority.MONITOR, ignoreCancelled = true)
   public void capturePistonRetraction(BlockPistonRetractEvent event) {
-    capturePistonAction(event.getBlock(), event.getBlocks(), false);
-  }
-
-  private void capturePistonAction(Block piston, List<Block> movedBlocks, boolean extending) {
-    long now = System.nanoTime();
-    cleanupPistonSnapshots(now);
-
-    List<BlockPosition> slimeSources = new ArrayList<>();
-    for (Block movedBlock : movedBlocks) {
-      if (movedBlock.getType() == Material.SLIME_BLOCK) {
-        slimeSources.add(new BlockPosition(
-          movedBlock.getX(), movedBlock.getY(), movedBlock.getZ()
-        ));
-      }
-    }
-
-    PistonSnapshotKey key = new PistonSnapshotKey(
-      piston.getWorld().getUID(),
-      new BlockPosition(piston.getX(), piston.getY(), piston.getZ()),
-      extending
-    );
-    pistonSnapshots.put(key, new PistonSnapshot(slimeSources, now));
-  }
-
-  private void cleanupPistonSnapshots(long now) {
-    long nextCleanup = nextPistonSnapshotCleanup.get();
-    if (now < nextCleanup || !nextPistonSnapshotCleanup.compareAndSet(
-      nextCleanup, now + PISTON_SNAPSHOT_RETENTION_NANOS
-    )) {
-      return;
-    }
-    pistonSnapshots.forEach((key, snapshot) -> {
-      if (snapshot.expired(now)) {
-        pistonSnapshots.remove(key, snapshot);
-      }
-    });
+    if (event.isCancelled()) return;
+    pistonSnapshots.capture(event.getBlock(), event.getBlocks(), false);
   }
 
   @Override
   public void enable() {
     CheckService checks = plugin.checks();
-    this.physicsCheck = checks.searchCheck(Physics.class);
-    this.interactionRaytraceCheck = checks.searchCheck(InteractionRaytrace.class);
+    this.physicsCheck = checks.searchCheck(Movement.class);
+    this.interactionRaytraceCheck = checks.searchCheck(Interaction.class);
     this.timerCheck = checks.searchCheck(Timer.class);
     this.teleportController = new TeleportController();
     this.teleportController.setup();
@@ -197,10 +160,6 @@ public final class MovementDispatcher extends Module {
     movementData.artificialFallDistance = 0;
     movementData.dismountRidingEntity();
     connection.lastRespawn = System.currentTimeMillis();
-    FakePlayer fakePlayer = meta.attack().fakePlayer();
-    if (fakePlayer != null) {
-      fakePlayer.respawn();
-    }
   }
 
   @BukkitEventSubscription
@@ -221,8 +180,7 @@ public final class MovementDispatcher extends Module {
       return;
     }
     Location location = event.getTo();
-    ProtocolMetadata clientData = meta.protocol();
-    if (clientData.protocolVersion() >= VER_1_9) {
+    if (meta.protocol().supportsVehicleMovePackets()) {
       return;
     }
     movementData.lastPositionX = movementData.positionX;
@@ -237,98 +195,159 @@ public final class MovementDispatcher extends Module {
 //    movementData.rotationPitch = location.getPitch();
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      RESPAWN
-    }
-  )
-  public void sentRespawn(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
+  @OnSend(stage = AFTER, priority = LATER)
+  public void sentRespawn(User user, RespawnPacket packet, PacketSendEvent event) {
     MetadataBundle meta = user.meta();
-    meta.movement().replaceRecoveryWithExternalTeleport();
-    meta.movement().discardVelocityBefore(Long.MAX_VALUE);
+    MovementMetadata movement = meta.movement();
+    movement.replaceRecoveryWithExternalTeleport();
+    movement.discardVelocityBefore(Long.MAX_VALUE);
     ViolationMetadata violationLevelData = meta.violationLevel();
     violationLevelData.physicsVelocityVL = 0;
     violationLevelData.physicsVL = Math.max(0, violationLevelData.physicsVL - 10);
-    synchronizeRespawn(player);
-  }
 
-  private void synchronizeRespawn(Player player) {
-    User user = UserRepository.userOf(player);
-    user.tickFeedback(() -> {
-      MetadataBundle meta = user.meta();
-      MovementMetadata movement = meta.movement();
-      ProtocolMetadata protocol = meta.protocol();
-      InventoryMetadata inventory = meta.inventory();
+    Modules.feedback().synchronize(user, event, () -> {
+      meta.attack().attackCooldown().respawn(user.protocolVersion());
+      meta.connection().entityPistons.reset(meta.connection().entities());
+      movement.tickAmbiguousUpdates.removeIf(update -> update instanceof PistonActionUpdate);
+      movement.setPistonSlimeMovements(Collections.emptyList());
+      movement.pistonTick = PistonTick.EMPTY;
+      movement.pistonMotionToleranceRemaining = 0;
+      movement.pistonHorizontalAllowance = 0;
+      movement.pistonVerticalAllowance = 0;
+      movement.pistonCollisionArea = null;
       movement.sneaking = false;
       movement.sleepingBedPosition = null;
       movement.setSprinting(false);
       movement.setSwimming(false);
-      if (protocol.protocolVersion() >= VER_1_16) {
+      if (user.protocolVersion() >= VER_1_16) {
         user.refreshSprintState();
       }
-      Synchronizer.synchronize(user, inventory::releaseItemNextTick);
+      Synchronizer.synchronize(user, meta.inventory()::releaseItemNextTick);
       movement.baseMotionX = 0;
       movement.baseMotionY = 0;
       movement.baseMotionZ = 0;
       movement.clearPostTickMotionCandidates();
       user.blockCache().invalidateAll();
-      meta.potions().clearPotionEffects();
+      meta.abilities().potions().clear();
     });
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOW,
-    packetsIn = {
-      FLYING, LOOK, POSITION, POSITION_LOOK, VEHICLE_MOVE
-    }
-  )
-  public void receiveMovement(PacketEvent event) {
-    PacketLogging logging = Modules.tracker().packetLogging();
-
-    Player player = event.getPlayer();
-    if (player.isDead() || event.isCancelled()) {
-      logging.logSystemMessage(UserRepository.userOf(player), () -> "MOVEMENT IGNORED: Player is dead or event is cancelled");
+  @OnReceive(stage = BEFORE, priority = FIRST)
+  public void classifyMovement(User user, PlayerMovement packet, PacketReceiveEvent event) {
+    MovementMetadata movement = user.meta().movement();
+    movement.beginMovementPacket();
+    Player player = user.player();
+    if (event.isCancelled() || player.isDead()) {
+      movement.ignoreMovement(packet, IgnoredMovement.FORWARD);
       return;
     }
-
-    PacketContainer packet = event.getPacket();
-    PlayerMoveReader reader = PacketReaders.readerOf(packet);
-
-    User user = UserRepository.userOf(player);
-    MetadataBundle meta = user.meta();
-    AttackMetadata attack = meta.attack();
-    MovementMetadata movement = meta.movement();
-    InventoryMetadata inventoryData = meta.inventory();
-    ViolationMetadata violationLevelData = meta.violationLevel();
-    ConnectionMetadata connectionData = meta.connection();
-    ProtocolMetadata protocol = meta.protocol();
-
-    PacketType packetType = event.getPacketType();
-    boolean vehicleMove = packetType == PacketType.Play.Client.VEHICLE_MOVE;
-	  boolean hasMovement = reader.hasMovement();
-    boolean hasRotation = reader.hasRotation();
+    Position position = packet.position();
+    Rotation rotation = packet.rotation();
+    boolean invalidPosition = position != null && (!Double.isFinite(position.getX())
+      || !Double.isFinite(position.getY()) || !Double.isFinite(position.getZ()));
+    boolean invalidRotation = rotation != null && (!Float.isFinite(rotation.yaw()) || !Float.isFinite(rotation.pitch()));
+    if (FaultKicks.POSITION_FAULTS && (invalidPosition || invalidRotation)) {
+      user.kick("NaN/infinite in server-bound movement packet");
+      movement.ignoreMovement(packet, IgnoredMovement.CANCEL);
+      return;
+    }
 
     movement.recoverPendingTeleport();
-    if (!mustRejectMovement(movement) && movement.isInVehicle() && !vehicleMove && hasRotation && !hasMovement) {
-      movement.setRotation(reader.yaw(), reader.pitch());
-      logging.logSystemMessage(user, () -> "MOVEMENT IGNORED: Vehicle rotation only");
-      reader.release();
+    boolean positionLook = !packet.isVehicleMove() && position != null && rotation != null;
+    if (positionLook && !Boolean.TRUE.equals(packet.onGround()) && !Boolean.TRUE.equals(packet.horizontalCollision())
+      && teleportController.confirmTeleport(user, position, rotation)) {
+      movement.finishMovementPacket();
+      movement.ignoreMovement(packet, IgnoredMovement.FORWARD);
+      return;
+    }
+    if (!teleportController.processMovementPackets(user)) {
+      // Confirmation matching above must remain reachable while movement is blocked.
+      // Keep retries alive here as well when feedback enforcement is disabled.
+      if (--movement.teleportResendCountdown <= 0) {
+        teleportController.onResendTimeout(user);
+      }
+      if (DEBUG_MOVEMENT_IGNORE) {
+        System.out.println("[Intave] Teleport movement ignore " + movement.awaitTeleport + " " + movement.awaitOutgoingTeleport);
+      }
+      if (user.receives(DEBUG_TELEPORT)) {
+        ActionBar.sendActionBar(user.player(), "Ignoring movement packet. Q: " + movement.pendingTeleports.get().size());
+      }
+      Modules.tracker().packetLogging().logSystemMessage(user, () -> "MOVEMENT IGNORED: Teleport movement ignore " + movement.awaitTeleport + " " + movement.awaitOutgoingTeleport);
+      movement.ignoreMovement(packet, IgnoredMovement.CANCEL);
       return;
     }
 
-    /**
-     * The vehicle move only contains the boat rotation, which is incorrect.
-     * We do receive a simple player look packet before the vehicle move, so we simply rely on that.
-     */
-    if (vehicleMove) {
-      hasRotation = false;
+    if (positionLook && user.meta().protocol().useItemMovementPacket() && movement.matchesItemUsePosition(position)) {
+      // A stationary player's periodic position update looks like an item-use sync when they turn.
+      movement.lastPositionUpdate = 0;
+      movement.noteItemUseFacing(rotation);
+      movement.ignoreMovement(packet, MinecraftVersions.VER1_9_0.atOrAbove()
+        ? IgnoredMovement.RESET_POSITION : IgnoredMovement.CANCEL);
+      return;
     }
 
-    boolean clientVehicleMovement = MinecraftVersions.VER1_9_0.atOrAbove() && protocol.combatUpdate();
-    if (movement.isInRidingVehicle() && !vehicleMove && clientVehicleMovement) {
+    double distance = position == null ? 0 : movement.verifiedLastPosition().distance(position);
+    if (distance > 50) {
+      movement.invalidMovement = true;
+      movement.recoverPendingTeleport();
+      if (DEBUG_MOVEMENT_IGNORE) {
+        System.out.println("[Intave] Distance movement ignore: " + distance);
+      }
+      Modules.tracker().packetLogging().logSystemMessage(user, () -> "MOVEMENT REJECTED: Distance over limit: " + distance);
+      movement.invalidMovement = false;
+
+      String message = "sent unsafe position";
+      String details = "moved " + MathHelper.formatDouble(distance, 2) + " blocks";
+      Map<String, String> granulars = new HashMap<>();
+      granulars.put("DIST", MathHelper.formatDouble(distance, 2));
+      granulars.put("FROM", movement.verifiedLastPositionX + " " + movement.verifiedLastPositionY + " " + movement.verifiedLastPositionZ);
+      granulars.put("FROM_ORIGIN", movement.verifiedPositionOrigin);
+      granulars.put("TO", position.getX() + " " + position.getY() + " " + position.getZ());
+      granulars.put("MOTION", movement.baseMotionX + " " + movement.baseMotionY + " " + movement.baseMotionZ);
+      Violation violation = Violation.builderFor(Movement.class)
+        .forPlayer(player).withMessage(message).withDetails(details)
+        .withGranulars(granulars).withVL(25).build();
+      Modules.violationProcessor().processViolation(violation);
+      movement.ignoreMovement(packet, IgnoredMovement.CANCEL);
+    }
+  }
+
+  @OnReceive(stage = MUTABLE, priority = FIRST)
+  public void filterMovement(User user, MutablePlayerMovement packet, Cancellable cancellable) {
+    MovementMetadata movement = user.meta().movement();
+    IgnoredMovement reason = movement.ignoredMovement(packet);
+    if (reason == IgnoredMovement.CANCEL) {
+      cancellable.setCancelled(true);
+    } else if (reason == IgnoredMovement.RESET_POSITION) {
+      packet.setPosition(movement.verifiedLastPosition());
+    }
+  }
+
+  @OnReceive(stage = MUTABLE, priority = NORMAL)
+  public void receiveMovement(User user, PlayerMovement packet, Cancellable cancellable) {
+    MetadataBundle meta = user.meta();
+    MovementMetadata movement = meta.movement();
+    if (movement.ignoresMovement(packet)) {
+      return;
+    }
+
+    Player player = user.player();
+    PacketLogging logging = Modules.tracker().packetLogging();
+    InventoryMetadata inventoryData = meta.inventory();
+    ViolationMetadata violationLevelData = meta.violationLevel();
+    ProtocolMetadata protocol = meta.protocol();
+    Position position = packet.position();
+    Rotation rotation = packet.rotation();
+    boolean vehicleMove = packet.isVehicleMove();
+    boolean hasMovement = position != null;
+    boolean hasRotation = !vehicleMove && rotation != null;
+    if (movement.isInVehicle() && !vehicleMove && hasRotation && !hasMovement) {
+      movement.setLastRotation(movement.rotation());
+      movement.setRotation(rotation.yaw(), rotation.pitch());
+      return;
+    }
+
+    if (movement.isInRidingVehicle() && !vehicleMove && protocol.supportsVehicleMovePackets()) {
       movement.dismountRidingEntity("Client vehicle movement");
     }
 
@@ -336,11 +355,6 @@ public final class MovementDispatcher extends Module {
       if (movement.invalidVehiclePositionTicks++ > 10) {
         movement.dismountRidingEntity("Lower client vehicle movement");
       }
-    }
-
-    if (reader.anyNaNOrInfiniteValue() && FaultKicks.POSITION_FAULTS) {
-      user.kick("NaN/infinite in server-bound movement packet");
-      return;
     }
 
     boolean hasBypass = user.trustFactor().atLeast(TrustFactor.BYPASS);
@@ -362,100 +376,24 @@ public final class MovementDispatcher extends Module {
       }
     }
 
-    if (reader.couldBeTeleport() && teleportController.receiveMove(event, reader)) {
-      movement.isTeleportConfirmationPacket = true;
-      logging.logSystemMessage(user, () -> "MOVEMENT IGNORED: Move was teleport");
-      reader.release();
-      return;
-    }
-
-    boolean processThisPacket = teleportController.processMovementPackets(user);
-    boolean forwardToServer = teleportController.forwardMovementPackets(user);
-
-    if (!processThisPacket) {
-      // Confirmation matching above must remain reachable while movement is blocked.
-      // Keep retries alive here as well when feedback enforcement is disabled.
-      if (--movement.teleportResendCountdown <= 0) {
-        teleportController.onResendTimeout(user);
-      }
-      if (DEBUG_MOVEMENT_IGNORE) {
-        System.out.println("[Intave] Teleport movement ignore " + movement.awaitTeleport + " " + movement.awaitOutgoingTeleport);
-      }
-      if (user.receives(DEBUG_TELEPORT)) {
-        ActionBar.sendActionBar(user.player(), "Ignoring movement packet. Q: " + movement.pendingTeleports.get().size());
-      }
-      event.setCancelled(true);
-      movement.dropPostTickMotionProcessing = true;
-      logging.logSystemMessage(user, () -> "MOVEMENT IGNORED: Teleport movement ignore " + movement.awaitTeleport + " " + movement.awaitOutgoingTeleport);
-      reader.release();
-      return;
-    }
-
-    // see MultiPlayerGameMode#useItem
-    if (protocol.useItemMovementPacket()
-      && packet.getType() == PacketType.Play.Client.POSITION_LOOK
-    ) {
-      Position position = reader.position();
-      if (position == null) {
-        user.kick("Missing position in movement packet");
-        return;
-      }
-      double distance = position.distance(movement.verifiedLastPosition());
-      if (distance < 0.00001) {
-        // MultiPlayerGameMode#useItem emits this sync immediately before the
-        // hand-bearing use packet. Protocol translation may consume that
-        // second packet (notably ViaVersion's 1.8 shield replacement), so the
-        // client's item-use state remains ambiguous until an explicit release.
-        user.meta().inventory().noteUseItemMovementSync();
-        Rotation rotation = reader.rotation();
-        if (rotation != null) {
-          movement.setRotation(rotation.yaw(), rotation.pitch());
-        }
-        movement.dropPostTickMotionProcessing = true;
-        logging.logSystemMessage(user, () -> "MOVEMENT IGNORED: Click movement ignore distance: " + distance);
-        if (!MinecraftVersions.VER1_9_0.atOrAbove()) {
-          event.setCancelled(true);
-        } else {
-          // to fix nofall bypasses
-          reader.setPosition(movement.verifiedLastPosition());
-        }
-        reader.release();
-        return;
-      }
-    }
-    movement.awaitClickMovementSkip = false;
-
-    if (user.receives(MessageChannel.DEBUG_POSITION)) {
-      ActionBar.sendActionBar(player, "intave:" + formatDouble(movement.positionY, 2) + " server:" + formatDouble(player.getLocation().getY(), 2));
-    }
-
-    connectionData.receiveMovement();
+    meta.connection().receiveMovement();
     movement.updateMovement(
-      reader.positionX(), reader.positionY(), reader.positionZ(),
-      reader.yaw(), reader.pitch(),
+      hasMovement ? position.getX() : movement.positionX, hasMovement ? position.getY() : movement.positionY,
+      hasMovement ? position.getZ() : movement.positionZ,
+      hasRotation ? rotation.yaw() : movement.rotationYaw, hasRotation ? rotation.pitch() : movement.rotationPitch,
       hasMovement, hasRotation
     );
+    movement.recordRiderPosition(vehicleMove ? rotation : null);
     inventoryData.updateSlotSwitch();
 
     if (hasMovement) {
       logging.logSystemMessage(user, () -> "MOTION LOGIC: Received motion: " + movement.sentOffsetMotion());
     }
 
-    if (IntaveControl.DEBUG_COLLISION_BOXES || user.receives(MessageChannel.DEBUG_COLLISIONS)) {
-      BoundingBox box = movement.boundingBox().grow(0.1);
-      BlockShape shape = Collision.shape(user, movement, box);
-      drawDebugBoxes(user, BlockShapes.optimize(shape).elementaryBoxes());
-    }
+    Modules.debugBoxes().updateMovement(user, movement);
 
-    if (user.receives(MessageChannel.DEBUG_HITBOX)) {
-      for (Position vertex : movement.boundingBox().vertices()) {
-        Particles.spawnVillagerHappyParticleAt(user, vertex);
-      }
-    }
-
-    if (!forwardToServer) {
+    if (!teleportController.forwardMovementPackets(user)) {
       logging.logSystemMessage(user, () -> "MOVEMENT IGNORED: Teleport forward ignore " + movement.awaitTeleport + " " + movement.awaitOutgoingTeleport);
-      event.setCancelled(true);
       // Server delivery is withheld, but this is still an ordinary client tick.
       // Its post-tick motion and position are the base for a relative teleport.
       movement.movementWithheldForTeleport = true;
@@ -465,34 +403,6 @@ public final class MovementDispatcher extends Module {
       if (teleportResendCountdown <= 0) {
         teleportController.onResendTimeout(user);
       }
-    }
-
-    double distance = movement.verifiedLastPosition().distance(movement.position());
-
-    if (distance > 50) {
-      movement.invalidMovement = true;
-      movement.recoverPendingTeleport();
-      if (DEBUG_MOVEMENT_IGNORE) {
-        System.out.println("[Intave] Distance movement ignore: " + distance);
-      }
-      logging.logSystemMessage(user, () -> "MOVEMENT REJECTED: Distance over limit: " + distance);
-      movement.dropPostTickMotionProcessing = true;
-      event.setCancelled(true);
-
-      String message = "sent unsafe position";
-      String details = "moved " + MathHelper.formatDouble(distance, 2) + " blocks";
-      Map<String, String> granulars = new HashMap<>();
-      granulars.put("DIST", MathHelper.formatDouble(distance, 2));
-      granulars.put("FROM", movement.verifiedLastPositionX + " " + movement.verifiedLastPositionY + " " + movement.verifiedLastPositionZ);
-      granulars.put("FROM_ORIGIN", movement.verifiedPositionOrigin);
-      granulars.put("TO", movement.positionX + " " + movement.positionY + " " + movement.positionZ);
-      granulars.put("MOTION", movement.baseMotionX + " " + movement.baseMotionY + " " + movement.baseMotionZ);
-      Violation violation = Violation.builderFor(Physics.class)
-        .forPlayer(player).withMessage(message).withDetails(details)
-        .withGranulars(granulars).withVL(25).build();
-      Modules.violationProcessor().processViolation(violation);
-      reader.release();
-      return;
     }
 
     Entity attachedEntity = movement.ridingEntity();
@@ -526,111 +436,49 @@ public final class MovementDispatcher extends Module {
 
     inventoryData.clearItemUseTickTransitions();
 
-    if (!movement.isTeleportConfirmationPacket &&
-      movement.canResetMotion &&
-      movement.mutableBaseMotionCopy().isZero() &&
-      movement.sentOffsetMotion().isZero()
-    ) {
-      if (DEBUG_MOVEMENT_IGNORE) {
-        System.out.println("[Intave] Movement reset ignore");
-      }
-      logging.logSystemMessage(user, () -> "MOVEMENT IGNORED: Movement reset ignore");
-      movement.canResetMotion = false;
-      reader.release();
+    timerCheck.receiveMovement(user);
+    movement.recoverPendingTeleport();
+    if (movement.inRecovery) {
+      cancellable.setCancelled(true);
+      movement.finishMovementPacket();
       return;
     }
-
-    if (!movement.isTeleportConfirmationPacket) {
-      timerCheck.receiveMovement(event);
-      movement.recoverPendingTeleport();
-      if (movement.inRecovery) {
-        event.setCancelled(true);
-        reader.release();
-        return;
-      }
-      if (interactionRaytraceCheck.receiveMovement(event)) {
-        movement.compileSpecialBlocks();
-        movement.recheckWebStateFromLastTick();
-      }
-
-      // I have neither the time nor the energy for a proper fix
-      if (movement.sentOffsetMotion().length() > 0.5 && movement.ticksPast(VEHICLE_DETACHMENT) < 2) {
-        movement.setBaseMotion(Motion.newEmpty());
-        movement.physicsResetMotionX = true;
-        movement.physicsResetMotionZ = true;
-      }
-
-      physicsCheck.receiveMovement(user, hasMovement, hasRotation);
-
-      if (!hasMovement && !hasRotation && !movement.treatThisFlyPacketAsMovePacket) {
-        logging.logSystemMessage(user, () -> "MOVEMENT IGNORED: No movement or rotation");
-      }
-
-      boolean clientOnGround = vehicleMove ? player.isOnGround() : reader.onGround();
-      boolean collidedWithEntity = movement.collidedWithEntity();
-
-      if (movement.onGround && !clientOnGround && movement.step) {
-        movement.onGround = false;
-      }
-
-      if (collidedWithEntity) {
-        movement.onGround = clientOnGround;
-      }
-
-      attack.updatePerfectRotation();
-
-      updatePotionEffects(user);
-      movement.canResetMotion = false;
-    } else {
-      if (DEBUG_MOVEMENT_IGNORE) {
-        System.out.println("[Intave] Basic reset movement ignore");
-      }
-      movement.canResetMotion = true;
+    if (interactionRaytraceCheck.receiveMovement(user)) {
+      movement.compileSpecialBlocks();
+      movement.recheckWebStateFromLastTick();
     }
+
+    // I have neither the time nor the energy for a proper fix
+    if (movement.sentOffsetMotion().length() > 0.5 && movement.ticksPast(VEHICLE_DETACHMENT) < 2) {
+      movement.setBaseMotion(Motion.newEmpty());
+      movement.physicsResetMotionX = true;
+      movement.physicsResetMotionZ = true;
+    }
+
+    physicsCheck.receiveMovement(user, hasMovement, hasRotation);
+
+    if (!hasMovement && !hasRotation && !movement.treatThisFlyPacketAsMovePacket) {
+      logging.logSystemMessage(user, () -> "MOVEMENT IGNORED: No movement or rotation");
+    }
+
+    boolean clientOnGround = vehicleMove ? player.isOnGround() : Boolean.TRUE.equals(packet.onGround());
+    boolean collidedWithEntity = movement.collidedWithEntity();
+
+    if (movement.onGround && !clientOnGround && movement.step) {
+      movement.onGround = false;
+    }
+
+    if (collidedWithEntity) {
+      movement.onGround = clientOnGround;
+    }
+
+    meta.attack().updatePerfectRotation();
 
     // Invalid movement must never reach the server, even before a correction is sent.
     movement.recoverPendingTeleport();
     if (mustRejectMovement(movement)) {
-      movement.dropPostTickMotionProcessing = true;
-      event.setCancelled(true);
-    }
-
-    reader.release();
-  }
-
-  private void drawDebugBoxes(User user, List<BoundingBox> boxes) {
-    boxes
-      .stream()
-      .flatMap(box -> box.vertices().stream())
-      .distinct()
-      .forEach(position -> Particles.spawnVillagerHappyParticleAt(user, position));
-  }
-
-  private void updatePotionEffects(User user) {
-    boolean infiniteEffectsAllowed = user.meta().protocol().protocolVersion() >= 763;
-    EffectMetadata potionData = user.meta().potions();
-    if (potionData.potionEffectSpeedAmplifier() > 0) {
-      if (potionData.potionEffectSpeedDuration != -1 || !infiniteEffectsAllowed) {
-        if (--potionData.potionEffectSpeedDuration <= 0) {
-          potionData.potionEffectSpeedAmplifier(0);
-        }
-      }
-    }
-
-    if (potionData.potionEffectSlownessAmplifier() > 0) {
-      if (potionData.potionEffectSlownessDuration != -1 || !infiniteEffectsAllowed) {
-        if (--potionData.potionEffectSlownessDuration <= 0) {
-          potionData.potionEffectSlownessAmplifier(0);
-        }
-      }
-    }
-
-    if (potionData.potionEffectJumpAmplifier() > 0) {
-      if (potionData.potionEffectJumpDuration != -1 || !infiniteEffectsAllowed) {
-        if (--potionData.potionEffectJumpDuration <= 0) {
-          potionData.potionEffectJumpAmplifier(0);
-        }
-      }
+      cancellable.setCancelled(true);
+      movement.finishMovementPacket();
     }
   }
 
@@ -639,7 +487,6 @@ public final class MovementDispatcher extends Module {
       user.sendMessage(IntavePlugin.prefix() + "Applying item usage reset as requested");
     }
     Player player = user.player();
-    ProtocolManager protocolManager = ProtocolLibrary.getProtocolManager();
     InventoryMetadata inventory = user.meta().inventory();
     if (ItemProperties.isBow(scheduledItemType) || ItemProperties.isBow(inventory.activeItemType())) {
       inventory.blockNextArrow = true;
@@ -649,54 +496,39 @@ public final class MovementDispatcher extends Module {
       }
     }
     inventory.lastFoodConsumptionBlockRequest = System.currentTimeMillis();
-    PacketContainer packet = protocolManager.createPacket(PacketType.Play.Client.BLOCK_DIG);
-    packet.getBlockPositionModifier().write(0, new com.comphenix.protocol.wrappers.BlockPosition(0, 0, 0));
-    packet.getDirections().write(0, EnumWrappers.Direction.DOWN);
-    packet.getPlayerDigTypes().write(0, EnumWrappers.PlayerDigType.RELEASE_USE_ITEM);
-    user.ignoreNextInboundPacket();
-    PacketSender.receiveClientPacketFrom(player, packet);
+    Binding binding = user.binding();
+    MutableBlockDigPacket release = WirePackets.createPlayPacket(BLOCK_DIG, binding.protocolVersion());
+    release.setAction(PlayerDigAction.RELEASE_USE_ITEM);
+    binding.sendServerboundPacketSilently(release);
     Synchronizer.synchronize(user, player::updateInventory);
     if (IntaveControl.DEBUG_ITEM_USAGE) {
       user.sendMessage(ChatColor.DARK_PURPLE + "Release item");
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      FLYING, LOOK, POSITION, POSITION_LOOK, VEHICLE_MOVE
-    }
-  )
+  @OnReceive(stage = MUTABLE, priority = LAST)
   public void receiveFinalMovement(
     User user,
-    PlayerMoveReader reader,
+    MutablePlayerMovement packet,
     Cancellable cancellable
   ) {
     Player player = user.player();
     MetadataBundle meta = user.meta();
-    AttackMetadata attack = meta.attack();
     MovementMetadata movement = meta.movement();
-    AbilityMetadata abilities = meta.abilities();
-    InventoryMetadata inventory = meta.inventory();
 
-    boolean vehicleMove = reader.isVehicleMove();
-	  boolean hasMovement = reader.hasMovement();
-    boolean hasRotation = reader.hasRotation();
-    boolean claimsToBeOnGround = vehicleMove ? player.isOnGround() : reader.onGround();
+    boolean vehicleMove = packet.isVehicleMove();
+    boolean claimsToBeOnGround = vehicleMove ? player.isOnGround() : Boolean.TRUE.equals(packet.onGround());
 
-    if (player.isDead()) {
+    boolean duplicateServerPosition = meta.protocol().teleportAcceptIncludesPositionAndRotation()
+      && !vehicleMove && packet.hasPosition() && movement.serverReceivedPositionThisTick;
+    if (player.isDead() || movement.ignoresMovement(packet)) {
+      if (duplicateServerPosition) {
+        cancellable.setCancelled(true);
+      }
       return;
     }
 
-    if (movement.isInVehicle() && !vehicleMove && hasRotation && !hasMovement) {
-      movement.setVerifiedLastPosition(
-        movement.position(),
-        "Vehicle rotation only, blind copy from current"
-      );
-      return;
-    }
-
-    if (!vehicleMove && !movement.isSleeping() && !movement.invalidMovement && !movement.dropPostTickMotionProcessing) {
+    if (!movement.isRiderLook(packet) && !vehicleMove && !movement.isSleeping() && !movement.invalidMovement && !movement.dropPostTickMotionProcessing) {
       if (claimsToBeOnGround != movement.onGround) {
         double requiredFallDistance = Collision.present(user, movement, movement.boundingBox().grow(0.1, 0.1, 0.1)) ? 0.5 : 0.1;
         boolean shulkerInteraction = movement.shulkerXToleranceRemaining > 0 || movement.shulkerYToleranceRemaining > 0 || movement.shulkerZToleranceRemaining > 0;
@@ -704,7 +536,7 @@ public final class MovementDispatcher extends Module {
           requiredFallDistance = Math.max(requiredFallDistance, 3);
         }
         if (movement.artificialFallDistance > requiredFallDistance && !movement.onGround && claimsToBeOnGround) {
-          Violation violation = Violation.builderFor(Physics.class)
+          Violation violation = Violation.builderFor(Movement.class)
             .forUser(user)
             .withMessage("claimed to be on ground midair")
             .withDetails("falling " + formatDouble(movement.artificialFallDistance, 2) + " blocks")
@@ -714,172 +546,130 @@ public final class MovementDispatcher extends Module {
           Modules.violationProcessor().processViolation(violation);
         }
         if (movement.artificialFallDistance > requiredFallDistance || Math.abs(movement.offsetMotionY()) > 0.01) {
-          reader.setOnGround(movement.onGround);
+          packet.setOnGround(movement.onGround);
         }
       }
     }
 
-    if (canCommitMovement(movement, cancellable.isCancelled())) {
-      physicsCheck.endMovement(user, hasMovement, hasRotation);
-      movement.lastOnGround = movement.onGround;
-      movement.setVerifiedLastPosition(
-        movement.position(),
-        "Verification push"
-      );
-    }
-
-    attack.tickComplete();
-    movement.tickComplete(hasMovement, hasRotation, true);
-    abilities.tickComplete();
-    inventory.tickComplete();
-
-    Map<String, Double> clientDebugData = movement.clientMovementDebugValues;
-    Map<String, Double> serverDebugData = movement.serverMovementDebugValues;
-    if (!clientDebugData.isEmpty() || !serverDebugData.isEmpty()) {
-      if (IntaveControl.MOVEMENT_DEBUGGER_COLLECTOR_POSTTICK_OUTPUT) {
-        String message = clientDebugData.entrySet().stream().map(entry -> {
-          String key1 = entry.getKey();
-          double value = entry.getValue();
-          return "C" + key1 + ":" + formatDouble(value, 4);
-        }).collect(Collectors.joining(" "));
-        message += " " + serverDebugData.entrySet().stream().map(entry -> {
-          String key1 = entry.getKey();
-          double value = entry.getValue();
-          return "S" + key1 + ":" + formatDouble(value, 4);
-        }).collect(Collectors.joining(" "));
-        user.sendMessage(message);
-      }
-      clientDebugData.clear();
-      serverDebugData.clear();
+    if (movement.movementWithheldForTeleport || duplicateServerPosition) {
+      // The client simulated this frame. Its position is the base for a relative teleport.
+      cancellable.setCancelled(true);
+      commitMovement(user, packet);
     }
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      STEER_VEHICLE
+  @OnReceive(stage = AFTER, priority = LATER)
+  public void finishForwardedMovement(User user, PlayerMovement packet) {
+    if (!user.meta().movement().ignoresMovement(packet)) {
+      commitMovement(user, packet);
     }
-  )
-  public void receiveClientKeys(PacketEvent event) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
-    MovementMetadata movementData = user.meta().movement();
-    PacketContainer packet = event.getPacket();
-    if (MinecraftVersions.VER1_21_2.atOrAbove()) {
-      if (!user.meta().protocol().sendsInputs()) {
-        return;
-      }
-      StructureModifier<Boolean> inputBooleans = packet.getStructures().read(0).getBooleans();
-      movementData.lastInput = movementData.input;
-      movementData.input = new Input(
-        inputBooleans.read(0),
-        inputBooleans.read(1),
-        inputBooleans.read(2),
-        inputBooleans.read(3),
-        inputBooleans.read(4),
-        inputBooleans.read(5),
-        inputBooleans.read(6)
-      );
-      if (user.receives(MessageChannel.DEBUG_SENT_INPUT)) {
-        ActionBar.sendActionBar(player, String.valueOf(movementData.input));
-      }
+  }
+
+  private void commitMovement(User user, PlayerMovement packet) {
+    MovementMetadata movement = user.meta().movement();
+    boolean hasMovement = packet.hasPosition();
+    boolean hasRotation = !packet.isVehicleMove() && packet.hasRotation();
+    if (movement.isRiderLook(packet)) {
+      movement.setVerifiedLastPosition(movement.position(), "Vehicle rotation only, blind copy from current");
+    } else if (canCommitMovement(movement, movement.movementWithheldForTeleport)) {
+      physicsCheck.endMovement(user, hasMovement, hasRotation);
+      movement.lastOnGround = movement.onGround;
+      movement.setVerifiedLastPosition(movement.position(), "Verification push");
+    }
+
+    movement.finishMovementPacket();
+    movement.recordTickMovement(hasMovement, hasRotation);
+    if (packet.countsAsClientTick(user.protocolVersion())) completeClientTick(user);
+  }
+
+  @OnReceive(stage = AFTER, priority = LATER)
+  public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
+    completeClientTick(user);
+  }
+
+  private void completeClientTick(User user) {
+    if (user.player().isDead()) return;
+    user.meta().completeClientTick();
+  }
+
+  @OnReceive(stage = MUTABLE)
+  public void receiveSneakInput(User user, PlayerInputPacket packet, Cancellable cancellable) {
+    // Through 1.21.5 the client sends a separate shift command, even with packed input.
+    if (user.protocolVersion() < VER_1_21_6) return;
+    Input input = packet.input();
+    if (input == null || input.sneakKey() == user.meta().movement().sneaking) return;
+    if (input.sneakKey()) {
+      startSneak(user, cancellable);
     } else {
-      int strafeKey = (int) (packet.getFloat().read(0) / 0.98f);
-      int forwardKey = (int) (packet.getFloat().read(1) / 0.98f);
+      stopSneak(user);
+    }
+    debugAction(user, input.sneakKey() ? PlayerAction.PRESS_SHIFT_KEY : PlayerAction.RELEASE_SHIFT_KEY, cancellable);
+  }
+
+  @OnReceive(stage = AFTER)
+  public void onInput(User user, PlayerInputPacket packet) {
+    MovementMetadata movement = user.meta().movement();
+    Input input = packet.input();
+    if (input == null) {
+      int strafeKey = (int) (packet.strafe() / 0.98F);
+      int forwardKey = (int) (packet.forward() / 0.98F);
       if ((Math.abs(strafeKey) > 1 || Math.abs(forwardKey) > 1) && FaultKicks.INVALID_KEY_INPUT) {
         user.kick("Invalid key input");
         return;
       }
-      Boolean jumping = packet.getBooleans().read(0);
-      movementData.legacyVehicleKeyInput = true;
-      movementData.legacyVehicleStrafeKey = strafeKey;
-      movementData.legacyVehicleForwardKey = forwardKey;
-      movementData.clientPressedJump = jumping;
+      movement.legacyVehicleKeyInput = true;
+      movement.legacyVehicleStrafeKey = strafeKey;
+      movement.legacyVehicleForwardKey = forwardKey;
+      movement.clientPressedJump = packet.jumping();
+      return;
+    }
+
+    movement.lastInput = movement.input;
+    movement.input = input;
+  }
+
+  @OnSend
+  public void sentWorldBorderUpdate(User user, WorldBorderUpdate packet, PacketSendEvent event) {
+    if (event.isCancelled()) return;
+    UnaryOperator<WorldBorder> update = packet.snapshotBorderUpdate();
+    if (update == null) return;
+    MovementMetadata movement = user.meta().movement();
+    Modules.feedback().synchronize(user, event, () -> movement.setWorldBorder(update.apply(movement.border())));
+  }
+
+  @OnSend(stage = AFTER)
+  public void sentBedUse(User user, BedUsePacket packet, PacketSendEvent event) {
+    if (packet.entityId() != user.player().getEntityId()) return;
+    BlockPosition bed = packet.blockPosition();
+    if (bed != null) {
+      Modules.feedback().synchronize(user, event, () -> user.meta().movement().sleepingBedPosition = bed);
     }
   }
 
-  @PacketSubscription(
-    packetsOut = {
-      WORLD_BORDER,
-      INITIALIZE_BORDER,
-      SET_BORDER_CENTER,
-      SET_BORDER_SIZE,
-      SET_BORDER_LERP_SIZE,
-    }
-  )
-  public void sentWorldBorderUpdate(
-    User user, PacketEvent event
-  ) {
-    user.tickFeedback(() -> {
-	    try (
-        WorldBorderReader reader = PacketReaders.readerOf(event.getPacket())
-      ) {
-        MovementMetadata movement = user.meta().movement();
-        WorldBorder newBorder = reader.updated(movement.border());
-        movement.setWorldBorder(newBorder);
-      }
+  @OnSend(stage = AFTER)
+  public void sentWakeUp(User user, EntityAnimationPacket packet, PacketSendEvent event) {
+    if (packet.animation() != EntityAnimation.WAKEUP || packet.entityId() != user.player().getEntityId()) return;
+    MovementMetadata movement = user.meta().movement();
+    Modules.feedback().synchronize(user, event, () -> {
+      BlockPosition bed = movement.sleepingBedPosition;
+      if (bed == null) return;
+      BedWakeupPositionSearch.findStandUpPosition(user, bed, 0).ifPresent(position -> {
+        movement.setPosition(position);
+        movement.setVerifiedLastPosition(position, "Bed wakeup");
+      });
+      movement.sleepingBedPosition = null;
     });
   }
 
-  @PacketSubscription(
-    packetsOut = USE_BED
-  )
-  public void playerBedUseCommand(
-    User user, BedUseReader reader, PacketEvent event
-  ) {
-    if (!reader.targetEntityIdIsSameAs(user)) {
+  @OnSend(priority = LAST)
+  public void sentVelocityPacket(User user, MutableEntityVelocityPacket packet, PacketSendEvent event, Cancellable cancellable) {
+    if (event.isCancelled()) {
       return;
     }
-    de.jpx3.intave.share.BlockPosition sleepingBedPosition = reader.bedPosition();
-    user.packetTickFeedback(event, () ->
-      user.meta().movement().sleepingBedPosition = sleepingBedPosition
-    );
-  }
-
-  @PacketSubscription(
-    packetsOut = {ANIMATION}
-  )
-  public void playerAnimationCommand(
-    User user, AnimationReader reader, PacketEvent event
-  ) {
-    if (!reader.targetEntityIdIsSameAs(user)) {
-      return;
-    }
-    if (reader.animation() == AnimationReader.Animation.WAKEUP) {
-      MovementMetadata movement = user.meta().movement();
-      BlockPosition sleepingBedPosition = movement.sleepingBedPosition;
-      if (sleepingBedPosition != null) {
-        Optional<Position> wakeupPosition = BedWakeupPositionSearch.findStandUpPosition(user, sleepingBedPosition, 0);
-        user.packetTickFeedback(event, () -> {
-          wakeupPosition.ifPresent(position -> {
-	          movement.setPosition(position);
-            movement.setVerifiedLastPosition(position, "Bed wakeup");
-          });
-          movement.sleepingBedPosition = null;
-        });
-      }
-    }
-  }
-
-  @PacketSubscription(
-    priority = ListenerPriority.MONITOR,
-    prioritySlot = PrioritySlot.EXTERNAL,
-    packetsOut = {
-      ENTITY_VELOCITY
-    }
-  )
-  public void sentVelocityPacket(
-    User user, Player player,
-    EntityVelocityReader reader,
-    Cancellable cancellable,
-    PacketEvent event
-  ) {
-    if (!event.isFiltered()) {
-      return;
-    }
-    if (reader.entityId() == player.getEntityId()) {
-      Motion motion = reader.motion();
+    Player player = user.player();
+    if (packet.entityId() == player.getEntityId()) {
       if (IntaveControl.DEBUG_VELOCITY_RECEIVE) {
-        user.sendMessage("§a" + MathHelper.formatMotion(motion));
+        user.sendMessage("§a" + MathHelper.formatMotion(packet.motionSnapshot()));
       }
       MetadataBundle meta = user.meta();
       MovementMetadata movementData = meta.movement();
@@ -889,7 +679,7 @@ public final class MovementDispatcher extends Module {
        */
       int pendingVelocityPackets = movementData.pendingVelocityPackets.get();
       if (pendingVelocityPackets > 1 && user.meta().attack().wasRecentlyAttackedByEntity()) {
-        Violation violation = Violation.builderFor(Physics.class)
+        Violation violation = Violation.builderFor(Movement.class)
           .forPlayer(player)
           .withMessage("is queuing up velocity packets")
           .withDetails("pending: " + pendingVelocityPackets)
@@ -898,140 +688,154 @@ public final class MovementDispatcher extends Module {
 
         Modules.violationProcessor().processViolation(violation);
         if (pendingVelocityPackets < 6) {
+          Motion motion = packet.motion();
           motion.setMotionX(motion.motionX() / pendingVelocityPackets);
           motion.setMotionY(Math.min(0, motion.motionY()));
           motion.setMotionZ(motion.motionZ() / pendingVelocityPackets);
-          reader.setMotion(motion);
-        } else if (!event.isReadOnly()){
+          packet.setMotion(motion);
+        } else {
           cancellable.setCancelled(true);
           return;
         }
       }
 
       movementData.pendingVelocityPackets.incrementAndGet();
+      Motion finalVelocity = packet.motionSnapshot();
       if (movementData.sneaking) {
-        movementData.sneakPatchVelocity = motion.copy();
+        movementData.sneakPatchVelocity = finalVelocity.copy();
       }
 
-      Motion finalVelocity = motion.copy();
-
-      user.meta().connection().feedbackAndTeleportLock.lock();
+      ReentrantLock feedbackAndTeleportLock = user.meta().connection().feedbackAndTeleportLock;
+      feedbackAndTeleportLock.lock();
       try {
-        MotionUpdate velocity = MotionUpdate.pendingReplacement(finalVelocity);
+        MotionUpdate velocity = MotionUpdate.pendingOverride(finalVelocity);
         movementData.trackVelocity(velocity);
         PhysicsTestRecorder recorder = Modules.physicsTestRecorder();
         AtomicReference<PhysicsTestRecorder.VelocityCapture> recordingVelocity = new AtomicReference<>(null);
-        user.doubleTickFeedback(event,
+        Modules.feedback().doubleSynchronize(user, event,
           () -> {
-            recordingVelocity.set(
-              recorder.beginVelocity(user, finalVelocity)
-            );
             velocity.activate(movementData);
+            // other
+            recordingVelocity.set(recorder.beginVelocity(user, finalVelocity));
           },
           () -> {
-            recorder.completeVelocity(recordingVelocity.get());
             velocity.canNotRunAfterThisTick(movementData);
+            // other
+            recorder.completeVelocity(recordingVelocity.get());
             movementData.pendingVelocityPackets.decrementAndGet();
-          },
-          SELF_SYNCHRONIZATION
+          }
         );
       } finally {
-        user.meta().connection().feedbackAndTeleportLock.unlock();
+        feedbackAndTeleportLock.unlock();
       }
 
       movementData.activeTick(RECEIVED_VELOCITY_PACKET);
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsOut = {
-      EXPLOSION
-    }
-  )
-  public void sentExplosion(
-    User user, ExplosionReader reader,
-    PacketEvent event
-  ) {
+  @OnSend(priority = LAST)
+  public void sentExplosion(User user, MutableExplosionPacket packet, PacketSendEvent event) {
+    if (user == null || event.isCancelled()) return;
+    Motion knockback = packet.motion();
+    if (knockback != null) trackAdditiveMotion(user, event, knockback);
+  }
+
+  @OnSend(priority = LAST)
+  public void sentAddEntityMotion(User user, AddEntityMotionPacket packet, PacketSendEvent event) {
+    if (user == null || event.isCancelled() || packet.entityId() != user.player().getEntityId()) return;
+    trackAdditiveMotion(user, event, packet.motion());
+  }
+
+  private void trackAdditiveMotion(User user, PacketSendEvent event, Motion knockback) {
     MovementMetadata movement = user.meta().movement();
-    Motion knockback = reader.motion();
-    if (knockback != null) {
-      user.meta().connection().feedbackAndTeleportLock.lock();
-      try {
-        MotionUpdate update = MotionUpdate.pendingAddition(knockback);
-        movement.trackVelocity(update);
-        user.doubleTickFeedback(event,
-          () -> {
-            update.activate(movement);
-          },
-          () -> {
-            update.canNotRunAfterThisTick(movement);
-            movement.pendingVelocityPackets.decrementAndGet();
-          }
-        );
-      } finally {
-        user.meta().connection().feedbackAndTeleportLock.unlock();
-      }
+    movement.pendingVelocityPackets.incrementAndGet();
+    user.meta().connection().feedbackAndTeleportLock.lock();
+    try {
+      MotionUpdate update = MotionUpdate.pendingAddition(knockback);
+      movement.trackVelocity(update);
+      Modules.feedback().doubleSynchronize(user, event,
+        () -> {
+          update.activate(movement);
+        },
+        () -> {
+          update.canNotRunAfterThisTick(movement);
+          movement.pendingVelocityPackets.decrementAndGet();
+        }
+      );
+    } finally {
+      user.meta().connection().feedbackAndTeleportLock.unlock();
     }
   }
 
-  private static final Set<Material> SHULKER_BOX_MATERIALS = MaterialSearch.materialsThatContain("SHULKER_BOX");
+  @OnSend
+  public void onBlockAction(User user, BlockActionPacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) return;
+    MinecraftKey block = packet.blockType();
+    BlockPosition blockPosition = packet.blockPosition();
+    if (block == null || !block.namespace().equals("minecraft") || blockPosition == null) return;
 
-  private static final Set<Material> PISTON_MATERIALS = MaterialSearch.materialsThatContain("PISTON");
-  @PacketSubscription(
-    packetsOut = BLOCK_ACTION
-  )
-  public void onBlockAction(
-    User user, BlockActionReader reader, PacketEvent event
-  ) {
-    Player player = user.player();
-    MovementMetadata movement = user.meta().movement();
-    Material material = reader.blockType();
-    if (SHULKER_BOX_MATERIALS.contains(material)) {
-      BlockPosition blockPosition = reader.blockPosition();
-      World world = player.getWorld();
-      BlockVariant variant = VolatileBlockAccess.variantAccess(user, blockPosition.toLocation(world));
+    if (block.path().endsWith("shulker_box")) {
+      int openCount = packet.data();
+      if (user.protocolVersion() < VER_1_11 || (openCount != 0 && openCount != 1)) return;
+      BlockVariant variant = VolatileBlockAccess.variantAccess(user, blockPosition);
       Direction facing = variant.enumProperty(Direction.class, "facing");
-      int openCount = reader.data();
-      if (openCount != 0 && openCount != 1) {
-        return;
+      if (facing != null) {
+        queueShulkerBoxAction(user, event, blockPosition, facing, openCount == 1);
       }
-      boolean opening = openCount == 1;
-      if (user.protocolVersion() >= VER_1_11) {
-        queueShulkerBoxAction(user, event, blockPosition, facing, opening);
-      }
-    } else if (PISTON_MATERIALS.contains(material)) {
-      BlockPosition blockPosition = reader.blockPosition();
-      int facingIndex = reader.data() & 7;
+    } else if (block.path().equals("piston") || block.path().equals("sticky_piston")) {
+      int facingIndex = packet.data() & 7;
       if (facingIndex > 5) {
         return;
       }
       Direction facing = Direction.getFront(facingIndex);
-      int action = reader.action();
-      if (action != 0 && action != 1) {
+      int action = packet.action();
+      boolean explicitTicks = user.meta().protocol().sendsClientTickEnd();
+      if (action != 0 && action != 1 && !(explicitTicks && action == 2)) {
         return;
       }
 
       boolean extending = action == 0;
-      if (user.protocolVersion() >= VER_1_9) {
-        queuePistonAction(user, event, blockPosition, extending, facing);
-      }
-
-      // Skip piston collision sync for players outside the synchronization range
+      boolean sticky = block.path().equals("sticky_piston");
+      MovementMetadata movement = user.meta().movement();
+      // A player may be close to a moved block even if the piston base is farther away.
       double dxToPiston = blockPosition.getX() + 0.5 - movement.positionX;
       double dyToPiston = blockPosition.getY() + 0.5 - movement.positionY;
       double dzToPiston = blockPosition.getZ() + 0.5 - movement.positionZ;
-      if (dxToPiston * dxToPiston + dyToPiston * dyToPiston + dzToPiston * dzToPiston > PISTON_SLIME_SYNC_DISTANCE * PISTON_SLIME_SYNC_DISTANCE) {
-        return;
+      double distanceSquared = dxToPiston * dxToPiston + dyToPiston * dyToPiston + dzToPiston * dzToPiston;
+      boolean nearBase = distanceSquared <= PISTON_SYNC_DISTANCE * PISTON_SYNC_DISTANCE;
+      if (distanceSquared > MAX_PISTON_DISTANCE * MAX_PISTON_DISTANCE) return;
+      boolean movesBlocks = extending || (sticky && action == 1);
+      PistonSnapshotCache.Snapshot snapshot = movesBlocks && user.protocolVersion() >= VER_1_9
+        ? pistonSnapshots.lookup(user.meta().connection().playerWorldId, blockPosition, extending)
+        : PistonSnapshotCache.Snapshot.EMPTY;
+      if (!explicitTicks && !snapshot.slimeSources.isEmpty()) {
+        queuePistonAction(user, event, snapshot.slimeSources, extending ? facing : facing.getOpposite());
       }
+      PistonMovement piston = explicitTicks
+        ? new PistonMovement(blockPosition, facing, extending, snapshot.blocks) : null;
+      if (!nearBase && (piston == null || !piston.near(movement.position(), PISTON_SYNC_DISTANCE))) return;
 
-      Modules.feedback().synchronize(player, nothing -> {
-        // First off, check if the player is even affected by this
+      Modules.feedback().synchronize(user, event, () -> {
+        // The block event and its trailing marker are handled in the same client bundle.
+        // Keep this ordering even if several tick ends occur between position reports.
+        if (piston != null) {
+          movement.pistonTick = movement.pistonTick.start(piston);
+          MovementRecording recording = Modules.physicsTestRecorder().recordingSessionOf(user);
+          if (recording != null) recording.insertAction(new PistonAction(recording.ticks(), piston));
+        }
+        if (!nearBase) return;
+        // The observer can see another entity pushed even when standing outside the piston.
+        user.meta().connection().entityPistons.start(blockPosition, facing, extending, sticky, user.protocolVersion() < VER_1_9);
+        // The explicit tick already accounts for this displacement. Only clients
+        // without a tick-end packet need the legacy allowance as well as entity tracking.
+        if (explicitTicks) return;
+        BlockPosition head = blockPosition.offset(facing);
+
         RawVector3d directionVec = facing.directionVector();
         BoundingBox pistonCollisionArea = new BoundingBox(0, 0, 0, 1.1f, 1.1f, 1.1f);
-        int expectedPistonX = (int) directionVec.x() + blockPosition.getX();
-        int expectedPistonY = (int) directionVec.y() + blockPosition.getY();
-        int expectedPistonZ = (int) directionVec.z() + blockPosition.getZ();
+        int expectedPistonX = head.getX();
+        int expectedPistonY = head.getY();
+        int expectedPistonZ = head.getZ();
         BoundingBox expandingBlockArea = pistonCollisionArea.offset(expectedPistonX, expectedPistonY, expectedPistonZ);
         boolean playerAffected = expandingBlockArea.intersectsWith(user.meta().movement().boundingBox());
 
@@ -1080,7 +884,7 @@ public final class MovementDispatcher extends Module {
 
   private void queueShulkerBoxAction(
     User user,
-    PacketEvent event,
+    PacketSendEvent event,
     BlockPosition position,
     Direction direction,
     boolean opening
@@ -1088,7 +892,7 @@ public final class MovementDispatcher extends Module {
     MovementMetadata movement = user.meta().movement();
     AtomicReference<ShulkerBoxActionUpdate> update = new AtomicReference<>(null);
     AtomicLong recordingStart = new AtomicLong(-1);
-    user.doubleTickFeedback(event,
+    Modules.feedback().doubleSynchronize(user, event,
       () -> {
         update.set(ShulkerBoxActionUpdate.openEnded(
           position, direction, opening, movement
@@ -1148,33 +952,38 @@ public final class MovementDispatcher extends Module {
     }
   }
 
+  private static boolean withinDistanceOfAny(
+    MovementMetadata movement, List<BlockPosition> positions, double distance
+  ) {
+    double maxDistanceSquared = distance * distance;
+    for (BlockPosition position : positions) {
+      double dx = position.getX() + 0.5 - movement.positionX;
+      double dy = position.getY() + 0.5 - movement.positionY;
+      double dz = position.getZ() + 0.5 - movement.positionZ;
+      if (dx * dx + dy * dy + dz * dz <= maxDistanceSquared) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private void queuePistonAction(
     User user,
-    PacketEvent event,
-    BlockPosition pistonPosition,
-    boolean extending,
-    Direction facing
+    PacketSendEvent event,
+    List<BlockPosition> slimeSources,
+    Direction movementDirection
   ) {
-    long now = System.nanoTime();
-    PistonSnapshot snapshot = pistonSnapshots.get(new PistonSnapshotKey(
-      user.player().getWorld().getUID(), pistonPosition, extending
-    ));
-    if (snapshot == null || snapshot.expired(now) || snapshot.slimeSources.isEmpty()) {
-      return;
-    }
-
     MovementMetadata movement = user.meta().movement();
     // Only players near the moved slime can be launched by it
-    if (!withinDistanceOfAny(movement, snapshot.slimeSources, PISTON_SLIME_SYNC_DISTANCE)) {
+    if (!withinDistanceOfAny(movement, slimeSources, PISTON_SYNC_DISTANCE)) {
       return;
     }
-    Direction movementDirection = extending ? facing : facing.getOpposite();
     AtomicReference<PistonActionUpdate> update = new AtomicReference<>(null);
     AtomicLong recordingStart = new AtomicLong(-1);
-    user.doubleTickFeedback(event,
+    Modules.feedback().doubleSynchronize(user, event,
       () -> {
         update.set(PistonActionUpdate.openEnded(
-          movementDirection, snapshot.slimeSources, movement
+          movementDirection, slimeSources, movement
         ));
         movement.queueTickAmbiguousUpdate(update.get());
         MovementRecording recording = Modules.physicsTestRecorder().recordingSessionOf(user);
@@ -1192,7 +1001,7 @@ public final class MovementDispatcher extends Module {
         if (recording != null && start >= 0) {
           recording.insertAction(new PistonSlimeAction(
             movementDirection,
-            snapshot.slimeSources,
+            slimeSources,
             TickRange.betweenInclusive(start, recording.ticks())
           ));
         }
@@ -1200,160 +1009,48 @@ public final class MovementDispatcher extends Module {
     );
   }
 
-  private static boolean withinDistanceOfAny(
-    MovementMetadata movement, List<BlockPosition> positions, double distance
-  ) {
-    double maxDistanceSquared = distance * distance;
-    for (BlockPosition position : positions) {
-      double dx = position.getX() + 0.5 - movement.positionX;
-      double dy = position.getY() + 0.5 - movement.positionY;
-      double dz = position.getZ() + 0.5 - movement.positionZ;
-      if (dx * dx + dy * dy + dz * dz <= maxDistanceSquared) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private static final class PistonSnapshotKey {
-    private final UUID worldId;
-    private final BlockPosition pistonPosition;
-    private final boolean extending;
-
-    private PistonSnapshotKey(UUID worldId, BlockPosition pistonPosition, boolean extending) {
-      this.worldId = worldId;
-      this.pistonPosition = pistonPosition;
-      this.extending = extending;
-    }
-
-    @Override
-    public boolean equals(Object object) {
-      if (this == object) {
-        return true;
-      }
-      if (!(object instanceof PistonSnapshotKey)) {
-        return false;
-      }
-      PistonSnapshotKey other = (PistonSnapshotKey) object;
-      return extending == other.extending
-        && worldId.equals(other.worldId)
-        && pistonPosition.equals(other.pistonPosition);
-    }
-
-    @Override
-    public int hashCode() {
-      return Objects.hash(worldId, pistonPosition, extending);
-    }
-  }
-
-  private static final class PistonSnapshot {
-    private final List<BlockPosition> slimeSources;
-    private final long capturedAt;
-
-    private PistonSnapshot(List<BlockPosition> slimeSources, long capturedAt) {
-      this.slimeSources = Collections.unmodifiableList(new ArrayList<>(slimeSources));
-      this.capturedAt = capturedAt;
-    }
-
-    private boolean expired(long now) {
-      return now - capturedAt > PISTON_SNAPSHOT_RETENTION_NANOS;
-    }
-  }
-
-  @PacketSubscription(
-    packetsIn = {
-      USE_ITEM, BLOCK_DIG
-    }
-  )
-  public void receiveUseItem(
-    User user, BlockPositionReader reader
-  ) {
-    Material heldType = user.meta().inventory().heldItemType();
-    Material offhandType = user.meta().inventory().offhandItemType();
-    if (heldType != Material.AIR || offhandType != Material.AIR) {
-      user.meta().movement().awaitClickMovementSkip = true;
-      if (DEBUG_MOVEMENT_IGNORE) {
-//        Synchronizer.synchronize(() -> {
-//          user.player().sendMessage("Item Usage Tick");
-//        });
-//        System.out.println("[Intave] Item Usage Tick");
-      }
-    }
-  }
-
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      ENTITY_ACTION_IN
-    }
-  )
-  public void receiveEntityActionPacket(
-    User user, PlayerActionReader reader, Cancellable cancelable
-  ) {
+  @OnReceive(stage = MUTABLE, priority = LATER)
+  public void receiveEntityActionPacket(User user, PlayerActionPacket packet, Cancellable cancellable) {
     MetadataBundle meta = user.meta();
     MovementMetadata movementData = meta.movement();
     ProtocolMetadata protocol = meta.protocol();
-    switch (reader.playerAction()) {
+    PlayerAction action = packet.playerAction();
+    switch (action) {
       case START_SPRINTING:
         if (allowSprinting(user)) {
           movementData.setSprinting(true);
-          if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
-            user.sendMessage(ChatColor.WHITE + "Start sprinting " + meta.attack().attackPastTicks);
-          }
         }
         break;
       case STOP_SPRINTING:
-        int ticksSprinting = movementData.ticks(SPRINTING);
         movementData.setSprinting(false);
-        if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
-          user.sendMessage(ChatColor.BLACK + "Stop sprinting after " + ticksSprinting + " " + meta.attack().attackPastTicks);
-        }
         break;
       case PRESS_SHIFT_KEY:
       case START_SNEAKING:
-        startSneak(user, cancelable);
+        startSneak(user, cancellable);
         break;
       case RELEASE_SHIFT_KEY:
       case STOP_SNEAKING:
         stopSneak(user);
         break;
+      case START_RIDING_JUMP:
+        Entity mount = movementData.vehicle();
+        if (mount != null && mount.horseAttachment() != null) mount.horseAttachment().onRiderJump();
+        break;
       case START_FALL_FLYING:
-        if (movementData.hasElytraEquipped() && protocol.canUseElytra()) {
-          if (protocol.serversideElytra()) {
-            movementData.gliding = true;
-            if (IntaveControl.DEBUG_ELYTRA) {
-              user.sendMessage(ChatColor.GREEN + "Activated elytra flying (START_FALL_FLYING)");
-            }
+        if (protocol.predictsFallFlyingStart() && meta.inventory().hasUsableGlider()) {
+          movementData.gliding = true;
+          if (IntaveControl.DEBUG_ELYTRA) {
+            user.sendMessage(ChatColor.GREEN + "Activated elytra flying (START_FALL_FLYING)");
           }
         }
         break;
     }
+    debugAction(user, action, cancellable);
   }
 
-  @PacketSubscription(
-    packetsIn = {
-      STEER_VEHICLE
-    }
-  )
-  public void onInputs(
-    PacketEvent event
-  ) {
-    PacketContainer packet = event.getPacket();
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
-    if (!user.meta().protocol().sneakAsVehicleSteer()) {
-      return;
-    }
-    MovementMetadata movement = user.meta().movement();
-    StructureModifier<Input> inputs = packet.getModifier().withType(
-      InputConverter.inputClass, InputConverter.INSTANCE
-    );
-    Input input = inputs.read(0);
-    boolean sneaking = input.sneakKey();
-    if (sneaking && !movement.sneaking) {
-      startSneak(user, event);
-    } else if (!sneaking && movement.sneaking) {
-      stopSneak(user);
+  private void debugAction(User user, PlayerAction action, Cancellable cancellable) {
+    if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
+      Modules.debugBoxes().recordPlayerAction(user, action, cancellable.isCancelled());
     }
   }
 
@@ -1368,19 +1065,16 @@ public final class MovementDispatcher extends Module {
       movementData.dismountRidingEntity("Sneak exit");
       movementData.setSneaking(false);
     } else {
+      boolean started = !movementData.isSneaking();
       movementData.setSneaking(true);
-    }
-    if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
-      user.sendMessage(ChatColor.GREEN + "Start sneaking " + movementData.sneaking);
+      if (started && user.receives(MessageChannel.DEBUG_INVENTORY) && !cancelable.isCancelled()) {
+        Modules.debugBoxes().toggleInventory(user);
+      }
     }
   }
 
   private void stopSneak(User user) {
-    MovementMetadata movementData = user.meta().movement();
-    movementData.setSneaking(false);
-    if (IntaveControl.DEBUG_PLAYER_ACTIONS || user.receives(MessageChannel.DEBUG_PLAYER_ACTIONS)) {
-      user.sendMessage(ChatColor.RED + "Stop sneaking after " + movementData.ticks(SNEAKING));
-    }
+    user.meta().movement().setSneaking(false);
   }
 
   private boolean allowSprinting(User user) {
@@ -1393,7 +1087,7 @@ public final class MovementDispatcher extends Module {
 
   static boolean canCommitMovement(MovementMetadata movement, boolean cancelled) {
     return !mustRejectMovement(movement)
-      && !movement.isTeleportConfirmationPacket && !movement.dropPostTickMotionProcessing
+      && !movement.dropPostTickMotionProcessing
       && (!cancelled || movement.movementWithheldForTeleport);
   }
 

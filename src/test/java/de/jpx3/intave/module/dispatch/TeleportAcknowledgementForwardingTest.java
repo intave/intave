@@ -1,13 +1,18 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.share.Motion;
-import de.jpx3.intave.share.Position;
-import de.jpx3.intave.share.PositionAndRotation;
-import de.jpx3.intave.share.PositionMoveRotation;
-import de.jpx3.intave.packet.Relative;
-import de.jpx3.intave.share.Rotation;
-import de.jpx3.intave.share.Teleport;
+import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -49,6 +54,7 @@ class TeleportAcknowledgementForwardingTest {
       // Protection survives removal from Intave's pending queue.
       assertFalse(f.respond(retry, 70));
       assertEquals(1, f.serverAccepts);
+      assertEquals(f.combined ? List.of(new PositionAndRotation(0, 70, 0, 0, 0)) : List.of(), f.forwardedMovements);
     }
   }
 
@@ -83,18 +89,22 @@ class TeleportAcknowledgementForwardingTest {
 
   @Test
   void intaveCorrectionDoesNotEraseThePreviousServerAcknowledgement() {
-    Fixture f = new Fixture(774);
-    Teleport nativeTeleport = f.serverTeleport(42, 70);
-    assertTrue(f.respond(nativeTeleport, 70));
+    for (int protocol : PROTOCOLS) {
+      Fixture f = new Fixture(protocol);
+      Teleport nativeTeleport = f.serverTeleport(42, 70);
+      assertTrue(f.respond(nativeTeleport, 70));
 
-    f.controller.teleport(f.user, change(80), EnumSet.noneOf(Relative.class));
-    Teleport correction = f.sent.get(0);
-    assertTrue(correction.id().getAsInt() < 0);
-    f.controller.beforeTeleportTransactionReceive(f.user, correction);
-    assertTrue(f.respond(correction, 80));
-    assertTrue(correction.wasAccepted());
-    assertFalse(f.respond(nativeTeleport, 70));
-    assertEquals(1, f.serverAccepts);
+      f.controller.teleport(f.user, change(80), EnumSet.noneOf(Relative.class));
+      Teleport correction = f.sent.get(0);
+      assertTrue(correction.id().getAsInt() < 0);
+      f.controller.beforeTeleportTransactionReceive(f.user, correction);
+      assertFalse(f.respond(correction, 80));
+      assertTrue(correction.wasAccepted());
+      assertFalse(f.respond(nativeTeleport, 70));
+      assertEquals(1, f.serverAccepts);
+      assertEquals(f.combined ? List.of(new PositionAndRotation(0, 80, 0, 0, 0)) : List.of(), f.forwardedMovements);
+      assertEquals(f.combined, f.movement.serverReceivedPositionThisTick);
+    }
   }
 
   @Test
@@ -153,7 +163,8 @@ class TeleportAcknowledgementForwardingTest {
     final User user;
     final MovementMetadata movement;
     final List<Teleport> sent = new ArrayList<>();
-    final TeleportController controller = new TeleportController((u, task) -> task.run(), (u, tp) -> sent.add(tp));
+    final List<PositionAndRotation> forwardedMovements = new ArrayList<>();
+    final TeleportController controller = new TestTeleportController(Runnable::run, sent::add, event -> {}, forwardedMovements::add);
     final boolean combined;
     int serverId;
     boolean serverAwaitingPosition;

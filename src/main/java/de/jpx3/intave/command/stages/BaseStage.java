@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.command.stages;
 
-import com.comphenix.protocol.ProtocolLibrary;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.access.check.Check;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.Forward;
@@ -21,14 +21,16 @@ import de.jpx3.intave.command.SubCommand;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.actionbar.ActionBarDisplayer;
 import de.jpx3.intave.module.actionbar.DisplayType;
+import de.jpx3.intave.module.debug.PacketTrafficSort;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
+import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.module.violation.ViolationVerboseMode;
+import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.player.ProfileLookup;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import de.jpx3.intave.user.permission.BukkitPermissionCheck;
 import de.jpx3.intave.user.storage.LongTermViolationStorage;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
 import de.jpx3.intave.user.storage.StorageViolationEvent;
@@ -56,6 +58,15 @@ import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CPS;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DEBUG;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_RECORD;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_HISTORY;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INFO;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VERSION;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VIOLATIONS;
 
 public final class BaseStage extends CommandStage {
   private static BaseStage singletonInstance;
@@ -111,7 +122,7 @@ public final class BaseStage extends CommandStage {
     selectors = "verbose",
     usage = "<player...>",
     description = "Toggle fine violation messages",
-    permission = "intave.command.verbose"
+    permission = COMMAND_VIOLATIONS
   )
   public void verboseCommand(User user, @Optional Player[] selectedPlayers) {
     if (user.receives(MessageChannel.VIOLATION_SIMPLE)) {
@@ -155,23 +166,6 @@ public final class BaseStage extends CommandStage {
     }
   }
 
-  @SubCommand(
-    selectors = {"cms", "combatmodifiers"},
-    usage = "",
-    description = "Toggle combat modifier debugs",
-    permission = "intave.command.combatmodifiers"
-  )
-  public void combatModifiersCommand(User user) {
-    boolean receivesCombatModifiers = user.receives(MessageChannel.COMBAT_MODIFIERS);
-
-    user.toggleReceive(MessageChannel.COMBAT_MODIFIERS);
-    if (receivesCombatModifiers) {
-			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.RED + "no longer " + IntavePlugin.defaultColor() + "receiving combat modifier debugs");
-		} else {
-			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.GREEN + "now " + IntavePlugin.defaultColor() + "receiving combat modifier debugs");
-    }
-  }
-
   private static String describePlayerList(List<String> elements) {
     int size = elements.size();
     String defaultColor = IntavePlugin.defaultColor();
@@ -186,20 +180,97 @@ public final class BaseStage extends CommandStage {
 
   @SubCommand(
     selectors = "debug",
-    usage = "<debug type>",
+    usage = "<debug type> [bytes|count]",
     description = "Toggle debug messages",
-    permission = "intave.command.verbose"
+    permission = COMMAND_DEBUG
   )
+  public void debug(User user, DebugType type, @Optional PacketTrafficSort sort) {
+    if (sort == null) {
+      debug(user, type);
+    } else if (type != DebugType.PACKETS) {
+      user.sendMessage(IntavePlugin.prefix() + "Use /intave debug packets [bytes|count] to sort packet traffic.");
+    } else {
+      if (!user.receives(type.channel)) debug(user, type);
+      if (user.receives(type.channel)) Modules.debugBoxes().sortPacketTraffic(user, sort);
+    }
+  }
+
   public void debug(User user, DebugType type) {
     boolean receivesDebug = user.receives(type.channel);
+    if (type == DebugType.INPUT && !receivesDebug && user.protocolVersion() < ProtocolMetadata.VER_1_21_2) {
+      user.sendMessage(IntavePlugin.prefix() + "The keystrokes display requires a Minecraft 1.21.2 or newer client.");
+      return;
+    }
+    if (type.displayPanel != null && !receivesDebug && user.protocolVersion() < ProtocolMetadata.VER_1_19_4) {
+      user.sendMessage(IntavePlugin.prefix() + "The " + type.displayPanel + " requires a Minecraft 1.19.4 or newer client.");
+      return;
+    }
 
     user.toggleReceive(type.channel);
     user.removeChannelConstraint(type.channel);
 
     String cleanType = type.name().toLowerCase().replace("_", " ");
     if (receivesDebug) {
+      Modules.debugBoxes().channelDisabled(user, type.channel);
+      if (type == DebugType.ACTIONS) {
+        user.sendMessage(IntavePlugin.prefix() + "Action debug disabled.");
+        return;
+      }
+      if (type == DebugType.POSITION) {
+        if (user.protocolVersion() < ProtocolMetadata.VER_1_19_4) ActionBar.sendActionBar(user, "");
+        user.sendMessage(IntavePlugin.prefix() + "Position debug disabled.");
+        return;
+      }
+      if (type == DebugType.REACH) {
+        user.sendMessage(IntavePlugin.prefix() + "Reach debug disabled.");
+        return;
+      }
+      if (type == DebugType.HITBOX_CHANGES) {
+        user.sendMessage(IntavePlugin.prefix() + "Hitbox change debug disabled.");
+        return;
+      }
 			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.RED + "no longer " + IntavePlugin.defaultColor() + "receiving " + ChatColor.RED + cleanType + IntavePlugin.defaultColor() + " debug messages");
-		} else {
+    } else if (type == DebugType.ACTIONS) {
+      user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+        ? "The actions panel shows sprint and sneak state and your six most recent actions, newest first."
+        : "Chat shows your movement actions and their timing in ticks."));
+    } else if (type == DebugType.POSITION) {
+      user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+        ? "The position panel compares Intave and server coordinates. Offset is Intave minus server on each axis."
+        : "The action bar shows Intave Y, server Y and the distance between the two positions."));
+    } else if (type == DebugType.REACH) {
+      user.sendMessage(IntavePlugin.prefix() + "Reach debug enabled. Chat shows each attack and its reach limit."
+        + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+        ? " The histogram shows your last 4,096 measured attacks." : ""));
+    } else if (type == DebugType.CHUNKS) {
+      user.sendMessage(IntavePlugin.prefix() + "The cross marks your chunk. Cyan outlines the chunk and gold outlines your current section. Pending chunks are waiting for client feedback.");
+    } else if (type == DebugType.PING) {
+      user.sendMessage(IntavePlugin.prefix() + "The panel on your left shows feedback round-trip times. The newest reply is on the right, with the distribution below.");
+    } else if (type == DebugType.PACKETS) {
+      user.sendMessage(IntavePlugin.prefix() + "Look up or down to scroll. Tilt farther to scroll faster. IN is traffic from your client. Sizes are uncompressed. Use /intave debug packets [bytes|count] to sort.");
+    } else if (type == DebugType.INPUT) {
+      user.sendMessage(IntavePlugin.prefix() + "The keystrokes display highlights the movement keys your client reports.");
+    } else if (type == DebugType.INVENTORY && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {
+      user.sendMessage(IntavePlugin.prefix() + "Inventory debug enabled. Press sneak to open or close the tracked inventory. Tan slots are unknown. The white border marks your selected hotbar slot.");
+    } else if (type == DebugType.BLOCK_CACHE && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {
+      user.sendMessage(IntavePlugin.prefix() + "Block cache debug enabled. Labels above nearby blocks show recent cache events, newest first. Chat shows the full history.");
+    } else if (type == DebugType.BLOCK) {
+      user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+        ? "Aim at a block. Gold marks the hit point. Orange outlines collision boxes and cyan outlines extra selection boxes. Hold sneak for details."
+        : "Aim at a block. Particles mark its shape and chat shows its details."));
+    } else if (type == DebugType.ENTITY) {
+      user.sendMessage(IntavePlugin.prefix() + (user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+        ? "Aim at an entity within reach to see its hitbox and the metadata sent to your client."
+        : "Aim at an entity within reach. Particles mark its hitbox and chat shows its metadata."));
+    } else if (type == DebugType.HITBOX_CHANGES) {
+      user.sendMessage(IntavePlugin.prefix() + "Hitbox change debug enabled. Outlines and labels trace the nearest entity's latest hitbox changes and their causes.");
+    } else if (type == DebugType.WATER) {
+      user.sendMessage(IntavePlugin.prefix() + "Water debug enabled. Arrows show the current, dots mark still water.");
+    } else if (type == DebugType.COOLDOWN) {
+      user.sendMessage(IntavePlugin.prefix() + "§f⚔ Cooldown on  §d| certain  §6| possible  §8| §7empty. Hover for details.");
+      user.meta().inventory().playerInventory().cooldownSnapshot().forEach((group, ticks) ->
+        PlayerHandTracker.sendCooldownDebug(user, group, ticks));
+    } else {
 			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.GREEN + "now " + IntavePlugin.defaultColor() + "receiving " + ChatColor.RED + cleanType + IntavePlugin.defaultColor() + " debug messages");
     }
   }
@@ -207,35 +278,49 @@ public final class BaseStage extends CommandStage {
   public enum DebugType {
     TELEPORT(MessageChannel.DEBUG_TELEPORT),
     MOUNTS(MessageChannel.DEBUG_MOUNTS),
+    INVENTORY(MessageChannel.DEBUG_INVENTORY),
     ITEM_USE(MessageChannel.DEBUG_ITEM_USE),
     BLOCK_CACHE(MessageChannel.DEBUG_BLOCK_CACHE),
+    CHUNKS(MessageChannel.DEBUG_CHUNKS, "chunk map"),
+    PING(MessageChannel.DEBUG_PING, "ping graph"),
+    PACKETS(MessageChannel.DEBUG_PACKETS, "packet traffic panel"),
     POSITION(MessageChannel.DEBUG_POSITION),
     REACH(MessageChannel.DEBUG_REACH),
     PACKET_HOLD(MessageChannel.DEBUG_PACKET_HOLD),
     COLLISIONS(MessageChannel.DEBUG_COLLISIONS),
+    WATER(MessageChannel.DEBUG_WATER),
+    BLOCK(MessageChannel.DEBUG_BLOCK),
+    ENTITY(MessageChannel.DEBUG_ENTITY),
     NERFS(MessageChannel.DEBUG_NERFS),
     HITBOXES(MessageChannel.DEBUG_HITBOXES),
     HITBOX(MessageChannel.DEBUG_HITBOX),
+    HITBOX_CHANGES(MessageChannel.DEBUG_HITBOX_CHANGES, "hitbox change display"),
     HITRAY(MessageChannel.DEBUG_HITRAY),
     MOVEMENT(MessageChannel.DEBUG_MOVEMENT),
     MOTION(MessageChannel.DEBUG_MOTION),
-    SENT_INPUT(MessageChannel.DEBUG_SENT_INPUT),
+    INPUT(MessageChannel.DEBUG_INPUT),
     CLOUD_PACKETS(MessageChannel.DEBUG_CLOUD_PACKETS),
-    PLAYER_ACTIONS(MessageChannel.DEBUG_PLAYER_ACTIONS),
-    ATTACK_RAYTRACE(MessageChannel.DEBUG_ATTACK_RAYTRACE),
+    ACTIONS(MessageChannel.DEBUG_PLAYER_ACTIONS),
+    COOLDOWN(MessageChannel.DEBUG_COOLDOWN),
 
     ;
 
     private final MessageChannel channel;
+    private final String displayPanel;
 
     DebugType(MessageChannel channel) {
+      this(channel, null);
+    }
+
+    DebugType(MessageChannel channel, String displayPanel) {
       this.channel = channel;
+      this.displayPanel = displayPanel;
     }
   }
 
   @SubCommand(
     selectors = {"cps", "clicks"},
-    permission = "intave.command.cps",
+    permission = COMMAND_CPS,
     usage = "[<player...>]",
     description = "Display click visualizer"
   )
@@ -261,57 +346,7 @@ public final class BaseStage extends CommandStage {
 		user.sendMessage(IntavePlugin.prefix() + "Subscribed to " + ChatColor.RED + selectedPlayer.getName() + IntavePlugin.defaultColor() + "'s clicks");
   }
 
-  @SubCommand(
-    selectors = {"alert", "alerts"},
-    hideInHelp = true,
-    description = ""
-  )
-  public void redirectToVerbose(CommandSender sender) {
-    if (!BukkitPermissionCheck.permissionCheck(sender, "intave.command.verbose")) {
-      showAllCommands(sender);
-    } else {
-      sender.sendMessage(IntavePlugin.prefix() + "Did you mean verbose or notify?");
-    }
-  }
-
-  @SubCommand(
-    selectors = {"notify", "notifications"},
-    usage = "[<player...>]",
-    description = "Toggle notifications",
-    permission = "intave.command.notify"
-  )
-  public void notifyCommand(User user, @Optional Player[] selectedPlayers) {
-    boolean receivesNotify = user.receives(MessageChannel.NOTIFY);
-
-    if (user.receives(MessageChannel.NOTIFY)) {
-      if (selectedPlayers != null && !user.hasChannelConstraint(MessageChannel.NOTIFY)) {
-        List<UUID> uniqueIds = Arrays.stream(selectedPlayers).map(Entity::getUniqueId).distinct().collect(Collectors.toList());
-        user.setChannelConstraint(MessageChannel.NOTIFY, player1 -> uniqueIds.contains(player1.getUniqueId()));
-        String names = ChatColor.RED + describePlayerList(Arrays.stream(selectedPlayers).map(Entity::getName).map(s -> ChatColor.RED + s).collect(Collectors.toList()));
-				user.sendMessage(IntavePlugin.prefix() + "You have specified notifications to " + names);
-        return;
-      }
-    }
-
-    user.toggleReceive(MessageChannel.NOTIFY);
-    user.removeChannelConstraint(MessageChannel.NOTIFY);
-
-    if (receivesNotify) {
-			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.RED + "no longer " + IntavePlugin.defaultColor() + "receiving notifications");
-    } else {
-      if (selectedPlayers == null) {
-        String target = ChatColor.RED + "everyone";
-				user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.GREEN + "now " + IntavePlugin.defaultColor() + "receiving notifications for " + target);
-      } else {
-        List<UUID> uniqueIds = Arrays.stream(selectedPlayers).map(Entity::getUniqueId).distinct().collect(Collectors.toList());
-        user.setChannelConstraint(MessageChannel.NOTIFY, player1 -> uniqueIds.contains(player1.getUniqueId()));
-        String names = ChatColor.RED + describePlayerList(Arrays.stream(selectedPlayers).map(Entity::getName).map(s -> ChatColor.RED + s).collect(Collectors.toList()));
-				user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.GREEN + "now" + IntavePlugin.defaultColor() + " receiving notifications for " + names);
-      }
-    }
-  }
-
-  @SubCommand(selectors = "dump")
+  @SubCommand(selectors = "dump", description = "Display a version report", permission = COMMAND_DIAGNOSTICS_VIEW)
   public void dump(CommandSender sender) {
     Player player = null;
     String playerVersion = "";
@@ -326,14 +361,12 @@ public final class BaseStage extends CommandStage {
     }
     String intaveVersion = IntavePlugin.fullVersion();
     String serverVersion = Bukkit.getName() + "@" + Bukkit.getVersion();
-    String protocolLibVersion = ProtocolLibrary.getPlugin().getDescription().getVersion();
     sender.sendMessage(ChatColor.GRAY + "Spigot is " + ChatColor.WHITE + serverVersion);
-    sender.sendMessage(ChatColor.GRAY + "ProtocolLib is " + ChatColor.WHITE + protocolLibVersion);
     sender.sendMessage(ChatColor.GRAY + "Intave is " + ChatColor.WHITE + intaveVersion);
 
     TextComponent message = new TextComponent("[Copy report message to chat]");
     message.setColor(net.md_5.bungee.api.ChatColor.GRAY);
-    message.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "Environment: `" + playerVersion + "`,`" + serverVersion + "`,`" + protocolLibVersion + "`,`" + intaveVersion + "`"));
+    message.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "Environment: `" + playerVersion + "`,`" + serverVersion + "`,`" + intaveVersion + "`"));
 
     if (player != null) {
       // Send the message to the player
@@ -341,7 +374,7 @@ public final class BaseStage extends CommandStage {
     }
   }
 
-  @SubCommand(selectors = "record")
+  @SubCommand(selectors = "record", description = "Toggle physics recording", permission = COMMAND_DIAGNOSTICS_RECORD)
   public void recordCommand(User user) {
     PhysicsTestRecorder recorder = Modules.physicsTestRecorder();
     boolean recording = recorder.isRecording(user);
@@ -384,7 +417,7 @@ public final class BaseStage extends CommandStage {
     selectors = {"history", "logs"},
     usage = "<player>",
     description = "Show violation history",
-    permission = "intave.command.history"
+    permission = COMMAND_HISTORY
   )
   public void historyCommand(CommandSender sender, String playerName) {
     Player player = Bukkit.getPlayer(playerName);
@@ -416,12 +449,12 @@ public final class BaseStage extends CommandStage {
     selectors = "info",
     usage = "<player>",
     description = "Show player info",
-    permission = "intave.command.verbose"
+    permission = COMMAND_INFO
   )
   public void infoCommand(CommandSender sender, Player target) {
     User targetUser = UserRepository.userOf(target);
     String versionString = targetUser.meta().protocol().versionString();
-    int protocolVersion = targetUser.meta().protocol().protocolVersion();
+    int protocolVersion = targetUser.protocolVersion();
     int latency = targetUser.latency();
     int latencyJitter = targetUser.latencyJitter();
     TrustFactor trustFactor = targetUser.trustFactor();
@@ -461,17 +494,9 @@ public final class BaseStage extends CommandStage {
       sender.sendMessage(IntavePlugin.prefix() + ChatColor.GREEN + "No violations found");
       return;
     }
-    printHistory(sender, "Reach", violations.fromCheck("attackraytrace"));
-    printHistory(sender, "KillAura", violations.fromCheck("heuristics"));
-    printHistory(sender, "Cloud analysis", violations.fromCheck("cloud"));
-    printHistory(sender, "Fly/Speed", violations.fromCheck("physics"));
-    printHistory(sender, "Timer", violations.fromCheck("timer"));
-    printHistory(sender, "AutoClicker", violations.fromCheck("clickpatterns"));
-    printHistory(sender, "AutoClicker (speed)", violations.fromCheck("clickspeedlimiter"));
-    printHistory(sender, "FastBreak", violations.fromCheck("breakspeedlimiter"));
-    printHistory(sender, "BadPackets", violations.fromCheck("protocolscanner"));
-    printHistory(sender, "Scaffold", violations.fromCheck("placementanalysis"));
-    printHistory(sender, "ChestStealer", violations.fromCheck("inventoryanalysis"));
+    for (Check check : Check.values()) {
+      printHistory(sender, check.typeName(), violations.fromCheck(check.typeName()));
+    }
   }
 
   private void printHistory(CommandSender sender, String cheat, StorageViolationEvents violations) {
@@ -565,10 +590,11 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = "version",
     usage = "",
-    description = "Show version info"
+    description = "Show version info",
+    permission = COMMAND_VERSION
   )
   public void versionCommand(CommandSender commandSender) {
-    sendVersionMessage(commandSender);
+    sendVersionMessage(commandSender, true);
   }
 
 //  @SubCommand(
@@ -596,8 +622,7 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = "cloud",
     usage = "",
-    description = "Access cloud related features",
-    permission = "intave.command.cloud"
+    description = "Access cloud related features"
   )
   @Forward(
     target = CloudStage.class
@@ -608,8 +633,7 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = "check",
     usage = "",
-    description = "Enable or temporarily disable checks",
-    permission = "intave.command.check"
+    description = "Enable or temporarily disable checks"
   )
   @Forward(
     target = CheckStage.class
@@ -633,8 +657,7 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = "diagnostics",
     usage = "",
-    description = "Runtime information and diagnostics tools",
-    permission = "intave.command.diagnostics.*"
+    description = "Runtime information and diagnostics tools"
   )
   @Forward(
     target = DiagnosticsStage.class
@@ -657,8 +680,7 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = {"performance", "timings"},
     usage = "",
-    description = "Performance data output",
-    permission = "intave.command.diagnostics.*"
+    description = "Performance data output"
   )
   @Forward(
     target = PerformanceStage.class
@@ -670,8 +692,7 @@ public final class BaseStage extends CommandStage {
   @SubCommand(
     selectors = "internals",
     usage = "",
-    description = "Console-reserved commands",
-    permission = "intave.command.internals.*"
+    description = "Run internal automation commands"
   )
   @Forward(
     target = InternalsStage.class
@@ -681,20 +702,17 @@ public final class BaseStage extends CommandStage {
 
   @Override
   protected void showAllCommands(CommandSender sender) {
-    boolean hasIntavePermission = BukkitPermissionCheck.permissionCheck(sender, "intave.command");
-    if (hasIntavePermission) {
+    if (hasAccessibleCommand(sender)) {
       super.showAllCommands(sender);
     } else {
-      sendVersionMessage(sender);
+      sendVersionMessage(sender, false);
     }
   }
 
-	private void sendVersionMessage(CommandSender sender) {
-		boolean hasVersionViewPermission = BukkitPermissionCheck.permissionCheck(sender, "intave.command");
-
+  private void sendVersionMessage(CommandSender sender, boolean showVersion) {
     IntaveVersion versionInformation = IntavePlugin.singletonInstance().versions().versionInformation(IntavePlugin.versionTag());
     String version;
-    if (!hasVersionViewPermission) {
+    if (!showVersion) {
       version = "(version hidden)";
     } else if (versionInformation != null) {
       boolean outdated = versionInformation.outdated();

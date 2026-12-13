@@ -21,13 +21,12 @@ import de.jpx3.intave.user.User;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
+
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
 
 public final class PerformanceStage extends CommandStage {
   private static PerformanceStage singletonInstance;
@@ -42,7 +41,7 @@ public final class PerformanceStage extends CommandStage {
     selectors = "timings",
     usage = "",
     description = "Output timing data",
-    permission = "intave.command.diagnostics"
+    permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void timingsCommand(User user, @Optional String[] specifier) {
     String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
@@ -81,7 +80,7 @@ public final class PerformanceStage extends CommandStage {
     selectors = "events",
     usage = "",
     description = "Output timing data",
-    permission = "intave.command.diagnostics"
+    permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void eventTimingsCommand(User user, @Optional String[] specifier) {
     String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
@@ -117,26 +116,34 @@ public final class PerformanceStage extends CommandStage {
     selectors = "packets",
     usage = "",
     description = "Output timing data",
-    permission = "intave.command.diagnostics"
+    permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void packetTimingsCommand(User user, @Optional String[] specifier) {
     String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
 
     Player player = user.player();
-    user.sendMessage(ChatColor.RED + "Loading timings...");
-
-    List<Timing> timings = new ArrayList<>(Timings.timingPool());
-    timings.sort(Timing::compareTo);
+    // Packet handlers on other connections can keep recording while this list is sorted.
+    Map<Timing, Long> totals = new LinkedHashMap<>();
+    for (Timing timing : Timings.timingPool()) {
+      if (timing.isPacketEventTiming() && timing.recordedCalls() > 0) {
+        totals.put(timing, timing.totalDurationNanos());
+      }
+    }
+    if (totals.isEmpty()) {
+      user.sendMessage(ChatColor.GRAY + "No packet handler timings have been recorded yet.");
+      return;
+    }
+    List<Timing> timings = new ArrayList<>(totals.keySet());
+    timings.sort(Comparator.comparing(totals::get, Comparator.reverseOrder()));
 
     timings.forEach(timing -> {
-      if (!timing.isPacketEventTiming()) return;
       boolean suspicious = timing.averageCallDurationInMillis() > 0.5d;
       boolean dumping = timing.averageCallDurationInMillis() > 1.5d;
       String message = String.format(
         "%s: %s::%sms (%s&f ms/c, p99 %sms)",
         timing.coloredName(),
         timing.recordedCalls(),
-        formatDouble(timing.totalDurationMillis(), 4),
+        formatDouble(totals.get(timing) / 1_000_000d, 4),
         (suspicious ? (dumping ? ChatColor.RED : ChatColor.YELLOW) : ChatColor.GREEN) + "" +
           formatDouble(timing.averageCallDurationInMillis(), 8),
         formatDouble(timing.p99CallDurationInMillis(), 8)
@@ -153,7 +160,7 @@ public final class PerformanceStage extends CommandStage {
     selectors = "histogram",
     usage = "<timing>",
     description = "Output the duration histogram for a timing",
-    permission = "intave.command.diagnostics",
+    permission = COMMAND_DIAGNOSTICS_VIEW,
     hideInHelp = true
   )
   public void histogramCommand(User user, String[] timingName) {

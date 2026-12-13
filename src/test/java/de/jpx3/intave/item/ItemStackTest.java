@@ -1,0 +1,320 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.item;
+
+import com.viaversion.nbt.tag.CompoundTag;
+import com.viaversion.nbt.tag.ListTag;
+import de.jpx3.intave.share.MinecraftKey;
+import org.junit.jupiter.api.Test;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class ItemStackTest {
+	@Test
+	void attackRangeUsesTheClientItemDefaultAndComponentPatch() {
+		var range = MinecraftKey.withDefaultNamespace("attack_range");
+		var spear = new ItemStack(MinecraftKey.withDefaultNamespace("iron_spear"), 1, 774);
+		assertTrue(spear.hasAttackRange());
+		spear.setComponents(ItemComponentPatch.EMPTY.without(range));
+		assertFalse(spear.hasAttackRange());
+
+		var sword = new ItemStack(MinecraftKey.withDefaultNamespace("iron_sword"), 1, 777);
+		assertFalse(sword.hasAttackRange());
+		sword.setComponents(ItemComponentPatch.EMPTY.with(range, ItemComponentValue.EMPTY));
+		assertTrue(sword.hasAttackRange());
+	}
+
+	@Test
+	void inventoryStackLimitsFollowTheClientDefaultsAndExplicitComponents() {
+		var pot = MinecraftKey.withDefaultNamespace("decorated_pot");
+		var max = MinecraftKey.withDefaultNamespace("max_stack_size");
+		assertEquals(1, new ItemStack(pot, 1, 763).maxStackSize());
+		assertEquals(64, new ItemStack(pot, 1, 765).maxStackSize());
+		for (int protocol : new int[]{47, 754, 766, 777}) {
+			assertEquals(16, new ItemStack(MinecraftKey.withDefaultNamespace("egg"), 1, protocol).maxStackSize());
+			assertEquals(1, new ItemStack(MinecraftKey.withDefaultNamespace("iron_helmet"), 1, protocol).maxStackSize());
+		}
+		var stack = new ItemStack(MinecraftKey.withDefaultNamespace("stone"), 2, 777);
+		var other = stack.copy();
+		stack.setComponents(ItemComponentPatch.EMPTY.with(max, ItemComponentValue.of(64)));
+		assertTrue(stack.mayStackWith(other));
+		stack.setComponents(ItemComponentPatch.EMPTY.with(max, ItemComponentValue.of(23)));
+		assertEquals(23, stack.maxStackSize());
+		assertFalse(stack.mayStackWith(other));
+		stack.setComponents(ItemComponentPatch.EMPTY.without(max));
+		assertEquals(1, stack.maxStackSize());
+	}
+
+	@Test
+	void omittedAndRemovedComponentsKeepDistinctStackingRulesInBothDirections() {
+		var plain = new ItemStack(MinecraftKey.withDefaultNamespace("stone"), 1, 777);
+		var patched = plain.copy();
+		var data = ItemComponentValue.of(new CompoundTag());
+		patched.setComponents(ItemComponentPatch.EMPTY.with(MinecraftKey.withDefaultNamespace("custom_data"), data));
+		assertFalse(plain.mayStackWith(patched));
+		assertFalse(patched.mayStackWith(plain));
+
+		var customKey = new MinecraftKey("example", "custom_data");
+		patched.setComponents(ItemComponentPatch.EMPTY.with(customKey, data));
+		assertTrue(plain.mayStackWith(patched));
+		assertTrue(patched.mayStackWith(plain));
+
+		plain.setComponents(ItemComponentPatch.EMPTY.without(customKey));
+		assertFalse(plain.mayStackWith(patched));
+		assertFalse(patched.mayStackWith(plain));
+	}
+
+	@Test
+	void stackIdentityIncludesLegacyVariantsAndNestedComponentStacks() {
+		var stone = MinecraftKey.withDefaultNamespace("stone");
+		var item = new ItemStack(stone, 1, 47);
+		var variant = new ItemStack(stone, 2, 47);
+		variant.setLegacyData((short) 0);
+		assertTrue(item.sameItemAndComponents(variant));
+		variant.setLegacyData((short) 1);
+		assertFalse(item.mayStackWith(variant));
+		var contents = MinecraftKey.withDefaultNamespace("bundle_contents");
+		var first = new ItemStack(stone, 1, 777);
+		var second = first.copy();
+		var nested = new ItemStack(stone, 3, 777);
+		first.setComponents(ItemComponentPatch.EMPTY.with(contents, ItemComponentValue.of(nested)));
+		second.setComponents(ItemComponentPatch.EMPTY.with(contents, ItemComponentValue.of(nested.copy())));
+		assertTrue(first.sameItemAndComponents(second));
+		assertEquals(first.components().hashCode(), second.components().hashCode());
+		nested.setAmount(2);
+		second.setComponents(ItemComponentPatch.EMPTY.with(contents, ItemComponentValue.of(nested)));
+		assertFalse(first.mayStackWith(second));
+	}
+
+	@Test
+	void durabilityBarUsesTrackedDamageAndTheEffectiveMaximum() {
+		var damage = MinecraftKey.withDefaultNamespace("damage");
+		var max = MinecraftKey.withDefaultNamespace("max_damage");
+		var unbreakable = MinecraftKey.withDefaultNamespace("unbreakable");
+		for (int protocol : new int[]{762, 765, 766, 777}) {
+			var bow = new ItemStack(MinecraftKey.withDefaultNamespace("bow"), 1, protocol);
+			assertFalse(bow.durabilityBarWidth().isPresent());
+			if (protocol < 766) {
+				var tag = new CompoundTag();
+				tag.putInt("Damage", 192);
+				bow.setTag(tag);
+				assertEquals(7, bow.durabilityBarWidth().getAsInt());
+				tag.putBoolean("Unbreakable", true);
+				bow.setTag(tag);
+			} else {
+				var worn = ItemComponentPatch.EMPTY.with(damage, ItemComponentValue.of(192));
+				bow.setComponents(worn);
+				assertEquals(7, bow.durabilityBarWidth().getAsInt());
+				bow.setComponents(worn.without(max));
+				assertFalse(bow.durabilityBarWidth().isPresent());
+				bow.setComponents(worn.without(damage));
+				assertFalse(bow.durabilityBarWidth().isPresent());
+				bow.setComponents(worn.with(unbreakable, ItemComponentValue.EMPTY));
+			}
+			assertFalse(bow.durabilityBarWidth().isPresent());
+		}
+		var custom = new ItemStack(MinecraftKey.withDefaultNamespace("paper"), 1, 777);
+		var worn = ItemComponentPatch.EMPTY.with(damage, ItemComponentValue.of(15));
+		custom.setComponents(worn);
+		assertFalse(custom.durabilityBarWidth().isPresent());
+		custom.setComponents(worn.with(max, ItemComponentValue.of(60)));
+		assertEquals(10, custom.durabilityBarWidth().getAsInt());
+		custom.setComponents(worn.with(max, ItemComponentValue.of(10)));
+		assertEquals(0, custom.durabilityBarWidth().getAsInt());
+	}
+
+	@Test
+	void elytraStopsWorkingAtOneRemainingDurabilityAcrossItemFormats() {
+		for (int protocol : new int[]{107, 393, 573, 765, 766, 767, 768, 777}) {
+			var stack = new ItemStack(MinecraftKey.withDefaultNamespace("elytra"), 1, protocol);
+			for (int damage : new int[]{430, 431, 432}) {
+				if (protocol < 393) {
+					stack.setLegacyData((short) damage);
+				} else if (protocol < 766) {
+					var tag = new CompoundTag();
+					tag.putInt("Damage", damage);
+					stack.setTag(tag);
+				} else {
+					stack.setComponents(ItemComponentPatch.EMPTY.with(MinecraftKey.withDefaultNamespace("damage"), ItemComponentValue.of(damage)));
+				}
+				assertEquals(damage == 430 ? EquipmentSlot.CHEST : null, stack.usableGliderSlot(), "protocol " + protocol);
+			}
+		}
+	}
+
+	@Test
+	void componentGlidersRespectBaseDurabilityOverridesSlotAndRemovals() {
+		var glider = MinecraftKey.withDefaultNamespace("glider");
+		var equip = MinecraftKey.withDefaultNamespace("equippable");
+		var damage = MinecraftKey.withDefaultNamespace("damage");
+		var max = MinecraftKey.withDefaultNamespace("max_damage");
+		var unbreakable = MinecraftKey.withDefaultNamespace("unbreakable");
+		var helmet = new ItemStack(MinecraftKey.withDefaultNamespace("diamond_helmet"), 1, 777);
+		var worn = ItemComponentPatch.EMPTY.with(glider, ItemComponentValue.EMPTY).with(damage, ItemComponentValue.of(362));
+		helmet.setComponents(worn);
+		assertNull(helmet.usableGliderSlot());
+		helmet.setComponents(worn.with(max, ItemComponentValue.of(400)));
+		assertEquals(EquipmentSlot.HEAD, helmet.usableGliderSlot());
+		helmet.setComponents(worn.with(unbreakable, ItemComponentValue.EMPTY));
+		assertEquals(EquipmentSlot.HEAD, helmet.usableGliderSlot());
+		helmet.setComponents(worn.without(damage).with(equip, ItemComponentValue.fields(Map.of("slot", ItemComponentValue.of(5)))));
+		assertEquals(EquipmentSlot.OFF_HAND, helmet.usableGliderSlot());
+		var elytra = new ItemStack(MinecraftKey.withDefaultNamespace("elytra"), 1, 777);
+		elytra.setComponents(ItemComponentPatch.EMPTY.without(glider));
+		assertNull(elytra.usableGliderSlot());
+		elytra.setComponents(ItemComponentPatch.EMPTY.without(equip));
+		assertNull(elytra.usableGliderSlot());
+	}
+
+	@Test
+	void enchantmentsKeepZeroLevelsAndSnapshotTheInput() {
+		MinecraftKey sharpness = MinecraftKey.withDefaultNamespace("sharpness");
+		MinecraftKey custom = new MinecraftKey("example", "sharpness");
+		Map<MinecraftKey, Integer> levels = new HashMap<>();
+		levels.put(sharpness, 0);
+		levels.put(custom, 3);
+		ItemEnchantments enchantments = ItemEnchantments.of(levels);
+		levels.clear();
+
+		assertTrue(enchantments.hasEnchantments());
+		assertTrue(enchantments.hasEnchantment(sharpness));
+		assertEquals(0, enchantments.enchantmentLevel(sharpness));
+		assertEquals(3, enchantments.enchantmentLevel(custom));
+		assertFalse(ItemEnchantments.EMPTY.hasEnchantment(sharpness));
+		assertEquals(0, ItemEnchantments.EMPTY.enchantmentLevel(sharpness));
+		assertThrows(UnsupportedOperationException.class, () -> enchantments.levels().clear());
+	}
+
+	@Test
+	void copyingAStackPreservesOptionalDataAndIsolatesEdits() {
+		MinecraftKey head = MinecraftKey.withDefaultNamespace("skull");
+		MinecraftKey enchantment = MinecraftKey.withDefaultNamespace("protection");
+		ItemStack stack = new ItemStack(head, 2, 47);
+		assertFalse(stack.hasLegacyData());
+		assertFalse(stack.hasSkullOwnerName());
+		assertEquals(Optional.empty(), stack.skullOwnerName());
+		stack.setSkullOwnerName(null);
+		assertNull(stack.nbt());
+		stack.setLegacyData((short) 0);
+		stack.setSkullOwnerName("Alex");
+		assertEquals("Alex", stack.nbt().getString("SkullOwner"));
+		stack.nbt().putString("SkullOwner", "detached");
+		assertEquals(Optional.of("Alex"), stack.skullOwnerName());
+		stack.setEnchantments(ItemEnchantments.of(Collections.singletonMap(enchantment, 2)));
+
+		ItemStack copy = stack.copy();
+		assertTrue(copy.hasLegacyData());
+		assertEquals((short) 0, copy.legacyData().shortValue());
+		assertEquals(Optional.of("Alex"), copy.skullOwnerName());
+		assertEquals(2, copy.enchantments().enchantmentLevel(enchantment));
+		copy.setLegacyData(null);
+		copy.setSkullOwnerName(null);
+		assertEquals(Optional.empty(), copy.skullOwnerName());
+		assertNull(copy.nbt().get("SkullOwner"));
+		copy.setEnchantments(ItemEnchantments.EMPTY);
+		copy.setType(MinecraftKey.withDefaultNamespace("stone"));
+		copy.setAmount(1);
+
+		assertEquals(head, stack.type());
+		assertEquals(2, stack.amount());
+		assertTrue(stack.hasLegacyData());
+		assertEquals(Optional.of("Alex"), stack.skullOwnerName());
+		assertTrue(stack.enchantments().hasEnchantment(enchantment));
+	}
+
+	@Test
+	void enchantmentEditsUpdateTheOwnedTagImmediatelyAndPreserveItOnFailure() {
+		MinecraftKey sharpness = MinecraftKey.withDefaultNamespace("sharpness");
+		for (int protocol : new int[]{47, 393, 404, 754}) {
+			for (String type : new String[]{"diamond_sword", "enchanted_book"}) {
+				ItemStack stack = new ItemStack(MinecraftKey.withDefaultNamespace(type), 1, protocol);
+				stack.setEnchantments(ItemEnchantments.EMPTY);
+				assertNull(stack.nbt());
+				stack.setSkullOwnerName("Alex");
+				stack.setEnchantments(ItemEnchantments.of(Collections.singletonMap(sharpness, 2)));
+				String name = type.equals("enchanted_book") ? "StoredEnchantments" : protocol < 393 ? "ench" : "Enchantments";
+				CompoundTag entry = stack.nbt().getListTag(name, CompoundTag.class).get(0);
+				assertEquals(2, entry.getShort("lvl"));
+				if (protocol < 393) assertEquals(16, entry.getShort("id"));
+				else assertEquals("minecraft:sharpness", entry.getString("id"));
+				assertEquals(2, stack.enchantments().enchantmentLevel(sharpness));
+				if (protocol < 393) {
+					CompoundTag before = stack.nbt();
+					assertThrows(IllegalArgumentException.class, () -> stack.setEnchantments(
+						ItemEnchantments.of(Collections.singletonMap(sharpness, 32768))
+					));
+					assertEquals(before, stack.nbt());
+				}
+				ItemStack copy = stack.copy();
+				copy.setEnchantments(ItemEnchantments.EMPTY);
+				assertNull(copy.nbt().get(name));
+				assertFalse(copy.enchantments().hasEnchantments());
+				assertEquals(Optional.of("Alex"), copy.skullOwnerName());
+				assertEquals(2, stack.enchantments().enchantmentLevel(sharpness));
+			}
+		}
+	}
+
+	@Test
+	void replacingTheTagAndChangingItemTypeImmediatelyChangesEnchantmentReads() {
+		MinecraftKey sharpness = MinecraftKey.withDefaultNamespace("sharpness");
+		for (int protocol : new int[]{47, 393, 404, 754}) {
+			ItemStack stack = new ItemStack(MinecraftKey.withDefaultNamespace("diamond_sword"), 1, protocol);
+			stack.setEnchantments(ItemEnchantments.of(Collections.singletonMap(sharpness, 1)));
+			ItemEnchantments previous = stack.enchantments();
+			CompoundTag tag = new CompoundTag();
+			CompoundTag entry = new CompoundTag();
+			if (protocol < 393) entry.putShort("id", (short) 16);
+			else entry.putString("id", "minecraft:sharpness");
+			entry.putShort("lvl", (short) 3);
+			ListTag<CompoundTag> applied = new ListTag<>(CompoundTag.class);
+			applied.add(entry);
+			tag.put(protocol < 393 ? "ench" : "Enchantments", applied);
+			CompoundTag storedEntry = entry.copy();
+			storedEntry.putShort("lvl", (short) 7);
+			ListTag<CompoundTag> stored = new ListTag<>(CompoundTag.class);
+			stored.add(storedEntry);
+			tag.put("StoredEnchantments", stored);
+			stack.setTag(tag);
+			tag.clear();
+			assertEquals(1, previous.enchantmentLevel(sharpness));
+			assertEquals(3, stack.enchantments().enchantmentLevel(sharpness));
+			stack.setType(MinecraftKey.withDefaultNamespace("enchanted_book"));
+			assertEquals(7, stack.enchantments().enchantmentLevel(sharpness));
+			stack.setEnchantments(ItemEnchantments.EMPTY);
+			assertNull(stack.nbt().get("StoredEnchantments"));
+			stack.setType(MinecraftKey.withDefaultNamespace("diamond_sword"));
+			assertEquals(3, stack.enchantments().enchantmentLevel(sharpness));
+			stack.setTag(null);
+			assertNull(stack.nbt());
+			assertFalse(stack.enchantments().hasEnchantments());
+		}
+	}
+
+	@Test
+	void mutationCannotTurnAPresentStackIntoAnEmptySlot() {
+		MinecraftKey stone = MinecraftKey.withDefaultNamespace("stone");
+		MinecraftKey air = MinecraftKey.withDefaultNamespace("air");
+		ItemStack stack = new ItemStack(stone, 1, 754);
+		assertThrows(IllegalArgumentException.class, () -> new ItemStack(air, 1, 754));
+		assertThrows(IllegalArgumentException.class, () -> new ItemStack(stone, -1, 754));
+		assertThrows(IllegalArgumentException.class, () -> stack.setType(air));
+		assertThrows(IllegalArgumentException.class, () -> stack.setAmount(0));
+		assertEquals(stone, stack.type());
+		assertEquals(1, stack.amount());
+	}
+}

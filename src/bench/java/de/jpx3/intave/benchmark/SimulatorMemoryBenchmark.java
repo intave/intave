@@ -18,9 +18,9 @@ import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.resolve.DrillResolver;
 import de.jpx3.intave.block.shape.resolve.MockShapeResolverPipeline;
-import de.jpx3.intave.check.movement.physics.config.MovementConfiguration;
-import de.jpx3.intave.check.movement.physics.simulator.Simulator;
-import de.jpx3.intave.check.movement.physics.simulator.Simulators;
+import de.jpx3.intave.check.movement.config.MovementConfiguration;
+import de.jpx3.intave.check.movement.simulator.Simulator;
+import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
@@ -84,9 +84,6 @@ public final class SimulatorMemoryBenchmark {
 
 	private static void setupMinecraftVersion() {
 		MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
-		com.comphenix.protocol.utility.MinecraftVersion.setCurrentVersion(
-			com.comphenix.protocol.utility.MinecraftVersion.v1_21_4
-		);
 		DrillResolver.manualInit(MockShapeResolverPipeline.createStoneDefault());
 	}
 

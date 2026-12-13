@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.violation.placeholder;
 
 import com.google.common.collect.ImmutableMap;
@@ -20,13 +31,16 @@ public final class PlayerContext implements PlaceholderContext {
 
   @Override
   public Map<String, String> replacements() {
-    return ImmutableMap.of(
-      "player", String.valueOf(playerName),
-      "playername", String.valueOf(playerName),
-      "uuid", String.valueOf(uuid),
-      "ip", address.getHostAddress(),
-      "address", address.getHostAddress()
-    );
+    String name = String.valueOf(playerName);
+    String ip = address.getHostAddress();
+    return ImmutableMap.<String, String>builder()
+      .put("name", name)
+      .put("player", name)
+      .put("playername", name)
+      .put("uuid", String.valueOf(uuid))
+      .put("ip", ip)
+      .put("address", ip)
+      .build();
   }
 
   public static PlayerContext empty() {

@@ -175,8 +175,8 @@
     "name": "item_frame",
     "displayName": "Item frame",
     "type": "mob",
-    "width": null,
-    "height": null,
+    "width": 0.5,
+    "height": 0.5,
     "category": "Immobile"
   },
   {
@@ -275,7 +275,7 @@
     "name": "skeleton_horse",
     "displayName": "Skeleton horse",
     "type": "mob",
-    "width": 1.396484,
+    "width": 1.3964844,
     "height": 1.6,
     "category": "Passive mobs"
   },
@@ -285,7 +285,7 @@
     "name": "zombie_horse",
     "displayName": "Zombie horse",
     "type": "mob",
-    "width": 1.396484,
+    "width": 1.3964844,
     "height": 1.6,
     "category": "Passive mobs"
   },
@@ -296,7 +296,7 @@
     "displayName": "Armor stand",
     "type": "mob",
     "width": 0.5,
-    "height": 1.7,
+    "height": 1.975,
     "category": "Immobile"
   },
   {
@@ -305,7 +305,7 @@
     "name": "donkey",
     "displayName": "Donkey",
     "type": "mob",
-    "width": 1.396484,
+    "width": 1.3964844,
     "height": 1.6,
     "category": "Passive mobs"
   },
@@ -315,7 +315,7 @@
     "name": "mule",
     "displayName": "Mule",
     "type": "mob",
-    "width": 1.396484,
+    "width": 1.3964844,
     "height": 1.6,
     "category": "Passive mobs"
   },
@@ -365,8 +365,8 @@
     "name": "illusion_illager",
     "displayName": "Illusioner",
     "type": "mob",
-    "width": null,
-    "height": null,
+    "width": 0.6,
+    "height": 1.95,
     "category": "Hostile mobs"
   },
   {
@@ -755,7 +755,7 @@
     "name": "horse",
     "displayName": "Horse",
     "type": "mob",
-    "width": 1.396484,
+    "width": 1.3964844,
     "height": 1.6,
     "category": "Passive mobs"
   },
@@ -805,8 +805,8 @@
     "name": "parrot",
     "displayName": "Parrot",
     "type": "mob",
-    "width": null,
-    "height": null,
+    "width": 0.5,
+    "height": 0.9,
     "category": "Passive mobs"
   },
   {
@@ -995,8 +995,8 @@
     "name": "item_frame",
     "displayName": "Item frame",
     "type": "object",
-    "width": null,
-    "height": null,
+    "width": 0.5,
+    "height": 0.5,
     "category": "Immobile"
   },
   {

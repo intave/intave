@@ -15,7 +15,7 @@ import com.google.common.collect.ImmutableList;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
@@ -44,7 +44,7 @@ final class FluidPhysics implements BlockPhysic {
   @Override
   public Motion entityInside(User user, SimulationEnvironment environment, BlockPosition location, Position from, Motion motion, boolean insideBlockOrTooFast) {
     ProtocolMetadata protocol = user.meta().protocol();
-    if (protocol.aquaticUpdate()) {
+    if (protocol.aquaticUpdate() && !protocol.usesCombinedFluidInteraction()) {
       Fluid fluid = VolatileBlockAccess.fluidAccess(user, location);
       if (fluid.isOfLava()) {
         if (protocol.fluidHeightBasedLavaMovement()) {

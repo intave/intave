@@ -1,7 +1,17 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.tracker.entity;
 
 import de.jpx3.intave.entity.size.HitboxSize;
-import de.jpx3.intave.entity.size.HitboxSizeAccess;
 import de.jpx3.intave.entity.type.RideableEntityType;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -12,7 +22,6 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Location;
-import org.bukkit.entity.Ageable;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
@@ -66,10 +75,11 @@ public final class LazyEntityCollisionService extends Module {
           nearestBoatDistance = distance;
         }
       } else if ("HAPPY_GHAST".equals(entity.getType().name())
-        && entity instanceof Ageable && ((Ageable) entity).isAdult()
         && user.meta().protocol().protocolVersion() >= ProtocolMetadata.VER_1_21_6) {
+        de.jpx3.intave.module.tracker.entity.Entity tracked = user.meta().connection().entityBy(entity.getEntityId());
+        if (tracked == null || !tracked.hasTypeData() || !"HappyGhast".equals(tracked.entityName()) || tracked.isBaby()) continue;
         Location location = entity.getLocation();
-        HitboxSize size = HitboxSizeAccess.dimensionsOfBukkit(entity);
+        HitboxSize size = tracked.typeData().size();
         double halfWidth = size.width() / 2.0;
         double top = location.getY() + size.height();
         BoundingBox surface = new BoundingBox(

@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.connect.customclient;
 
 import io.netty.buffer.ByteBuf;
@@ -6,12 +17,6 @@ import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.EncoderException;
 
 import java.nio.charset.StandardCharsets;
-
-/**
- * Class generated using IntelliJ IDEA
- * Any distribution is strictly prohibited.
- * Copyright Richard Strunk 2019
- */
 
 public class LabyModChannelHelper {
 
@@ -23,23 +28,18 @@ public class LabyModChannelHelper {
    * @return the byte array that should be the payload
    */
   public static byte[] getBytesToSend(String messageKey, String messageContents) {
-    // Getting an empty buffer
     ByteBuf byteBuf = Unpooled.buffer();
-
-    // Writing the message-key to the buffer
-    writeString(byteBuf, messageKey);
-
-    if (messageContents != null) {
-      // Writing the contents to the buffer
-      writeString(byteBuf, messageContents);
+    try {
+      writeString(byteBuf, messageKey);
+      if (messageContents != null) {
+        writeString(byteBuf, messageContents);
+      }
+      byte[] bytes = new byte[byteBuf.readableBytes()];
+      byteBuf.readBytes(bytes);
+      return bytes;
+    } finally {
+      byteBuf.release();
     }
-
-    // Copying the buffer's bytes to the byte array
-    byte[] bytes = new byte[byteBuf.readableBytes()];
-    byteBuf.readBytes(bytes);
-
-    // Returning the byte array
-    return bytes;
   }
 
   /**

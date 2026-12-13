@@ -1,20 +1,21 @@
-package de.jpx3.intave.module;
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
 
-import com.comphenix.protocol.ProtocolLibrary;
+package de.jpx3.intave.module;
 
 import java.util.Arrays;
 
 final class Requirements {
   public static Requirement none() {
     return new NoRequirement();
-  }
-
-  public static Requirement protocolLib() {
-    return requiresPlugin("ProtocolLib").and(() -> ProtocolLibrary.getProtocolManager() != null);
-  }
-
-  public static Requirement protocolLib4() {
-    return protocolLib().and(() -> ProtocolLibrary.getPlugin().getDescription().getVersion().startsWith("4"));
   }
 
   public static Requirement intaveEnabled() {

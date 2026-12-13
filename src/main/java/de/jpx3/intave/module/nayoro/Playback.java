@@ -13,25 +13,23 @@ package de.jpx3.intave.module.nayoro;
 
 import ac.intave.samples.event.*;
 import ac.intave.samples.serial.JsonReader;
+import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
 abstract class Playback extends SinkEnvironment {
   private final JsonReader recordingReader;
-  private final Map<String, Boolean> properties = new HashMap<>();
+  private final Map<String, String> properties = new HashMap<>();
   private final PlaybackPlayerContainer playbackPlayer = new PlaybackPlayerContainer(this);
-  private final Map<Integer, Position> entityPositions = new HashMap<>();
-  private final Map<Integer, Double> entityMovementThisTick = new HashMap<>();
+  private final Map<Integer, PlaybackEntity> entities = new HashMap<>();
   private int movementRefreshTicks = 0;
-  private final Map<Integer, Boolean> inSight = new HashMap<>();
-  private final Set<Integer> entityIds = new HashSet<>();
 
   public Playback(InputStream stream) {
     try {
@@ -77,45 +75,47 @@ abstract class Playback extends SinkEnvironment {
   }
 
   @Override
+  public void visit(EntitySpawnEvent event) {
+    entities.put(event.id(), new PlaybackEntity(event));
+    visitAny(event);
+  }
+
+  @Override
+  public void visit(EntityShieldBlockingEvent event) {
+    PlaybackEntity entity = entities.get(event.entityId());
+    if (entity != null) entity.blockingHand = SampleTypes.playerHand(event.hand());
+    visitAny(event);
+  }
+
+  @Override
+  public void visit(EntitySizeChangeEvent event) {
+    PlaybackEntity entity = entities.get(event.entityId());
+    if (entity != null) entity.size = SampleTypes.hitboxSize(event.size());
+    visitAny(event);
+  }
+
+  @Override
+  public void visit(EntityRemoveEvent event) {
+    entities.remove(event.id());
+    visitAny(event);
+  }
+
+  @Override
+  public void visit(WorldChangeEvent event) {
+    entities.clear();
+    visitAny(event);
+  }
+
+  @Override
   public void visit(EntityMoveEvent event) {
-    int entityId = event.entityId();
-    entityIds.add(entityId);
-    Position position = entityPositions.get(entityId);
-    if (position == null) {
-      position = Position.mutableEmpty();
-    }
-    Position recordedPosition = SampleTypes.position(event.position());
-    double distance = 0.0;
-    if (event.applyX()) {
-      distance += Math.abs(position.getX() - recordedPosition.getX());
-      position.setX(recordedPosition.getX());
-    }
-    if (event.applyY()) {
-      distance += Math.abs(position.getY() - recordedPosition.getY());
-      position.setY(recordedPosition.getY());
-    }
-    if (event.applyZ()) {
-      distance += Math.abs(position.getZ() - recordedPosition.getZ());
-      position.setZ(recordedPosition.getZ());
-    }
-    event.setPosition(SampleTypes.position(position.immutable()));
-    distance = Math.min(distance, 1);
-    entityPositions.put(entityId, position);
-    double finalDistance = distance;
-    entityMovementThisTick.compute(entityId, (id, movement) -> {
-      if (movement == null) {
-        movement = 0.0;
-      }
-      return movement + finalDistance;
-    });
-    inSight.compute(entityId, (id, last) -> event.inSight());
+    entities.computeIfAbsent(event.entityId(), id -> new PlaybackEntity()).move(event);
     visitAny(event);
   }
 
   @Override
   public void visit(PlayerMoveEvent event) {
     if (movementRefreshTicks++ >= 5) {
-      entityMovementThisTick.clear();
+      entities.values().forEach(entity -> entity.movement = 0);
       movementRefreshTicks = 0;
     }
     visitAny(event);
@@ -129,34 +129,88 @@ abstract class Playback extends SinkEnvironment {
 
   @Override
   public boolean property(String name) {
-    return properties.getOrDefault(name, false);
+    return Boolean.parseBoolean(properties.get(name));
   }
 
   @Override
   public Set<Integer> entities() {
-    return entityIds;
+    return entities.keySet();
   }
 
   @Override
   public Position positionOf(int entity) {
     if (entity == mainPlayer().id()) {
       return mainPlayer().position();
-    } else {
-      return entityPositions.get(entity);
     }
+    PlaybackEntity state = entities.get(entity);
+    return state == null ? null : state.position;
   }
 
+  @Override
+  public HitboxSize hitboxSizeOf(int entity) {
+    PlaybackEntity state = entities.get(entity);
+    return state == null ? null : state.size;
+  }
+
+  @Override
+  public PlayerHand blockingHand(int entity) {
+    PlaybackEntity state = entities.get(entity);
+    return state == null ? null : state.blockingHand;
+  }
+
+  @Override
   public boolean entityMoved(int entity, double distance) {
-    return entityMovementThisTick.getOrDefault(entity, 0.0) >= distance;
+    PlaybackEntity state = entities.get(entity);
+    return state != null && state.movement >= distance;
   }
 
   @Override
   public boolean inSight(int entity) {
-    return inSight.getOrDefault(entity, false);
+    PlaybackEntity state = entities.get(entity);
+    return state != null && state.inSight;
   }
 
   @Override
-  public Map<String, Boolean> properties() {
+  public Map<String, String> properties() {
     return properties;
+  }
+
+  private static final class PlaybackEntity {
+    private final Position position = Position.mutableEmpty();
+    private HitboxSize size;
+    private PlayerHand blockingHand;
+    private double movement;
+    private boolean inSight;
+
+    PlaybackEntity() {
+    }
+
+    PlaybackEntity(EntitySpawnEvent spawn) {
+      size = SampleTypes.hitboxSize(spawn.size());
+      if (spawn.position() != null) {
+        position.setX(spawn.position().x());
+        position.setY(spawn.position().y());
+        position.setZ(spawn.position().z());
+      }
+    }
+
+    void move(EntityMoveEvent event) {
+      double distance = 0;
+      if (event.applyX()) {
+        distance += Math.abs(position.getX() - event.x());
+        position.setX(event.x());
+      }
+      if (event.applyY()) {
+        distance += Math.abs(position.getY() - event.y());
+        position.setY(event.y());
+      }
+      if (event.applyZ()) {
+        distance += Math.abs(position.getZ() - event.z());
+        position.setZ(event.z());
+      }
+      event.setPosition(SampleTypes.position(position));
+      movement += Math.min(distance, 1);
+      inSight = event.inSight();
+    }
   }
 }

@@ -11,16 +11,21 @@
 
 package de.jpx3.intave.module.feedback;
 
-import java.util.*;
+import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.module.feedback.key.KeyGenerator;
+import de.jpx3.intave.packet.contract.Packet;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 public final class FeedbackQueue {
-  private static final int MAX_DIRECT_SIZE = 2048;
-  private static final int DIRECT_TRANSLATION = 1024;
-  private final FeedbackEntry[] directLocalAccess = new FeedbackEntry[MAX_DIRECT_SIZE];
-  private final Map<Short, FeedbackEntry> fallbackLocalAccess = new HashMap<>();
+  private final Long2ObjectMap<FeedbackEntry> localAccess = new Long2ObjectOpenHashMap<>();
   private FeedbackEntry head, tail;
   private int size;
   private final ReadWriteLock lock = new ReentrantReadWriteLock();
@@ -31,18 +36,9 @@ public final class FeedbackQueue {
     FeedbackEntry entry = new FeedbackEntry(request);
     writeLock.lock();
     try {
-      short userKey = request.userKey();
-      if (userKey > -DIRECT_TRANSLATION && userKey < DIRECT_TRANSLATION) {
-        short localAccessKey = (short) (userKey + DIRECT_TRANSLATION);
-        if (directLocalAccess[localAccessKey] != null) {
-          directLocalAccess[localAccessKey].appendSameUserKey(entry);
-        } else {
-          directLocalAccess[localAccessKey] = entry;
-        }
-      } else if (fallbackLocalAccess.containsKey(userKey)) {
-        fallbackLocalAccess.get(userKey).appendSameUserKey(entry);
-      } else {
-        fallbackLocalAccess.put(userKey, entry);
+      FeedbackEntry existing = localAccess.putIfAbsent(request.userKey(), entry);
+      if (existing != null) {
+        existing.appendSameUserKey(entry);
       }
       if (head == null) {
         head = tail = entry;
@@ -65,16 +61,29 @@ public final class FeedbackQueue {
     }
   }
 
-  public FeedbackRequest<?> peek(short userKey) {
+  public FeedbackRequest<?> peek(long userKey) {
     readLock.lock();
     try {
-      FeedbackEntry entry;
-      if (userKey > -DIRECT_TRANSLATION && userKey < DIRECT_TRANSLATION) {
-        entry = directLocalAccess[userKey + DIRECT_TRANSLATION];
-      } else {
-        entry = fallbackLocalAccess.get(userKey);
-      }
+      FeedbackEntry entry = localAccess.get(userKey);
       return entry == null ? null : entry.request;
+    } finally {
+      readLock.unlock();
+    }
+  }
+
+  @Nullable
+  public FeedbackRequest<?> peek(
+    KeyGenerator generator, long userKey, @Nullable Packet sentPacket
+  ) {
+    readLock.lock();
+    try {
+      for (FeedbackEntry entry = localAccess.get(userKey); entry != null; entry = entry.nextSameUserKeyEntry()) {
+        FeedbackRequest<?> request = entry.request;
+        if (request.uses(generator) && (sentPacket == null || request.sentAs(sentPacket))) {
+          return request;
+        }
+      }
+      return null;
     } finally {
       readLock.unlock();
     }
@@ -91,14 +100,12 @@ public final class FeedbackQueue {
       if (head == null) {
         tail = null;
       }
-      short userKey = entry.request.userKey();
+      long userKey = entry.request.userKey();
       FeedbackEntry replacement = entry.nextSameUserKeyEntry();
-      if (userKey > -DIRECT_TRANSLATION && userKey < DIRECT_TRANSLATION) {
-        directLocalAccess[userKey + DIRECT_TRANSLATION] = replacement;
-      } else if (replacement != null) {
-        fallbackLocalAccess.put(userKey, replacement);
+      if (replacement != null) {
+        localAccess.put(userKey, replacement);
       } else {
-        fallbackLocalAccess.remove(userKey);
+        localAccess.remove(userKey);
       }
       if (replacement != null) {
         replacement.sameUserKeyTail = entry.sameUserKeyTail;
@@ -130,13 +137,11 @@ public final class FeedbackQueue {
           tail = null;
         }
         FeedbackEntry replacement = entry.nextSameUserKeyEntry();
-        short userKey = entry.request.userKey();
-        if (userKey > -DIRECT_TRANSLATION && userKey < DIRECT_TRANSLATION) {
-          directLocalAccess[userKey + DIRECT_TRANSLATION] = replacement;
-        } else if (replacement != null) {
-          fallbackLocalAccess.put(userKey, replacement);
+        long userKey = entry.request.userKey();
+        if (replacement != null) {
+          localAccess.put(userKey, replacement);
         } else {
-          fallbackLocalAccess.remove(userKey);
+          localAccess.remove(userKey);
         }
         if (replacement != null) {
           replacement.sameUserKeyTail = entry.sameUserKeyTail;
@@ -155,14 +160,10 @@ public final class FeedbackQueue {
     }
   }
 
-  public synchronized boolean hasUserKey(short userKey) {
+  public synchronized boolean hasUserKey(long userKey) {
     readLock.lock();
     try {
-      if (userKey > -DIRECT_TRANSLATION && userKey < DIRECT_TRANSLATION) {
-        return directLocalAccess[userKey + DIRECT_TRANSLATION] != null;
-      } else {
-        return fallbackLocalAccess.containsKey(userKey);
-      }
+      return localAccess.containsKey(userKey);
     } finally {
       readLock.unlock();
     }

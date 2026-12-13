@@ -1,36 +1,58 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.player;
 
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.wrappers.EnumWrappers;
-import com.comphenix.protocol.wrappers.WrappedChatComponent;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.mutable.MutableChatOutPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableSetActionBarTextPacket;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.ChatComponent;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserRepository;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
-import static com.comphenix.protocol.PacketType.Play.Server.CHAT;
-import static com.comphenix.protocol.PacketType.Play.Server.SET_ACTION_BAR_TEXT;
+import static de.jpx3.intave.packet.contract.PacketType.Server.CHAT_OUT;
+import static de.jpx3.intave.packet.contract.PacketType.Server.SET_ACTION_BAR_TEXT;
+import static de.jpx3.intave.packet.contract.immutable.OutboundChat.Channel.ACTION_BAR;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
 
 public final class ActionBar {
-	private static final boolean TYPE_AS_GAME_INFO = MinecraftVersions.VER1_12_0.atOrAbove();
-	private static final boolean DEDICATED_ACTION_BAR_PACKET = MinecraftVersions.VER1_17_0.atOrAbove();
-	private static final boolean SERVER_EXISTS = Bukkit.getServer() != null;
+  private ActionBar() {
+  }
 
-	public static void sendActionBar(Player player, String message) {
-		if (!SERVER_EXISTS) {
-			return;
-		}
-		PacketContainer packet = new PacketContainer(DEDICATED_ACTION_BAR_PACKET ? SET_ACTION_BAR_TEXT : CHAT);
-		packet.getChatComponents().write(0, WrappedChatComponent.fromText(message));
+  public static void sendActionBar(Player player, String text) {
+    if (Bukkit.getServer() != null) {
+      sendActionBar(UserRepository.userOf(player), text);
+    }
+  }
 
-		if (!DEDICATED_ACTION_BAR_PACKET) {
-			if (TYPE_AS_GAME_INFO) {
-				packet.getChatTypes().write(0, EnumWrappers.ChatType.GAME_INFO);
-			} else {
-				packet.getBytes().write(0, (byte) 2);
-			}
-		}
+  public static void sendActionBar(User receiver, String text) {
+    if (receiver.hasPlayer()) {
+      PacketSender.sendSilently(receiver, () -> displayPacket(receiver.binding().protocolVersion(), text));
+    }
+  }
 
-		PacketSender.sendServerPacketWithoutEvent(player, packet);
-	}
+  private static Packet displayPacket(int protocol, String text) {
+    ChatComponent message = ChatComponent.legacy(text);
+    if (protocol >= VER_1_17) {
+      MutableSetActionBarTextPacket packet = WirePackets.createPlayPacket(SET_ACTION_BAR_TEXT, protocol);
+      packet.setMessage(message);
+      return packet;
+    }
+    MutableChatOutPacket packet = WirePackets.createPlayPacket(CHAT_OUT, protocol);
+    packet.setChannel(ACTION_BAR);
+    packet.setMessage(message);
+    return packet;
+  }
 }

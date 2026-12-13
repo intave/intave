@@ -11,32 +11,38 @@
 
 package de.jpx3.intave.module.test.record;
 
-
+import com.viaversion.nbt.tag.CompoundTag;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.check.movement.physics.environment.MoveMetric;
-import de.jpx3.intave.check.movement.physics.simulator.BoatSimulator;
+import de.jpx3.intave.check.movement.environment.MoveMetric;
+import de.jpx3.intave.check.movement.simulator.BoatSimulator;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.codec.smart.SmartCodecBuilder;
+import de.jpx3.intave.codec.smart.SmartCodecDecodeResult;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.item.EnchantmentRegistry;
+import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.item.ItemEnchantments;
+import de.jpx3.intave.item.ItemRegistry;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.module.tracker.player.AbilityTracker;
+import de.jpx3.intave.player.effect.Effect;
+import de.jpx3.intave.share.GameMode;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
-import de.jpx3.intave.user.meta.EffectMetadata;
+import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.ServerProtocolVersion;
 import io.netty.buffer.ByteBuf;
 import org.bukkit.Bukkit;
-import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
 
 import java.util.*;
 
@@ -129,7 +135,7 @@ public final class MovementFrameState {
 		MovementMetadata movement = user.meta().movement();
 		List<EntityState> tracedEntities = new ArrayList<>();
 		for (Entity entity : user.meta().connection().tracedEntities()) {
-			tracedEntities.add(EntityState.capture(entity));
+			tracedEntities.add(EntityState.capture(entity, user));
 		}
 		return new MovementFrameState(
 			AbilityState.capture(user),
@@ -137,7 +143,7 @@ public final class MovementFrameState {
 			InventoryState.capture(user),
 			movement.fireworkRocketsPower(),
 			movement.activeFireworkRockets(),
-			movement.vehicle() == null ? null : EntityState.capture(movement.vehicle()),
+			movement.vehicle() == null ? null : EntityState.capture(movement.vehicle(), user),
 			tracedEntities,
 			movement.boatStatus().name(),
 			movement.previousBoatStatus().name(),
@@ -169,9 +175,9 @@ public final class MovementFrameState {
 		User user, PlayerInventory playerInventory, boolean restoreItemUseState
 	) {
 		abilities.applyTo(user.meta().abilities());
-		effects.applyTo(user.meta().potions());
+		effects.applyTo(user.meta().abilities().potions(), user.meta().movement().currentTick());
 		inventory.applyTo(
-			playerInventory, user.meta().inventory(), restoreItemUseState
+			playerInventory, user.meta().inventory(), user.protocolVersion(), restoreItemUseState
 		);
 
 		MovementMetadata movement = user.meta().movement();
@@ -262,7 +268,7 @@ public final class MovementFrameState {
 				.field("disabledFlying", ByteBufStreamCodecs.BOOLEAN, () -> false)
 				.field("startedFlying", ByteBufStreamCodecs.BOOLEAN, () -> false)
 				.field("flySpeed", ByteBufStreamCodecs.FLOAT, () -> 0.1F)
-				.field("gameMode", ByteBufStreamCodecs.STRING, () -> GameMode.SURVIVAL.name())
+				.field("gameMode", ByteBufStreamCodecs.STRING, () -> org.bukkit.GameMode.SURVIVAL.name())
 				.build();
 
 		private final boolean flying;
@@ -286,18 +292,18 @@ public final class MovementFrameState {
 
 		static AbilityState capture(User user) {
 			AbilityMetadata abilities = user.meta().abilities();
-			GameMode gameMode = user.player().getGameMode();
+			org.bukkit.GameMode gameMode = user.player().getGameMode();
 			return new AbilityState(
 				abilities.flying(), abilities.allowFlying(), abilities.disabledFlying,
 				abilities.startedFlying(),
-				abilities.flySpeed(), gameMode == null ? GameMode.SURVIVAL.name() : gameMode.name()
+				abilities.flySpeed(), gameMode == null ? org.bukkit.GameMode.SURVIVAL.name() : gameMode.name()
 			);
 		}
 
 		public static AbilityState empty() {
 			// Matches FakePlayerFactory's historical 0.2F getFlySpeed response after
 			// AbilityMetadata applies its client-speed division.
-			return new AbilityState(false, false, false, false, 0.1F, GameMode.SURVIVAL.name());
+			return new AbilityState(false, false, false, false, 0.1F, org.bukkit.GameMode.SURVIVAL.name());
 		}
 
 		void applyTo(AbilityMetadata abilities) {
@@ -306,7 +312,7 @@ public final class MovementFrameState {
 			abilities.disabledFlying = disabledFlying;
 			abilities.setStartedFlying(startedFlying);
 			abilities.setFlySpeed(flySpeed);
-			AbilityTracker.GameMode replayGameMode = AbilityTracker.GameMode.fromBukkit(gameMode());
+			GameMode replayGameMode = GameMode.fromBukkit(gameMode());
 			abilities.setGameMode(replayGameMode);
 			abilities.setPendingGameMode(replayGameMode);
 		}
@@ -323,11 +329,11 @@ public final class MovementFrameState {
 			return flySpeed;
 		}
 
-		public GameMode gameMode() {
+		public org.bukkit.GameMode gameMode() {
 			try {
-				return GameMode.valueOf(gameMode);
+				return org.bukkit.GameMode.valueOf(gameMode);
 			} catch (IllegalArgumentException ignored) {
-				return GameMode.SURVIVAL;
+				return org.bukkit.GameMode.SURVIVAL;
 			}
 		}
 
@@ -387,18 +393,16 @@ public final class MovementFrameState {
 		}
 
 		static EffectState capture(User user) {
-			EffectMetadata effects = user.meta().potions();
+			Effects effects = user.meta().abilities().potions();
+			long tick = user.meta().movement().currentTick();
 			List<EffectInstance> activeEffects = new ArrayList<>();
-			Collection<PotionEffect> playerEffects = user.player().getActivePotionEffects();
-			if (playerEffects != null) {
-				for (PotionEffect effect : playerEffects) {
-					activeEffects.add(EffectInstance.capture(effect));
-				}
-			}
+			effects.forEach((type, effect) -> activeEffects.add(
+				new EffectInstance(type.fullKey(), effect.durationAt(tick), effect.amplifier(), effect.ambient())
+			));
 			return new EffectState(
-				effects.potionEffectSpeedAmplifier(), effects.potionEffectSpeedDuration,
-				effects.potionEffectSlownessAmplifier(), effects.potionEffectSlownessDuration,
-				effects.potionEffectJumpAmplifier(), effects.potionEffectJumpDuration,
+				effects.speed().level(), effects.speed().durationAt(tick),
+				effects.slowness().level(), effects.slowness().durationAt(tick),
+				effects.jumpBoost().amplifier(), effects.jumpBoost().durationAt(tick),
 				activeEffects
 			);
 		}
@@ -407,23 +411,20 @@ public final class MovementFrameState {
 			return new EffectState(0, 0, 0, 0, 0, 0, Collections.emptyList());
 		}
 
-		void applyTo(EffectMetadata effects) {
-			effects.restoreRecordedState(
-				speedAmplifier, speedDuration,
-				slownessAmplifier, slownessDuration,
-				jumpAmplifier, jumpDuration
-			);
+		void applyTo(Effects effects, long tick) {
+			effects.clear();
+			for (EffectInstance effect : activeEffects) {
+				effects.put(effect.key(), new Effect(effect.amplifier, effect.duration, effect.ambient, tick));
+			}
+			restoreLegacyEffect(effects, Effect.SPEED, speedAmplifier - 1, speedDuration, tick);
+			restoreLegacyEffect(effects, Effect.SLOWNESS, slownessAmplifier - 1, slownessDuration, tick);
+			restoreLegacyEffect(effects, Effect.JUMP_BOOST, jumpAmplifier, jumpDuration, tick);
 		}
 
-		public Collection<PotionEffect> activePotionEffects() {
-			List<PotionEffect> effects = new ArrayList<>();
-			for (EffectInstance effect : activeEffects) {
-				PotionEffect restored = effect.toPotionEffect();
-				if (restored != null) {
-					effects.add(restored);
-				}
+		private void restoreLegacyEffect(Effects effects, MinecraftKey type, int amplifier, int duration, long tick) {
+			if ((duration > 0 || duration == -1) && !effects.has(type)) {
+				effects.put(type, new Effect(amplifier, duration, false, tick));
 			}
-			return effects;
 		}
 
 		@Override
@@ -467,18 +468,20 @@ public final class MovementFrameState {
 			this.ambient = ambient;
 		}
 
-		static EffectInstance capture(PotionEffect effect) {
-			return new EffectInstance(
-				effect.getType().getName(), effect.getDuration(), effect.getAmplifier(), effect.isAmbient()
-			);
-		}
-
-		@Nullable PotionEffect toPotionEffect() {
-			PotionEffectType effectType = PotionEffectType.getByName(type);
-			if (effectType == null) {
-				return null;
+		private MinecraftKey key() {
+			// Earlier frames stored Bukkit effect names instead of registry keys.
+			switch (type) {
+				case "SLOW": return MinecraftKey.withDefaultNamespace("slowness");
+				case "FAST_DIGGING": return MinecraftKey.withDefaultNamespace("haste");
+				case "SLOW_DIGGING": return MinecraftKey.withDefaultNamespace("mining_fatigue");
+				case "INCREASE_DAMAGE": return MinecraftKey.withDefaultNamespace("strength");
+				case "HEAL": return MinecraftKey.withDefaultNamespace("instant_health");
+				case "HARM": return MinecraftKey.withDefaultNamespace("instant_damage");
+				case "JUMP": return MinecraftKey.withDefaultNamespace("jump_boost");
+				case "CONFUSION": return MinecraftKey.withDefaultNamespace("nausea");
+				case "DAMAGE_RESISTANCE": return MinecraftKey.withDefaultNamespace("resistance");
+				default: return MinecraftKey.parse(type.toLowerCase(Locale.ROOT));
 			}
-			return new PotionEffect(effectType, duration, amplifier, ambient);
 		}
 
 		@Override
@@ -509,27 +512,51 @@ public final class MovementFrameState {
 				hand -> hand == null ? -1 : hand.ordinal()
 			);
 
-		public static final StreamCodec<ByteBuf, ByteBuf, InventoryState> STREAM_CODEC =
-			ByteBufStreamCodecs.smartReflectionCodecBuilder(InventoryState.class)
-				.field("storage", ITEM_LIST_CODEC, LinkedList::new)
-				.field("armor", ITEM_LIST_CODEC, LinkedList::new)
-				.field("offhand", NULLABLE_SINGLE_ITEM_CODEC, () -> null)
-				.field("heldSlot", ByteBufStreamCodecs.INTEGER, () -> 0)
-				.field("handActive", ByteBufStreamCodecs.BOOLEAN, () -> false)
-				.field("handActiveTicks", ByteBufStreamCodecs.INTEGER, () -> 0)
-				.field("pastHandActiveTicks", ByteBufStreamCodecs.INTEGER, () -> 100)
-				.field("pastItemUsageTransition", ByteBufStreamCodecs.INTEGER, () -> 0)
-				.field("inventoryOpen", ByteBufStreamCodecs.BOOLEAN, () -> false)
-				.field("activeItemType", ByteBufStreamCodecs.MATERIAL, () -> Material.AIR)
-				.field("foodItem", ByteBufStreamCodecs.BOOLEAN, () -> false)
-				.field("releaseItemNextTick", ByteBufStreamCodecs.BOOLEAN, () -> false)
-				.field("releaseItemType", ByteBufStreamCodecs.MATERIAL, () -> Material.AIR)
-				.field("activatedItemThisTick", ByteBufStreamCodecs.BOOLEAN, () -> false)
-				.field("deactivatedItemThisTick", ByteBufStreamCodecs.BOOLEAN, () -> false)
-				.field("activeHand", NULLABLE_HAND_CODEC, () -> null)
-				.field("activeItemAllowsSprinting", ByteBufStreamCodecs.BOOLEAN, () -> false)
-				.field("activeItemUseSpeedMultiplier", ByteBufStreamCodecs.FLOAT, () -> 0.2F)
-				.build();
+		public static final StreamCodec<ByteBuf, ByteBuf, InventoryState> STREAM_CODEC = codec();
+
+		private static StreamCodec<ByteBuf, ByteBuf, InventoryState> codec() {
+			SmartCodecBuilder<ByteBuf, ByteBuf, InventoryState> fields = ByteBufStreamCodecs.<InventoryState>smartCodec()
+				.field("storage", ITEM_LIST_CODEC, state -> state.storage, Collections.emptyList())
+				.field("armor", ITEM_LIST_CODEC, state -> state.armor, Collections.emptyList())
+				.field("offhand", NULLABLE_SINGLE_ITEM_CODEC, state -> state.offhand, (ItemState) null)
+				.field("heldSlot", ByteBufStreamCodecs.INTEGER, state -> state.heldSlot, 0)
+				.field("handActive", ByteBufStreamCodecs.BOOLEAN, state -> state.handActive, false)
+				.field("handActiveTicks", ByteBufStreamCodecs.INTEGER, state -> state.handActiveTicks, 0)
+				.field("pastHandActiveTicks", ByteBufStreamCodecs.INTEGER, state -> state.pastHandActiveTicks, 100)
+				.field("pastItemUsageTransition", ByteBufStreamCodecs.INTEGER, state -> state.pastItemUsageTransition, 0)
+				.field("inventoryOpen", ByteBufStreamCodecs.BOOLEAN, state -> state.inventoryOpen, false)
+				.field("activeItemType", ByteBufStreamCodecs.MATERIAL, state -> state.activeItemType, Material.AIR)
+				.field("foodItem", ByteBufStreamCodecs.BOOLEAN, state -> state.foodItem, false)
+				.field("releaseItemNextTick", ByteBufStreamCodecs.BOOLEAN, state -> state.releaseItemNextTick, false)
+				.field("releaseItemType", ByteBufStreamCodecs.MATERIAL, state -> state.releaseItemType, Material.AIR)
+				.field("activatedItemThisTick", ByteBufStreamCodecs.BOOLEAN, state -> state.activatedItemThisTick, false)
+				.field("deactivatedItemThisTick", ByteBufStreamCodecs.BOOLEAN, state -> state.deactivatedItemThisTick, false)
+				.field("activeHand", NULLABLE_HAND_CODEC, state -> state.activeHand, (PlayerHand) null)
+				.field("activeItemAllowsSprinting", ByteBufStreamCodecs.BOOLEAN, state -> state.activeItemAllowsSprinting, false)
+				.field("activeItemUseSpeedMultiplier", ByteBufStreamCodecs.FLOAT, state -> state.activeItemUseSpeedMultiplier, 0.2F)
+				.field("clientContents", RecordedInventory.STREAM_CODEC.nullable(ByteBufStreamCodecs.BOOLEAN), state -> state.clientContents, (RecordedInventory) null)
+				.field("itemCooldowns", ByteBufStreamCodecs.mapCodec(MinecraftKey.STREAM_CODEC, ByteBufStreamCodecs.VARINT),
+					state -> state.itemCooldowns, Collections.emptyMap());
+			StreamCodec<ByteBuf, ByteBuf, InventoryState> current = fields.build(InventoryState::decode);
+			StreamCodec<ByteBuf, ByteBuf, InventoryState> legacy = fields
+				.field("usableGliderSlots", ByteBufStreamCodecs.LONG, state -> state.usableGliderSlots, -1L)
+				.build(InventoryState::decode);
+			return StreamCodec.of((out, state) -> (state.usableGliderSlots >= 0 ? legacy : current).encode(out, state), legacy::decode);
+		}
+
+		private static InventoryState decode(SmartCodecDecodeResult fields) {
+			return new InventoryState(
+				fields.getOrDefault("storage", Collections.emptyList()), fields.getOrDefault("armor", Collections.emptyList()),
+				fields.getOrDefault("offhand", null), fields.integerValue("heldSlot"), fields.booleanValue("handActive"),
+				fields.integerValue("handActiveTicks"), fields.integerValue("pastHandActiveTicks"),
+				fields.integerValue("pastItemUsageTransition"), fields.booleanValue("inventoryOpen"), fields.getOrDefault("activeItemType", Material.AIR),
+				fields.booleanValue("foodItem"), fields.booleanValue("releaseItemNextTick"), fields.getOrDefault("releaseItemType", Material.AIR),
+				fields.booleanValue("activatedItemThisTick"), fields.booleanValue("deactivatedItemThisTick"), fields.getOrDefault("activeHand", null),
+				fields.booleanValue("activeItemAllowsSprinting"), fields.getOrDefault("activeItemUseSpeedMultiplier", 0.2F),
+				fields.getOrDefault("usableGliderSlots", -1L), fields.getOrDefault("clientContents", null),
+				fields.getOrDefault("itemCooldowns", Collections.emptyMap())
+			);
+		}
 
 		private final List<ItemState> storage;
 		private final List<ItemState> armor;
@@ -549,6 +576,10 @@ public final class MovementFrameState {
 		private final @Nullable PlayerHand activeHand;
 		private final boolean activeItemAllowsSprinting;
 		private final float activeItemUseSpeedMultiplier;
+		// Read compatibility with frames that recorded only the usable equipment mask.
+		private final long usableGliderSlots;
+		private final @Nullable RecordedInventory clientContents;
+		private final Map<MinecraftKey, Integer> itemCooldowns;
 
 		public InventoryState(
 			List<ItemState> storage, List<ItemState> armor, @Nullable ItemState offhand,
@@ -559,6 +590,25 @@ public final class MovementFrameState {
 			@Nullable PlayerHand activeHand, boolean activeItemAllowsSprinting,
 			float activeItemUseSpeedMultiplier
 		) {
+			this(storage, armor, offhand, heldSlot, handActive, handActiveTicks, pastHandActiveTicks,
+				pastItemUsageTransition, inventoryOpen, activeItemType, foodItem, releaseItemNextTick,
+				releaseItemType, activatedItemThisTick, deactivatedItemThisTick, activeHand,
+				activeItemAllowsSprinting, activeItemUseSpeedMultiplier, -1L, null, Collections.emptyMap());
+		}
+
+		private InventoryState(
+			List<ItemState> storage, List<ItemState> armor, @Nullable ItemState offhand,
+			int heldSlot, boolean handActive, int handActiveTicks, int pastHandActiveTicks,
+			int pastItemUsageTransition, boolean inventoryOpen, Material activeItemType,
+			boolean foodItem, boolean releaseItemNextTick, Material releaseItemType,
+			boolean activatedItemThisTick, boolean deactivatedItemThisTick,
+			@Nullable PlayerHand activeHand, boolean activeItemAllowsSprinting,
+			float activeItemUseSpeedMultiplier, long usableGliderSlots, @Nullable RecordedInventory clientContents,
+			Map<MinecraftKey, Integer> itemCooldowns
+		) {
+			this.itemCooldowns = itemCooldowns;
+			this.usableGliderSlots = usableGliderSlots;
+			this.clientContents = clientContents;
 			this.storage = new ArrayList<>(Objects.requireNonNull(storage, "storage"));
 			this.armor = new ArrayList<>(Objects.requireNonNull(armor, "armor"));
 			this.offhand = offhand;
@@ -593,7 +643,8 @@ public final class MovementFrameState {
 				metadata.activatedItemThisTick, metadata.deactivatedItemThisTick,
 				metadata.handActive() ? metadata.activeHand() : null,
 				metadata.activeItemAllowsSprinting(),
-				metadata.activeItemUseSpeedMultiplier()
+				metadata.activeItemUseSpeedMultiplier(), -1L, RecordedInventory.capture(metadata.playerInventory(), user.protocolVersion()),
+				metadata.playerInventory().cooldownSnapshot()
 			);
 		}
 
@@ -626,12 +677,18 @@ public final class MovementFrameState {
 
 		void applyTo(
 			PlayerInventory inventory,
-			InventoryMetadata metadata,
+			InventoryMetadata metadata, int protocol,
 			boolean restoreItemUseState
 		) {
 			inventory.setStorageContents(toItems(storage));
 			inventory.setArmorContents(toItems(armor));
 			inventory.setItemInOffHand(offhand == null ? null : offhand.toItemStack());
+			metadata.playerInventory().restoreCooldowns(itemCooldowns);
+			if (clientContents != null) {
+				clientContents.restore(metadata.playerInventory(), protocol);
+			} else {
+				restoreLegacyContents(metadata, protocol);
+			}
 			if (!restoreItemUseState) {
 				return;
 			}
@@ -643,6 +700,15 @@ public final class MovementFrameState {
 				activatedItemThisTick, deactivatedItemThisTick,
 				activeHand, activeItemAllowsSprinting, activeItemUseSpeedMultiplier
 			);
+		}
+
+		private void restoreLegacyContents(InventoryMetadata metadata, int protocol) {
+			Map<Integer, de.jpx3.intave.item.ItemStack> items = new HashMap<>();
+			for (int i = 0; i < Math.min(36, storage.size()); i++) items.put(i, ItemState.clientItem(storage.get(i), protocol));
+			for (int i = 0; i < Math.min(4, armor.size()); i++) items.put(36 + i, ItemState.clientItem(armor.get(i), protocol));
+			if (protocol >= 107) items.put(40, ItemState.clientItem(offhand, protocol));
+			if (usableGliderSlots >= 0) RecordedInventory.applyLegacyGliders(items, protocol, usableGliderSlots);
+			metadata.playerInventory().restoreContents(items);
 		}
 
 		private static ItemStack[] toItems(List<ItemState> items) {
@@ -660,9 +726,19 @@ public final class MovementFrameState {
 				&& !Objects.equals(heldItem(), previous.heldItem());
 		}
 
+		/** A server-material-only frame can identify sword use even when the translated stack was never captured. */
+		public boolean recordedSwordUseWithoutClientStack() {
+			return clientContents == null && handActive && activeItemType.name().endsWith("_SWORD");
+		}
+
 		public @Nullable ItemState heldItem() {
 			return heldSlot >= 0 && heldSlot < storage.size()
 				? storage.get(heldSlot) : null;
+		}
+
+		boolean hasHeldKnockback() {
+			ItemState held = heldItem();
+			return held != null && held.enchantments.getOrDefault("KNOCKBACK", 0) > 0;
 		}
 
 		@Override
@@ -670,7 +746,7 @@ public final class MovementFrameState {
 			if (this == obj) return true;
 			if (!(obj instanceof InventoryState)) return false;
 			InventoryState other = (InventoryState) obj;
-			return heldSlot == other.heldSlot && handActive == other.handActive
+			return itemCooldowns.equals(other.itemCooldowns) && Objects.equals(clientContents, other.clientContents) && usableGliderSlots == other.usableGliderSlots && heldSlot == other.heldSlot && handActive == other.handActive
 				&& handActiveTicks == other.handActiveTicks
 				&& pastHandActiveTicks == other.pastHandActiveTicks
 				&& pastItemUsageTransition == other.pastItemUsageTransition
@@ -691,7 +767,7 @@ public final class MovementFrameState {
 		@Override
 		public int hashCode() {
 			return Objects.hash(
-				storage, armor, offhand, heldSlot, handActive, handActiveTicks,
+				storage, armor, offhand, clientContents, itemCooldowns, usableGliderSlots, heldSlot, handActive, handActiveTicks,
 				pastHandActiveTicks, pastItemUsageTransition, inventoryOpen, activeItemType,
 				foodItem, releaseItemNextTick, releaseItemType,
 				activatedItemThisTick, deactivatedItemThisTick,
@@ -733,6 +809,41 @@ public final class MovementFrameState {
 				enchantments.put(type.getName(), enchantment.getValue());
 			}
 			return new ItemState(item.getType(), item.getAmount(), item.getDurability(), enchantments);
+		}
+
+		// Older recordings store Bukkit names rather than wire stacks.
+		private static de.jpx3.intave.item.ItemStack clientItem(@Nullable ItemState state, int protocol) {
+			if (state == null || state.material == Material.AIR || state.amount <= 0) return null;
+			MinecraftKey key = MinecraftKey.withDefaultNamespace(state.material.name().toLowerCase(Locale.ROOT));
+			ItemRegistry clientItems = ItemRegistry.forProtocol(protocol);
+			if (clientItems.idOf(key) < 0) {
+				// Pre-flattening Bukkit names such as WOOD_SWORD can replay as LEGACY_WOOD_SWORD.
+				if (!MinecraftVersions.VER1_13_0.below() || !(state.material.name().startsWith("LEGACY_")
+					|| Material.getMaterial("LEGACY_AIR") == null)) return null;
+				key = ItemRegistry.forProtocol(ServerProtocolVersion.current()).keyById(state.material.getId());
+				if (key == null || clientItems.idOf(key) < 0) return null;
+			}
+			de.jpx3.intave.item.ItemStack item = new de.jpx3.intave.item.ItemStack(key, state.amount, protocol);
+			if (!state.enchantments.isEmpty()) {
+				Map<MinecraftKey, Integer> levels = new HashMap<>();
+				state.enchantments.forEach((name, level) -> {
+					MinecraftKey enchantment = MinecraftKey.parse(name.toLowerCase(Locale.ROOT));
+					if (EnchantmentRegistry.forProtocol(protocol).idOf(enchantment) >= 0) levels.put(enchantment, level);
+				});
+				if (!levels.isEmpty()) item.setEnchantments(ItemEnchantments.of(levels));
+			}
+			if (state.durability != 0) {
+				if (protocol < 393) item.setLegacyData((short) state.durability);
+				else if (protocol < 766) {
+					CompoundTag tag = item.nbt();
+					if (tag == null) tag = new CompoundTag();
+					tag.putInt("Damage", state.durability);
+					item.setTag(tag);
+				} else {
+					item.setComponents(item.components().with(MinecraftKey.withDefaultNamespace("damage"), ItemComponentValue.of(state.durability)));
+				}
+			}
+			return item;
 		}
 
 		ItemStack toItemStack() {
@@ -794,6 +905,7 @@ public final class MovementFrameState {
 				.field("x", ByteBufStreamCodecs.DOUBLE, () -> 0.0D)
 				.field("y", ByteBufStreamCodecs.DOUBLE, () -> 0.0D)
 				.field("z", ByteBufStreamCodecs.DOUBLE, () -> 0.0D)
+				.field("teamAllowsPush", ByteBufStreamCodecs.BOOLEAN, () -> true)
 				.build();
 
 		private final int entityId;
@@ -806,6 +918,7 @@ public final class MovementFrameState {
 		private final float height;
 		private final boolean player;
 		private final boolean tracingEnabled;
+		private final boolean teamAllowsPush;
 		private final double x;
 		private final double y;
 		private final double z;
@@ -814,6 +927,14 @@ public final class MovementFrameState {
 			int entityId, boolean hasTypeData, String typeName, int typeId,
 			boolean living, int creationId, float width, float height,
 			boolean player, boolean tracingEnabled, double x, double y, double z
+		) {
+			this(entityId, hasTypeData, typeName, typeId, living, creationId, width, height, player, tracingEnabled, x, y, z, true);
+		}
+
+		public EntityState(
+			int entityId, boolean hasTypeData, String typeName, int typeId,
+			boolean living, int creationId, float width, float height,
+			boolean player, boolean tracingEnabled, double x, double y, double z, boolean teamAllowsPush
 		) {
 			this.entityId = entityId;
 			this.hasTypeData = hasTypeData;
@@ -825,12 +946,13 @@ public final class MovementFrameState {
 			this.height = height;
 			this.player = player;
 			this.tracingEnabled = tracingEnabled;
+			this.teamAllowsPush = teamAllowsPush;
 			this.x = x;
 			this.y = y;
 			this.z = z;
 		}
 
-		static EntityState capture(Entity entity) {
+		static EntityState capture(Entity entity, User observer) {
 			EntityTypeData type = entity.hasTypeData() ? entity.typeData() : null;
 			return new EntityState(
 				entity.entityId(), type != null,
@@ -841,7 +963,7 @@ public final class MovementFrameState {
 				type == null ? 0.0F : type.size().width(),
 				type == null ? 0.0F : type.size().height(),
 				entity.isPlayer, entity.tracingEnabled(),
-				entity.position.posX, entity.position.posY, entity.position.posZ
+				entity.position.posX, entity.position.posY, entity.position.posZ, entity.teamAllowsPush(observer)
 			);
 		}
 
@@ -849,7 +971,9 @@ public final class MovementFrameState {
 			EntityTypeData type = new EntityTypeData(
 				typeName, HitboxSize.of(width, height), typeId, living, creationId
 			);
-			Entity entity = new Entity(entityId, type, player);
+			Entity entity = new Entity(entityId, type, player) {
+				@Override public boolean teamAllowsPush(User observer) { return teamAllowsPush; }
+			};
 			if (!hasTypeData) {
 				entity.setTypeData(null);
 			}
@@ -866,7 +990,7 @@ public final class MovementFrameState {
 			return entityId == other.entityId && hasTypeData == other.hasTypeData
 				&& typeId == other.typeId && living == other.living && creationId == other.creationId
 				&& Float.compare(width, other.width) == 0 && Float.compare(height, other.height) == 0
-				&& player == other.player && tracingEnabled == other.tracingEnabled
+				&& player == other.player && tracingEnabled == other.tracingEnabled && teamAllowsPush == other.teamAllowsPush
 				&& Double.compare(x, other.x) == 0 && Double.compare(y, other.y) == 0
 				&& Double.compare(z, other.z) == 0 && typeName.equals(other.typeName);
 		}
@@ -875,7 +999,7 @@ public final class MovementFrameState {
 		public int hashCode() {
 			return Objects.hash(
 				entityId, hasTypeData, typeName, typeId, living, creationId,
-				width, height, player, tracingEnabled, x, y, z
+				width, height, player, tracingEnabled, x, y, z, teamAllowsPush
 			);
 		}
 	}

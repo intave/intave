@@ -1,9 +1,19 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.adapter.viaversion;
 
 import com.viaversion.viaversion.api.Via;
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.protocol.packet.PacketTracker;
-import de.jpx3.intave.IntaveLogger;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
@@ -46,18 +56,6 @@ public final class ViaVersion5Access implements ViaVersionAccess {
       } catch (NoSuchFieldException ex) {
 //        ignore
       }
-
-      try {
-        Field fix121PlacementField = configurationClass.getDeclaredField("fix1_21PlacementRotation");
-        if (!fix121PlacementField.isAccessible()) {
-          fix121PlacementField.setAccessible(true);
-        }
-        if (fix121PlacementField.getBoolean(config)) {
-          fix121PlacementField.set(config, false);
-          IntaveLogger.logger().info("Disabled ViaVersion 1.21 placement rotation fix");
-        }
-//        fix121PlacementField.set(config, false);
-      } catch (Throwable x) {}
     } catch (Exception exception) {
       throw new IllegalStateException("Failed to alter ViaVersion configuration", exception);
     }

@@ -11,11 +11,7 @@
 
 package de.jpx3.intave.module.nayoro;
 
-import ac.intave.samples.event.AttackEvent;
-import ac.intave.samples.event.FlyStateUpdateEvent;
-import ac.intave.samples.event.PlayerFlyToggleEvent;
-import ac.intave.samples.event.PlayerInitEvent;
-import ac.intave.samples.event.PlayerMoveEvent;
+import ac.intave.samples.event.*;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;

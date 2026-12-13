@@ -43,9 +43,13 @@ public class Timing implements Cloneable, Comparable<Timing> {
     if (IntaveControl.USE_TIMINGS) {
       // end from before sync
       long now = now();
-      totalTimingData.addDuration(now - state.get().lastStart);
-      totalTimingData.increaseCallCount();
+      recordDuration(now - state.get().lastStart);
     }
+  }
+
+  public void recordDuration(long nanos) {
+    totalTimingData.addDuration(nanos);
+    totalTimingData.increaseCallCount();
   }
 
   public String parentName() {

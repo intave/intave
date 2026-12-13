@@ -119,6 +119,11 @@ public final class ComparisonAlertShape implements BlockShape {
   }
 
   @Override
+  public boolean clip(BlockClip ray) {
+    return firstShape.clip(ray);
+  }
+
+  @Override
   public BlockRaytrace raytrace(Position origin, Position target) {
     BlockRaytrace first = firstShape.raytrace(origin, target);
     BlockRaytrace second = secondShape.raytrace(origin, target);

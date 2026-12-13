@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.check;
 
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -10,11 +21,11 @@ import de.jpx3.intave.user.meta.CheckCustomMetadata;
  * The defining blueprint:
  * <pre> {@code
  * abstract class ClickBlueprint<M extends ClickBlueprintMeta>
- *   extends Blueprint<ClickPatterns, ClickBlueprintMeta, M> {
+ *   extends Blueprint<Autoclicker, ClickBlueprintMeta, M> {
  *   private final int sampleSize;
  *
  *   public ClickBlueprint(
- *     ClickPatterns parentCheck,
+ *     Autoclicker parentCheck,
  *     Class<M> blueprintMetaClass,
  *     int sampleSize
  *   ) {
@@ -32,7 +43,7 @@ import de.jpx3.intave.user.meta.CheckCustomMetadata;
  * A blueprint-implementation:
  * <pre> {@code
  * final class Kurtosis extends ClickBlueprint<KurtosisMeta> {
- *   public Kurtosis(ClickPatterns parentCheck) {
+ *   public Kurtosis(Autoclicker parentCheck) {
  *     super(parentCheck, KurtosisMeta.class, 4);
  *   }
  *

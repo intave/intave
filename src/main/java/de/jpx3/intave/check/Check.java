@@ -1,14 +1,26 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.check;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.access.check.MitigationStrategy;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.check.movement.Physics;
-import de.jpx3.intave.check.movement.Timer;
-import de.jpx3.intave.check.world.InteractionRaytrace;
+import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.movement.Movement;
+import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.configuration.ConfigurationSection;
@@ -212,7 +224,7 @@ public abstract class Check implements EventProcessor {
 
   /**
    * Retrieve whether the check is enabled.
-   * The {@link Physics} and {@link Timer} checks override this method to always return {@code true},
+   * The {@link Movement} and {@link Timer} checks override this method to always return {@code true},
    * as they must be enabled and therefore can't be disabled.
    *
    * @return whether the check is enabled
@@ -233,8 +245,8 @@ public abstract class Check implements EventProcessor {
   /**
    * Returns whether the {@link CheckLinker} in the {@link CheckService}
    * should link the underlying {@link EventProcessor} and therefore whether all methods annotated with
-   * {@link PacketSubscription} and {@link BukkitEventSubscription} should subscribe their corresponding frameworks.
-   * The {@link InteractionRaytrace}, {@link Timer} and {@link Physics} check override this method to always return
+   * {@link OnReceive}, {@link OnSend}, and {@link BukkitEventSubscription} should subscribe their corresponding frameworks.
+   * The {@link Interaction}, {@link Timer} and {@link Movement} check override this method to always return
    * {@code true}, as they are intrinsically required to be linked.
    *
    * @return whether internal subscriptions should be linked

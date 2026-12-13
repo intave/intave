@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.shape.resolve;
 
 import de.jpx3.intave.adapter.MinecraftVersions;
@@ -6,17 +17,18 @@ import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
+import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
-import de.jpx3.intave.check.movement.physics.environment.MockSimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.test.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.ServerProtocolVersion;
-
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -227,6 +239,49 @@ public final class BlockShapeDrillTests extends IntegrationTests {
           }
         }
       }
+    }
+  }
+
+  @Test(testCode = "PISTON-VARIANT-1.8", severity = Severity.ERROR)
+  public void testLegacyPistonUsesSentVariantForBothShapes() {
+    if (MinecraftVersions.VER1_8_0.below() || MinecraftVersions.VER1_9_0.atOrAbove()) return;
+    ShapeResolverPipeline pipeline = ShapeResolver.createPipelineFor(drill);
+    for (String name : new String[]{"PISTON_BASE", "PISTON_STICKY_BASE"}) {
+      Material material = Material.valueOf(name);
+      for (Direction facing : Direction.values()) {
+        for (boolean extended : new boolean[]{false, true}) {
+          int variant = facing.getIndex() | (extended ? 8 : 0);
+          BlockShape collision = pipeline.collisionShapeOf(block.getWorld(), user, material, variant, 2, 64, -3);
+          BlockShape outline = pipeline.outlineShapeOf(block.getWorld(), user, material, variant, 2, 64, -3);
+          assertEquals(collision.outline(), outline.outline());
+          for (Direction.Axis axis : Direction.Axis.values()) {
+            double origin = axis.select(2, 64, -3);
+            assertEquals(origin + (extended && facing == axis.negative() ? 0.25 : 0), collision.min(axis));
+            assertEquals(origin + (extended && facing == axis.positive() ? 0.75 : 1), collision.max(axis));
+          }
+        }
+      }
+    }
+  }
+
+  @Test(testCode = "PISTON-FACE", severity = Severity.ERROR)
+  public void testDownwardPistonFaceAfterCachingRetractedShape() {
+    if (!MinecraftVersions.VER26_4.atOrAbove()) return;
+    ShapeResolverPipeline pipeline = ShapeResolver.createPipelineFor(drill);
+    for (String name : new String[]{"PISTON", "STICKY_PISTON"}) {
+      Material material = Material.valueOf(name);
+      int checked = 0;
+      for (boolean extended : new boolean[]{false, true}) {
+        for (int id : BlockVariantRegister.variantIdsOf(material)) {
+          BlockVariant state = BlockVariantRegister.variantOf(material, id);
+          if (state.enumProperty(Direction.class, "facing") != Direction.DOWN
+            || !Boolean.valueOf(extended).equals(state.propertyOf("extended"))) continue;
+          BlockShape shape = pipeline.collisionShapeOf(block.getWorld(), user, material, id, 0, 64, 0);
+          assertEquals(!extended, shape.normalized(0, 64, 0).hasFullDownFace());
+          checked++;
+        }
+      }
+      assertEquals(2, checked);
     }
   }
 

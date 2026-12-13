@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.accessbackend.player;
 
 import com.google.common.base.Preconditions;
@@ -20,7 +31,6 @@ import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.Player;
 
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -63,7 +73,8 @@ public final class PlayerAccessor {
 
       @Override
       public double violationLevel(String check, String threshold) {
-        check = check.toLowerCase(Locale.ROOT);
+        threshold = Check.canonicalThreshold(check, threshold);
+        check = Check.canonicalKey(check);
         if (!plugin.checks().hasCheck(check)) {
           throw new UnknownCheckException("Unable to locate check \"" + check + "\"");
         }
@@ -77,11 +88,12 @@ public final class PlayerAccessor {
 
       @Override
       public void addViolationPoints(String check, String threshold, double amount) {
-        check = check.toLowerCase(Locale.ROOT);
+        threshold = Check.canonicalThreshold(check, threshold);
+        check = Check.canonicalKey(check);
         if (!plugin.checks().hasCheck(check)) {
           throw new UnknownCheckException("Unable to locate check \"" + check + "\"");
         }
-        violationLevel.getOrDefault(check, DEFAULT_RETURN).put(threshold, violationLevel(check, threshold) + amount);
+        violationLevel.computeIfAbsent(check, key -> new HashMap<>()).put(threshold, violationLevel(check, threshold) + amount);
       }
 
       @Override
@@ -91,7 +103,8 @@ public final class PlayerAccessor {
 
       @Override
       public void resetViolationLevel(String check, String threshold) {
-        check = check.toLowerCase(Locale.ROOT);
+        threshold = Check.canonicalThreshold(check, threshold);
+        check = Check.canonicalKey(check);
         if (!plugin.checks().hasCheck(check)) {
           throw new UnknownCheckException("Unable to locate check \"" + check + "\"");
         }

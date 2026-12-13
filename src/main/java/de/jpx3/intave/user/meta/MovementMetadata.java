@@ -11,7 +11,9 @@
 
 package de.jpx3.intave.user.meta;
 
+import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.DispatchTarget;
@@ -22,37 +24,41 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.physics.BlockProperties;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.type.BlockTypeAccess;
-import de.jpx3.intave.check.movement.physics.config.MovementConfiguration;
-import de.jpx3.intave.check.movement.physics.environment.*;
-import de.jpx3.intave.check.movement.physics.evaluation.MaskedMotionTolerance;
-import de.jpx3.intave.check.movement.physics.simulator.BoatSimulator;
-import de.jpx3.intave.check.movement.physics.simulator.Simulation;
-import de.jpx3.intave.check.movement.physics.simulator.Simulator;
-import de.jpx3.intave.check.movement.physics.simulator.Simulators;
-import de.jpx3.intave.check.movement.physics.update.TickAmbiguousUpdate;
-import de.jpx3.intave.check.movement.physics.update.MotionUpdate;
-import de.jpx3.intave.check.world.interaction.BlockTrustChain;
+import de.jpx3.intave.check.interaction.raytrace.BlockTrustChain;
+import de.jpx3.intave.check.movement.config.MovementConfiguration;
+import de.jpx3.intave.check.movement.environment.*;
+import de.jpx3.intave.check.movement.evaluation.MaskedMotionTolerance;
+import de.jpx3.intave.check.movement.simulator.BoatSimulator;
+import de.jpx3.intave.check.movement.simulator.Simulation;
+import de.jpx3.intave.check.movement.simulator.Simulator;
+import de.jpx3.intave.check.movement.simulator.Simulators;
+import de.jpx3.intave.check.movement.update.MotionUpdate;
+import de.jpx3.intave.check.movement.update.Reduce;
+import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.player.Effects;
-import de.jpx3.intave.player.attribute.Attribute;
+import de.jpx3.intave.module.tracker.player.PacketLogging;
+import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.share.opt.ElasticRingDeque;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.world.border.WorldBorder;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
@@ -65,8 +71,8 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
 import static de.jpx3.intave.IntaveControl.REPLACE_JOAP_SETBACK_WITH_CM;
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.*;
-import static de.jpx3.intave.check.movement.physics.environment.MovementCharacteristics.resolveFriction;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.*;
+import static de.jpx3.intave.check.movement.environment.MovementCharacteristics.resolveFriction;
 import static de.jpx3.intave.player.attribute.AttributeModifier.Operation.ADD_PERCENTAGE;
 import static de.jpx3.intave.share.ClientMath.*;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_15;
@@ -79,8 +85,6 @@ public final class MovementMetadata implements SimulationEnvironment {
   private final Player player;
   private final User user;
   public final BlockTrustChain placementTrustChain = new BlockTrustChain();
-  public final Map<String, Double> serverMovementDebugValues = new HashMap<>();
-  public final Map<String, Double> clientMovementDebugValues = new HashMap<>();
   public final List<TickAmbiguousUpdate> tickAmbiguousUpdates = new LinkedList<>();
   public final List<MotionUpdate> pendingVelocityUpdates = new ArrayList<>();
   public float width = 0.6f, height = 1.8f;
@@ -106,6 +110,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public String verifiedPositionOrigin;
   public double lastPositionX, lastPositionY, lastPositionZ;
   public double positionX, positionY, positionZ;
+  private Position riderPosition, lastRiderPosition;
   public boolean sprinting, lastSprinting, hasSprintSpeed, sneaking, lastSneaking;
   public int sprintSneakFaults;
   public boolean acceptSneakFaults = true;
@@ -116,7 +121,6 @@ public final class MovementMetadata implements SimulationEnvironment {
   public long lastTimeSneaking, lastTimeJumped, lastRotation;
   public Motion sneakPatchVelocity;
   public Motion lastVelocity = Motion.newEmpty();
-  public boolean canResetMotion;
   public float frictionMultiplier = 0.09998f;
   public int lastPositionUpdate;
   @Nullable
@@ -137,6 +141,8 @@ public final class MovementMetadata implements SimulationEnvironment {
   public double baseMotionXBeforeVelocity, baseMotionYBeforeVelocity, baseMotionZBeforeVelocity;
   private List<PostTickSimulation> postTickSimulations = Collections.emptyList();
   private List<PistonSlimeMovement> pistonSlimeMovements = Collections.emptyList();
+  public PistonTick pistonTick = PistonTick.EMPTY;
+  private PistonTick simulatedPistonTick;
   private Map<BlockPosition, ShulkerBox> shulkerBoxes = Collections.emptyMap();
   public double endMotionXOverride = Double.NaN, endMotionYOverride = Double.NaN, endMotionZOverride = Double.NaN;
   public int highestLocalRiptideLevel = 0;
@@ -166,16 +172,27 @@ public final class MovementMetadata implements SimulationEnvironment {
   public double waterLevel;
   public BoatSimulator.Status boatStatus = BoatSimulator.Status.ON_LAND,
     previousBoatStatus = BoatSimulator.Status.ON_LAND;
-  public boolean isTeleportConfirmationPacket;
   public boolean dropPostTickMotionProcessing;
   public boolean movementWithheldForTeleport;
 
   public volatile boolean awaitTeleport = false, awaitOutgoingTeleport = false;
   public int outgoingTeleportCountdown = 5;
-  public boolean awaitClickMovementSkip;
+  public enum IgnoredMovement { FORWARD, CANCEL, RESET_POSITION }
+
+  // A forwarded teleport confirmation or item-use sync still has to be excluded by later observers.
+  private PlayerMovement ignoredMove;
+  private IgnoredMovement ignoredMovement;
+  private long movementReceivedAt;
+  private Rotation itemUseFacing;
+  private boolean tickHadPosition;
+  private boolean tickHadRotation;
+  private static final int TELEPORT_RESEND_TIMEOUT_TICKS = 40;
   public volatile int teleportResendCountdown = Integer.MAX_VALUE;
 
   public AtomicReference<Deque<Teleport>> pendingTeleports = new AtomicReference<>(new ElasticRingDeque<>(16));
+  public final Map<Long, Teleport> expectedTeleportPositionReplies = new LinkedHashMap<>();
+  public long splitTeleportAcceptPacketNumber;
+  public boolean serverReceivedPositionThisTick;
   public volatile boolean inRecovery;
   public volatile boolean sentTeleportIdBefore = false;
   public volatile int lastTeleportAcceptId = -1;
@@ -200,8 +217,9 @@ public final class MovementMetadata implements SimulationEnvironment {
   private double resetMotion, frictionPosSubtraction;
   private double motionX, motionY, motionZ;
   private boolean sprintingAllowed;
-  private float yawSine = 0, yawCosine = 1, friction;
-  private volatile Pose pose = Pose.STANDING;
+  private float yawSine = 0;
+	private float yawCosine = 1;
+	private volatile Pose pose = Pose.STANDING;
   private Simulator simulator = Simulators.PLAYER;
   @Nullable
   public BlockPosition mainSupportingBlockPos = null;
@@ -271,8 +289,8 @@ public final class MovementMetadata implements SimulationEnvironment {
     if (player != null) {
       if (player.hasMetadata("intave.testplayer.gliding")) {
         this.gliding = player.getMetadata("intave.testplayer.gliding").get(0).asBoolean();
-      } else {
-        Synchronizer.synchronize(user, () -> this.gliding = flyingWithElytra(player));
+      } else if (MinecraftVersions.VER1_9_0.atOrAbove() && user.meta().protocol().canUseElytra()) {
+        Synchronizer.synchronize(user, () -> this.gliding = player.isGliding());
       }
     }
     applyPlayerStats();
@@ -363,7 +381,8 @@ public final class MovementMetadata implements SimulationEnvironment {
         ? user.meta().abilities().gravity()
         : 0.08D;
       boolean falling = offsetMotionY() <= 0.0D;
-      boolean slowFalling = falling && Effects.slowFallingEffectActive(player);
+      boolean slowFalling = falling && user.meta().protocol().aquaticUpdate()
+        && user.meta().abilities().potions().has(Effect.SLOW_FALLING);
       if (slowFalling) {
         artificialFallDistance = 0f;
       }
@@ -396,6 +415,7 @@ public final class MovementMetadata implements SimulationEnvironment {
 
   @Override
   public void setRotation(float newRotationYaw, float newRotationPitch) {
+    itemUseFacing = null;
     rotationYaw = newRotationYaw;
     rotationPitch = newRotationPitch;
     lookVector = vectorForRotation(rotationYaw, rotationPitch);
@@ -444,12 +464,6 @@ public final class MovementMetadata implements SimulationEnvironment {
     return new Vector(f3 * f4, -f5, (double) (f2 * f4));
   }
 
-  public boolean hasElytraEquipped() {
-    ItemStack plate = player.getInventory().getChestplate();
-    //TODO: Check durability
-    return plate != null && plate.getType() == Material.ELYTRA;
-  }
-
   @Override
   public boolean areEyesInWater() {
     return this.eyesInWater;
@@ -463,17 +477,6 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public void setInteractingFluid(Fluid interactingFluid) {
     this.interactingFluid = interactingFluid;
-  }
-
-  private boolean flyingWithElytra(Player player) {
-    return MinecraftVersions.VER1_9_0.atOrAbove() && canUseElytra(player) && player.isGliding();
-  }
-
-  private boolean canUseElytra(Player player) {
-    User user = UserRepository.userOf(player);
-    MetadataBundle meta = user.meta();
-    ProtocolMetadata clientData = meta.protocol();
-    return clientData.canUseElytra();
   }
 
   @Override
@@ -546,6 +549,29 @@ public final class MovementMetadata implements SimulationEnvironment {
     return Math.sqrt(xDiff * xDiff + yDiff * yDiff + zDiff * zDiff);
   }
 
+  /** Pair each vehicle position with the seat and mount rotation from that movement packet. */
+  public void recordRiderPosition(@Nullable Rotation vehicleRotation) {
+    lastRiderPosition = riderPosition;
+    riderPosition = null;
+    if (vehicleRotation != null && vehicle != null && vehicle.horseAttachment() != null) {
+      riderPosition = vehicle.horseAttachment().riderPosition(position(), vehicleRotation.yaw(), pose(),
+        (float) playerScale());
+    }
+  }
+
+  public Position interactionPosition() {
+    return riderPosition == null ? position() : riderPosition;
+  }
+
+  public Position lastInteractionPosition() {
+    return lastRiderPosition == null ? lastPosition() : lastRiderPosition;
+  }
+
+  private double playerScale() {
+    double scale = user.meta().abilities().scale();
+    return Double.isNaN(scale) ? 1.0 : scale;
+  }
+
   public float eyeHeight() {
     return eyeHeight(pose);
   }
@@ -573,19 +599,14 @@ public final class MovementMetadata implements SimulationEnvironment {
         }
         break;
     }
-    double scale = user.meta().abilities().scale();
-    if (Double.isNaN(scale)) {
-      scale = 1.0;
-    }
-	  output = (float) (output * scale);
-    return output;
+    return (float) (output * playerScale());
   }
 
   private void updateMovementMetaData() {
     MetadataBundle meta = user.meta();
     AbilityMetadata abilityData = meta.abilities();
     rawJumpMovementFactor = 0.02f;
-    aiMoveSpeed = (float) abilityData.attributeValue("generic.movementSpeed", AbilityMetadata.EXCLUDE_SPRINT_MODIFIER);
+    aiMoveSpeed = (float) abilityData.movementSpeedWithoutSprinting();
   }
 
   public boolean blockOnPositionSoulSpeedAffected() {
@@ -725,7 +746,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     if (user.meta().protocol().beeUpdate()) {
       return false;
     }
-    int trustFactorSetting = user.trustFactorSetting("physics.joap-limit") + (REPLACE_JOAP_SETBACK_WITH_CM ? 1 : 0);
+    int trustFactorSetting = user.trustFactorSetting("movement.joap-limit") + (REPLACE_JOAP_SETBACK_WITH_CM ? 1 : 0);
     return ticksPast(VELOCITY) == 0 && sprinting && lastVelocityApplicableForJumpDenial() && physicsJumpedOverrideVL >= trustFactorSetting;
   }
 
@@ -734,8 +755,8 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public double baseMoveSpeed() {
-    EffectMetadata potionData = user.meta().potions();
-    int speedAmplifier = potionData.potionEffectSpeedAmplifier();
+    Effects potions = user.meta().abilities().potions();
+    int speedAmplifier = potions.speed().level();
     double baseSpeed = 0.271;
     if (speedAmplifier != 0) {
       baseSpeed *= 1.0 + (0.4 * speedAmplifier);
@@ -749,18 +770,10 @@ public final class MovementMetadata implements SimulationEnvironment {
   public void setSprinting(boolean sprinting) {
     this.sprinting = sprinting;
     activeTick(SPRINT_CHANGE);
-//    this.sprinting = false;
     AbilityMetadata abilities = user.meta().abilities();
-    Attribute movementSpeed = abilities.findAttribute("generic.movementSpeed");
-
-    List<AttributeModifier> movementSpeedModifiers = abilities.modifiersOf(movementSpeed);
-    if (sprinting) {
-      if (!movementSpeedModifiers.contains(SPRINTING_MODIFIER)) {
-        movementSpeedModifiers.add(SPRINTING_MODIFIER);
-      }
-    } else {
-      movementSpeedModifiers.remove(SPRINTING_MODIFIER);
-    }
+    abilities.setModifierEnabled(
+      AttributeType.MOVEMENT_SPEED, SPRINTING_MODIFIER, sprinting
+    );
   }
 
   @Override
@@ -844,6 +857,9 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public void assumeOccurred(Simulation simulation) {
     SimulationResult collider = simulation.result();
+    if (pistonTick != PistonTick.EMPTY && user.meta().protocol().sendsMovementAfterBlockEntities()) {
+      simulatedPistonTick = pistonTick;
+    }
     onGround = collider.onGround();
     collidedHorizontally = collider.collidedHorizontally();
     collidedVertically = collider.collidedVertically();
@@ -870,7 +886,7 @@ public final class MovementMetadata implements SimulationEnvironment {
 //    if (user.meta().protocol().newBlockEntityIntersectionLogic()) {
 //    }
     // <tolerances>
-    Motion offsetMotion = simulation.offsetMotion();
+    Motion offsetMotion = collider.travelOffset();
     Motion actualMotion = simulation.actualMotion();
     if (offsetMotion.horizontalDistance(actualMotion) > 0.1) {
       maskedMotionTolerance.set(
@@ -962,9 +978,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     tick(IN_WATER, inWater());
     tick(SNEAKING, isSneaking());
     tick(SPRINTING, isSprinting());
-    // Cleared only after ticking, so a confirming movement packet does not age TELEPORT
-    tick(TELEPORT, isTeleportConfirmationPacket);
-    isTeleportConfirmationPacket = false;
+    inactiveTick(TELEPORT);
     tick(ELYTRA_FLYING, gliding);
     tick(INVENTORY_OPEN, user.meta().inventory().inventoryOpen());
 
@@ -1190,6 +1204,11 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public void setPostTickMotionCandidates(@NotNull List<PostTickSimulation> postTickSimulations) {
     this.postTickSimulations = new ArrayList<>(postTickSimulations);
+  }
+
+  @Override
+  public PistonTick pistonTick() {
+    return pistonTick;
   }
 
   @Override
@@ -1827,6 +1846,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void setVehicle(Entity ridingEntity) {
+    riderPosition = lastRiderPosition = null;
     activeTick(VEHICLE_ATTACHMENT);
     this.invalidVehiclePositionTicks = 0;
     this.attachMoveDistance = ridingEntity.distanceTo(lastPosition().toBukkitVec());
@@ -1846,6 +1866,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void restoreRecordedVehicle(@Nullable Entity ridingEntity) {
+    riderPosition = lastRiderPosition = null;
     this.vehicle = ridingEntity;
     if (ridingEntity == null || !ridingEntity.hasTypeData()) {
       this.vehicleCanBeRidden = false;
@@ -1876,27 +1897,41 @@ public final class MovementMetadata implements SimulationEnvironment {
     }
     setVerifiedPosition(Position.of(player.getLocation()));
     if (positionReset) {
-      Synchronizer.synchronize(user, () -> {
-        if (inRecovery || !pendingTeleports.get().isEmpty()) return;
-        // player.getLocation() is assumed to be correct
-        Location target = player.getLocation();
-        Modules.tracker().packetLogging().logSystemMessage(user, () ->
-          "TELEPORT ACTION source=VEHICLE_DISMOUNT reason=" + reason + " target=" + target
-        );
-        boolean teleported = player.teleport(target);
-        Modules.tracker().packetLogging().logSystemMessage(user, () ->
-          "TELEPORT ACTION RESULT source=VEHICLE_DISMOUNT accepted=" + teleported
-        );
-        if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-          user.sendMessage(IntavePlugin.prefix() + "Teleport to " + player.getLocation().getBlockX() + " " + player.getLocation().getBlockY() + " " + player.getLocation().getBlockZ() + " " + " because " + ChatColor.RED + " you dismounted a vehicle");
-        }
-      });
+      int vehicleId = vehicle.entityId();
+      Synchronizer.synchronize(user, () -> resetPositionAfterDismount(reason, vehicleId));
     }
     if (user.receives(MessageChannel.DEBUG_MOUNTS)) {
       user.sendMessage(IntavePlugin.prefix() + "Unmounting " + vehicle.entityName() + " for " + reason.toLowerCase() + " " + (positionReset ? "(with position reset)" : ""));
     }
     activeTick(VEHICLE_DETACHMENT);
     this.vehicle = null;
+    riderPosition = lastRiderPosition = null;
+  }
+
+  private void resetPositionAfterDismount(String reason, int vehicleId) {
+    if (inRecovery || !pendingTeleports.get().isEmpty()) return;
+    Location target = player.getLocation();
+    if (Tasks.isFoliaServer()) {
+      // Folia rejects an async teleport while the player is still a passenger.
+      org.bukkit.entity.Entity mount = player.getVehicle();
+      if (mount != null) {
+        if (mount.getEntityId() != vehicleId) return;
+        player.leaveVehicle();
+      }
+    }
+    PacketLogging logging = Modules.tracker().packetLogging();
+    logging.logSystemMessage(user, () -> "TELEPORT ACTION source=VEHICLE_DISMOUNT reason=" + reason + " target=" + target);
+    if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
+      user.sendMessage(IntavePlugin.prefix() + "Requesting teleport to " + target.getBlockX() + " " + target.getBlockY()
+        + " " + target.getBlockZ() + " because " + ChatColor.RED + "you dismounted a vehicle");
+    }
+    Tasks.teleportOnEntityRegion(player, target).whenComplete((accepted, failure) -> {
+      if (failure != null) {
+        IntaveLogger.logger().error("Vehicle dismount teleport failed", failure);
+        return;
+      }
+      logging.logSystemMessage(user, () -> "TELEPORT ACTION RESULT source=VEHICLE_DISMOUNT accepted=" + accepted);
+    });
   }
 
   @Override
@@ -1916,6 +1951,10 @@ public final class MovementMetadata implements SimulationEnvironment {
     return unmodifiableView;
   }
 
+  public void recordTeleportDuringFlightRevocation() {
+    criticalFlyingDisallowWasTeleported = criticalFlyingDisallowStacks == 1;
+  }
+
   /** Only native outgoing teleports reset the server's acknowledgement state; Intave retries do not. */
   public void expectServerTeleport(OptionalInt id) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
@@ -1928,16 +1967,92 @@ public final class MovementMetadata implements SimulationEnvironment {
     }
   }
 
+  public void beginMovementPacket() {
+    ignoredMove = null;
+    ignoredMovement = null;
+    movementReceivedAt = System.currentTimeMillis();
+    movementWithheldForTeleport = false;
+  }
+
+  @Nullable
+  public IgnoredMovement ignoredMovement(PlayerMovement packet) {
+    return ignoredMove == packet ? ignoredMovement : null;
+  }
+
+  public long movementReceivedAt() {
+    return movementReceivedAt;
+  }
+
+  public void ignoreMovement(PlayerMovement packet, IgnoredMovement reason) {
+    ignoredMove = packet;
+    ignoredMovement = reason;
+  }
+
+  public boolean ignoresMovement(OncePerTick packet) {
+    return ignoredMove == packet;
+  }
+
+  public boolean countsAsClientTick(OncePerTick packet) {
+    return !ignoresMovement(packet) && packet.countsAsClientTick(user.protocolVersion());
+  }
+
+  public boolean ticksTrackedEntities(OncePerTick packet) {
+    return countsAsClientTick(packet) && (user.protocolVersion() >= ProtocolMetadata.VER_26_3 || ticksPast(TELEPORT) != 0);
+  }
+
+  public boolean isRiderLook(PlayerMovement move) {
+    return isInVehicle() && !move.isVehicleMove() && move.hasRotation() && !move.hasPosition();
+  }
+
+  public void noteItemUseFacing(Rotation rotation) {
+    itemUseFacing = rotation;
+  }
+
+  public Rotation interactionFacing() {
+    return itemUseFacing == null ? rotation() : itemUseFacing;
+  }
+
+  public void recordTickMovement(boolean position, boolean rotation) {
+    if (position) {
+      // The reported displacement has resolved any optional attack slowdown preceding this move.
+      tickAmbiguousUpdates.removeIf(update -> update instanceof Reduce && update.canBeSkipped());
+    }
+    tickHadPosition |= position;
+    tickHadRotation |= rotation;
+  }
+
+  public void completeClientTick() {
+    if (pistonTick != PistonTick.EMPTY && user.meta().protocol().sendsClientTickEnd()) {
+      pistonTick.finish(this, simulatedPistonTick == pistonTick);
+    }
+    simulatedPistonTick = null;
+    tickComplete(tickHadPosition, tickHadRotation, true);
+    tickHadPosition = false;
+    tickHadRotation = false;
+  }
+
+  public void finishMovementPacket() {
+    invalidMovement = false;
+    dropPostTickMotionProcessing = false;
+    movementWithheldForTeleport = false;
+  }
+
+  public boolean matchesItemUsePosition(Position position) {
+    return position.distance(verifiedLastPosition()) < 0.00001;
+  }
+
   /** Returns whether this acknowledgement may still be forwarded to the native server. */
   public boolean acknowledgeServerTeleport(int id) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
     lock.lock();
     try {
-      // The server only acts on its latest ID; older and Intave-owned IDs are ignored.
-      if (!serverTeleportId.isPresent() || serverTeleportId.getAsInt() != id) return true;
-      if (serverTeleportAcknowledged) return false;
-      serverTeleportAcknowledged = true;
-      return true;
+      if (serverTeleportId.isPresent() && serverTeleportId.getAsInt() == id) {
+        if (serverTeleportAcknowledged) return false;
+        serverTeleportAcknowledged = true;
+        return true;
+      }
+      // Intave-initiated teleports use negative IDs and are hidden from the server.
+      return id >= 0;
     } finally {
       lock.unlock();
     }
@@ -1972,7 +2087,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     }
   }
 
-  public boolean isRecovering(long generation) {
+  public boolean isCorrectionQueued(long generation) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
     lock.lock();
     try {
@@ -1983,12 +2098,13 @@ public final class MovementMetadata implements SimulationEnvironment {
     }
   }
 
-  public void finishRecoveryOnNextTeleport(long generation) {
+  public void finishScheduledCorrection(long generation) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
     lock.lock();
     try {
-      if (inRecovery && recoveryGeneration == generation) {
-        recoveryFinalTeleportSequence = teleportSequence;
+      // A dispatched teleport owns recovery until confirmation. Otherwise the queued work is finished.
+      if (isCorrectionQueued(generation)) {
+        inRecovery = false;
       }
     } finally {
       lock.unlock();
@@ -2022,5 +2138,20 @@ public final class MovementMetadata implements SimulationEnvironment {
     } finally {
       lock.unlock();
     }
+  }
+
+  /** Called under the feedback and teleport lock when the packet is dispatched. */
+  public void trackTeleport(Teleport teleport) {
+    pendingTeleports.get().add(teleport);
+    teleportResendCountdown = TELEPORT_RESEND_TIMEOUT_TICKS;
+    if (inRecovery) {
+      recoveryFinalTeleportSequence = teleport.uniqueId();
+    }
+  }
+
+  /** A dispatched retry replaces the outstanding chain. */
+  public void replacePendingTeleports(Teleport teleport) {
+    pendingTeleports.get().clear();
+    trackTeleport(teleport);
   }
 }

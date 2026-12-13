@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.share;
 
 import de.jpx3.intave.adapter.MinecraftVersions;
@@ -37,6 +48,10 @@ public class MovingObjectPosition {
     this(MovingObjectPosition.MovingObjectType.BLOCK, hitVecIn, facing, blockPosIn);
   }
 
+  public MovingObjectPosition(double x, double y, double z, Direction facing, BlockPosition blockPos) {
+    this(MovingObjectType.BLOCK, x, y, z, facing, blockPos);
+  }
+
   public MovingObjectPosition(RawVector3d p_i45552_1_, Direction facing) {
     this(MovingObjectPosition.MovingObjectType.BLOCK, p_i45552_1_, facing, BlockPosition.ORIGIN);
   }
@@ -53,9 +68,13 @@ public class MovingObjectPosition {
     MovingObjectPosition.MovingObjectType typeOfHitIn,
     RawVector3d hitVecIn, Direction sideHitIn, BlockPosition blockPosIn
   ) {
+    this(typeOfHitIn, hitVecIn.x, hitVecIn.y, hitVecIn.z, sideHitIn, blockPosIn);
+  }
+
+  private MovingObjectPosition(MovingObjectType typeOfHitIn, double x, double y, double z, Direction sideHitIn, BlockPosition blockPosIn) {
     this.typeOfHit = typeOfHitIn;
     this.sideHit = sideHitIn;
-    this.hitVec = new RawVector3d(hitVecIn.x, hitVecIn.y, hitVecIn.z);
+    this.hitVec = new RawVector3d(x, y, z);
     this.blockPos = blockPosIn;
   }
 

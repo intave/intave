@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.user.meta;
 
 import com.google.common.collect.Lists;
@@ -256,6 +267,7 @@ public final class PunishmentMetadata {
     private int limit = -1;
     private boolean permanent = false;
     private long activated;
+    private long ipExpiry;
     private boolean show = true;
 
     public AttackNerfer(
@@ -310,7 +322,15 @@ public final class PunishmentMetadata {
       activated = System.currentTimeMillis();
     }
 
+    public void activateForIpUntil(long expires) {
+      ipExpiry = Math.max(ipExpiry, expires);
+    }
+
     public boolean active() {
+      return (ipExpiry != 0 && System.currentTimeMillis() < ipExpiry) || activeForAccount();
+    }
+
+    public boolean activeForAccount() {
       if (permanent) {
         return true;
       }
@@ -326,6 +346,10 @@ public final class PunishmentMetadata {
     }
 
     public long expiry() {
+      return Math.max(ipExpiry, accountExpiry());
+    }
+
+    public long accountExpiry() {
       return permanent ? Long.MAX_VALUE : activated + duration;
     }
 

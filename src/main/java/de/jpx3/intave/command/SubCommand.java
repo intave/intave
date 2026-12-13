@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.command;
 
 import java.lang.annotation.ElementType;
@@ -15,7 +26,8 @@ import java.lang.annotation.Target;
 public @interface SubCommand {
   String[] selectors();
   String usage() default "invalid";
-  String permission() default "none";
+  /** Grouping commands inherit visibility from their executable children. */
+  String permission() default "";
   String description() default "none";
   boolean hideInHelp() default false;
 }

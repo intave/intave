@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.accessbackend.check;
 
 import com.google.common.base.Preconditions;
@@ -16,8 +27,10 @@ import org.bukkit.entity.Player;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
+import static de.jpx3.intave.access.check.Check.canonicalThreshold;
 import static de.jpx3.intave.access.check.Check.fromName;
 
 public final class CheckAccessor {
@@ -32,7 +45,7 @@ public final class CheckAccessor {
 
   public synchronized CheckAccess checkMirrorOf(String name) {
     Preconditions.checkNotNull(name);
-    return checkAccessCache.computeIfAbsent(name, checkName -> newCheckMirrorOf(tryGetCheck(checkName)));
+    return checkAccessCache.computeIfAbsent(name, checkName -> newCheckMirrorOf(tryGetCheck(checkName), checkName));
   }
 
   private Check tryGetCheck(String name) {
@@ -45,7 +58,8 @@ public final class CheckAccessor {
 
   private static final Map<String, Double> DEFAULT_RETURN = new HashMap<>();
 
-  private CheckAccess newCheckMirrorOf(Check check) {
+  private CheckAccess newCheckMirrorOf(Check check, String requestedName) {
+    String key = check.name().toLowerCase(Locale.ROOT);
     return new CheckAccess() {
       @Override
       public String name() {
@@ -68,7 +82,7 @@ public final class CheckAccessor {
           throw new UnknownPlayerException("Player " + player.getName() + " couldn't be found");
         }
         Map<String, Map<String, Double>> violationLevel = UserRepository.userOf(player).meta().violationLevel().violationLevel;
-        return violationLevel.computeIfAbsent(check.name().toLowerCase(), k -> new HashMap<>()).getOrDefault(threshold, 0.0);
+        return violationLevel.computeIfAbsent(key, k -> new HashMap<>()).getOrDefault(canonicalThreshold(requestedName, threshold), 0.0);
       }
 
       @Override
@@ -77,7 +91,7 @@ public final class CheckAccessor {
           throw new UnknownPlayerException("Player " + player.getName() + " couldn't be found");
         }
         Map<String, Map<String, Double>> violationLevel = UserRepository.userOf(player).meta().violationLevel().violationLevel;
-        violationLevel.computeIfAbsent(check.name().toLowerCase(), k -> new HashMap<>()).put(threshold, MathHelper.minmax(0, violationLevelOf(player, threshold) + amount, 1000));
+        violationLevel.computeIfAbsent(key, k -> new HashMap<>()).put(canonicalThreshold(requestedName, threshold), MathHelper.minmax(0, violationLevelOf(player, threshold) + amount, 1000));
       }
 
       @Override
@@ -86,7 +100,7 @@ public final class CheckAccessor {
           throw new UnknownPlayerException("Player " + player.getName() + " couldn't be found");
         }
         Map<String, Map<String, Double>> violationLevel = UserRepository.userOf(player).meta().violationLevel().violationLevel;
-        violationLevel.computeIfAbsent(check.name().toLowerCase(), k -> new HashMap<>()).put(threshold, 0.0);
+        violationLevel.computeIfAbsent(key, k -> new HashMap<>()).put(canonicalThreshold(requestedName, threshold), 0.0);
       }
 
       @Override
@@ -104,7 +118,7 @@ public final class CheckAccessor {
 
       @Override
       public Map<Integer, List<String>> commandsOf(String threshold) {
-        return check.configuration().settings().thresholdsBy(threshold);
+        return check.configuration().settings().thresholdsBy(canonicalThreshold(requestedName, threshold));
       }
 
       @Override

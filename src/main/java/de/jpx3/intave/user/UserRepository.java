@@ -17,6 +17,7 @@ import de.jpx3.intave.cleanup.ShutdownTasks;
 import de.jpx3.intave.diagnostic.MemoryWatchdog;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.mitigate.HurttimeModifier;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.share.opt.CopyOnWriteHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -27,10 +28,13 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
 
 public final class UserRepository {
   private static final CopyOnWriteHashMap<UUID, User> repository = MemoryWatchdog.watch("users", new CopyOnWriteHashMap<>());
+  private static final ConcurrentMap<Integer, User> usersByEntityId = new ConcurrentHashMap<>();
   private static final User fallbackUser = UserFactory.createFallback();
 
   // used to load the class on startup
@@ -39,8 +43,32 @@ public final class UserRepository {
   }
 
   public static void registerUser(Player player) {
-    repository.put(player.getUniqueId(), UserFactory.createUserFor(player));
-    User user = repository.get(player.getUniqueId());
+    registerUser(player, false);
+  }
+
+  public static User registerJoiningUser(Player player) {
+    return registerUser(player, true);
+  }
+
+  public static User registerJoiningUser(Player player, Binding binding) {
+    return registerUser(player, binding, true);
+  }
+
+  private static synchronized User registerUser(Player player, boolean scheduleDelayedSetup) {
+    return registerUser(player, null, scheduleDelayedSetup);
+  }
+
+  private static synchronized User registerUser(Player player, @Nullable Binding binding, boolean scheduleDelayedSetup) {
+    UUID id = player.getUniqueId();
+    User existing = repository.get(id);
+    if (existing != null) {
+      if (existing.player() == player) {
+        return existing;
+      }
+      unregisterUser(existing.player());
+    }
+    User user = binding != null ? UserFactory.createUserFor(player, binding) : UserFactory.createUserFor(player);
+    manuallyRegisterUser(player, user);
     if (IntaveControl.RESET_HURT_TIME_ON_JOIN) {
       Synchronizer.synchronizeDelayed(user, () -> {
         HurttimeModifier.setNoDamageTicksOf(player, 20);
@@ -55,21 +83,47 @@ public final class UserRepository {
         }
       }, 20);
     }
+    if (scheduleDelayedSetup) {
+      Synchronizer.synchronizeDelayed(user, () -> {
+        if (repository.get(id) == user) {
+          user.delayedSetup();
+        }
+      }, 20);
+    }
+    return user;
   }
 
-  public static void manuallyRegisterUser(Player player, User user) {
-    repository.put(player.getUniqueId(), user);
+  public static synchronized void manuallyRegisterUser(Player player, User user) {
+    int entityId = player.getEntityId();
+    User previous = repository.put(player.getUniqueId(), user);
+    if (previous != null && previous != user) {
+      usersByEntityId.remove(previous.player().getEntityId(), previous);
+    }
+    usersByEntityId.put(entityId, user);
+  }
+
+  /** Resolves a packet's entity ID within the viewer's world without accessing Bukkit on the packet thread. */
+  public static @Nullable User findByEntityId(User viewer, int entityId) {
+    User user = usersByEntityId.get(entityId);
+    if (user == null) {
+      return null;
+    }
+    UUID worldId = viewer.meta().connection().playerWorldId;
+    return worldId != null && worldId.equals(user.meta().connection().playerWorldId) ? user : null;
   }
 
   public static boolean hasUser(Player player) {
     return repository.containsKey(player.getUniqueId());
   }
 
-  public static void unregisterUser(Player player) {
-    if (hasUser(player)) {
-      userOf(player).unregister();
+  public static synchronized void unregisterUser(Player player) {
+    UUID id = player.getUniqueId();
+    User user = repository.get(id);
+    if (user != null && user.player() == player) {
+      user.unregister();
+      usersByEntityId.remove(player.getEntityId(), user);
+      repository.remove(id);
     }
-    repository.remove(player.getUniqueId());
   }
 
   public static @NotNull User userOf(@Nullable Player player) {
@@ -101,9 +155,10 @@ public final class UserRepository {
     }
   }
 
-  public static void die() {
+  public static synchronized void die() {
     unregisterAll();
     repository.clear();
+    usersByEntityId.clear();
   }
 
   private static void unregisterAll() {

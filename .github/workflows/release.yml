@@ -47,13 +47,18 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         if: github.event_name != 'release'
         uses: actions/setup-java@v6
         with:
-          java-version: '21'
+          java-version: '25'
           distribution: 'temurin'
-          cache: 'gradle'
+          cache-jdk: true
+
+      - uses: gradle/actions/setup-gradle@v6
+        if: github.event_name != 'release'
+        with:
+          gradle-home-cache-includes: caches/modules-2
 
       - name: Check publishing scripts
         run: node --test .github/scripts/*.test.cjs
@@ -62,7 +67,8 @@ jobs:
         if: github.event_name != 'release'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew build
+          ORG_GRADLE_PROJECT_mavenCentralMirror: https://maven-central.storage-download.googleapis.com/maven2/
+        run: bash .github/scripts/retry.sh ./gradlew build
 
       - name: Determine artifact suffix
         if: github.event_name != 'release'
@@ -219,7 +225,7 @@ jobs:
             paper
             purpur
             folia
-          game-versions: '>=1.8 <=26.3'
+          game-versions: '>=1.8 <=26.4'
 
       - name: Publish to Hangar
         # Attempt Hangar even if Modrinth failed, but only after a successful GitHub release.

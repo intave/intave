@@ -13,7 +13,7 @@ package de.jpx3.intave.block.physics;
 
 import com.google.common.collect.ImmutableList;
 import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;

@@ -13,35 +13,33 @@ package de.jpx3.intave.module.tracker.player;
 
 import ac.intave.samples.event.EventSink;
 import ac.intave.samples.event.ScoreboardEvent;
+import com.google.common.base.Suppliers;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.module.linker.packet.PrioritySlot;
-import de.jpx3.intave.packet.reader.ScoreboardReader;
-import de.jpx3.intave.packet.reader.ScoreboardReader.Display;
-import de.jpx3.intave.packet.reader.ScoreboardReader.Objective;
-import de.jpx3.intave.packet.reader.ScoreboardReader.Score;
-import de.jpx3.intave.packet.reader.ScoreboardReader.Team;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.ScoreboardDisplayPacket;
+import de.jpx3.intave.packet.contract.immutable.ScoreboardObjectivePacket;
+import de.jpx3.intave.packet.contract.immutable.ScoreboardScoreUpdate;
+import de.jpx3.intave.packet.contract.immutable.ScoreboardTeamPacket;
+import de.jpx3.intave.share.ChatComponent;
+import de.jpx3.intave.share.ScoreboardObjectiveAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ClientScoreboard;
 import de.jpx3.intave.user.meta.ClientScoreboard.Snapshot;
-import org.bukkit.event.Cancellable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 
-import static de.jpx3.intave.module.linker.packet.PacketId.Server.RESET_SCORE;
-import static de.jpx3.intave.module.linker.packet.PacketId.Server.SCOREBOARD_DISPLAY_OBJECTIVE;
-import static de.jpx3.intave.module.linker.packet.PacketId.Server.SCOREBOARD_OBJECTIVE;
-import static de.jpx3.intave.module.linker.packet.PacketId.Server.SCOREBOARD_SCORE;
-import static de.jpx3.intave.module.linker.packet.PacketId.Server.SCOREBOARD_TEAM;
+import static de.jpx3.intave.packet.ListenerPriority.LAST;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_13;
 
 /** Mirrors outgoing scoreboard packets and samples the visible sidebar. */
 public final class PlayerScoreboardRecorder extends Module {
@@ -53,9 +51,11 @@ public final class PlayerScoreboardRecorder extends Module {
   public void enable() {
     task = Tasks.periodicNamed(
       "PlayerScoreboardRecorder.flush",
-      () -> UserRepository.applyOnOnlineUsers(user ->
-        Synchronizer.synchronize(user, () -> flush(user))
-      ),
+      () -> UserRepository.applyOnOnlineUsers(user -> {
+        if (user.meta().connection().clientScoreboard().sidebarDirty()) {
+          Synchronizer.synchronize(user, () -> flush(user));
+        }
+      }),
       40, 40
     ).startAsync();
   }
@@ -68,43 +68,29 @@ public final class PlayerScoreboardRecorder extends Module {
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.MONITOR,
-    prioritySlot = PrioritySlot.EXTERNAL,
-    packetsOut = {
-      SCOREBOARD_OBJECTIVE, SCOREBOARD_DISPLAY_OBJECTIVE,
-      SCOREBOARD_SCORE, RESET_SCORE, SCOREBOARD_TEAM
-    }
-  )
-  public void receive(User user, Cancellable packet, ScoreboardReader reader) {
-    if (packet.isCancelled()) {
-      return;
-    }
+  @OnSend(priority = LAST)
+  public void sentObjective(User user, ScoreboardObjectivePacket packet) {
     ClientScoreboard scoreboard = user.meta().connection().clientScoreboard();
-    switch (reader.kind()) {
-      case SCOREBOARD_OBJECTIVE:
-        Objective objective = reader.objective();
-        if (objective.action == 1) {
-          scoreboard.removeObjective(objective.name);
-        } else {
-          scoreboard.setObjective(objective.name, objective.title);
-        }
-        break;
-      case SCOREBOARD_DISPLAY_OBJECTIVE:
-        Display display = reader.display();
-        scoreboard.setDisplayObjective(display.slot, display.objective);
-        break;
-      case SCOREBOARD_SCORE:
-        applyScore(scoreboard, reader.score());
-        break;
-      case RESET_SCORE:
-        applyScore(scoreboard, reader.resetScore());
-        break;
-      case SCOREBOARD_TEAM:
-        applyTeam(scoreboard, reader.team());
-        break;
-      default:
-        throw new IllegalStateException("Unexpected scoreboard packet " + reader.kind());
+    if (packet.action() == ScoreboardObjectiveAction.REMOVE) {
+      scoreboard.removeObjective(packet.objectiveName());
+    } else {
+      scoreboard.setObjective(packet.objectiveName(), packet.displayNameText());
+    }
+  }
+
+  @OnSend(priority = LAST)
+  public void sentDisplay(User user, ScoreboardDisplayPacket packet) {
+    user.meta().connection().clientScoreboard().setDisplayObjective(packet.displaySlot(), packet.objectiveName());
+  }
+
+  @OnSend(priority = LAST)
+  public void sentScore(User user, ScoreboardScoreUpdate packet) {
+    ClientScoreboard scoreboard = user.meta().connection().clientScoreboard();
+    if (packet.removed()) {
+      scoreboard.resetScore(packet.owner(), packet.objectiveName());
+    } else {
+      Integer value = packet.value();
+      scoreboard.setScore(packet.owner(), packet.objectiveName(), value == null ? 0 : value, packet.displayNameText());
     }
   }
 
@@ -118,6 +104,9 @@ public final class PlayerScoreboardRecorder extends Module {
   }
 
   private void flush(User user) {
+    if (!user.meta().connection().clientScoreboard().sidebarDirty()) {
+      return;
+    }
     Snapshot current = snapshot(user);
     EmissionState state = emissionStates.get(user);
     for (ScoreboardEvent event : eventsBetween(state.last, current)) {
@@ -127,40 +116,55 @@ public final class PlayerScoreboardRecorder extends Module {
   }
 
   private Snapshot snapshot(User user) {
-    return user.meta().connection().clientScoreboard().snapshot(user.player().getName());
+    return user.meta().connection().clientScoreboard().recordingSnapshot(user.player().getName());
   }
 
-  private static void applyScore(ClientScoreboard scoreboard, Score score) {
-    if (score.remove) {
-      scoreboard.resetScore(score.owner, score.objective);
-    } else {
-      scoreboard.setScore(score.owner, score.objective, score.value, score.displayName);
-    }
-  }
-
-  private static void applyTeam(ClientScoreboard scoreboard, Team team) {
-    switch (team.action) {
-      case 0:
-        scoreboard.createTeam(team.name, team.prefix, team.suffix, team.color, team.entries);
+  @OnSend(priority = LAST)
+  public void sentTeam(User user, ScoreboardTeamPacket packet) {
+    ClientScoreboard scoreboard = user.meta().connection().clientScoreboard();
+    switch (packet.action()) {
+      case CREATE:
+        scoreboard.createTeam(packet.name(), teamText(user, packet::prefixText, packet::prefixJson),
+          teamText(user, packet::suffixText, packet::suffixJson), packet.color(), packet.collisionRule(), packet.entries());
         break;
-      case 1:
-        scoreboard.removeTeam(team.name);
+      case REMOVE:
+        scoreboard.removeTeam(packet.name());
         break;
-      case 2:
-        scoreboard.updateTeam(team.name, team.prefix, team.suffix, team.color);
+      case UPDATE:
+        scoreboard.updateTeam(packet.name(), teamText(user, packet::prefixText, packet::prefixJson),
+          teamText(user, packet::suffixText, packet::suffixJson), packet.color(), packet.collisionRule());
         break;
-      case 3:
-        scoreboard.addTeamEntries(team.name, team.entries);
+      case ADD_ENTRIES:
+        scoreboard.addTeamEntries(packet.name(), packet.entries());
         break;
-      case 4:
-        scoreboard.removeTeamEntries(team.name, team.entries);
+      case REMOVE_ENTRIES:
+        scoreboard.removeTeamEntries(packet.name(), packet.entries());
         break;
       default:
         break;
     }
   }
 
+  private static Supplier<String> teamText(User user, Supplier<String> legacyText, Supplier<String> jsonText) {
+    // Capture the value while the packet is being sent. A team can outlive the packet.
+    if (user.protocolVersion() < VER_1_13) {
+      String text = legacyText.get();
+      return () -> text == null ? "" : text;
+    }
+    String json = jsonText.get();
+    return Suppliers.memoize(() -> {
+      try {
+        return json == null ? "" : ChatComponent.json(json).legacyText();
+      } catch (RuntimeException invalidComponent) {
+        return "";
+      }
+    })::get;
+  }
+
   static List<ScoreboardEvent> eventsBetween(Snapshot previous, Snapshot current) {
+    if (previous.equals(current)) {
+      return Collections.emptyList();
+    }
     boolean titleChanged = !Objects.equals(previous.title(), current.title());
     String title = current.title() == null ? "" : current.title();
     int lineCount = Math.max(previous.lines().size(), current.lines().size());

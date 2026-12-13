@@ -33,7 +33,8 @@ public final class SampleStage extends CommandStage {
   }
 
   @SubCommand(
-    selectors = "sinks"
+    selectors = "sinks",
+    permission = "sibyl"
   )
   public void sinksCommand(User user) {
     Nayoro nayoro = Modules.nayoro();
@@ -44,7 +45,8 @@ public final class SampleStage extends CommandStage {
   }
 
   @SubCommand(
-    selectors = "entitycontrol"
+    selectors = "entitycontrol",
+    permission = "sibyl"
   )
   public void entityControlCommand(User user) {
     Nayoro nayoro = Modules.nayoro();

@@ -24,6 +24,9 @@ import org.bukkit.ChatColor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CLOUD_COMMAND;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CLOUD_STATUS;
+
 public final class CloudStage extends CommandStage {
   private static CloudStage singletonInstance;
 
@@ -34,7 +37,8 @@ public final class CloudStage extends CommandStage {
   @SubCommand(
     selectors = "status",
     usage = "",
-    description = "Show version info"
+    description = "Show cloud connection status",
+    permission = COMMAND_CLOUD_STATUS
   )
   public void statusCommand(CommandSender commandSender) {
     Cloud cloud = IntavePlugin.singletonInstance().cloud();
@@ -56,7 +60,8 @@ public final class CloudStage extends CommandStage {
   @SubCommand(
     selectors = "command",
     usage = "<command...>",
-    description = "Send a command to the cloud"
+    description = "Send a command to the cloud",
+    permission = COMMAND_CLOUD_COMMAND
   )
   public void commandCommand(User user, String[] commandParts) {
     String command = String.join(" ", commandParts).trim();
@@ -82,7 +87,8 @@ public final class CloudStage extends CommandStage {
 
   @SubCommand(
     selectors = "transmission",
-    description = "Show player transmission status"
+    description = "Show player transmission status",
+    permission = COMMAND_CLOUD_STATUS
   )
   public void transmissionCommand(CommandSender commandSender) {
     Cloud cloud = IntavePlugin.singletonInstance().cloud();

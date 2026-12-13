@@ -16,7 +16,7 @@ import de.jpx3.intave.block.collision.CollisionOrigin;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.variant.BlockVariant;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.WorldHeight;
@@ -57,7 +57,7 @@ final class ScaffoldingCollisionModifier extends CollisionModifier {
 
   private boolean bottomProperty(User user, World world, int posX, int posY, int posZ) {
     Block block = VolatileBlockAccess.blockAccess(world, posX, posY, posZ);
-    if (block.getY() < WorldHeight.LOWER_WORLD_LIMIT) {
+    if (!WorldHeight.contains(world, block.getY())) {
       return false;
     }
     BlockVariant blockVariant = VolatileBlockAccess.variantAccess(user, world, posX, posY, posZ);

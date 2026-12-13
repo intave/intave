@@ -11,31 +11,28 @@
 
 package de.jpx3.intave.world.raytrace;
 
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.math.SinusCache;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.MovingObjectPosition;
-import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
+import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import de.jpx3.intave.world.Particles;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.SNEAKING;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.SNEAKING;
 
 public final class Raytracing {
 	private static final Raytracer RAYTRACER = new UniversalRaytracer();
@@ -108,24 +105,41 @@ public final class Raytracing {
     float rotationYaw, float rotationPitch,
     double expandHitbox, boolean withoutMouseDelayFix, double attackReachDistance
   ) {
-//    float rotationYaw = movementData.rotationYaw % 360;
+    return doubleMDFBlockConstraintEntityRaytrace(
+      player, entity.reachHitbox(alternativePositionY), lastPositionX, lastPositionY, lastPositionZ,
+      lastRotationYaw, rotationYaw, rotationPitch, expandHitbox, withoutMouseDelayFix, attackReachDistance
+    );
+  }
 
-    // mouse delay fix
-    Raytrace distanceOfResult = blockConstraintEntityRaytrace(
-      player,
-      entity, alternativePositionY,
+  public static Raytrace doubleMDFBlockConstraintEntityRaytrace(
+    Player player, BoundingBox hitbox, double lastPositionX, double lastPositionY, double lastPositionZ,
+    float lastRotationYaw, float rotationYaw, float rotationPitch,
+    double expandHitbox, boolean withoutMouseDelayFix, double attackReachDistance
+  ) {
+    User user = UserRepository.userOf(player);
+    return doubleMDFBlockConstraintEntityRaytrace(player, hitbox, lastPositionX, lastPositionY, lastPositionZ,
+      lastRotationYaw, rotationYaw, rotationPitch, expandHitbox, withoutMouseDelayFix, attackReachDistance,
+      new EyeHeights(user, user.meta().movement().pose()));
+  }
+
+  public static Raytrace doubleMDFBlockConstraintEntityRaytrace(
+    Player player, BoundingBox hitbox, double lastPositionX, double lastPositionY, double lastPositionZ,
+    float lastRotationYaw, float rotationYaw, float rotationPitch,
+    double expandHitbox, boolean withoutMouseDelayFix, double attackReachDistance, EyeHeights eyes
+  ) {
+    Raytrace distanceOfResult = entityRaytrace(
+      player, hitbox, 0,
       lastPositionX, lastPositionY, lastPositionZ,
       rotationYaw, rotationPitch,
-      expandHitbox, attackReachDistance
+      expandHitbox, EntityRaytraceBlockConstraint.ACCEPT_BLOCKS, attackReachDistance, eyes
     );
     if (withoutMouseDelayFix && distanceOfResult.reach() > attackReachDistance && rotationYaw != lastRotationYaw) {
       // normal
-      distanceOfResult = blockConstraintEntityRaytrace(
-        player,
-        entity, alternativePositionY,
+      distanceOfResult = entityRaytrace(
+        player, hitbox, 0,
         lastPositionX, lastPositionY, lastPositionZ,
         lastRotationYaw, rotationPitch,
-        expandHitbox, attackReachDistance
+        expandHitbox, EntityRaytraceBlockConstraint.ACCEPT_BLOCKS, attackReachDistance, eyes
       );
     }
 
@@ -221,29 +235,26 @@ public final class Raytracing {
     EntityRaytraceBlockConstraint rayTraceBlocks,
     double attackReachDistance
   ) {
+    User user = UserRepository.userOf(player);
+    return entityRaytrace(player, entityBoundingBox, alternativeYDifference, prevPosX, prevPosY, prevPosZ,
+      prevYaw, pitch, boundingBoxExpansion, rayTraceBlocks, attackReachDistance, new EyeHeights(user, user.meta().movement().pose()));
+  }
+
+  private static Raytrace entityRaytrace(
+    Player player, BoundingBox entityBoundingBox, double alternativeYDifference,
+    double prevPosX, double prevPosY, double prevPosZ, float prevYaw, float pitch,
+    double boundingBoxExpansion, EntityRaytraceBlockConstraint rayTraceBlocks, double attackReachDistance, EyeHeights eyes
+  ) {
     Timings.SERVICE_RAYTRACER_ENTITY.start();
     double traceDistance = Math.max(6.0D, attackReachDistance);
     double lastReach = Raytrace.MISS_DISTANCE;
     RawVector3d lastHitVec = null;
     RawVector3d lastEyeVector = null;
 
-    User user = UserRepository.userOf(player);
-    Pose assumedPose = user.meta().movement().pose();
-    boolean sneakUncertainty = user.meta().protocol().delayedSneak() &&
-      user.meta().movement().ticksPast(SNEAKING) <= 2 &&
-      assumedPose == Pose.STANDING;
-
     for (int i = 0; i < 2; i++) {
-      Pose selectedPose;
-      if (i == 0) {
-        selectedPose = assumedPose;
-      } else if (sneakUncertainty && lastReach >= attackReachDistance) {
-        selectedPose = Pose.CROUCHING;
-      } else {
-        continue;
-      }
-
-      RawVector3d eyeVector = positionEyes(player, selectedPose, prevPosX, prevPosY, prevPosZ);
+      if (i == 1 && (eyes.crouching == eyes.primary || lastReach < attackReachDistance)) break;
+      double height = i == 0 ? eyes.primary : eyes.crouching;
+      RawVector3d eyeVector = new RawVector3d(prevPosX, prevPosY + height, prevPosZ);
 
       for (boolean fastMath : PESSIMISTIC_BOOLEAN_ORDER) {
         if (lastReach < attackReachDistance)
@@ -267,7 +278,7 @@ public final class Raytracing {
         if (hitBox.isVecInside(eyeVector)) {
           lastReach = 0;
           lastHitVec = null;
-          lastEyeVector = null;
+          lastEyeVector = eyeVector;
         } else if (movingObjectPosition != null) {
           double distanceToEntity = eyeVector.distanceTo(movingObjectPosition.hitVec);
           double reach;
@@ -291,10 +302,6 @@ public final class Raytracing {
       }
     }
 
-    if (lastEyeVector == null) {
-      lastEyeVector = positionEyes(player, Pose.STANDING, prevPosX, prevPosY, prevPosZ);
-    }
-
     Timings.SERVICE_RAYTRACER_ENTITY.stop();
     return Raytrace.ofNative(lastEyeVector, lastHitVec, lastReach);
   }
@@ -307,8 +314,15 @@ public final class Raytracing {
     return new RawVector3d(var4 * var5, var6, var3 * var5);
   }
 
-  private static RawVector3d positionEyes(Player player, Pose pose, double prevPosX, double prevPosY, double prevPosZ) {
-    return new RawVector3d(prevPosX, prevPosY + resolvePlayerEyeHeight(player, pose), prevPosZ);
+  public static final class EyeHeights {
+    private final float primary, crouching;
+
+    public EyeHeights(User user, Pose pose) {
+      MovementMetadata movement = user.meta().movement();
+      primary = movement.eyeHeight(pose);
+      boolean delayedSneak = pose == Pose.STANDING && user.meta().protocol().delayedSneak() && movement.ticksPast(SNEAKING) <= 2;
+      crouching = delayedSneak ? movement.eyeHeight(Pose.CROUCHING) : primary;
+    }
   }
 
   public static MovingObjectPosition blockRayTrace(Player player, Location playerLocation, Pose pose) {
@@ -323,19 +337,7 @@ public final class Raytracing {
     RawVector3d targetVector = eyeVector.addVector(vec4.x() * blockReachDistance, vec4.y() * blockReachDistance, vec4.z() * blockReachDistance);
     User user = UserRepository.userOf(player);
     if (user.receives(MessageChannel.DEBUG_HITRAY)) {
-      List<Position> positions = new ArrayList<>();
-      for (int i = 0; i < 10; i++) {
-        double t = i / 10.0;
-        Position position = new Position(
-          eyeVector.x() + (targetVector.x() - eyeVector.x()) * t,
-          eyeVector.y() + (targetVector.y() - eyeVector.y()) * t,
-          eyeVector.z() + (targetVector.z() - eyeVector.z()) * t
-        );
-        positions.add(position);
-      }
-      for (Position position : positions) {
-        Particles.spawnVillagerHappyParticleAt(user, position);
-      }
+      Modules.debugBoxes().showHitRay(user, eyeVector, targetVector);
       ActionBar.sendActionBar(
         player,
 	      eyeVector + " " + location.getY() + " " + user.meta().movement().rotationPitch

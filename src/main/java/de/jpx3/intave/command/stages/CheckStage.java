@@ -1,13 +1,27 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.command.stages;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.Check;
-import de.jpx3.intave.check.movement.Physics;
-import de.jpx3.intave.check.movement.Timer;
+import de.jpx3.intave.check.movement.Movement;
+import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.SubCommand;
 import org.bukkit.ChatColor;
 import org.bukkit.command.CommandSender;
+
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CHECK_DISABLE;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CHECK_ENABLE;
 
 public final class CheckStage extends CommandStage {
   private static CheckStage singletonInstance;
@@ -20,10 +34,10 @@ public final class CheckStage extends CommandStage {
     selectors = "disable",
     usage = "<check-name>",
     description = "Temporarily disable a check",
-    permission = "intave.command.check"
+    permission = COMMAND_CHECK_DISABLE
   )
   public void disableCheck(CommandSender sender, Check check) {
-    if (check instanceof Physics || check instanceof Timer) {
+    if (check instanceof Movement || check instanceof Timer) {
       sender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "The " + check.name() + " check cannot be disabled");
       return;
     }
@@ -39,7 +53,7 @@ public final class CheckStage extends CommandStage {
     selectors = "enable",
     usage = "<check-name>",
     description = "Enable a check",
-    permission = "intave.command.check"
+    permission = COMMAND_CHECK_ENABLE
   )
   public void enableCheck(CommandSender sender, Check check) {
     if (!IntavePlugin.singletonInstance().checks().setEnabled(check, true)) {

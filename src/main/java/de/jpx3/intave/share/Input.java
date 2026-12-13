@@ -13,7 +13,7 @@ package de.jpx3.intave.share;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.codec.StreamCodec;
 import io.netty.buffer.ByteBuf;
 
@@ -128,6 +128,16 @@ public final class Input {
 
   public boolean sprintKey() {
     return sprint;
+  }
+
+  public Input withKeysSetTo(
+    float forward, float strafe, boolean jump, boolean shift, boolean sprint
+  ) {
+    return new Input(
+      forward > 0, forward < 0,
+      strafe > 0, strafe < 0,
+      jump, shift, sprint
+    );
   }
 
   @Override

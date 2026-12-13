@@ -12,7 +12,6 @@
 package de.jpx3.intave;
 
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.adapter.ProtocolLibraryAdapter;
 import de.jpx3.intave.cleanup.StartupTasks;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.executor.BackgroundExecutors;
@@ -65,9 +64,6 @@ public final class IntaveLogger extends PluginLogger {
   }
 
   public void checkColorAvailability() {
-    if (!ProtocolLibraryAdapter.protocolLibAvailable()) {
-      return;
-    }
     if (JavaVersion.current() > 8 && MinecraftVersions.VER1_16_2.atOrAbove()) {
       DISABLE_COLOR_OUTPUT = false;
     }
@@ -112,6 +108,25 @@ public final class IntaveLogger extends PluginLogger {
       Bukkit.getLogger().warning(ChatColor.stripColor(fullMessage));
     } else {
       Bukkit.getConsoleSender().sendMessage(fullMessage);
+    }
+    logToFile("(ERR) " + message);
+  }
+
+  public void error(String message, Throwable throwable) {
+    String fullMessage = IntavePlugin.prefix() + ChatColor.DARK_RED + ChatColor.BOLD + "ERROR" + IntavePlugin.defaultColor() + ": " + ChatColor.RED + message;
+    for (PrintStream outputStream : outputStreams) {
+      outputStream.print(ChatColor.stripColor(fullMessage));
+      throwable.printStackTrace(outputStream);
+    }
+    if (DISABLE_COLOR_OUTPUT) {
+      Bukkit.getLogger().warning(ChatColor.stripColor(fullMessage));
+      throwable.printStackTrace();
+    } else {
+      Bukkit.getConsoleSender().sendMessage(fullMessage);
+      StringWriter stringWriter = new StringWriter();
+      PrintWriter printWriter = new PrintWriter(stringWriter);
+      throwable.printStackTrace(printWriter);
+      Bukkit.getConsoleSender().sendMessage(stringWriter.toString());
     }
     logToFile("(ERR) " + message);
   }

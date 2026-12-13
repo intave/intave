@@ -23,11 +23,13 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
 import de.jpx3.intave.block.shape.resolve.ShapeResolver;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
-import de.jpx3.intave.share.BlockState;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.MutableBlockPosition;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
@@ -64,10 +66,16 @@ public final class Collision {
   public static BlockShape shape(
     User user, SimulationEnvironment environment, BoundingBox box
   ) {
+    return shape(user, environment, box, null);
+  }
+
+  public static BlockShape shape(
+    User user, SimulationEnvironment environment, BoundingBox box, Direction noClipPiston
+  ) {
     int collisionLimit = scaleAdjustedCollisionLimitOf(user);
     return collectCollisionShapes(
       user, environment.immutableView(), box, collisionLimit,
-      SHAPE_COMPILATION, BlockShapes::emptyShape
+      SHAPE_COMPILATION, BlockShapes::emptyShape, noClipPiston
     );
   }
 
@@ -87,6 +95,13 @@ public final class Collision {
     Collector<BlockShape, C, R> primaryCollector,
     Supplier<? extends R> escapeReturn
   ) {
+    return collectCollisionShapes(user, environment, playerBox, collisionLimit, primaryCollector, escapeReturn, null);
+  }
+
+  private static <C, R> R collectCollisionShapes(
+    User user, SimulationEnvironment environment, BoundingBox playerBox, int collisionLimit,
+    Collector<BlockShape, C, R> primaryCollector, Supplier<? extends R> escapeReturn, Direction noClipPiston
+  ) {
     Supplier<C> containerSupplier = primaryCollector.supplier();
     C container = null;
     BiConsumer<C, BlockShape> accumulator = primaryCollector.accumulator();
@@ -97,13 +112,16 @@ public final class Collision {
     int maxY = floor(playerBox.maxY);
     int minZ = floor(playerBox.minZ);
     int maxZ = floor(playerBox.maxZ);
-    int ystart = Math.max(minY - 1, WorldHeight.LOWER_WORLD_LIMIT);
-	  BlockCache stateAccess = user.blockCache();
+    BlockCache stateAccess = user.blockCache();
+    int ystart = Math.max(minY - 1, stateAccess.heightBounds().minimum);
     int collisionLimitAdjusted = scaleAdjustedCollisionLimitOf(user);
     int collisionChecksRemaining = collisionLimitAdjusted;
     int collisionsRemaining = Math.min(collisionLimit, collisionLimitAdjusted);
 
-    for (BlockShape pistonShape : environment.pistonSlimeCollisionShapes(playerBox)) {
+    PistonTick pistons = environment.pistonTick();
+    List<BlockShape> pistonShapes = pistons == PistonTick.EMPTY
+      ? environment.pistonSlimeCollisionShapes(playerBox) : pistons.collisionShapes(playerBox, noClipPiston);
+    for (BlockShape pistonShape : pistonShapes) {
       if (container == null) {
         container = containerSupplier.get();
       }
@@ -128,9 +146,6 @@ public final class Collision {
           if (collisionChecksRemaining-- <= 0) {
             break exit;
           }
-          BlockState blockState = stateAccess.stateAt(x, y, z);
-          Material material = blockState.type();
-
           boolean blockOutsideBorder = !blockInsideBorder(environment, x, z);
           if (blockOutsideBorder && !playerOutsideBorder(environment)) {
             BlockShape borderShape = BlockShapes.cubeAt(x, y, z);
@@ -153,6 +168,9 @@ public final class Collision {
             }
           }
 
+          if (pistons != PistonTick.EMPTY && pistons.replaces(x, y, z)) continue;
+          BlockCacheEntry blockCacheEntry = stateAccess.stateAt(x, y, z);
+          Material material = blockCacheEntry.type();
           // can only happen when the underlying block is air
           if (material == Material.AIR) {
             BlockShape entityInducedShape = StaticEntityCollisions.inducedEntityShape(user, x, y, z);
@@ -179,7 +197,7 @@ public final class Collision {
           }
 
           // resolve non-air block-shapes
-          BlockShape resolve = blockState.collisionShape();
+          BlockShape resolve = blockCacheEntry.collisionShape();
 
           if (CollisionModifiers.isModified(material)) {
             // this should not happen too often
@@ -227,8 +245,10 @@ public final class Collision {
     int maxY = floor(playerBox.maxY);
     int minZ = floor(playerBox.minZ);
     int maxZ = floor(playerBox.maxZ);
-    int ystart = Math.max(minY - 1, WorldHeight.LOWER_WORLD_LIMIT);
     BlockCache stateAccess = user.blockCache();
+    WorldHeight.Bounds bounds = stateAccess.heightBounds();
+    int ystart = Math.max(minY - 1, bounds.minimum);
+    maxY = Math.min(maxY, bounds.maximumExclusive - 1);
     int collisionLimitAdjusted = scaleAdjustedCollisionLimitOf(user);
     int blocksRemaining = collisionLimitAdjusted;
     int collisionsRemaining = Math.min(collisionLimit, collisionLimitAdjusted);
@@ -273,7 +293,9 @@ public final class Collision {
     int maxY = floor(playerBox.maxY);
     int minZ = floor(playerBox.minZ);
     int maxZ = floor(playerBox.maxZ);
-    int ystart = Math.max(minY - 1, WorldHeight.LOWER_WORLD_LIMIT);
+    WorldHeight.Bounds bounds = WorldHeight.bounds(world);
+    int ystart = Math.max(minY - 1, bounds.minimum);
+    maxY = Math.min(maxY, bounds.maximumExclusive - 1);
     int blockRemaining = scaleAdjustedCollisionLimitOf(user);
     exit:
     for (int x = minX; x <= maxX; ++x) {
@@ -318,7 +340,6 @@ public final class Collision {
     int maxY = floor(playerBoundingBox.maxY + 1.0D);
     int minZ = floor(playerBoundingBox.minZ);
     int maxZ = floor(playerBoundingBox.maxZ + 1.0D);
-    int ystart = Math.max(minY - 1, WorldHeight.LOWER_WORLD_LIMIT);
     List<BoundingBox> resolvedBoundingBoxes = null;
     MovementMetadata movementData = user.meta().movement();
     boolean outsideBorderLast = movementData.outsideBorder;
@@ -330,6 +351,7 @@ public final class Collision {
     }
     BlockCache stateAccess = user.blockCache();
     World world = user.player().getWorld();
+    int ystart = Math.max(minY - 1, WorldHeight.minimum(world));
     int blockRemaining = scaleAdjustedCollisionLimitOf(user);
     exit:
     // this looks 1000x slower than it actually is

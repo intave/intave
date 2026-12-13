@@ -1,0 +1,85 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.packet.injection;
+
+import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.codec.ByteBufStreamCodecs;
+import de.jpx3.intave.packet.ConnectionState;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.registry.PacketTypeRegistries;
+import de.jpx3.intave.share.MinecraftKey;
+import io.netty.buffer.ByteBuf;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
+import static de.jpx3.intave.packet.ConnectionState.PLAY;
+
+/** Registries synchronized with a single client during configuration. */
+public final class Registries {
+	private static final MinecraftKey WORLD_CLOCK = MinecraftKey.withDefaultNamespace("world_clock");
+	private final Binding binding;
+	private List<String> worldClocks = Collections.emptyList();
+	private List<String> pendingWorldClocks;
+
+	Registries(Binding binding) {
+		this.binding = binding;
+	}
+
+	void onPacketSend(List<ByteBuf> outgoing) {
+		if (binding.connectionState() != CONFIGURATION || binding.protocolVersion() < 775) {
+			return;
+		}
+		int registryDataId = PacketTypeRegistries.clientbound().idOf(CONFIGURATION, PacketType.Server.REGISTRY_DATA, binding.protocolVersion());
+		for (ByteBuf frame : outgoing) {
+			ByteBuf payload = frame.duplicate();
+			if (ByteBufStreamCodecs.VARINT.decode(payload) != registryDataId) {
+				continue;
+			}
+			readRegistryData(payload);
+		}
+	}
+
+	private void readRegistryData(ByteBuf input) {
+		if (pendingWorldClocks == null) {
+			pendingWorldClocks = new ArrayList<>();
+		}
+		if (!WORLD_CLOCK.equals(MinecraftKey.STREAM_CODEC.decode(input))) {
+			return;
+		}
+		int count = ByteBufStreamCodecs.count(input, input.readableBytes() / 2);
+		for (int i = 0; i < count; i++) {
+			String name = MinecraftKey.STREAM_CODEC.decode(input).fullKey();
+			if (input.readBoolean()) {
+				ByteBufStreamCodecs.TAG.decode(input);
+			}
+			pendingWorldClocks.add(name);
+		}
+	}
+
+	void onStateChange(ConnectionState previous, ConnectionState next) {
+		if (previous != CONFIGURATION || next != PLAY) {
+			return;
+		}
+		// A tag-only reconfiguration retains the client's existing registries.
+		if (pendingWorldClocks != null) {
+			worldClocks = pendingWorldClocks;
+			pendingWorldClocks = null;
+		}
+	}
+
+	public @Nullable String worldClockName(int id) {
+		return id >= 0 && id < worldClocks.size() ? worldClocks.get(id) : null;
+	}
+}

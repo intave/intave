@@ -1,6 +1,16 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.world;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.share.opt.CopyOnWriteIdentityMap;
 import org.bukkit.World;
 
@@ -9,14 +19,10 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.Objects;
 
-@SuppressWarnings("PointlessArithmeticExpression")
 public final class WorldHeight {
-  private static final boolean MINECRAFT_18 = MinecraftVersions.VER1_18_0.atOrAbove();
   private static final MethodHandle MINIMUM_HEIGHT_ACCESSOR = minimumHeightAccessor();
   private static final CopyOnWriteIdentityMap<World, Bounds> WORLD_BOUNDS =
     new CopyOnWriteIdentityMap<>();
-  public static final int UPPER_WORLD_LIMIT = MINECRAFT_18 ? 256 + 64 : 256;
-  public static final int LOWER_WORLD_LIMIT = MINECRAFT_18 ?   0 - 64 : 0;
 
   public static int minimum(World world) {
     return bounds(world).minimum;
@@ -27,11 +33,10 @@ public final class WorldHeight {
   }
 
   public static boolean contains(World world, int blockY) {
-    Bounds bounds = bounds(world);
-    return blockY >= bounds.minimum && blockY < bounds.maximumExclusive;
+    return bounds(world).contains(blockY);
   }
 
-  private static Bounds bounds(World world) {
+  public static Bounds bounds(World world) {
     Bounds cached = WORLD_BOUNDS.get(world);
     return cached == null
       ? WORLD_BOUNDS.computeIfAbsent(world, WorldHeight::resolveBounds)
@@ -67,13 +72,22 @@ public final class WorldHeight {
     }
   }
 
-  private static final class Bounds {
-    private final int minimum;
-    private final int maximumExclusive;
+  public static final class Bounds {
+    public static final Bounds UNBOUNDED = new Bounds(Integer.MIN_VALUE, Integer.MAX_VALUE);
+    public final int minimum;
+    public final int maximumExclusive;
 
     private Bounds(int minimum, int maximumExclusive) {
       this.minimum = minimum;
       this.maximumExclusive = maximumExclusive;
+    }
+
+    public boolean contains(int blockY) {
+      return blockY >= minimum && blockY < maximumExclusive;
+    }
+
+    public int clamp(int blockY) {
+      return Math.max(minimum, Math.min(blockY, maximumExclusive - 1));
     }
   }
 }

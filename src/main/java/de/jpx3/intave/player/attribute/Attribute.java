@@ -45,20 +45,11 @@ public final class Attribute {
 	private final String attributeKey;
 	private final double defaultBaseValue;
 	private double baseValue;
-	private final Set<AttributeModifier> attributeModifiers = new HashSet<>();
+	private final Set<AttributeModifier> attributeModifiers = new LinkedHashSet<>();
 
 	public Attribute(String attributeKey, double defaultBaseValue) {
 		this.attributeKey = attributeKey;
 		this.defaultBaseValue = defaultBaseValue;
-	}
-
-	public static Attribute fromProtocolLib(
-		com.comphenix.protocol.wrappers.WrappedAttribute attribute
-	) {
-		Attribute wrappedAttribute = new Attribute(attribute.getAttributeKey(), attribute.getBaseValue());
-		wrappedAttribute.baseValue = attribute.getBaseValue();
-		wrappedAttribute.attributeModifiers.addAll(AttributeModifier.fromProtocolLib(attribute.getModifiers()));
-		return wrappedAttribute;
 	}
 
 	public String attributeKey() {
@@ -105,7 +96,7 @@ public final class Attribute {
 		private String attributeKey;
 		private double defaultBaseValue;
 		private double baseValue;
-		private final Set<AttributeModifier> attributeModifiers = new HashSet<>();
+		private final Set<AttributeModifier> attributeModifiers = new LinkedHashSet<>();
 
 		public Builder withAttributeKey(String attributeKey) {
 			this.attributeKey = attributeKey;

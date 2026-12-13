@@ -11,18 +11,10 @@
 
 package de.jpx3.intave.command.stages;
 
-import com.comphenix.protocol.wrappers.EnumWrappers.EntityUseAction;
-
 import ac.intave.samples.event.AttackEvent;
 import ac.intave.samples.event.BlockPlaceEvent;
 import ac.intave.samples.event.EventSink;
 import ac.intave.samples.share.Classifier;
-import com.comphenix.protocol.PacketType;
-import com.comphenix.protocol.ProtocolLibrary;
-import com.comphenix.protocol.ProtocolManager;
-import com.comphenix.protocol.events.PacketAdapter;
-import com.comphenix.protocol.events.PacketEvent;
-import com.comphenix.protocol.injector.PacketFilterManager;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import de.jpx3.intave.IntavePlugin;
@@ -52,6 +44,7 @@ import de.jpx3.intave.module.nayoro.OperationalMode;
 import de.jpx3.intave.module.test.ChestLootProvider;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.player.DamageModify;
+import de.jpx3.intave.reflect.PlayerChannel;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.ResourceRegistry;
 import de.jpx3.intave.security.HashAccess;
@@ -64,6 +57,9 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.user.meta.PunishmentMetadata;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelPipeline;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
@@ -84,7 +80,6 @@ import org.bukkit.util.Vector;
 
 import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
-import java.lang.reflect.Field;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
@@ -97,6 +92,12 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_LOGS;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_LOOTCHEST;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_MODIFY;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_RECORD;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_STATS;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
 import static org.bukkit.attribute.Attribute.GENERIC_MOVEMENT_SPEED;
 
 public final class DiagnosticsStage extends CommandStage implements BukkitEventSubscriber {
@@ -105,7 +106,6 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   private static DiagnosticsStage singletonInstance;
   private final IntavePlugin plugin;
 
-  private final Map<UUID, PacketAdapter> adapterMap = GarbageCollector.watch(new HashMap<>());
   private final Set<UUID> cancelBlockYPlayers = GarbageCollector.watch(ConcurrentHashMap.newKeySet());
 
   //  private final Set<UUID> damageDebug = GarbageCollector.watch(new HashSet<>());
@@ -127,7 +127,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     return singletonInstance;
   }
 
-  @SubCommand(selectors = "environment", usage = "", description = "Dumps environment infos to a players chat", permission = "intave.command.diagnostics.performance")
+  @SubCommand(selectors = "environment", usage = "", description = "Dumps environment infos to a players chat", permission = COMMAND_DIAGNOSTICS_VIEW)
   public void environment(CommandSender sender) {
     Player player = null;
     String playerVersion = "";
@@ -142,14 +142,12 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     }
     String intaveVersion = IntavePlugin.fullVersion();
     String serverVersion = Bukkit.getName() + "@" + Bukkit.getVersion();
-    String protocolLibVersion = ProtocolLibrary.getPlugin().getDescription().getVersion();
     sender.sendMessage(ChatColor.GRAY + "Spigot is " + ChatColor.WHITE + serverVersion);
-    sender.sendMessage(ChatColor.GRAY + "ProtocolLib is " + ChatColor.WHITE + protocolLibVersion);
     sender.sendMessage(ChatColor.GRAY + "Intave is " + ChatColor.WHITE + intaveVersion);
 
     TextComponent message = new TextComponent("[Copy report message to chat]");
     message.setColor(net.md_5.bungee.api.ChatColor.GRAY);
-    message.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "Environment: `" + playerVersion + "`,`" + serverVersion + "`,`" + protocolLibVersion + "`,`" + intaveVersion + "`"));
+    message.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "Environment: `" + playerVersion + "`,`" + serverVersion + "`,`" + intaveVersion + "`"));
 
     if (player != null) {
       // Send the message to the player
@@ -161,7 +159,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "nerfers",
     usage = "",
     description = "Output active nerfers",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void nerfers(User user) {
     List<PunishmentMetadata.AttackNerfer> attackNerfers = user.meta().punishment().activeNerfers();
@@ -212,7 +210,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "nerf",
     usage = "",
     description = "Output active nerfers",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void nerf(User user, String type) {
     try {
@@ -232,7 +230,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "entities",
     usage = "",
     description = "Output entity data",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void entityCommand(User user) {
 
@@ -248,7 +246,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "turtle",
     usage = "",
     description = "Spawn a turtle",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void turtleCommand(User user) {
     Player player = user.player();
@@ -263,7 +261,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     }
   }
 
-  @SubCommand(selectors = "ntrace", usage = "", description = "Sample click/attack trace", permission = "intave.command.diagnostics.performance")
+  @SubCommand(selectors = "ntrace", usage = "", description = "Sample click/attack trace", permission = COMMAND_DIAGNOSTICS_RECORD)
   public void ntraceCommand(User user) {
     Nayoro nayoro = Modules.nayoro();
     nayoro.pushSink(user, new EventSink() {
@@ -307,7 +305,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "storagetrace",
     usage = "",
     description = "",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_RECORD
   )
   public void storageTrace(User user) {
     PlaytimeStorage storage = user.storageOf(PlaytimeStorage.class);
@@ -341,7 +339,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "etxtrace",
     usage = "",
     description = "Sample click/attack trace",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_RECORD
   )
   public void etxTraceCommand(User user) {
     user.sendMessage(ChatColor.DARK_PURPLE + "Toggled tracing entity trackings");
@@ -349,53 +347,10 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   }
 
   @SubCommand(
-    selectors = {"platrace"},
-    usage = "",
-    description = "Sample attack protocollib trace",
-    permission = "intave.command.diagnostics.performance"
-  )
-  public void attackTraceCommand(User user) {
-    try {
-      Player player = user.player();
-      ProtocolManager protocolManager = ProtocolLibrary.getProtocolManager();
-      PacketFilterManager packetFilterManager = (PacketFilterManager) protocolManager;
-      Field inboundListeners = null;
-      try {
-        inboundListeners = packetFilterManager.getClass().getDeclaredField("inboundListeners");
-        inboundListeners.setAccessible(true);
-      } catch (NoSuchFieldException e) {
-        throw new RuntimeException(e);
-      }
-//      SortedPacketListenerList sortedPacketListenerList;
-//      try {
-//        sortedPacketListenerList = (SortedPacketListenerList) inboundListeners.get(packetFilterManager);
-//      } catch (IllegalAccessException e) {
-//        throw new RuntimeException(e);
-//      }
-//
-//      PacketContainer packet = new PacketContainer(PacketType.Play.Client.USE_ENTITY);
-//      packet.getIntegers().write(0, 0);
-//      packet.getEntityUseActions().write(0, EntityUseAction.ATTACK);
-//
-//      PacketEvent event = PacketEvent.fromClient(packet.getHandle(), packet, player);
-//      Collection<PrioritizedListener<PacketListener>> listeners = sortedPacketListenerList.getListener(PacketType.Play.Client.USE_ENTITY);
-//      if (listeners != null) {
-//        for (PrioritizedListener<PacketListener> listener : listeners) {
-//          listener.getListener().onPacketReceiving(event);
-//          player.sendMessage("Listener " + listener.getListener().getClass() + " " + listener.getPriority() + ", cancelled: " + event.isCancelled());
-//        }
-//      }
-    } catch (Exception exception) {
-      exception.printStackTrace();
-      user.sendMessage("Invalid protocollib version? Error: " + exception.getMessage());
-    }
-  }
-
-  @SubCommand(
     selectors = "cancelblocky",
     usage = "",
     description = "Toggle cancelling your movement when block Y changes",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void cancelBlockYCommand(User user) {
     Player player = user.player();
@@ -421,7 +376,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     event.setCancelled(true);
   }
 
-  @SubCommand(selectors = "damage", usage = "", description = "Put your attack damage in chat", permission = "intave.command.diagnostics.performance")
+  @SubCommand(selectors = "damage", usage = "", description = "Put your attack damage in chat", permission = COMMAND_DIAGNOSTICS_RECORD)
   public void damageCommand(User user) {
     Player player = user.player();
     Bukkit.getPluginManager().registerEvents(new Listener() {
@@ -437,7 +392,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     }, plugin);
   }
 
-  @SubCommand(selectors = "timings", usage = "", description = "Output timing data", permission = "intave.command.diagnostics.performance")
+  @SubCommand(selectors = "timings", usage = "", description = "Output timing data", permission = COMMAND_DIAGNOSTICS_VIEW)
   public void timingsCommand(User user, @Optional String[] specifier) {
     Player player = user.player();
     String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
@@ -464,7 +419,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "histogram",
     usage = "<timing>",
     description = "Output the duration histogram for a timing",
-    permission = "intave.command.diagnostics.performance",
+    permission = COMMAND_DIAGNOSTICS_VIEW,
     hideInHelp = true
   )
   public void histogramCommand(User user, String[] timingName) {
@@ -475,7 +430,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "performance",
     usage = "",
     description = "Output performance data",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void timingsCommand(CommandSender sender) {
     sender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Currently unavailable");
@@ -504,7 +459,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "fireball",
     usage = "",
     description = "Fireball catapult",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void fireballCommand(User user) {
     Player player = user.player();
@@ -562,7 +517,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "resistance",
     usage = "",
     description = "Give everyone on the server resistance",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void resistanceCommand(User user) {
     UserRepository.applyOnAll(target -> Synchronizer.synchronize(target, () -> {
@@ -578,7 +533,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "teleportspam",
     usage = "",
     description = "Spam teleport yourself",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void teleportSpam(User user) {
     Player player = user.player();
@@ -629,7 +584,8 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   @SubCommand(
     selectors = "velocityspam",
     usage = "",
-    description = ""
+    description = "",
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void velocitySpam(User user) {
     Player player = user.player();
@@ -653,7 +609,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "flyingswitch",
     usage = "",
     description = "Spam teleport yourself",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void flyingSwitch(User user) {
     Player player = user.player();
@@ -675,7 +631,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "walkspeed",
     usage = "",
     description = "Set your walkspeed",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void walkSpeed(User user, @Optional Double speed, @Optional WalkSpeedMethod method) {
     if (speed == null) {
@@ -702,7 +658,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "vehicleboost",
     usage = "",
     description = "Boost your vehicle",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void boostVehicle(User user) {
     Player player = user.player();
@@ -719,40 +675,16 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "simnofeedback",
     usage = "",
     description = "Temporarily ignore feedback packets",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void simulateNoFeedback(User user) {
-    Player player = user.player();
-    UUID userId = player.getUniqueId();
-
-    user.sendMessage(ChatColor.RED + "You will need to wait one minute to get feedback again.");
-    PacketAdapter adapter = new PacketAdapter(IntavePlugin.singletonInstance(), PacketType.Play.Server.TRANSACTION, PacketType.Play.Server.PING) {
-      final long timeout = System.currentTimeMillis() + 60000;
-
-      @Override
-      public void onPacketSending(PacketEvent event) {
-        if (System.currentTimeMillis() > timeout) {
-          ProtocolLibrary.getProtocolManager().removePacketListener(this);
-          adapterMap.remove(userId);
-
-          user.sendMessage(IntavePlugin.prefix() + ChatColor.GREEN + "You can now get feedback again.");
-          return;
-        }
-        event.setCancelled(true);
-      }
-
-      @Override
-      public void onPacketReceiving(PacketEvent event) {
-      }
-    };
-    adapterMap.put(userId, adapter);
-    ProtocolLibrary.getProtocolManager().addPacketListener(adapter);
+    Modules.feedback().simulateNoFeedback(user);
   }
 
   @SubCommand(
     selectors = "resync",
     usage = "",
-    permission = "intave.command.diagnostics.statistics",
+    permission = COMMAND_DIAGNOSTICS_STATS,
     description = "Output packet re-synchronizations"
   )
   public void checkPacketResync(CommandSender sender) {
@@ -790,7 +722,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   @SubCommand(
     selectors = "resources",
     usage = "",
-    permission = "intave.command.diagnostics.performance",
+    permission = COMMAND_DIAGNOSTICS_VIEW,
     description = ""
   )
   public void resourceStatus(CommandSender sender) {
@@ -803,7 +735,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   @SubCommand(
     selectors = "invalidatecaches",
     usage = "",
-    permission = "intave.command.diagnostics.performance",
+    permission = COMMAND_DIAGNOSTICS_MODIFY,
     description = ""
   )
   public void cacheInvalidate(CommandSender sender) {
@@ -817,7 +749,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   @SubCommand(
     selectors = "threaddump",
     usage = "",
-    permission = "intave.command.diagnostics.statistics",
+    permission = COMMAND_DIAGNOSTICS_LOGS,
     description = "Create and save thread dumps"
   )
   public void createThreadDump(CommandSender sender) {
@@ -838,7 +770,6 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
       printStream.println("Static environment");
       printStream.println(" Time: " + LocalDateTime.now().format(MESSAGE_DATE_FORMATTER));
       printStream.println(" Intave: " + IntavePlugin.fullVersion());
-      printStream.println(" ProtocolLib: " + Bukkit.getPluginManager().getPlugin("ProtocolLib").getDescription().getVersion());
       if (Bukkit.getPluginManager().getPlugin("ViaVersion") != null) {
         printStream.println(" ViaVersion: " + Bukkit.getPluginManager().getPlugin("ViaVersion").getDescription().getVersion());
       } else {
@@ -868,11 +799,80 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     sender.sendMessage(IntavePlugin.prefix() + "You can find it under " + threadDumpFile.getAbsolutePath());
   }
 
-  @SubCommand(selectors = {"packetlog", "pl"}, usage = "[<target>]", permission = "intave.command.diagnostics.statistics", description = "Create and save packet logs")
+  @SubCommand(selectors = {"packetlog", "pl"}, usage = "[<target>]", permission = COMMAND_DIAGNOSTICS_LOGS, description = "Create and save packet logs")
   public void startPacketLog(CommandSender sender, Player target) {
     Synchronizer.synchronize(() -> {
       Modules.find(PacketLogging.class).togglePacketLogging(sender, target);
     });
+  }
+
+  @SubCommand(
+    selectors = {"pipeline", "nettypipeline"},
+    usage = "[<target>]",
+    permission = COMMAND_DIAGNOSTICS_VIEW,
+    description = "View a player's Netty pipeline"
+  )
+  public void nettyPipeline(CommandSender sender, @Optional Player target) {
+    Player inspectedPlayer = target;
+    if (inspectedPlayer == null && sender instanceof Player) {
+      inspectedPlayer = (Player) sender;
+    }
+    if (inspectedPlayer == null) {
+      sendCommandMessage(sender, IntavePlugin.prefix() + ChatColor.RED + "Specify an online player");
+      return;
+    }
+
+    final List<String> pipelineEntries;
+    try {
+      Channel channel = PlayerChannel.channelOf(inspectedPlayer);
+      pipelineEntries = pipelineEntries(channel);
+    } catch (RuntimeException failure) {
+      sendCommandMessage(
+        sender,
+        IntavePlugin.prefix() + ChatColor.RED + "Could not access " + inspectedPlayer.getName() + "'s Netty channel"
+      );
+      return;
+    }
+
+    sendCommandMessage(
+      sender,
+      IntavePlugin.prefix() + "Netty pipeline for " + ChatColor.RED + inspectedPlayer.getName()
+        + IntavePlugin.defaultColor() + " (" + pipelineEntries.size() + " handlers)"
+    );
+    for (int index = 0; index < pipelineEntries.size(); index++) {
+      sendCommandMessage(
+        sender,
+        ChatColor.GRAY + "[" + index + "] " + ChatColor.WHITE + pipelineEntries.get(index)
+      );
+    }
+  }
+
+  private static List<String> pipelineEntries(Channel channel) {
+    if (channel.eventLoop().inEventLoop()) {
+      return pipelineEntries(channel.pipeline());
+    }
+    return channel.eventLoop()
+      .submit(() -> pipelineEntries(channel.pipeline()))
+      .syncUninterruptibly()
+      .getNow();
+  }
+
+  private static List<String> pipelineEntries(ChannelPipeline pipeline) {
+    List<String> entries = new ArrayList<>();
+    for (String name : pipeline.names()) {
+      ChannelHandler handler = pipeline.get(name);
+      String handlerType = handler == null ? "<removed>" : handler.getClass().getName();
+      entries.add(name + ChatColor.DARK_GRAY + " -> " + ChatColor.GRAY + handlerType);
+    }
+    return entries;
+  }
+
+  private static void sendCommandMessage(CommandSender sender, String message) {
+    if (sender instanceof Player) {
+      UserRepository.userOf((Player) sender).sendMessage(message);
+    } else {
+      sender.sendMessage(message);
+    }
   }
 
 //  @SubCommand(selectors = "packetlogupload", usage = "", permission = "intave.command.diagnostics.statistics", description = "Upload packet logs")
@@ -948,7 +948,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     }
   }
 
-  @SubCommand(selectors = "statistics", usage = "", permission = "intave.command.diagnostics.statistics", description = "Output check statistics")
+  @SubCommand(selectors = "statistics", usage = "", permission = COMMAND_DIAGNOSTICS_STATS, description = "Output check statistics")
   public void checkStatisticsCommand(CommandSender sender) {
     sender.sendMessage(IntavePlugin.prefix() + "Loading check statistics...");
     List<Check> checks = new ArrayList<>(plugin.checks().checks());
@@ -976,14 +976,10 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "lootchest",
     usage = "",
     description = "Open a loot chest",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_LOOTCHEST
   )
   public void onLootChest(User user) {
     ChestLootProvider provider = Modules.find(ChestLootProvider.class);
-    if (!user.player().isOp()) {
-      user.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "You need to be op to use this command");
-      return;
-    }
     provider.openLootChestCommand(user.player());
   }
 
@@ -991,7 +987,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     selectors = "samplerecord",
     usage = "",
     description = "",
-    permission = "intave.command.diagnostics.performance"
+    permission = COMMAND_DIAGNOSTICS_RECORD
   )
   public void sampleRecord(User user, @Optional Classifier classifier) {
     Nayoro nayoro = Modules.nayoro();

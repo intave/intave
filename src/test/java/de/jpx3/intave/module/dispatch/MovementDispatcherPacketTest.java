@@ -1,0 +1,340 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.module.dispatch;
+
+import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.variant.BlockVariant;
+import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.check.movement.simulator.Simulators;
+import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.player.effect.Effect;
+import de.jpx3.intave.share.BlockCacheEntry;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Input;
+import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.Position;
+import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
+import io.netty.buffer.ByteBuf;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
+import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
+import static de.jpx3.intave.packet.contract.PacketType.Client.ENTITY_ACTION_IN;
+import static de.jpx3.intave.packet.contract.PacketType.Client.PLAYER_INPUT;
+import static de.jpx3.intave.packet.contract.PacketType.Server.*;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_1;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class MovementDispatcherPacketTest {
+  private static final int SELF = 12;
+  private final MovementDispatcher dispatcher = new MovementDispatcher();
+  private NativeFeedbackTestSupport feedback;
+
+  @BeforeEach
+  void link() throws Exception {
+    feedback = new NativeFeedbackTestSupport();
+    feedback.linker.linkSubscriptionsIn(dispatcher);
+  }
+
+  @AfterEach
+  void unlink() throws Exception {
+    feedback.close();
+  }
+
+  @Test
+  void stationaryTurnResetsThePositionReminderOn1_20_1() throws Exception {
+    var controller = MovementDispatcher.class.getDeclaredField("teleportController");
+    controller.setAccessible(true);
+    controller.set(dispatcher, new TeleportController());
+    User user = client(VER_1_20_1);
+    var movement = user.meta().movement();
+    movement.lastPositionUpdate = 19;
+    long tick = movement.currentTick();
+
+    var reminder = receive(user, Client.POSITION_LOOK, buffer -> {
+      Position.STREAM_CODEC.encode(buffer, movement.verifiedLastPosition());
+      buffer.writeFloat(45).writeFloat(0).writeBoolean(true);
+    });
+
+    assertFalse(reminder.isCancelled());
+    assertEquals(0, movement.lastPositionUpdate);
+    assertEquals(tick, movement.currentTick());
+  }
+
+  @Test
+  void mountedSimulatorFollowsTheClientVehicleProtocol() {
+    Entity boat = new Entity(10, new EntityTypeData("Boat", HitboxSize.of(1.375F, 0.5625F), 1, false, 0), false);
+    Entity horse = new Entity(11, new EntityTypeData("Horse", HitboxSize.of(1.4F, 1.6F), 1, true, 0), false);
+    for (MinecraftVersion server : List.of(MinecraftVersions.VER1_8_0, MinecraftVersions.VER26_3)) {
+      MinecraftVersion.setCurrent(server);
+      for (int protocol : new int[]{47, 107, 777}) {
+        var movement = client(protocol).meta().movement();
+        movement.setVehicle(boat);
+        assertSame(protocol == 47 ? Simulators.PLAYER : Simulators.BOAT, Simulators.selectFor(movement),
+          () -> "boat, client " + protocol + ", server " + server);
+        movement.setVehicle(horse);
+        assertSame(protocol == 47 ? Simulators.PLAYER : Simulators.HORSE, Simulators.selectFor(movement),
+          () -> "horse, client " + protocol + ", server " + server);
+      }
+    }
+  }
+
+  @Test
+  void analogSteeringKeepsAxesAndJumpOnANewerServer() {
+    for (int protocol : new int[]{47, 767}) {
+      User user = client(protocol);
+      var movement = user.meta().movement();
+      receive(user, PLAYER_INPUT, b -> b.writeFloat(-0.98F).writeFloat(0.98F).writeByte(3));
+      assertTrue(movement.legacyVehicleKeyInput);
+      assertEquals(-1, movement.legacyVehicleStrafeKey);
+      assertEquals(1, movement.legacyVehicleForwardKey);
+      assertTrue(movement.clientPressedJump);
+      assertFalse(movement.sneaking);
+      assertEquals(Input.none(), movement.input);
+      command(user, 0);
+      assertTrue(movement.sneaking);
+      command(user, 1);
+      assertFalse(movement.sneaking);
+    }
+  }
+
+  @Test
+  void sneakUsesTheClientCommandUntil1216EvenOnALegacyServer() {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+    for (int protocol : new int[]{768, 770, 771, 776, 777}) {
+      User user = client(protocol);
+      var movement = user.meta().movement();
+      boolean usesCommand = protocol < 771;
+      if (usesCommand) {
+        receive(user, PLAYER_INPUT, b -> b.writeByte(32));
+        assertFalse(movement.sneaking);
+        command(user, 0);
+      }
+      receive(user, PLAYER_INPUT, b -> b.writeByte(33));
+      assertTrue(movement.sneaking);
+      assertTrue(movement.input.forwardKey());
+      assertTrue(movement.input.sneakKey());
+      assertFalse(movement.legacyVehicleKeyInput);
+      receive(user, PLAYER_INPUT, b -> b.writeByte(1));
+      assertTrue(movement.lastInput.sneakKey());
+      assertEquals(usesCommand, movement.sneaking);
+      if (usesCommand) command(user, 1);
+      assertFalse(movement.sneaking);
+
+      command(user, usesCommand ? 3 : 1);
+      assertTrue(movement.sprinting);
+      command(user, usesCommand ? 4 : 2);
+      assertFalse(movement.sprinting);
+    }
+  }
+
+  @Test
+  void cancelledSneakDoesNotCommitThePackedKeys() {
+    User user = client(776);
+    user.meta().punishment().timeLastSneakToggleCancel = System.currentTimeMillis();
+    assertTrue(receive(user, PLAYER_INPUT, b -> b.writeByte(33)).isCancelled());
+    assertEquals(Input.none(), user.meta().movement().input);
+    User legacy = client(47);
+    legacy.meta().punishment().timeLastSneakToggleCancel = System.currentTimeMillis();
+    assertTrue(command(legacy, 0).isCancelled());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void sleepAndWakeBeforeTheFirstAcknowledgementApplyInOrder() throws Exception {
+    var field = BlockVariantRegister.class.getDeclaredField("blockVariants");
+    field.setAccessible(true);
+    var variants = (Map<Material, Map<Integer, BlockVariant>>) field.get(null);
+    var missingBed = (BlockVariant) Proxy.newProxyInstance(BlockVariant.class.getClassLoader(),
+      new Class<?>[]{BlockVariant.class}, (proxy, method, args) -> null);
+    var previous = variants.put(Material.AIR, Map.of(0, missingBed));
+    try {
+      User user = client(47);
+      var bed = new BlockPosition(-3, 64, 5);
+      var entered = send(user, BED, b -> {
+        VARINT.encode(b, SELF);
+        BlockPosition.LEGACY_STREAM_CODEC.encode(b, bed);
+      });
+      var left = send(user, ANIMATION, b -> b.writeByte(SELF).writeByte(2));
+      var movement = user.meta().movement();
+      assertNull(movement.sleepingBedPosition);
+      acknowledge(user, entered.get(1));
+      assertEquals(bed, movement.sleepingBedPosition);
+      acknowledge(user, left.get(1));
+      assertNull(movement.sleepingBedPosition);
+    } finally {
+      if (previous == null) variants.remove(Material.AIR);
+      else variants.put(Material.AIR, previous);
+    }
+  }
+
+  @Test
+  void onlyThePlayersWakeAnimationQueuesFeedbackOnEachProtocol() {
+    for (int protocol : new int[]{47, 776, 777}) {
+      User user = client(protocol);
+      int wake = protocol == 777 ? 0 : 2;
+      for (int id : new int[]{0, 1, 2, 3, 5, 255}) {
+        var sent = send(user, ANIMATION, b -> b.writeByte(SELF).writeByte(id));
+        assertEquals(id == wake ? 2 : 1, sent.size(), "protocol " + protocol + ", animation " + id);
+        if (id == wake) acknowledge(user, sent.get(1));
+      }
+      assertEquals(1, send(user, ANIMATION, b -> b.writeByte(SELF + 1).writeByte(wake)).size());
+    }
+  }
+
+  @Test
+  void respawnResetsViolationsOnSendAndMovementOnAcknowledgement() throws Exception {
+    withQueuedSynchronization(scheduled -> {
+      for (int protocol : new int[]{47, 776}) {
+        User user = client(protocol);
+        var meta = user.meta();
+        meta.violationLevel().physicsVelocityVL = 5;
+        meta.violationLevel().physicsVL = 19;
+        meta.movement().sneaking = true;
+        meta.movement().baseMotionY = 3;
+        var speed = MinecraftKey.withDefaultNamespace("speed");
+        meta.abilities().potions().put(speed, new Effect(0, 100, false, 0));
+        var packet = WirePackets.<Packet>createPlayPacket(RESPAWN, protocol);
+        assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, packet, true)).isEmpty());
+        assertEquals(19, meta.violationLevel().physicsVL);
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+        assertEquals(RESPAWN, sent.get(0).type());
+        assertEquals(9, meta.violationLevel().physicsVL);
+        assertEquals(0, meta.violationLevel().physicsVelocityVL);
+        assertTrue(meta.movement().sneaking);
+        assertEquals(3, meta.movement().baseMotionY);
+        assertTrue(meta.abilities().potions().has(speed));
+        acknowledge(user, sent.get(1));
+        assertTrue(meta.abilities().potions().isEmpty());
+        assertFalse(meta.movement().sneaking);
+        assertEquals(0, meta.movement().baseMotionY);
+        assertEquals(1, scheduled.size());
+        scheduled.remove().run();
+        assertTrue(meta.inventory().releaseItemNextTick);
+      }
+    });
+  }
+
+  @Test
+  void acknowledgedRespawnClearsEmptyHandChargeAndRechargesOnPlayerTicks() throws Exception {
+    feedback.linker.linkSubscriptionsIn(new AttackDispatcher());
+    withQueuedSynchronization(scheduled -> {
+      for (int protocol : new int[]{768, 769, 773, 774, 777}) {
+        User user = client(protocol);
+        var cooldown = user.meta().attack().attackCooldown();
+        for (int tick = 0; tick < 5; tick++) cooldown.tick();
+        var respawn = WirePackets.<Packet>createPlayPacket(RESPAWN, protocol);
+        assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, respawn, true)).isEmpty());
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
+        assertTrue(cooldown.definitelyCharged(4.0));
+        acknowledge(user, sent.get(1));
+        assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+        assertFalse(cooldown.possiblyCharged(4.0));
+
+        if (protocol >= 769) {
+          for (int tick = 0; tick < 5; tick++) cooldown.tick();
+          assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+          receive(user, Client.PLAYER_LOADED, out -> {});
+        }
+        for (int tick = 0; tick < 4; tick++) cooldown.tick();
+        assertFalse(cooldown.possiblyCharged(4.0));
+        cooldown.tick();
+        assertTrue(cooldown.definitelyCharged(4.0));
+        scheduled.remove().run();
+      }
+    });
+  }
+
+  private static void withQueuedSynchronization(Consumer<ArrayDeque<Runnable>> test) throws Exception {
+    var executor = Synchronizer.class.getDeclaredField("synchronizationExecutor");
+    executor.setAccessible(true);
+    var previous = executor.get(null);
+    var scheduled = new ArrayDeque<Runnable>();
+    executor.set(null, (Executor) scheduled::add);
+    try {
+      test.accept(scheduled);
+    } finally {
+      executor.set(null, previous);
+    }
+  }
+
+  private static User client(int protocol) {
+    var world = FakeWorldFactory.createWorld((name, args) -> null);
+    UUID id = UUID.randomUUID();
+    var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+      case "getUniqueId" -> id;
+      case "getEntityId" -> SELF;
+      case "isDead" -> false;
+      case "getWorld" -> world;
+      case "getLocation" -> new Location(world, 0, 64, 0);
+      default -> null;
+    });
+    BlockCacheEntry air = new BlockCacheEntry(null, null, Material.AIR, 0);
+    var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
+      (proxy, method, args) -> method.getName().equals("peekStateAt") ? air : null);
+    return UserFactory.createTestUserFor(player, (user, method) -> switch (method) {
+      case "protocolVersion" -> protocol;
+      case "blockCache" -> cache;
+      default -> null;
+    });
+  }
+
+  private static PacketReceiveEvent command(User user, int actionId) {
+    return receive(user, ENTITY_ACTION_IN, b -> b.writeByte(SELF).writeByte(actionId).writeByte(0));
+  }
+
+  private static PacketReceiveEvent receive(User user, Client type, Consumer<ByteBuf> payload) {
+    var event = new PacketReceiveEvent(user, roundTrip(SERVERBOUND, type, user.protocolVersion(), payload));
+    PacketEventBus.dispatch(event);
+    return event;
+  }
+
+  private static List<Packet> send(User user, Server type, Consumer<ByteBuf> payload) {
+    return PacketEventBus.dispatch(new PacketSendEvent(user, roundTrip(CLIENTBOUND, type, user.protocolVersion(), payload)));
+  }
+
+  private static void acknowledge(User user, Packet marker) {
+    PacketReceiveEvent reply = NativeFeedbackTestSupport.acknowledgement(user, marker);
+    PacketEventBus.dispatch(reply);
+    assertTrue(reply.isCancelled());
+  }
+}

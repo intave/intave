@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.physics;
 
+import de.jpx3.intave.block.shape.BlockShape;
 import org.bukkit.Material;
 
 import java.util.EnumMap;
@@ -33,7 +34,7 @@ public final class BlockProperties {
       "OAK_LEAVES", "SPRUCE_LEAVES", "BIRCH_LEAVES", "JUNGLE_LEAVES", "ACACIA_LEAVES", "DARK_OAK_LEAVES",
       "AZALEA_LEAVES", "FLOWERING_AZALEA_LEAVES"
     ).doesNotBlockMovement().buildAndSave();
-    Property.builderFor(ICE, PACKED_ICE, "FROSTED_ICE").slipperiness(0.98f).buildAndSave();
+    Property.builderFor(ICE, PACKED_ICE, "FROSTED_ICE", "BRITTLE_ICE").slipperiness(0.98f).buildAndSave();
     Property.builderFor("BLUE_ICE").slipperiness(0.989f).buildAndSave();
     Property.builderFor(SLIME_BLOCK).slipperiness(0.8f).bounceRestitution(1.0F).buildAndSave();
     for (Material material : Material.values()) {
@@ -65,6 +66,14 @@ public final class BlockProperties {
 
   public static float speedFactorOf(Material material) {
     return of(material).speedFactor();
+  }
+
+  public static boolean hasSturdyDownFace(Material material, BlockShape localCollisionShape) {
+    String name = material.name();
+    // These blocks supply a support shape of their own.
+    if (material == SNOW || name.equals("HONEY_BLOCK")) return true;
+    if (name.endsWith("_LEAVES") || name.equals("LEAVES") || name.equals("LEAVES_2") || name.equals("CHORUS_FLOWER")) return false;
+    return localCollisionShape.hasFullDownFace();
   }
 
   public static final class Property {

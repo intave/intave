@@ -13,6 +13,7 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -30,7 +31,7 @@ public final class CloudStateNotify extends Module {
     }
   }
 
-  @BukkitEventSubscription
+  @BukkitEventSubscription(priority = EventPriority.HIGHEST)
   public void on(PlayerQuitEvent quit) {
     plugin.cloud().playerLogout(quit.getPlayer());
   }

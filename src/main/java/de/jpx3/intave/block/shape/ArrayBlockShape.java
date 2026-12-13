@@ -100,6 +100,14 @@ final class ArrayBlockShape extends MemoryTraced implements BlockShape {
   }
 
   @Override
+  public boolean clip(BlockClip ray) {
+    for (BlockShape content : contents) {
+      if (content.clip(ray)) return true;
+    }
+    return false;
+  }
+
+  @Override
   public BlockRaytrace raytrace(Position origin, Position target) {
     BlockRaytrace raytrace = null;
     for (BlockShape content : contents) {

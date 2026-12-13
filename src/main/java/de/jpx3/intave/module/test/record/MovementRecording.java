@@ -21,7 +21,7 @@ import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.module.test.record.action.Action;
@@ -31,6 +31,7 @@ import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -56,7 +57,21 @@ public final class MovementRecording {
 	private static final StreamCodec<ByteBuf, ByteBuf, Map<String, Attribute>> ATTRIBUTES_CODEC = ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.STRING, Attribute.STREAM_CODEC);
 	private static final StreamCodec<ByteBuf, ByteBuf, List<Map<String, Attribute>>> FRAME_ATTRIBUTES_CODEC = ByteBufStreamCodecs.listCodecOf(ATTRIBUTES_CODEC);
 
-	public static final StreamCodec<ByteBuf, ByteBuf, MovementRecording> STREAM_CODEC = ByteBufStreamCodecs.smartReflectionCodecBuilder(MovementRecording.class).field("internalId", ByteBufStreamCodecs.UUID).field("clientProtocolVersion", ByteBufStreamCodecs.INTEGER, () -> 47).field("serverVersion", MinecraftVersion.STREAM_CODEC, () -> MinecraftVersions.VER1_21_4).field("frames", MoveFrame.LIST_STREAM_CODEC).field("frameAttributes", FRAME_ATTRIBUTES_CODEC, LinkedList::new).field("actions", Action.LIST_STREAM_CODEC, LinkedList::new).field("collisionShapes", COLLISION_SHAPES_CODEC, HashMap::new).field("fluids", FLUIDS_CODEC, HashMap::new).field("blockVariants", BLOCK_VARIANTS_CODEC, HashMap::new).field("packetDrivenItemUse", ByteBufStreamCodecs.BOOLEAN, () -> false).build();
+	public static final StreamCodec<ByteBuf, ByteBuf, MovementRecording> STREAM_CODEC =
+		ByteBufStreamCodecs.smartReflectionCodecBuilder(MovementRecording.class)
+			.field("internalId", ByteBufStreamCodecs.UUID)
+			.field("clientProtocolVersion", ByteBufStreamCodecs.INTEGER, () -> 47)
+			.field("serverVersion", MinecraftVersion.STREAM_CODEC, () -> MinecraftVersions.VER1_21_4)
+			.field("frames", MoveFrame.LIST_STREAM_CODEC)
+			.field("frameAttributes", FRAME_ATTRIBUTES_CODEC, LinkedList::new)
+			.field("actions", Action.LIST_STREAM_CODEC, LinkedList::new)
+			.field("collisionShapes", COLLISION_SHAPES_CODEC, HashMap::new)
+			.field("fluids", FLUIDS_CODEC, HashMap::new)
+			.field("blockVariants", BLOCK_VARIANTS_CODEC, HashMap::new)
+			.field("packetDrivenItemUse", ByteBufStreamCodecs.BOOLEAN, () -> false)
+			.field("clientWireMovement", ByteBufStreamCodecs.BOOLEAN, () -> false)
+			.field("tracksAttackCooldownResets", ByteBufStreamCodecs.BOOLEAN, () -> false)
+			.build();
 
 	private final UUID internalId;
 	private final int clientProtocolVersion;
@@ -70,9 +85,11 @@ public final class MovementRecording {
 	private final Map<Material, Map<Integer, Fluid>> fluids;
 	private final Map<Material, Map<Integer, BlockVariant>> blockVariants;
 	private final boolean packetDrivenItemUse;
+	private final boolean clientWireMovement;
+	private final boolean tracksAttackCooldownResets;
 	private final Set<MaterialVariantStore> recordedMetadata = Collections.newSetFromMap(new IdentityHashMap<>());
 
-	MovementRecording(UUID internalId, int clientProtocolVersion, MinecraftVersion serverVersion, List<MoveFrame> frames, List<Map<String, Attribute>> frameAttributes, List<Action> actions, Map<Material, Map<Integer, BlockShape>> collisionShapes, Map<Material, Map<Integer, Fluid>> fluids, Map<Material, Map<Integer, BlockVariant>> blockVariants, boolean packetDrivenItemUse) {
+	MovementRecording(UUID internalId, int clientProtocolVersion, MinecraftVersion serverVersion, List<MoveFrame> frames, List<Map<String, Attribute>> frameAttributes, List<Action> actions, Map<Material, Map<Integer, BlockShape>> collisionShapes, Map<Material, Map<Integer, Fluid>> fluids, Map<Material, Map<Integer, BlockVariant>> blockVariants, boolean packetDrivenItemUse, boolean clientWireMovement, boolean tracksAttackCooldownResets) {
 		this.internalId = Objects.requireNonNull(internalId, "internalId cannot be null");
 		this.clientProtocolVersion = clientProtocolVersion;
 		this.serverVersion = Objects.requireNonNull(serverVersion, "serverVersion cannot be null");
@@ -83,6 +100,8 @@ public final class MovementRecording {
 		this.fluids = Objects.requireNonNull(fluids, "fluids cannot be null");
 		this.blockVariants = Objects.requireNonNull(blockVariants, "blockVariants cannot be null");
 		this.packetDrivenItemUse = packetDrivenItemUse;
+		this.clientWireMovement = clientWireMovement;
+		this.tracksAttackCooldownResets = tracksAttackCooldownResets;
 	}
 
 	private void appendFrame(MoveFrame frame) {
@@ -277,7 +296,7 @@ public final class MovementRecording {
 	}
 
 	private void captureBlock(BlockCache blockCache, Map<BlockPosition, MaterialVariantStore> delta, int x, int y, int z) {
-		BlockState state = blockCache.peekStateAt(x, y, z);
+		BlockCacheEntry state = blockCache.peekStateAt(x, y, z);
 		Material type;
 		if (state == null) {
 			type = blockCache.typeAt(x, y, z);
@@ -346,6 +365,29 @@ public final class MovementRecording {
 		return actions;
 	}
 
+	public List<Action> actionsForReplay() {
+		if (tracksAttackCooldownResets || clientProtocolVersion < ProtocolMetadata.VER_1_9) {
+			return actions;
+		}
+		List<Action> replay = new ArrayList<>(actions);
+		replay.replaceAll(this::legacyActionForReplay);
+		return replay;
+	}
+
+	private Action legacyActionForReplay(Action action) {
+		if (!(action instanceof AttackReduction)) return action;
+		AttackReduction reduction = (AttackReduction) action;
+		long tick = reduction.tickRange().start();
+		if (!reduction.mandatory() || !reduction.lastActiveInTick() || tick < 0 || tick >= frames.size()) {
+			return action;
+		}
+		// Older recorders could infer a charged first hit without seeing a preceding cooldown reset.
+		// Their item-knockback reductions were independent of charge.
+		MovementFrameState state = frames.get((int) tick).movementState();
+		if (state == null || state.inventory().hasHeldKnockback()) return action;
+		return new AttackReduction(true, false, reduction.tickRange());
+	}
+
 	public List<MoveFrame> frames() {
 		return frames;
 	}
@@ -373,6 +415,10 @@ public final class MovementRecording {
 		return blockVariants;
 	}
 
+	public boolean clientWireMovement() {
+		return clientWireMovement;
+	}
+
 	public boolean packetDrivenItemUse() {
 		return packetDrivenItemUse;
 	}
@@ -387,7 +433,7 @@ public final class MovementRecording {
 		if (this == obj) return true;
 		if (obj == null || getClass() != obj.getClass()) return false;
 		MovementRecording that = (MovementRecording) obj;
-		return Objects.equals(internalId, that.internalId) && clientProtocolVersion == that.clientProtocolVersion && packetDrivenItemUse == that.packetDrivenItemUse && Objects.equals(serverVersion, that.serverVersion) && Objects.equals(frames, that.frames) && frameAttributesEqual(frameAttributes, that.frameAttributes) && Objects.equals(collisionShapes, that.collisionShapes) && Objects.equals(actions, that.actions) && Objects.equals(fluids, that.fluids) && Objects.equals(blockVariants, that.blockVariants);
+		return Objects.equals(internalId, that.internalId) && clientProtocolVersion == that.clientProtocolVersion && clientWireMovement == that.clientWireMovement && tracksAttackCooldownResets == that.tracksAttackCooldownResets && packetDrivenItemUse == that.packetDrivenItemUse && Objects.equals(serverVersion, that.serverVersion) && Objects.equals(frames, that.frames) && frameAttributesEqual(frameAttributes, that.frameAttributes) && Objects.equals(collisionShapes, that.collisionShapes) && Objects.equals(actions, that.actions) && Objects.equals(fluids, that.fluids) && Objects.equals(blockVariants, that.blockVariants);
 	}
 
 	@Override
@@ -420,7 +466,7 @@ public final class MovementRecording {
 	}
 
 	public static MovementRecording create(int clientProtocolVersion, MinecraftVersion serverVersion) {
-		return new MovementRecording(UUID.randomUUID(), clientProtocolVersion, serverVersion, new LinkedList<>(), new LinkedList<>(), new ArrayList<>(), new HashMap<>(), new HashMap<>(), new HashMap<>(), true);
+		return new MovementRecording(UUID.randomUUID(), clientProtocolVersion, serverVersion, new LinkedList<>(), new LinkedList<>(), new ArrayList<>(), new HashMap<>(), new HashMap<>(), new HashMap<>(), true, true, true);
 	}
 
 	public static MovementRecording loadFrom(Resource resource) throws RuntimeException {

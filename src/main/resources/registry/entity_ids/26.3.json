@@ -2,966 +2,1127 @@
   {
     "id": 0,
     "name": "acacia_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 1,
     "name": "acacia_chest_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 2,
     "name": "allay",
+    "type": "living",
     "width": 0.35,
     "height": 0.6
   },
   {
     "id": 3,
     "name": "area_effect_cloud",
+    "type": "other",
     "width": 6.0,
     "height": 0.5
   },
   {
     "id": 4,
     "name": "armadillo",
+    "type": "living",
     "width": 0.7,
     "height": 0.65
   },
   {
     "id": 5,
     "name": "armor_stand",
+    "type": "living",
     "width": 0.5,
     "height": 1.975
   },
   {
     "id": 6,
     "name": "arrow",
+    "type": "other",
     "width": 0.5,
     "height": 0.5
   },
   {
     "id": 7,
     "name": "axolotl",
+    "type": "living",
     "width": 0.75,
     "height": 0.42
   },
   {
     "id": 8,
     "name": "bamboo_chest_raft",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 9,
     "name": "bamboo_raft",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 10,
     "name": "bat",
+    "type": "living",
     "width": 0.5,
     "height": 0.9
   },
   {
     "id": 11,
     "name": "bee",
+    "type": "living",
     "width": 0.55,
     "height": 0.5
   },
   {
     "id": 12,
     "name": "birch_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 13,
     "name": "birch_chest_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 14,
     "name": "blaze",
+    "type": "living",
     "width": 0.6,
     "height": 1.8
   },
   {
     "id": 15,
     "name": "block_display",
+    "type": "other",
     "width": 0.0,
     "height": 0.0
   },
   {
     "id": 16,
     "name": "bogged",
+    "type": "living",
     "width": 0.6,
     "height": 1.99
   },
   {
     "id": 17,
     "name": "breeze",
+    "type": "living",
     "width": 0.6,
     "height": 1.77
   },
   {
     "id": 18,
     "name": "breeze_wind_charge",
+    "type": "other",
     "width": 0.3125,
     "height": 0.3125
   },
   {
     "id": 19,
     "name": "camel",
+    "type": "living",
     "width": 1.7,
     "height": 2.375
   },
   {
     "id": 20,
     "name": "camel_husk",
+    "type": "living",
     "width": 1.7,
     "height": 2.375
   },
   {
     "id": 21,
     "name": "cat",
+    "type": "living",
     "width": 0.6,
     "height": 0.7
   },
   {
     "id": 22,
     "name": "cave_spider",
+    "type": "living",
     "width": 0.7,
     "height": 0.5
   },
   {
     "id": 23,
     "name": "cherry_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 24,
     "name": "cherry_chest_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 25,
     "name": "chest_minecart",
+    "type": "other",
     "width": 0.98,
     "height": 0.7
   },
   {
     "id": 26,
     "name": "chicken",
+    "type": "living",
     "width": 0.4,
     "height": 0.7
   },
   {
     "id": 27,
     "name": "cod",
+    "type": "living",
     "width": 0.5,
     "height": 0.3
   },
   {
     "id": 28,
     "name": "copper_golem",
+    "type": "living",
     "width": 0.49,
     "height": 0.98
   },
   {
     "id": 29,
     "name": "command_block_minecart",
+    "type": "other",
     "width": 0.98,
     "height": 0.7
   },
   {
     "id": 30,
     "name": "cow",
+    "type": "living",
     "width": 0.9,
     "height": 1.4
   },
   {
     "id": 31,
     "name": "creaking",
+    "type": "living",
     "width": 0.9,
     "height": 2.7
   },
   {
     "id": 32,
     "name": "creeper",
+    "type": "living",
     "width": 0.6,
     "height": 1.7
   },
   {
     "id": 33,
     "name": "cushion",
+    "type": "other",
     "width": 1.0,
     "height": 0.25
   },
   {
     "id": 34,
     "name": "dark_oak_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 35,
     "name": "dark_oak_chest_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 36,
     "name": "dolphin",
+    "type": "living",
     "width": 0.9,
     "height": 0.6
   },
   {
     "id": 37,
     "name": "donkey",
+    "type": "living",
     "width": 1.3964844,
     "height": 1.5
   },
   {
     "id": 38,
     "name": "dragon_fireball",
+    "type": "other",
     "width": 1.0,
     "height": 1.0
   },
   {
     "id": 39,
     "name": "drowned",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 40,
     "name": "egg",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 41,
     "name": "elder_guardian",
+    "type": "living",
     "width": 1.9975,
     "height": 1.9975
   },
   {
     "id": 42,
     "name": "enderman",
+    "type": "living",
     "width": 0.6,
     "height": 2.9
   },
   {
     "id": 43,
     "name": "endermite",
+    "type": "living",
     "width": 0.4,
     "height": 0.3
   },
   {
     "id": 44,
     "name": "ender_dragon",
+    "type": "living",
     "width": 16.0,
     "height": 8.0
   },
   {
     "id": 45,
     "name": "ender_pearl",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 46,
     "name": "end_crystal",
+    "type": "other",
     "width": 2.0,
     "height": 2.0
   },
   {
     "id": 47,
     "name": "evoker",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 48,
     "name": "evoker_fangs",
+    "type": "other",
     "width": 0.5,
     "height": 0.8
   },
   {
     "id": 49,
     "name": "experience_bottle",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 50,
     "name": "experience_orb",
+    "type": "other",
     "width": 0.5,
     "height": 0.5
   },
   {
     "id": 51,
     "name": "eye_of_ender",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 52,
     "name": "falling_block",
+    "type": "other",
     "width": 0.98,
     "height": 0.98
   },
   {
     "id": 53,
     "name": "fireball",
+    "type": "other",
     "width": 1.0,
     "height": 1.0
   },
   {
     "id": 54,
     "name": "firework_rocket",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 55,
     "name": "fox",
+    "type": "living",
     "width": 0.6,
     "height": 0.7
   },
   {
     "id": 56,
     "name": "frog",
+    "type": "living",
     "width": 0.5,
     "height": 0.5
   },
   {
     "id": 57,
     "name": "furnace_minecart",
+    "type": "other",
     "width": 0.98,
     "height": 0.7
   },
   {
     "id": 58,
     "name": "ghast",
+    "type": "living",
     "width": 4.0,
     "height": 4.0
   },
   {
     "id": 59,
     "name": "happy_ghast",
+    "type": "living",
     "width": 4.0,
     "height": 4.0
   },
   {
     "id": 60,
     "name": "giant",
+    "type": "living",
     "width": 3.6,
     "height": 12.0
   },
   {
     "id": 61,
     "name": "glow_item_frame",
+    "type": "other",
     "width": 0.5,
     "height": 0.5
   },
   {
     "id": 62,
     "name": "glow_squid",
+    "type": "living",
     "width": 0.8,
     "height": 0.8
   },
   {
     "id": 63,
     "name": "goat",
+    "type": "living",
     "width": 0.9,
     "height": 1.3
   },
   {
     "id": 64,
     "name": "guardian",
+    "type": "living",
     "width": 0.85,
     "height": 0.85
   },
   {
     "id": 65,
     "name": "hoglin",
+    "type": "living",
     "width": 1.3964844,
     "height": 1.4
   },
   {
     "id": 66,
     "name": "hopper_minecart",
+    "type": "other",
     "width": 0.98,
     "height": 0.7
   },
   {
     "id": 67,
     "name": "horse",
+    "type": "living",
     "width": 1.3964844,
     "height": 1.6
   },
   {
     "id": 68,
     "name": "husk",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 69,
     "name": "illusioner",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 70,
     "name": "interaction",
+    "type": "other",
     "width": 0.0,
     "height": 0.0
   },
   {
     "id": 71,
     "name": "iron_golem",
+    "type": "living",
     "width": 1.4,
     "height": 2.7
   },
   {
     "id": 72,
     "name": "item",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 73,
     "name": "item_display",
+    "type": "other",
     "width": 0.0,
     "height": 0.0
   },
   {
     "id": 74,
     "name": "item_frame",
+    "type": "other",
     "width": 0.5,
     "height": 0.5
   },
   {
     "id": 75,
     "name": "jungle_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 76,
     "name": "jungle_chest_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 77,
     "name": "leash_knot",
+    "type": "other",
     "width": 0.375,
     "height": 0.5
   },
   {
     "id": 78,
     "name": "lightning_bolt",
+    "type": "other",
     "width": 0.0,
     "height": 0.0
   },
   {
     "id": 79,
     "name": "llama",
+    "type": "living",
     "width": 0.9,
     "height": 1.87
   },
   {
     "id": 80,
     "name": "llama_spit",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 81,
     "name": "magma_cube",
+    "type": "living",
     "width": 0.52,
     "height": 0.52
   },
   {
     "id": 82,
     "name": "mangrove_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 83,
     "name": "mangrove_chest_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 84,
     "name": "mannequin",
+    "type": "living",
     "width": 0.6,
     "height": 1.8
   },
   {
     "id": 85,
     "name": "marker",
+    "type": "other",
     "width": 0.0,
     "height": 0.0
   },
   {
     "id": 86,
     "name": "minecart",
+    "type": "other",
     "width": 0.98,
     "height": 0.7
   },
   {
     "id": 87,
     "name": "mooshroom",
+    "type": "living",
     "width": 0.9,
     "height": 1.4
   },
   {
     "id": 88,
     "name": "mule",
+    "type": "living",
     "width": 1.3964844,
     "height": 1.6
   },
   {
     "id": 89,
     "name": "nautilus",
+    "type": "living",
     "width": 0.875,
     "height": 0.95
   },
   {
     "id": 90,
     "name": "oak_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 91,
     "name": "oak_chest_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 92,
     "name": "ocelot",
+    "type": "living",
     "width": 0.6,
     "height": 0.7
   },
   {
     "id": 93,
     "name": "ominous_item_spawner",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 94,
     "name": "painting",
+    "type": "other",
     "width": 0.5,
     "height": 0.5
   },
   {
     "id": 95,
     "name": "pale_oak_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 96,
     "name": "pale_oak_chest_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 97,
     "name": "panda",
+    "type": "living",
     "width": 1.3,
     "height": 1.25
   },
   {
     "id": 98,
     "name": "parched",
+    "type": "living",
     "width": 0.6,
     "height": 1.99
   },
   {
     "id": 99,
     "name": "parrot",
+    "type": "living",
     "width": 0.5,
     "height": 0.9
   },
   {
     "id": 100,
     "name": "phantom",
+    "type": "living",
     "width": 0.9,
     "height": 0.5
   },
   {
     "id": 101,
     "name": "pig",
+    "type": "living",
     "width": 0.9,
     "height": 0.9
   },
   {
     "id": 102,
     "name": "piglin",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 103,
     "name": "piglin_brute",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 104,
     "name": "pillager",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 105,
     "name": "polar_bear",
+    "type": "living",
     "width": 1.4,
     "height": 1.4
   },
   {
     "id": 106,
     "name": "poplar_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 107,
     "name": "poplar_chest_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 108,
     "name": "splash_potion",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 109,
     "name": "lingering_potion",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 110,
     "name": "pufferfish",
+    "type": "living",
     "width": 0.7,
     "height": 0.7
   },
   {
     "id": 111,
     "name": "rabbit",
+    "type": "living",
     "width": 0.49,
     "height": 0.6
   },
   {
     "id": 112,
     "name": "ravager",
+    "type": "living",
     "width": 1.95,
     "height": 2.2
   },
   {
     "id": 113,
     "name": "salmon",
+    "type": "living",
     "width": 0.7,
     "height": 0.4
   },
   {
     "id": 114,
     "name": "sheep",
+    "type": "living",
     "width": 0.9,
     "height": 1.3
   },
   {
     "id": 115,
     "name": "shulker",
+    "type": "living",
     "width": 1.0,
     "height": 1.0
   },
   {
     "id": 116,
     "name": "shulker_bullet",
+    "type": "other",
     "width": 0.3125,
     "height": 0.3125
   },
   {
     "id": 117,
     "name": "silverfish",
+    "type": "living",
     "width": 0.4,
     "height": 0.3
   },
   {
     "id": 118,
     "name": "skeleton",
+    "type": "living",
     "width": 0.6,
     "height": 1.99
   },
   {
     "id": 119,
     "name": "skeleton_horse",
+    "type": "living",
     "width": 1.3964844,
     "height": 1.6
   },
   {
     "id": 120,
     "name": "slime",
+    "type": "living",
     "width": 0.52,
     "height": 0.52
   },
   {
     "id": 121,
     "name": "small_fireball",
+    "type": "other",
     "width": 0.3125,
     "height": 0.3125
   },
   {
     "id": 122,
     "name": "sniffer",
+    "type": "living",
     "width": 1.9,
     "height": 1.75
   },
   {
     "id": 123,
     "name": "snowball",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   },
   {
     "id": 124,
     "name": "snow_golem",
+    "type": "living",
     "width": 0.7,
     "height": 1.9
   },
   {
     "id": 125,
     "name": "spawner_minecart",
+    "type": "other",
     "width": 0.98,
     "height": 0.7
   },
   {
     "id": 126,
     "name": "spectral_arrow",
+    "type": "other",
     "width": 0.5,
     "height": 0.5
   },
   {
     "id": 127,
     "name": "spider",
+    "type": "living",
     "width": 1.4,
     "height": 0.9
   },
   {
     "id": 128,
     "name": "spruce_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 129,
     "name": "spruce_chest_boat",
+    "type": "other",
     "width": 1.375,
     "height": 0.5625
   },
   {
     "id": 130,
     "name": "squid",
+    "type": "living",
     "width": 0.8,
     "height": 0.8
   },
   {
     "id": 131,
     "name": "stray",
+    "type": "living",
     "width": 0.6,
     "height": 1.99
   },
   {
     "id": 132,
     "name": "strider",
+    "type": "living",
     "width": 0.9,
     "height": 1.7
   },
   {
     "id": 133,
     "name": "sulfur_cube",
+    "type": "living",
     "width": 0.49,
     "height": 0.49
   },
   {
     "id": 134,
     "name": "tadpole",
+    "type": "living",
     "width": 0.4,
     "height": 0.3
   },
   {
     "id": 135,
     "name": "text_display",
+    "type": "other",
     "width": 0.0,
     "height": 0.0
   },
   {
     "id": 136,
     "name": "tnt",
+    "type": "other",
     "width": 0.98,
     "height": 0.98
   },
   {
     "id": 137,
     "name": "tnt_minecart",
+    "type": "other",
     "width": 0.98,
     "height": 0.7
   },
   {
     "id": 138,
     "name": "trader_llama",
+    "type": "living",
     "width": 0.9,
     "height": 1.87
   },
   {
     "id": 139,
     "name": "trident",
+    "type": "other",
     "width": 0.5,
     "height": 0.5
   },
   {
     "id": 140,
     "name": "tropical_fish",
+    "type": "living",
     "width": 0.5,
     "height": 0.4
   },
   {
     "id": 141,
     "name": "turtle",
+    "type": "living",
     "width": 1.2,
     "height": 0.4
   },
   {
     "id": 142,
     "name": "vex",
+    "type": "living",
     "width": 0.4,
     "height": 0.8
   },
   {
     "id": 143,
     "name": "villager",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 144,
     "name": "vindicator",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 145,
     "name": "wandering_trader",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 146,
     "name": "warden",
+    "type": "living",
     "width": 0.9,
     "height": 2.9
   },
   {
     "id": 147,
     "name": "wind_charge",
+    "type": "other",
     "width": 0.3125,
     "height": 0.3125
   },
   {
     "id": 148,
     "name": "witch",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 149,
     "name": "wither",
+    "type": "living",
     "width": 0.9,
     "height": 3.5
   },
   {
     "id": 150,
     "name": "wither_skeleton",
+    "type": "living",
     "width": 0.7,
     "height": 2.4
   },
   {
     "id": 151,
     "name": "wither_skull",
+    "type": "other",
     "width": 0.3125,
     "height": 0.3125
   },
   {
     "id": 152,
     "name": "wolf",
+    "type": "living",
     "width": 0.6,
     "height": 0.85
   },
   {
     "id": 153,
     "name": "zoglin",
+    "type": "living",
     "width": 1.3964844,
     "height": 1.4
   },
   {
     "id": 154,
     "name": "zombie",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 155,
     "name": "zombie_horse",
+    "type": "living",
     "width": 1.3964844,
     "height": 1.6
   },
   {
     "id": 156,
     "name": "zombie_nautilus",
+    "type": "living",
     "width": 0.875,
     "height": 0.95
   },
   {
     "id": 157,
     "name": "zombie_villager",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 158,
     "name": "zombified_piglin",
+    "type": "living",
     "width": 0.6,
     "height": 1.95
   },
   {
     "id": 159,
     "name": "player",
+    "type": "living",
     "width": 0.6,
     "height": 1.8
   },
   {
     "id": 160,
     "name": "fishing_bobber",
+    "type": "other",
     "width": 0.25,
     "height": 0.25
   }

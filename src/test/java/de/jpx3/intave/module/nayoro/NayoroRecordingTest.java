@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class NayoroRecordingTest {
   @Test
-  void dependencyJsonSerializerRoundTripsNayoroEvents() throws Exception {
+  void liveRecordingWriterRoundTripsNayoroEvents() throws Exception {
     UUID recordingId = UUID.randomUUID();
     HeaderEvent header = new HeaderEvent(
       recordingId, "test", Classifier.LEGIT, 1_786_320_000_000L
@@ -76,12 +76,13 @@ final class NayoroRecordingTest {
     itemAction.withOffset(3);
 
     ByteArrayOutputStream output = new ByteArrayOutputStream();
-    try (JsonWriter writer = new JsonWriter(output)) {
+    try (JsonWriter writer = RecordEventSink.openWriter(output)) {
       header.accept(writer);
       attack.accept(writer);
       click.accept(writer);
       interaction.accept(writer);
       movement.accept(writer);
+      writer.flush();
       flyToggle.accept(writer);
       flightState.accept(writer);
       totemPop.accept(writer);

@@ -1,0 +1,732 @@
+{
+  "serializers": [
+    {"name": "byte", "type": "BYTE"},
+    {"name": "int", "type": "VAR_INT"},
+    {"name": "float", "type": "FLOAT"},
+    {"name": "string", "type": "STRING"},
+    {"name": "component", "type": "COMPONENT"},
+    {"name": "optional_component", "type": "OPTIONAL_COMPONENT"},
+    {"name": "item_stack", "type": "ITEM"},
+    {"name": "boolean", "type": "BOOLEAN"},
+    {"name": "rotations", "type": "ROTATIONS"},
+    {"name": "block_pos", "type": "POSITION"},
+    {"name": "optional_block_pos", "type": "OPTIONAL_POSITION"},
+    {"name": "direction", "type": "VAR_INT"},
+    {"name": "optional_uuid", "type": "OPTIONAL_UUID"},
+    {"name": "block_state", "type": "BLOCK_STATE"},
+    {"name": "compound_tag", "type": "NBT"},
+    {"name": "particle", "type": "PARTICLE"},
+    {"name": "villager_data", "type": "VILLAGER"},
+    {"name": "optional_unsigned_int", "type": "OPTIONAL_INT"},
+    {"name": "pose", "type": "POSE"}
+  ],
+  "entities": {
+    "base_entity": {
+      "fields": {
+        "0": {"name": "flags", "serializer": "byte", "flags": {"1": "on fire", "2": "sneaking", "8": "sprinting", "16": "swimming", "32": "invisible", "64": "glowing", "128": "fall flying"}, "key": "entity_flags"},
+        "1": {"name": "air"},
+        "2": {"name": "custom_name", "label": "custom name"},
+        "3": {"name": "custom_name_visible", "label": "name visible"},
+        "4": {"name": "silent"},
+        "5": {"name": "no_gravity", "label": "no gravity"},
+        "6": {"name": "pose", "serializer": "pose", "values": {"0": "standing", "1": "fall_flying", "2": "sleeping", "3": "swimming", "4": "spin_attack", "5": "crouching", "6": "dying"}}
+      }
+    },
+    "living_entity": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "living_flags", "label": "living flags", "serializer": "byte"},
+        "8": {"name": "health", "serializer": "float"},
+        "9": {"name": "potion_effects"},
+        "10": {"name": "hide_particles"},
+        "11": {"name": "arrow_count_in_entity"},
+        "12": {"name": "bed_position", "key": "bed", "label": "bed", "serializer": "optional_block_pos"}
+      }
+    },
+    "base_mob": {
+      "parent": "living_entity",
+      "fields": {
+        "13": {"name": "ai_flags"}
+      }
+    },
+    "ageable_mob": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "baby", "serializer": "boolean"}
+      }
+    },
+    "area_effect_cloud": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "radius"},
+        "8": {"name": "color"},
+        "9": {"name": "ignore_radius"},
+        "10": {"name": "particle"}
+      }
+    },
+    "armor_stand": {
+      "parent": "living_entity",
+      "fields": {
+        "13": {"name": "status", "key": "baby", "serializer": "byte"},
+        "14": {"name": "head_rotation"},
+        "15": {"name": "body_rotation"},
+        "16": {"name": "left_arm_rotation"},
+        "17": {"name": "right_arm_rotation"},
+        "18": {"name": "left_leg_rotation"},
+        "19": {"name": "right_leg_rotation"}
+      }
+    },
+    "arrow": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "critical"},
+        "8": {"name": "shooter_uuid"},
+        "9": {"name": "pierce_level"},
+        "10": {"name": "color"}
+      }
+    },
+    "bat": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "hanging"}
+      }
+    },
+    "blaze": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "on_fire"}
+      }
+    },
+    "boat": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "time_since_hit"},
+        "8": {"name": "forward_direction"},
+        "9": {"name": "damage_taken"},
+        "10": {"name": "boat_type"},
+        "11": {"name": "left_paddle"},
+        "12": {"name": "right_paddle"},
+        "13": {"name": "rocking_ticks"}
+      }
+    },
+    "cat": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "tamed"},
+        "16": {"name": "owner_unique"},
+        "17": {"name": "cat_type"},
+        "18": {"name": "is_lying"},
+        "19": {"name": "relax_state_one"},
+        "20": {"name": "collar_color"}
+      }
+    },
+    "cave_spider": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "climbing"}
+      }
+    },
+    "chest_minecart": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "rolling_amplitude"},
+        "8": {"name": "rolling_direction"},
+        "9": {"name": "damage"},
+        "10": {"name": "display_tile"},
+        "11": {"name": "display_tile_offset"},
+        "12": {"name": "show_block"}
+      }
+    },
+    "chicken": {"parent": "ageable_mob"},
+    "cod": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "from_bucket"}
+      }
+    },
+    "commandblock_minecart": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "rolling_amplitude"},
+        "8": {"name": "rolling_direction"},
+        "9": {"name": "damage"},
+        "10": {"name": "display_tile"},
+        "11": {"name": "display_tile_offset"},
+        "12": {"name": "show_block"},
+        "13": {"name": "command"},
+        "14": {"name": "last_output"}
+      }
+    },
+    "cow": {"parent": "ageable_mob"},
+    "creeper": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "state"},
+        "15": {"name": "powered"},
+        "16": {"name": "ignited"}
+      }
+    },
+    "dolphin": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "treasure_pos"},
+        "15": {"name": "got_fish"},
+        "16": {"name": "moistness"}
+      }
+    },
+    "donkey": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "status"},
+        "16": {"name": "owner_unique"},
+        "17": {"name": "chest"}
+      }
+    },
+    "dragon_fireball": {"parent": "base_entity"},
+    "drowned": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "is_child", "key": "baby", "serializer": "boolean"},
+        "15": {"name": "villager_type"},
+        "16": {"name": "drowning"}
+      }
+    },
+    "egg": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "itemstack_data"}
+      }
+    },
+    "elder_guardian": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "moving"},
+        "15": {"name": "target_entity"}
+      }
+    },
+    "end_crystal": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "beam_target"},
+        "8": {"name": "show_bottom"}
+      }
+    },
+    "ender_dragon": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "phase"}
+      }
+    },
+    "enderman": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "carried_block"},
+        "15": {"name": "screaming"}
+      }
+    },
+    "endermite": {"parent": "base_mob"},
+    "ender_pearl": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "itemstack_data"}
+      }
+    },
+    "evoker": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "celebrating"},
+        "15": {"name": "spell"}
+      }
+    },
+    "evoker_fangs": {"parent": "base_entity"},
+    "experience_bottle": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "itemstack_data"}
+      }
+    },
+    "experience_orb": {"parent": "base_entity"},
+    "eye_of_ender": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "item_stack"}
+      }
+    },
+    "falling_block": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "origin"}
+      }
+    },
+    "fireball": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "item_stack"}
+      }
+    },
+    "firework_rocket": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "firework_item"},
+        "8": {"name": "boosted_entity", "key": "attached_entity", "serializer": "optional_unsigned_int"},
+        "9": {"name": "shot_at_angle"}
+      }
+    },
+    "fishing_bobber": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "hooked_entity"}
+      }
+    },
+    "fox": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "fox_type"},
+        "16": {"name": "fox_flags"},
+        "17": {"name": "trusted_uuid_secondary"},
+        "18": {"name": "trusted_uuid_main"}
+      }
+    },
+    "furnace_minecart": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "rolling_amplitude"},
+        "8": {"name": "rolling_direction"},
+        "9": {"name": "damage"},
+        "10": {"name": "display_tile"},
+        "11": {"name": "display_tile_offset"},
+        "12": {"name": "show_block"},
+        "13": {"name": "powered"}
+      }
+    },
+    "ghast": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "attacking"}
+      }
+    },
+    "giant": {"parent": "base_mob"},
+    "guardian": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "moving"},
+        "15": {"name": "target_entity"}
+      }
+    },
+    "hopper_minecart": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "rolling_amplitude"},
+        "8": {"name": "rolling_direction"},
+        "9": {"name": "damage"},
+        "10": {"name": "display_tile"},
+        "11": {"name": "display_tile_offset"},
+        "12": {"name": "show_block"}
+      }
+    },
+    "horse": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "status"},
+        "16": {"name": "owner_unique"},
+        "17": {"name": "horse_variant"}
+      }
+    },
+    "husk": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "is_child", "key": "baby", "serializer": "boolean"},
+        "15": {"name": "villager_type"},
+        "16": {"name": "drowning"}
+      }
+    },
+    "illusioner": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "celebrating"},
+        "15": {"name": "spell"}
+      }
+    },
+    "iron_golem": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "player_created"}
+      }
+    },
+    "item": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "item"}
+      }
+    },
+    "item_frame": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "item"},
+        "8": {"name": "rotation"}
+      }
+    },
+    "large_fireball": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "item_stack"}
+      }
+    },
+    "leash_knot": {"parent": "base_entity"},
+    "lightning_bolt": {"parent": "base_entity"},
+    "llama": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "status"},
+        "16": {"name": "owner_unique"},
+        "17": {"name": "chest"},
+        "18": {"name": "strength"},
+        "19": {"name": "color"},
+        "20": {"name": "variant"}
+      }
+    },
+    "llama_spit": {"parent": "base_entity"},
+    "magma_cube": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "slime_size"}
+      }
+    },
+    "minecart": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "rolling_amplitude"},
+        "8": {"name": "rolling_direction"},
+        "9": {"name": "damage"},
+        "10": {"name": "display_tile"},
+        "11": {"name": "display_tile_offset"},
+        "12": {"name": "show_block"}
+      }
+    },
+    "mooshroom": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "mooshroom_type"}
+      }
+    },
+    "mule": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "status"},
+        "16": {"name": "owner_unique"},
+        "17": {"name": "chest"}
+      }
+    },
+    "ocelot": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "is_trusting"}
+      }
+    },
+    "painting": {"parent": "base_entity"},
+    "panda": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "unhappy_counter"},
+        "16": {"name": "sneeze_counter"},
+        "17": {"name": "eat_counter"},
+        "18": {"name": "main_gene"},
+        "19": {"name": "hidden_gene"},
+        "20": {"name": "panda_flags"}
+      }
+    },
+    "parrot": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "tamed"},
+        "16": {"name": "owner_unique"},
+        "17": {"name": "variant"}
+      }
+    },
+    "phantom": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "size"}
+      }
+    },
+    "pig": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "saddled"},
+        "16": {"name": "boost_time"}
+      }
+    },
+    "pillager": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "celebrating"},
+        "15": {"name": "charging_state"}
+      }
+    },
+    "player": {
+      "parent": "living_entity",
+      "fields": {
+        "13": {"name": "absorption"},
+        "14": {"name": "player_score"},
+        "15": {"name": "player_model_flag"},
+        "16": {"name": "main_hand"},
+        "17": {"name": "left_shoulder_entity"},
+        "18": {"name": "right_shoulder_entity"}
+      }
+    },
+    "polar_bear": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "is_standing"}
+      }
+    },
+    "potion": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "item"}
+      }
+    },
+    "pufferfish": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "from_bucket"},
+        "15": {"name": "puff_state"}
+      }
+    },
+    "rabbit": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "rabbit_type"}
+      }
+    },
+    "ravager": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "celebrating"}
+      }
+    },
+    "salmon": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "from_bucket"}
+      }
+    },
+    "sheep": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "dye_color"}
+      }
+    },
+    "shulker": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "attached_face"},
+        "15": {"name": "attached_block_pos"},
+        "16": {"name": "peek_tick", "key": "peek", "serializer": "byte"},
+        "17": {"name": "color"}
+      }
+    },
+    "shulker_bullet": {"parent": "base_entity"},
+    "silverfish": {"parent": "base_mob"},
+    "skeleton": {"parent": "base_mob"},
+    "skeleton_horse": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "status"},
+        "16": {"name": "owner_unique"}
+      }
+    },
+    "slime": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "slime_size"}
+      }
+    },
+    "small_fireball": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "item_stack"}
+      }
+    },
+    "snowball": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "itemstack_data"}
+      }
+    },
+    "snow_golem": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "pumpkin_equipped"}
+      }
+    },
+    "spawner_minecart": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "rolling_amplitude"},
+        "8": {"name": "rolling_direction"},
+        "9": {"name": "damage"},
+        "10": {"name": "display_tile"},
+        "11": {"name": "display_tile_offset"},
+        "12": {"name": "show_block"}
+      }
+    },
+    "spectral_arrow": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "critical"},
+        "8": {"name": "shooter_uuid"},
+        "9": {"name": "pierce_level"}
+      }
+    },
+    "spider": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "climbing"}
+      }
+    },
+    "squid": {"parent": "base_mob"},
+    "stray": {"parent": "base_mob"},
+    "tnt": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "fuse"}
+      }
+    },
+    "tnt_minecart": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "rolling_amplitude"},
+        "8": {"name": "rolling_direction"},
+        "9": {"name": "damage"},
+        "10": {"name": "display_tile"},
+        "11": {"name": "display_tile_offset"},
+        "12": {"name": "show_block"}
+      }
+    },
+    "trader_llama": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "status"},
+        "16": {"name": "owner_unique"},
+        "17": {"name": "chest"},
+        "18": {"name": "strength"},
+        "19": {"name": "color"},
+        "20": {"name": "variant"}
+      }
+    },
+    "trident": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "critical"},
+        "8": {"name": "shooter_uuid"},
+        "9": {"name": "pierce_level"},
+        "10": {"name": "loyalty_level"}
+      }
+    },
+    "tropical_fish": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "from_bucket"},
+        "15": {"name": "variant"}
+      }
+    },
+    "turtle": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "home_pos"},
+        "16": {"name": "has_egg"},
+        "17": {"name": "is_digging"},
+        "18": {"name": "travel_pos"},
+        "19": {"name": "going_home"},
+        "20": {"name": "travelling"}
+      }
+    },
+    "vex": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "vex_flags"}
+      }
+    },
+    "villager": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "villager_data"}
+      }
+    },
+    "vindicator": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "celebrating"}
+      }
+    },
+    "wandering_trader": {"parent": "ageable_mob"},
+    "witch": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "celebrating"},
+        "15": {"name": "is_drinking"}
+      }
+    },
+    "wither": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "first_head_target"},
+        "15": {"name": "second_head_target"},
+        "16": {"name": "third_head_target"},
+        "17": {"name": "invulnerability_time"}
+      }
+    },
+    "wither_skeleton": {"parent": "base_mob"},
+    "wither_skull": {
+      "parent": "base_entity",
+      "fields": {
+        "7": {"name": "invulnerable"}
+      }
+    },
+    "wolf": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "tamed"},
+        "16": {"name": "owner_unique"},
+        "17": {"name": "health", "key": "wolf_health"},
+        "18": {"name": "begging"},
+        "19": {"name": "collar_color"}
+      }
+    },
+    "zombie": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "is_child", "key": "baby", "serializer": "boolean"},
+        "15": {"name": "villager_type"},
+        "16": {"name": "drowning"}
+      }
+    },
+    "zombie_horse": {
+      "parent": "ageable_mob",
+      "fields": {
+        "15": {"name": "status"},
+        "16": {"name": "owner_unique"}
+      }
+    },
+    "zombie_pigman": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "is_child", "key": "baby", "serializer": "boolean"},
+        "15": {"name": "villager_type"},
+        "16": {"name": "drowning"}
+      }
+    },
+    "zombie_villager": {
+      "parent": "base_mob",
+      "fields": {
+        "14": {"name": "is_child", "key": "baby", "serializer": "boolean"},
+        "15": {"name": "villager_type"},
+        "16": {"name": "drowning"},
+        "17": {"name": "converting"},
+        "18": {"name": "villager_data"}
+      }
+    },
+    "pigzombie": {"parent": "zombie_pigman"}
+  }
+}

@@ -13,8 +13,10 @@ package de.jpx3.intave.check.combat;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
+import de.jpx3.intave.packet.wire.client.ClientTickEndWirePacket;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
@@ -25,11 +27,7 @@ import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class AttackReachSnapshotTest {
   @Test
@@ -40,11 +38,11 @@ class AttackReachSnapshotTest {
         methodName.equals("getLocation") ? new Location(null, 0, 0, 0) : null
       ), ProtocolMetadata.VER_1_21_4
     );
-    user.meta().abilities().modifyBaseValue("player.entity_interaction_range", 6.0D);
+    user.meta().abilities().modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 6.0D);
 
-    AttackRaytrace.Attack pending = new AttackRaytrace.Attack(null, 1, 0, Pose.STANDING, user);
-    user.meta().abilities().modifyBaseValue("player.entity_interaction_range", 3.0D);
-    AttackRaytrace.Attack next = new AttackRaytrace.Attack(null, 1, 0, Pose.STANDING, user);
+    Hitbox.Attack pending = new Hitbox.Attack(1, 0, Pose.STANDING, user);
+    user.meta().abilities().modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 3.0D);
+    Hitbox.Attack next = new Hitbox.Attack(1, 0, Pose.STANDING, user);
 
     assertEquals(6.0D, pending.maximumReach());
     assertEquals(3.0D, next.maximumReach());
@@ -67,14 +65,15 @@ class AttackReachSnapshotTest {
     assertNull(inventory.previousSpearThisTick());
 
     inventory.recordPreviousHeldItemForReach(spear);
-    new PlayerHandTracker().receiveClientTickEnd(user);
+    var packet = new ClientTickEndWirePacket();
+    new PlayerHandTracker().receiveClientTickEnd(user, packet);
     assertNull(inventory.previousSpearThisTick());
   }
 
   @Test
   void choosesGreaterReachOnlyWhenPriorSpearIsPresent() {
-    assertTrue(AttackRaytrace.Attack.usesPreviousReach(new double[]{3.0D, 0.0D}, new double[]{5.0D, 0.3D}));
-    assertFalse(AttackRaytrace.Attack.usesPreviousReach(new double[]{6.0D, 0.0D}, new double[]{5.0D, 0.3D}));
-    assertFalse(AttackRaytrace.Attack.usesPreviousReach(new double[]{3.0D, 0.0D}, null));
+    assertTrue(Hitbox.Attack.usesPreviousReach(new double[]{3.0D, 0.0D}, new double[]{5.0D, 0.3D}));
+    assertFalse(Hitbox.Attack.usesPreviousReach(new double[]{6.0D, 0.0D}, new double[]{5.0D, 0.3D}));
+    assertFalse(Hitbox.Attack.usesPreviousReach(new double[]{3.0D, 0.0D}, null));
   }
 }

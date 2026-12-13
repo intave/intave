@@ -27,18 +27,17 @@ final class ModuleLoader {
   public void setup() {
     ModuleSettings eventBoot = ModuleSettings.builder().doNotLinkSubscriptions().bootBeforeIntave().build();
     ModuleSettings packetBoot = ModuleSettings.builder()
-      .doNotLinkSubscriptions().requireProtocolLib()
-      .andRequire(Requirements.intaveEnabled())
+      .doNotLinkSubscriptions()
+      .withRequirement(Requirements.intaveEnabled())
       .bootAt(BootSegment.STAGE_6)
       .build();
-    ModuleSettings defaultBoot = ModuleSettings.builder().requireProtocolLib().bootUsually().build();
-//    ModuleSettings defaultBootRequireProto4 = ModuleSettings.builder().requireProtocolLib4().bootUsually().build();
-    ModuleSettings lateBoot = ModuleSettings.builder().requireProtocolLib().bootAfterIntave().build();
+    ModuleSettings defaultBoot = ModuleSettings.builder().bootUsually().build();
+    ModuleSettings lateBoot = ModuleSettings.builder().bootAfterIntave().build();
 
     // linker
     prepareModule("de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker", eventBoot);
-    prepareModule("de.jpx3.intave.module.linker.packet.PacketSubscriptionLinker", packetBoot);
     prepareModule("de.jpx3.intave.module.linker.nayoro.NayoroEventSubscriptionLinker", packetBoot);
+    prepareModule("de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker", packetBoot);
 
     // feedback
     prepareModule("de.jpx3.intave.module.feedback.FeedbackSender", lateBoot);
@@ -54,7 +53,6 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.tracker.player.EffectTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.InventoryTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.ItemCrashTracker", defaultBoot);
-    prepareModule("de.jpx3.intave.module.tracker.player.MovementDebugTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.MetadataTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.PlayerHandTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.SettingsTracker", defaultBoot);
@@ -62,8 +60,8 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.tracker.player.PlayerScoreboardRecorder", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.PlayerVitalsTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.entity.EntityTracker", lateBoot);
+    prepareModule("de.jpx3.intave.module.tracker.entity.EntityIdTranslationStorage", lateBoot);
     prepareModule("de.jpx3.intave.module.tracker.entity.LazyEntityCollisionService", defaultBoot);
-    prepareModule("de.jpx3.intave.module.tracker.entity.EntityCollisionDisabler", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.block.BlockUpdateTracker", defaultBoot);
 //    prepareModule("de.jpx3.intave.module.tracker.block.BlockTagTracker", defaultBoot);
 
@@ -82,18 +80,19 @@ final class ModuleLoader {
     // misc
     prepareModule("de.jpx3.intave.module.nayoro.Nayoro", defaultBoot);
     prepareModule("de.jpx3.intave.module.event.CustomEvents", defaultBoot);
-//    prepareModule("de.jpx3.intave.module.patcher.PacketResynchronizer", defaultBoot);
     prepareModule("de.jpx3.intave.module.patcher.ChunkAccessPatcher", defaultBoot);
     prepareModule("de.jpx3.intave.module.violation.ViolationProcessor", lateBoot);
     prepareModule("de.jpx3.intave.module.violation.ShortTermViolationRecovery", lateBoot);
-    prepareModule("de.jpx3.intave.module.filter.Filters", lateBoot);
     prepareModule("de.jpx3.intave.module.player.UserLifetimeService", defaultBoot);
+    prepareModule("de.jpx3.intave.module.player.ViaVersionProxyListener", ModuleSettings.builder().bootAt(BootSegment.STAGE_8).build());
     prepareModule("de.jpx3.intave.module.player.StorageLoader", defaultBoot);
     prepareModule("de.jpx3.intave.module.player.QPressDebugTracker", defaultBoot);
+    prepareModule("de.jpx3.intave.module.debug.DebugBoxRenderer", defaultBoot);
     prepareModule("de.jpx3.intave.module.player.PlaytimeRecorder", defaultBoot);
 //    prepareModule("de.jpx3.intave.module.player.PlaytimeUpdater", lateBoot);
     prepareModule("de.jpx3.intave.module.player.MiscBukkitEvents", defaultBoot);
     prepareModule("de.jpx3.intave.module.actionbar.ActionBarDisplayer", defaultBoot);
+    prepareModule("de.jpx3.intave.module.testing.TestingModule", defaultBoot);
   }
 
   private void prepareModule(String moduleClass) {

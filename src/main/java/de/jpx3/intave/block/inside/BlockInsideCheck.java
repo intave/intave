@@ -14,7 +14,7 @@ package de.jpx3.intave.block.inside;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
@@ -31,6 +31,11 @@ public abstract class BlockInsideCheck {
 		Motion motion,
 		List<EntityMovement> movements
 	);
+
+	public boolean checkInsideBlocksAndWater(User user, SimulationEnvironment environment, Motion motion, List<EntityMovement> movements) {
+		checkInsideBlocks(user, environment, motion, movements);
+		return false;
+	}
 
 	protected final void applyBlockEffect(
 		User user,

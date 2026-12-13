@@ -12,7 +12,7 @@
 package de.jpx3.intave.block.physics;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.check.movement.physics.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -21,7 +21,7 @@ import org.bukkit.Material;
 import java.util.Collections;
 import java.util.List;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.SLIME_BLOCK;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.SLIME_BLOCK;
 
 final class SlimePhysics implements BlockPhysic {
   private List<Material> material;

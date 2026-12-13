@@ -11,16 +11,9 @@
 
 package de.jpx3.intave.user.meta;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import de.jpx3.intave.share.TeamCollisionRule;
+
+import java.util.*;
 import java.util.function.Supplier;
 
 /** A packet-fed copy of the scoreboard state visible to one client. */
@@ -40,67 +33,135 @@ public final class ClientScoreboard {
   private final Map<String, Map<String, Score>> scores = new HashMap<>();
   private final Map<String, Team> teams = new HashMap<>();
   private final Map<String, String> teamsByEntry = new HashMap<>();
+  private volatile boolean sidebarDirty;
+
+  public boolean sidebarDirty() {
+    return sidebarDirty;
+  }
+
+  /** Only the recorder consumes changes. Other snapshot readers must not clear them. */
+  public synchronized Snapshot recordingSnapshot(String playerName) {
+    Snapshot current = snapshot(playerName);
+    sidebarDirty = false;
+    return current;
+  }
 
   public synchronized void setObjective(String name, String title) {
-    objectives.put(name, title);
+    if (!Objects.equals(objectives.put(name, title), title)) {
+      sidebarDirty = true;
+    }
   }
 
   public synchronized void removeObjective(String name) {
     objectives.remove(name);
     scores.remove(name);
     displayObjectives.values().removeIf(name::equals);
+    sidebarDirty = true;
   }
 
   public synchronized void setDisplayObjective(String slot, String objective) {
-    if (objective == null || objective.isEmpty()) {
-      displayObjectives.remove(slot);
-    } else {
-      displayObjectives.put(slot, objective);
+    String next = objective == null || objective.isEmpty() ? null : objective;
+    String previous = next == null ? displayObjectives.remove(slot) : displayObjectives.put(slot, next);
+    if (!Objects.equals(previous, next)) {
+      sidebarDirty = true;
     }
   }
 
   public synchronized void setScore(
     String owner, String objective, int value, String displayName
   ) {
-    scores.computeIfAbsent(objective, ignored -> new HashMap<>())
-      .put(owner, new Score(owner, value, displayName));
+    Map<String, Score> objectiveScores = scores.computeIfAbsent(objective, ignored -> new HashMap<>());
+    Score previous = objectiveScores.get(owner);
+    if (previous != null && previous.value == value && Objects.equals(previous.displayName, displayName)) {
+      return;
+    }
+    objectiveScores.put(owner, new Score(owner, value, displayName));
+    sidebarDirty = true;
   }
 
   public synchronized void resetScore(String owner, String objective) {
     if (objective != null && !objective.isEmpty()) {
       Map<String, Score> objectiveScores = scores.get(objective);
-      if (objectiveScores != null) {
-        objectiveScores.remove(owner);
+      if (objectiveScores != null && objectiveScores.remove(owner) != null) {
+        sidebarDirty = true;
       }
       return;
     }
     for (Map<String, Score> objectiveScores : scores.values()) {
-      objectiveScores.remove(owner);
+      if (objectiveScores.remove(owner) != null) {
+        sidebarDirty = true;
+      }
     }
+  }
+
+  public synchronized void createTeam(
+    String name, String prefix, String suffix, String color,
+    List<String> entries
+  ) {
+    createTeam(name, prefix, suffix, color, TeamCollisionRule.ALWAYS, entries);
   }
 
   public synchronized void createTeam(
     String name, Supplier<String> prefix, Supplier<String> suffix, String color,
     List<String> entries
   ) {
+    createTeam(name, prefix, suffix, color, TeamCollisionRule.ALWAYS, entries);
+  }
+
+  public synchronized void createTeam(
+    String name, String prefix, String suffix, String color, TeamCollisionRule rule, List<String> entries
+  ) {
+    createTeam(name, () -> prefix, () -> suffix, color, rule, entries);
+  }
+
+  public synchronized void createTeam(
+    String name, Supplier<String> prefix, Supplier<String> suffix, String color, TeamCollisionRule rule, List<String> entries
+  ) {
     removeTeam(name);
-    Team team = new Team(prefix, suffix, color);
+    Team team = new Team(prefix, suffix, color, rule);
     teams.put(name, team);
     addTeamEntries(name, entries);
   }
 
   public synchronized void updateTeam(
+    String name, String prefix, String suffix, String color
+  ) {
+    updateTeam(name, () -> prefix, () -> suffix, color);
+  }
+
+  public synchronized void updateTeam(
     String name, Supplier<String> prefix, Supplier<String> suffix, String color
+  ) {
+    Team existing = teams.get(name);
+    updateTeam(name, prefix, suffix, color, existing == null ? TeamCollisionRule.ALWAYS : existing.rule);
+  }
+
+  public synchronized void updateTeam(String name, String prefix, String suffix, String color, TeamCollisionRule rule) {
+    updateTeam(name, () -> prefix, () -> suffix, color, rule);
+  }
+
+  public synchronized void updateTeam(
+    String name, Supplier<String> prefix, Supplier<String> suffix, String color, TeamCollisionRule rule
   ) {
     Team team = teams.get(name);
     if (team == null) {
-      team = new Team(prefix, suffix, color);
+      team = new Team(prefix, suffix, color, rule);
       teams.put(name, team);
     } else {
       team.prefix = prefix;
       team.suffix = suffix;
       team.color = color;
+      team.rule = rule;
     }
+    sidebarDirty = true;
+  }
+
+  public synchronized boolean permitsEntityPush(String playerEntry, String otherEntry) {
+    Team player = teams.get(teamsByEntry.get(playerEntry));
+    Team other = teams.get(teamsByEntry.get(otherEntry));
+    boolean sameTeam = player != null && player == other;
+    return (player == null || player.rule.permitsPush(sameTeam))
+      && (other == null || other.rule.permitsPush(sameTeam));
   }
 
   public synchronized void removeTeam(String name) {
@@ -111,10 +172,11 @@ public final class ClientScoreboard {
     for (String entry : removed.entries) {
       teamsByEntry.remove(entry, name);
     }
+    sidebarDirty = true;
   }
 
   public synchronized void addTeamEntries(String name, List<String> entries) {
-    Team team = teams.computeIfAbsent(name, ignored -> new Team(EMPTY_TEXT, EMPTY_TEXT, "reset"));
+    Team team = teams.computeIfAbsent(name, ignored -> new Team(EMPTY_TEXT, EMPTY_TEXT, "reset", TeamCollisionRule.ALWAYS));
     for (String entry : entries) {
       String previousName = teamsByEntry.put(entry, name);
       if (previousName != null && !previousName.equals(name)) {
@@ -125,6 +187,7 @@ public final class ClientScoreboard {
       }
       team.entries.add(entry);
     }
+    sidebarDirty = true;
   }
 
   public synchronized void removeTeamEntries(String name, List<String> entries) {
@@ -136,6 +199,7 @@ public final class ClientScoreboard {
       team.entries.remove(entry);
       teamsByEntry.remove(entry, name);
     }
+    sidebarDirty = true;
   }
 
   public synchronized Snapshot snapshot(String playerName) {
@@ -238,12 +302,14 @@ public final class ClientScoreboard {
     private Supplier<String> prefix;
     private Supplier<String> suffix;
     private String color;
+    private TeamCollisionRule rule;
     private final Set<String> entries = new LinkedHashSet<>();
 
-    private Team(Supplier<String> prefix, Supplier<String> suffix, String color) {
+    private Team(Supplier<String> prefix, Supplier<String> suffix, String color, TeamCollisionRule rule) {
       this.prefix = prefix;
       this.suffix = suffix;
       this.color = color;
+      this.rule = rule;
     }
   }
 

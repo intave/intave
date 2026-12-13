@@ -13,8 +13,10 @@ package de.jpx3.intave.block.shape;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.diagnostic.MemoryTraced;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.doubles.DoubleSet;
@@ -117,6 +119,21 @@ final class CubeShape extends MemoryTraced implements BlockShape {
     return boundingBox.maxX > min(X_AXIS) && boundingBox.minX < max(X_AXIS) &&
       boundingBox.maxY > min(Y_AXIS) && boundingBox.minY < max(Y_AXIS) &&
       boundingBox.maxZ > min(Z_AXIS) && boundingBox.minZ < max(Z_AXIS);
+  }
+
+  @Override
+  public MovingObjectPosition clip(Position from, Position to, BlockPosition block, boolean oppositeInsideFace) {
+    return BlockClip.clipBox(from, to, block, oppositeInsideFace, x, y, z, x + 1, y + 1, z + 1);
+  }
+
+  @Override
+  public boolean clip(BlockClip ray) {
+    return ray.clipBox(x, y, z, x + 1, y + 1, z + 1);
+  }
+
+  @Override
+  public boolean hasFullDownFace() {
+    return true;
   }
 
   @Override

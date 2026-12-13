@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.test;
 
 import de.jpx3.intave.IntaveControl;
@@ -8,8 +19,11 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
-public final class IntegrationTester implements Runnable {
+final class IntegrationTester {
   private final Class<? extends IntegrationTests> testClass;
 
   private Method beforeMethod;
@@ -22,17 +36,13 @@ public final class IntegrationTester implements Runnable {
     prepare();
   }
 
-  @Override
-  public void run() {
-    for (Runnable test : createTests()) {
-      test.run();
-    }
-  }
-
   private void prepare() {
     Method[] methods = testClass.getMethods();
     for (Method method : methods) {
       if (method.getAnnotation(Test.class) != null) {
+        if (method.getReturnType() != void.class && !CompletionStage.class.isAssignableFrom(method.getReturnType())) {
+          throw new IllegalArgumentException("Expected void or CompletionStage from " + method);
+        }
         testMethods.add(method);
       }
       if (method.getAnnotation(Before.class) != null) {
@@ -50,15 +60,15 @@ public final class IntegrationTester implements Runnable {
     }
   }
 
-  public List<Runnable> createTests() {
-    List<Runnable> tests = new ArrayList<>();
+  public List<IntegrationTestRunner.TestCase> createTests() {
+    List<IntegrationTestRunner.TestCase> tests = new ArrayList<>();
     for (Method method : testMethods) {
       String parameters = method.getAnnotation(Test.class).parameters();
       if (parameters.isEmpty()) {
         if (method.getParameterCount() != 0) {
           throw new IllegalArgumentException("Missing parameter source for " + method);
         }
-        tests.add(() -> runTest(method));
+        tests.add(new TestInvocation(method));
         continue;
       }
       if (method.getParameterCount() != 1) {
@@ -71,7 +81,7 @@ public final class IntegrationTester implements Runnable {
         }
         int count = 0;
         for (Object parameter : (Iterable<?>) source.invoke(null)) {
-          tests.add(() -> runTest(method, parameter));
+          tests.add(new TestInvocation(method, parameter));
           count++;
         }
         if (count == 0) {
@@ -84,76 +94,79 @@ public final class IntegrationTester implements Runnable {
     return tests;
   }
 
-  private void runTest(Method testMethod, Object... parameters) {
-    Test annotation = testMethod.getAnnotation(Test.class);
-    String testCode = annotation.testCode();
+  private final class TestInvocation implements IntegrationTestRunner.TestCase {
+    private final Method method;
+    private final Object[] parameters;
+    private IntegrationTests fixture;
+    private String name;
+    private CompletableFuture<?> pending;
 
-    IntegrationTests test;
-    try {
-      test = testClass.newInstance();
-    } catch (Exception exception) {
-      throw new RuntimeException("Failed to instantiate test", exception);
+    TestInvocation(Method method, Object... parameters) {
+      this.method = method;
+      this.parameters = parameters;
     }
-    String fullTestName = test.testCode() + "::" + testCode;
-    if (parameters.length != 0) {
-      fullTestName += Arrays.toString(parameters);
-    }
-    try {
-      if (beforeMethod != null) {
-        long start = System.currentTimeMillis();
-        beforeMethod.invoke(test);
-        long end = System.currentTimeMillis();
-        long duration = end - start;
-        if (duration > 100 && IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
-          IntaveLogger.logger().warn("[debug] Before method of test " + fullTestName + " took " + duration + "ms!");
+
+    @Override
+    public boolean runTick() {
+      if (fixture == null) {
+        try {
+          fixture = testClass.getDeclaredConstructor().newInstance();
+          name = fixture.testCode() + "::" + method.getAnnotation(Test.class).testCode();
+          if (parameters.length != 0) name += Arrays.toString(parameters);
+          invokeHook(beforeMethod);
+        } catch (ReflectiveOperationException failure) {
+          throw new IllegalStateException("Could not prepare " + method, failure);
         }
       }
-    } catch (Throwable t) {
-      throw new RuntimeException("Failed to run @Before method for "+ fullTestName, t);
-    }
-    try {
-      if (IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
-//        IntaveLogger.logger().info("Running test: " + testMethod.getName());
+
+      Throwable failure = null;
+      try {
+        if (pending == null) {
+          long start = System.currentTimeMillis();
+          Object result = method.invoke(fixture, parameters);
+          logDuration(method, start, 250);
+          if (method.getReturnType() != void.class) {
+            CompletionStage<?> stage = (CompletionStage<?>) Objects.requireNonNull(result, "Missing completion for " + name);
+            pending = stage.toCompletableFuture();
+          }
+        }
+        if (pending != null) {
+          if (!pending.isDone()) return false;
+          pending.join();
+        }
+      } catch (Throwable throwable) {
+        failure = throwable;
       }
 
-      long start = System.currentTimeMillis();
-      testMethod.invoke(test, parameters);
-      long end = System.currentTimeMillis();
-      long duration = end - start;
-      if (duration > 250 && IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
-        IntaveLogger.logger().warn("[debug] Test " + fullTestName + " took " + duration + "ms!");
-      }
-    } catch (Throwable throwable) {
-      Severity severity = annotation.severity();
-      String message = "Self-test " + fullTestName + " failed";
-//      if (IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
-//        throwable.printStackTrace();
-//        while (throwable.getCause() != null) {
-//          throwable = throwable.getCause();
-//        }
-//        message += " from a " + throwable.getClass().getSimpleName() + ": " + throwable.getMessage();
-//      } else {
-//        message += "";
-//      }
-      if (severity.mustInterrupt()) {
-        IntaveLogger.logger().error(message);
-        throw new RuntimeException(message, throwable);
-      } else {
-        IntaveLogger.logger().info(message);
-      }
-    } finally {
-      if (afterMethod != null) {
-        try {
-          long start = System.currentTimeMillis();
-          afterMethod.invoke(test);
-          long end = System.currentTimeMillis();
-          long duration = end - start;
-          if (duration > 100 && IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
-            IntaveLogger.logger().warn("[debug] After method of test " + fullTestName + " took " + duration + "ms!");
+      try {
+        if (failure != null) {
+          String message = "Self-test " + name + " failed";
+          if (method.getAnnotation(Test.class).severity().mustInterrupt()) {
+            throw new RuntimeException(message, failure);
           }
-        } catch (Exception exception) {
+          IntaveLogger.logger().info(message);
+        }
+      } finally {
+        try {
+          invokeHook(afterMethod);
+        } catch (ReflectiveOperationException exception) {
           exception.printStackTrace();
         }
+      }
+      return true;
+    }
+
+    private void invokeHook(Method hook) throws ReflectiveOperationException {
+      if (hook == null) return;
+      long start = System.currentTimeMillis();
+      hook.invoke(fixture);
+      logDuration(hook, start, 100);
+    }
+
+    private void logDuration(Method invoked, long start, int thresholdMillis) {
+      long duration = System.currentTimeMillis() - start;
+      if (duration > thresholdMillis && IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
+        IntaveLogger.logger().warn("[debug] " + name + " method " + invoked.getName() + " took " + duration + "ms!");
       }
     }
   }

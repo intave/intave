@@ -15,19 +15,27 @@ import ac.intave.samples.event.*;
 import ac.intave.samples.serial.JsonWriter;
 import ac.intave.samples.share.BlockUpdate;
 import ac.intave.samples.share.Classifier;
+import com.github.luben.zstd.ZstdOutputStream;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.module.nayoro.stream.PeriodicFlushOutputStream;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.ProtocolVersionConverter;
 
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.*;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
 final class RecordEventSink extends EventSink {
+  private static final int LIVE_COMPRESSION_LEVEL = 6;
   private static final int COMPRESSION_FLUSH_THRESHOLD = 128 * 1024;
 
   private final long startedAt = System.currentTimeMillis();
@@ -55,13 +63,17 @@ final class RecordEventSink extends EventSink {
     this.classifier = classifier == null ? Classifier.UNKNOWN : classifier;
   }
 
+  static JsonWriter openWriter(OutputStream output) throws IOException {
+    OutputStream chunks = new PeriodicFlushOutputStream(output, COMPRESSION_FLUSH_THRESHOLD);
+    OutputStream compressed = new ZstdOutputStream(chunks, LIVE_COMPRESSION_LEVEL).setCloseFrameOnFlush(false);
+    return new JsonWriter(new BufferedWriter(new OutputStreamWriter(compressed, StandardCharsets.UTF_8)));
+  }
+
   public synchronized void setupIfNeeded() {
     if (!setup) {
       try {
         writeLock.lock();
-        JsonWriter initializedWriter = new JsonWriter(
-          new PeriodicFlushOutputStream(output, COMPRESSION_FLUSH_THRESHOLD)
-        );
+        JsonWriter initializedWriter = openWriter(output);
         initializedWriter.visitAny(
           new HeaderEvent(UUID.randomUUID(), "unknown", classifier, startedAt)
         );
@@ -83,25 +95,20 @@ final class RecordEventSink extends EventSink {
       visit(new PropertiesEvent(environment.properties()));
       environment.mainPlayer().applyIfUserPresent(user -> {
         for (Entity tracedEntity : user.meta().connection().tracedEntities()) {
-          visit(new EntitySpawnEvent(
-            null, tracedEntity.entityId(), tracedEntity.entityName(),
-            SampleTypes.hitboxSize(tracedEntity.typeData().size()),
-            null,
-            SampleTypes.position(tracedEntity.position.toPosition())
-          ));
+          SampleTypes.emitEntitySpawn(tracedEntity, this::visitSelect);
         }
       });
     }
   }
 
   @Override
-  public void visit(EntitySpawnEvent event) {
+  public synchronized void visit(EntitySpawnEvent event) {
     entities.add(event.id());
     visitAny(event);
   }
 
   @Override
-  public void visit(AttackEvent event) {
+  public synchronized void visit(AttackEvent event) {
     if (isIdInContextCurrent(event.source()) && isIdInContextCurrent(event.target())) {
       visitAny(event);
     }
@@ -113,9 +120,29 @@ final class RecordEventSink extends EventSink {
 
   @Override
   public void visit(EntityMoveEvent event) {
-    if (entities.contains(event.entityId())) {
+    visitTracked(event.entityId(), event);
+  }
+
+  @Override
+  public void visit(EntityShieldBlockingEvent event) {
+    visitTracked(event.entityId(), event);
+  }
+
+  @Override
+  public void visit(EntitySizeChangeEvent event) {
+    visitTracked(event.entityId(), event);
+  }
+
+  private synchronized void visitTracked(int id, Event event) {
+    if (entities.contains(id)) {
       visitAny(event);
     }
+  }
+
+  @Override
+  public synchronized void visit(WorldChangeEvent event) {
+    entities.clear();
+    visitAny(event);
   }
 
   @Override
@@ -137,7 +164,7 @@ final class RecordEventSink extends EventSink {
   }
 
   @Override
-  public void visit(EntityRemoveEvent event) {
+  public synchronized void visit(EntityRemoveEvent event) {
     if (entities.remove(event.id())) {
       visitAny(event);
     }

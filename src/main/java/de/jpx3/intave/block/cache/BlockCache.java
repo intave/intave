@@ -13,23 +13,64 @@ package de.jpx3.intave.block.cache;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.BlockState;
 import de.jpx3.intave.share.PositionedBlockState;
+import de.jpx3.intave.world.WorldHeight;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.jetbrains.annotations.NotNull;
 
 public interface BlockCache {
   /**
+   * Start tracking the next region. Return true only if the previous region is still
+   * unchanged. Caches without change tracking require a full scan.
+   */
+  default boolean trackRegion(@Nullable Region previous, Region next) {
+    return false;
+  }
+
+  /** Inclusive block coordinates. A region's identity also identifies its scan. */
+  final class Region {
+    public final int minX, minY, minZ, maxX, maxY, maxZ;
+
+    public Region(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+      this.minX = minX;
+      this.minY = minY;
+      this.minZ = minZ;
+      this.maxX = maxX;
+      this.maxY = maxY;
+      this.maxZ = maxZ;
+    }
+
+    public boolean contains(int x, int y, int z) {
+      return minX <= x && x <= maxX && minY <= y && y <= maxY && minZ <= z && z <= maxZ;
+    }
+
+    public boolean matches(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+      return this.minX == minX && this.minY == minY && this.minZ == minZ
+        && this.maxX == maxX && this.maxY == maxY && this.maxZ == maxZ;
+    }
+
+    boolean insideSection(int x, int y, int z) {
+      return minX >> 4 == x && maxX >> 4 == x && minY >> 4 == y && maxY >> 4 == y
+        && minZ >> 4 == z && maxZ >> 4 == z;
+    }
+  }
+
+  default WorldHeight.Bounds heightBounds() {
+    return WorldHeight.Bounds.UNBOUNDED;
+  }
+
+  /**
    * Returns an already-resolved state without loading world data or mutating this cache.
    * A {@code null} result means that the position has not been resolved.
    */
-  default @Nullable BlockState peekStateAt(int posX, int posY, int posZ) {
+  default @Nullable BlockCacheEntry peekStateAt(int posX, int posY, int posZ) {
     return null;
   }
 
-  default @NotNull BlockState stateAt(int posX, int posY, int posZ) {
+  default @NotNull BlockCacheEntry stateAt(int posX, int posY, int posZ) {
     throw new UnsupportedOperationException("stateAt(int, int, int) is not implemented");
   }
 

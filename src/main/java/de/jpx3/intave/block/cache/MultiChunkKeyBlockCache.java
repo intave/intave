@@ -15,15 +15,15 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
-import de.jpx3.intave.block.store.BlockStore;
-import de.jpx3.intave.block.store.CopyOnWriteArrayLocalBlockStore;
+import de.jpx3.intave.block.cache.store.BlockStore;
+import de.jpx3.intave.block.cache.store.CopyOnWriteArrayLocalBlockStore;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.diagnostic.ShapeAccessFlowStudy;
 import de.jpx3.intave.math.Hypot;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.BlockState;
-import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -38,20 +38,24 @@ import org.jetbrains.annotations.NotNull;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static de.jpx3.intave.IntaveControl.DISABLE_BLOCK_CACHING_ENTIRELY;
 
 final class MultiChunkKeyBlockCache implements BlockCache {
   private static final int CACHE_RESET_DISTANCE_CHUNKS = 2;
+  private static final int CACHE_RESET_SIZE = 4096;
+  private static final long PURGE_INTERVAL_MILLIS = 500L;
 
   private final Player player;
   private final ShapeResolverPipeline shapeResolver;
   private final BlockStore blockCache;
-  private final Map<BlockPosition, BlockState> speculativeHeads = new ConcurrentHashMap<>(8);
+  private final Map<BlockPosition, BlockCacheEntry> speculativeHeads = new ConcurrentHashMap<>(8);
   private final Map<BlockPosition, Integer> speculativeSequenceNumbers = new ConcurrentHashMap<>(8);
   private final HashSet<Long> speculationKeys = new HashSet<>(8);
 
   private final BlockStateReplacementCache replacementCache;
+  private final AtomicReference<Region> watched = new AtomicReference<>();
   private int originChunkX, originChunkY, originChunkZ;
   private int chunkX, chunkY, chunkZ;
 
@@ -71,18 +75,42 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   }
 
   @Override
-  public BlockState peekStateAt(int posX, int posY, int posZ) {
-    if (posY < WorldHeight.LOWER_WORLD_LIMIT || WorldHeight.UPPER_WORLD_LIMIT < posY) {
-      return BlockState.empty();
+  public boolean trackRegion(Region previous, Region next) {
+    if (watched.getAndSet(next) != previous || previous == null) {
+      return false;
     }
-    BlockState replacement = replacementCache.byKey(bigKey(posX, posY, posZ));
+    // Let stateAt perform its usual cleanup when the scan crosses a section boundary.
+    return next.insideSection(chunkX, chunkY, chunkZ)
+      || (blockCache.size() <= CACHE_RESET_SIZE && System.currentTimeMillis() - lastPurge <= PURGE_INTERVAL_MILLIS);
+  }
+
+  private void invalidateRegionAt(int x, int y, int z) {
+    Region region = watched.get();
+    if (region != null && region.contains(x, y, z)) {
+      watched.set(null);
+    }
+  }
+
+  @Override
+  public WorldHeight.Bounds heightBounds() {
+    return WorldHeight.bounds(player.getWorld());
+  }
+
+  @Override
+  public BlockCacheEntry peekStateAt(int posX, int posY, int posZ) {
+    if (!heightBounds().contains(posY)) {
+      return BlockCacheEntry.empty();
+    }
+    BlockCacheEntry replacement = replacementCache.byKey(bigKey(posX, posY, posZ));
     return replacement == null ? blockCache.get(posX, posY, posZ) : replacement;
   }
 
   @Override
-  public @NotNull BlockState stateAt(int posX, int posY, int posZ) {
-    if (posY < WorldHeight.LOWER_WORLD_LIMIT || WorldHeight.UPPER_WORLD_LIMIT < posY) {
-      return BlockState.empty();
+  public @NotNull BlockCacheEntry stateAt(int posX, int posY, int posZ) {
+    World world = player.getWorld();
+    WorldHeight.Bounds bounds = WorldHeight.bounds(world);
+    if (!bounds.contains(posY)) {
+      return BlockCacheEntry.empty();
     }
     int chunkX = posX >> 4, chunkY = posY >> 4, chunkZ = posZ >> 4;
     ShapeAccessFlowStudy.requests++;
@@ -100,29 +128,33 @@ final class MultiChunkKeyBlockCache implements BlockCache {
       int verticalDistance = Math.abs(chunkY - originChunkY);
       if (horizontalDistance > CACHE_RESET_DISTANCE_CHUNKS
         || verticalDistance > CACHE_RESET_DISTANCE_CHUNKS
-        || cachedBlocks > 4096) {
+        || cachedBlocks > CACHE_RESET_SIZE) {
         this.originChunkX = chunkX;
         this.originChunkY = chunkY;
         this.originChunkZ = chunkZ;
-        blockCache.clear();
+        invalidateCache();
       }
       purgeOverrides();
     }
     long key = bigKey(posX, posY, posZ);
-    BlockState blockState = replacementCache.byKey(key);
-    if (blockState != null) {
-      return blockState;
+    BlockCacheEntry blockCacheEntry = replacementCache.byKey(key);
+    if (blockCacheEntry != null) {
+      return blockCacheEntry;
     }
-    blockState = blockCache.get(posX, posY, posZ);
-    if (blockState == null) {
-      World world = player.getWorld();
+    blockCacheEntry = blockCache.get(posX, posY, posZ);
+    if (blockCacheEntry == null) {
       Block block = VolatileBlockAccess.blockAccess(world, posX, posY, posZ);
-      blockState = resolveStateAt(world, block, posX, posY, posZ);
-      if (!DISABLE_BLOCK_CACHING_ENTIRELY && block.getY() >= WorldHeight.LOWER_WORLD_LIMIT) {
-        blockCache.put(posX, posY, posZ, blockState);
+      if (!bounds.contains(block.getY())) {
+        watched.set(null);
+        return BlockCacheEntry.empty();
+      }
+      blockCacheEntry = resolveStateAt(world, block, posX, posY, posZ);
+      if (DISABLE_BLOCK_CACHING_ENTIRELY || !blockCache.put(posX, posY, posZ, blockCacheEntry)) {
+        // A state that could not be retained must be sampled again.
+        watched.set(null);
       }
     }
-    return blockState;
+    return blockCacheEntry;
   }
 
   @Override
@@ -133,41 +165,45 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   @Override
   public void setClientSpeculationValue(World world, int posX, int posY, int posZ, Material type, int variant, int seq) {
     User user = UserRepository.userOf(player);
-    BlockState blockState;
-    if (type == Material.AIR || posY < WorldHeight.LOWER_WORLD_LIMIT) {
-      blockState = BlockState.empty();
+    BlockCacheEntry blockCacheEntry;
+    if (type == Material.AIR || !WorldHeight.contains(world, posY)) {
+      blockCacheEntry = BlockCacheEntry.empty();
     } else {
       BlockShape outlineShape = shapeResolver.outlineShapeOf(world, user, type, variant, posX, posY, posZ);
       BlockShape collisionShape = shapeResolver.collisionShapeOf(world, user, type, variant, posX, posY, posZ);
-      blockState = new BlockState(outlineShape, collisionShape, type, variant);
+      blockCacheEntry = new BlockCacheEntry(outlineShape, collisionShape, type, variant);
     }
     BlockPosition position = BlockPosition.of(posX, posY, posZ);
     speculativeSequenceNumbers.compute(position, (key, old) -> old == null || seq > old ? seq : old);
     // ClientLevel retains the old state only for the first prediction at this position.
-    speculativeHeads.putIfAbsent(position, blockState);
+    speculativeHeads.putIfAbsent(position, blockCacheEntry);
     speculationKeys.add(bigKey(posX, posY, posZ));
     if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
       user.sendMessage(ChatColor.LIGHT_PURPLE + "SPECULATING " + ChatColor.AQUA+ type + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + position + " sequence=" + seq);
+      Modules.debugBoxes().recordBlockCacheEvent(user, position, "Speculating " + type + " #" + seq);
     }
   }
 
   @Override
   public boolean updateClientSpeculationValue(World world, int posX, int posY, int posZ, Material type, int variant) {
-    User user = UserRepository.userOf(player);
+    if (speculativeHeads.isEmpty()) {
+      return false;
+    }
     BlockPosition position = BlockPosition.of(posX, posY, posZ);
     if (!speculativeHeads.containsKey(position)) {
       return false;
     }
-    BlockState blockState;
-    if (type == Material.AIR || posY < WorldHeight.LOWER_WORLD_LIMIT) {
-      blockState = BlockState.empty();
+    User user = UserRepository.userOf(player);
+    BlockCacheEntry blockCacheEntry;
+    if (type == Material.AIR || !WorldHeight.contains(world, posY)) {
+      blockCacheEntry = BlockCacheEntry.empty();
     } else {
       BlockShape outlineShape = shapeResolver.outlineShapeOf(world, user, type, variant, posX, posY, posZ);
       BlockShape collisionShape = shapeResolver.collisionShapeOf(world, user, type, variant, posX, posY, posZ);
-      blockState = new BlockState(outlineShape, collisionShape, type, variant);
+      blockCacheEntry = new BlockCacheEntry(outlineShape, collisionShape, type, variant);
     }
     // Server block updates change the retained state, never the prediction's sequence.
-    return speculativeHeads.replace(position, blockState) != null;
+    return speculativeHeads.replace(position, blockCacheEntry) != null;
   }
 
   @Override
@@ -180,9 +216,9 @@ final class MultiChunkKeyBlockCache implements BlockCache {
 
   @Override
   public void moveClientSpeculationsToOverride(World world, int seqReq) {
-    for (Map.Entry<BlockPosition, BlockState> speculativeHead : speculativeHeads.entrySet()) {
+    for (Map.Entry<BlockPosition, BlockCacheEntry> speculativeHead : speculativeHeads.entrySet()) {
       BlockPosition blockPosition = speculativeHead.getKey();
-      BlockState blockState = speculativeHead.getValue();
+      BlockCacheEntry blockCacheEntry = speculativeHead.getValue();
       int sequenceNumber = speculativeSequenceNumbers.getOrDefault(blockPosition, -1);
       int posX = blockPosition.getX();
       int posY = blockPosition.getY();
@@ -190,12 +226,13 @@ final class MultiChunkKeyBlockCache implements BlockCache {
       if (sequenceNumber > seqReq) {
         User user = UserRepository.userOf(player);
         if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
-          user.sendMessage(ChatColor.LIGHT_PURPLE + "SKIP APPLYING " + ChatColor.AQUA + blockState.type() + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + blockPosition + " " + sequenceNumber + " > " + seqReq);
+          user.sendMessage(ChatColor.LIGHT_PURPLE + "SKIP APPLYING " + ChatColor.AQUA + blockCacheEntry.type() + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + blockPosition + " " + sequenceNumber + " > " + seqReq);
+          Modules.debugBoxes().recordBlockCacheEvent(user, blockPosition, "Skipped " + blockCacheEntry.type() + " #" + sequenceNumber + " > #" + seqReq);
         }
         continue;
       }
       unlockOverride(posX, posY, posZ);
-      override(world, posX, posY, posZ, blockState.type(), blockState.variantIndex(), "CL_SPEC_FIN_" + sequenceNumber);
+      override(world, posX, posY, posZ, blockCacheEntry.type(), blockCacheEntry.variantIndex(), "CL_SPEC_FIN_" + sequenceNumber);
       invalidateCacheAround(posX, posY, posZ);
       speculativeHeads.remove(blockPosition);
       speculationKeys.remove(bigKey(posX, posY, posZ));
@@ -203,27 +240,24 @@ final class MultiChunkKeyBlockCache implements BlockCache {
     speculativeSequenceNumbers.entrySet().removeIf(entry -> entry.getValue() <= seqReq);
   }
 
-  private BlockState resolveStateAt(World world, Block block, int posX, int posY, int posZ) {
-    if (block.getY() < WorldHeight.LOWER_WORLD_LIMIT) {
-      return BlockState.empty();
-    }
+  private BlockCacheEntry resolveStateAt(World world, Block block, int posX, int posY, int posZ) {
     User user = UserRepository.userOf(player);
     Material type = BlockTypeAccess.typeAccess(block, user);
     if (type == Material.AIR) {
-      return BlockState.empty();
+      return BlockCacheEntry.empty();
     } else {
       ShapeAccessFlowStudy.incremLookups();
       int variant = BlockVariantNativeAccess.variantAccess(block);
       BlockShape outlineShape = shapeResolver.outlineShapeOf(world, user, type, variant, posX, posY, posZ);
       BlockShape collisionShape = shapeResolver.collisionShapeOf(world, user, type, variant, posX, posY, posZ);
-      return new BlockState(outlineShape, collisionShape, type, variant);
+      return new BlockCacheEntry(outlineShape, collisionShape, type, variant);
     }
   }
 
   @Override
   public void invalidateAll() {
-    invalidateCache();
     replacementCache.clear();
+    invalidateCache();
     speculativeHeads.clear();
     speculativeSequenceNumbers.clear();
     speculationKeys.clear();
@@ -232,35 +266,40 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   @Override
   public void invalidateCache() {
     blockCache.clear();
+    watched.set(null);
   }
 
   @Override
   public void invalidateCacheAt(int posX, int posY, int posZ) {
     blockCache.remove(posX, posY, posZ);
+    invalidateRegionAt(posX, posY, posZ);
   }
 
   @Override
   public void override(World world, int posX, int posY, int posZ, Material type, int variant, String reason) {
     User user = UserRepository.userOf(player);
-    BlockState blockState;
-    if (type == Material.AIR || posY < WorldHeight.LOWER_WORLD_LIMIT) {
-      blockState = BlockState.empty();
+    BlockCacheEntry blockCacheEntry;
+    if (type == Material.AIR || !WorldHeight.contains(world, posY)) {
+      blockCacheEntry = BlockCacheEntry.empty();
     } else {
       BlockShape outlineShape = shapeResolver.outlineShapeOf(world, user, type, variant, posX, posY, posZ);
       BlockShape collisionShape = shapeResolver.collisionShapeOf(world, user, type, variant, posX, posY, posZ);
-      blockState = new BlockState(outlineShape, collisionShape, type, variant);
+      blockCacheEntry = new BlockCacheEntry(outlineShape, collisionShape, type, variant);
     }
-    // Overwrite existing entry in-place without shifting map keys
-    Position position = new Position(posX, posY, posZ);
-    replacementCache.insert(position, blockState);
+    BlockPosition position = BlockPosition.of(posX, posY, posZ);
+    replacementCache.insert(position, blockCacheEntry);
+    invalidateRegionAt(posX, posY, posZ);
     if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
       user.sendMessage(ChatColor.LIGHT_PURPLE + "OVERRIDE " + ChatColor.AQUA  + type + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + position + ChatColor.LIGHT_PURPLE + " for " + ChatColor.RED + reason);
+      Modules.debugBoxes().recordBlockCacheEvent(user, position, "Override " + type + " (" + reason + ")");
     }
   }
 
   @Override
   public void invalidateOverridesInBounds(int chunkXMinPos, int chunkXMaxPos, int chunkZMinPos, int chunkZMaxPos) {
-    replacementCache.chunkReset(chunkXMinPos, chunkXMaxPos, chunkZMinPos, chunkZMaxPos);
+    if (replacementCache.chunkReset(chunkXMinPos, chunkXMaxPos, chunkZMinPos, chunkZMaxPos)) {
+      watched.set(null);
+    }
   }
 
   @Override
@@ -276,19 +315,26 @@ final class MultiChunkKeyBlockCache implements BlockCache {
 
   @Override
   public void lockOverride(int posX, int posY, int posZ) {
-    replacementCache.lock(Position.of(posX, posY, posZ));
+    BlockPosition position = BlockPosition.of(posX, posY, posZ);
+    replacementCache.lock(position);
     User user = UserRepository.userOf(player);
     if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
-      user.sendMessage(ChatColor.LIGHT_PURPLE + "LOCK " + ChatColor.GRAY + Position.of(posX, posY, posZ));
+      user.sendMessage(ChatColor.LIGHT_PURPLE + "LOCK " + ChatColor.GRAY + position);
+      Modules.debugBoxes().recordBlockCacheEvent(user, position, "Lock");
     }
   }
 
   @Override
   public void unlockOverride(int posX, int posY, int posZ) {
-    if (replacementCache.unlock(Position.of(posX, posY, posZ))) {
+    if (!replacementCache.hasLocks()) {
+      return;
+    }
+    BlockPosition position = BlockPosition.of(posX, posY, posZ);
+    if (replacementCache.unlock(position)) {
       User user = UserRepository.userOf(player);
       if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
-        user.sendMessage(ChatColor.LIGHT_PURPLE + "UNLOCK " + ChatColor.GRAY + Position.of(posX, posY, posZ));
+        user.sendMessage(ChatColor.LIGHT_PURPLE + "UNLOCK " + ChatColor.GRAY + position);
+        Modules.debugBoxes().recordBlockCacheEvent(user, position, "Unlock");
       }
     }
   }
@@ -296,41 +342,37 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   @Override
   public void invalidateOverride(int posX, int posY, int posZ) {
     long key = bigKey(posX, posY, posZ);
-    replacementCache.remove(key);
+    if (replacementCache.remove(key)) {
+      invalidateRegionAt(posX, posY, posZ);
+    }
   }
 
   private long lastPurge = System.currentTimeMillis();
 
   public void purgeOverrides() {
-    if (System.currentTimeMillis() - lastPurge > 500) {
+    if (System.currentTimeMillis() - lastPurge > PURGE_INTERVAL_MILLIS) {
       lastPurge = System.currentTimeMillis();
-      replacementCache.internalRefresh();
+      if (replacementCache.internalRefresh()) {
+        watched.set(null);
+      }
     }
   }
 
   @Override
   public int numOfIndexedReplacements() {
-    return replacementCache.indexed().size();
+    return replacementCache.indexedSize();
   }
 
   @Override
   public int numOfLocatedReplacements() {
-    return replacementCache.located().size();
+    return replacementCache.locatedSize();
   }
 
-  private static long bigKey(Position location) {
-    return bigKey(location.getBlockX(), location.getBlockY(), location.getBlockZ());
+  private static long bigKey(BlockPosition location) {
+    return bigKey(location.getX(), location.getY(), location.getZ());
   }
 
   private static long bigKey(int posX, int posY, int posZ) {
     return (posX & 0x3fffffL) << 42 | (posY & 0xfffffL) | (posZ & 0x3fffffL) << 20;
-  }
-
-  private static int smallKey(Position position) {
-    return smallKey(position.getBlockX(), position.getBlockY(), position.getBlockZ());
-  }
-
-  private static int smallKey(int posX, int posY, int posZ) {
-    return (posX & 0x3fff) << 20 | (posY & 0x3ff) << 8 | (posZ & 0x3fff);
   }
 }

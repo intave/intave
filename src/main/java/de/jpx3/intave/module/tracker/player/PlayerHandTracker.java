@@ -12,23 +12,18 @@
 package de.jpx3.intave.module.tracker.player;
 
 
-import com.comphenix.protocol.wrappers.EnumWrappers;
-import com.comphenix.protocol.events.PacketContainer;
-import com.comphenix.protocol.events.PacketEvent;
-import de.jpx3.intave.packet.reader.BlockInteractionReader;
-import de.jpx3.intave.packet.reader.BlockDigReader;
-import de.jpx3.intave.packet.reader.HeldItemSlotReader;
-import de.jpx3.intave.packet.reader.WindowItemReader;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.module.linker.packet.ListenerPriority;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.PacketSender;
-import de.jpx3.intave.player.ItemProperties;
-import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -42,16 +37,18 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
-import org.bukkit.inventory.ItemStack;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
-import static de.jpx3.intave.module.linker.packet.PacketId.Client.*;
-import static de.jpx3.intave.module.linker.packet.PacketId.Server.HELD_ITEM_SLOT_OUT;
-import static de.jpx3.intave.module.linker.packet.PacketId.Server.SET_SLOT;
-import static de.jpx3.intave.module.linker.packet.PacketId.Server.WINDOW_ITEMS;
+import static de.jpx3.intave.packet.ListenerPriority.*;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public class PlayerHandTracker extends Module {
+  private static final MinecraftKey AIR = MinecraftKey.withDefaultNamespace("air");
+  private static final byte ITEM_USE_FINISHED = 9;
 //  @BukkitEventSubscription
 //  public void itemConsume(FoodLevelChangeEvent event) {
 //    if (!(event.getEntity() instanceof Player)) {
@@ -77,16 +74,9 @@ public class PlayerHandTracker extends Module {
     InventoryMetadata inventoryData = user.meta().inventory();
     int foodLevel = event.getFoodLevel();
 
-    if (foodLevel >= 20 && inventoryData.handActive() && inventoryData.foodItem()) {
-      ItemStack activeItem = inventoryData.activeHand() == PlayerHand.OFF_HAND
-        ? inventoryData.offhandItem() : inventoryData.heldItem();
-      if (!ItemProperties.foodConsumable(user, activeItem)) {
-        if (user.meta().protocol().combatUpdate()) {
-          inventoryData.markServerItemUseCompleted();
-        } else {
-          inventoryData.deactivateHand();
-        }
-      }
+    if (!user.meta().protocol().combatUpdate() && foodLevel >= 20 && inventoryData.handActive()
+      && inventoryData.foodItem() && !inventoryData.activeFoodConsumable()) {
+      inventoryData.deactivateHand();
     }
   }
 
@@ -94,24 +84,35 @@ public class PlayerHandTracker extends Module {
   public void receiveItemConsume(PlayerItemConsumeEvent event) {
     Player player = event.getPlayer();
     User user = UserRepository.userOf(player);
-    InventoryMetadata inventoryData = user.meta().inventory();
-    if (user.meta().protocol().combatUpdate()) {
-      inventoryData.markServerItemUseCompleted();
-    } else {
-      inventoryData.deactivateHand();
+    if (!user.meta().protocol().combatUpdate()) {
+      user.meta().inventory().deactivateHand();
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOWEST,
-    packetsIn = {
-      HELD_ITEM_SLOT_IN
+  @OnSend(stage = AFTER, priority = LAST)
+  public void sentItemUseCompletion(User user, EntityStatusPacket packet, PacketSendEvent event) {
+    Byte status = packet.status();
+    if (event.isCancelled() || status == null || status != ITEM_USE_FINISHED || packet.entityId() != user.player().getEntityId()
+      || !user.meta().protocol().combatUpdate()) return;
+
+    InventoryMetadata inventory = user.meta().inventory();
+    long sequence = inventory.markServerItemUseCompleted();
+    if (sequence >= 0) {
+      Modules.feedback().synchronize(user, event, () -> finishItemUse(user, sequence));
     }
-  )
-  public void receiveSlotSwitch(User user, HeldItemSlotReader reader) {
+  }
+
+  private void finishItemUse(User user, long sequence) {
+    if (sequence >= 0 && user.meta().inventory().applyClientItemUseFlags(sequence, false)) {
+      Modules.physicsTestRecorder().recordItemUseCompletion(user);
+    }
+  }
+
+  @OnReceive(priority = FIRST)
+  public void receiveSlotSwitch(User user, HeldItemSlot packet) {
     InventoryMetadata inventoryData = user.meta().inventory();
 
-    int slot = reader.slot();
+    int slot = packet.slot();
 
     if (isInvalidSlot(slot)) {
       return;
@@ -121,13 +122,9 @@ public class PlayerHandTracker extends Module {
       inventoryData.recordPreviousHeldItemForReach(inventoryData.heldItem());
     }
 
-    ItemStack item = user.player().getInventory().getItem(slot);
-    if (slot != inventoryData.handSlot()) {
-      user.meta().attack().attackCooldown().observeHeldItem(item);
-    }
-    inventoryData.receiveHeldItemSlot(slot, item);
+    inventoryData.receiveHeldItemSlot(slot);
     if (inventoryData.handActive() && !inventoryData.offhandItemPrimary()) {
-      if (!ItemProperties.canItemBeUsed(user, inventoryData.heldItem())) {
+      if (inventoryData.handUseProfile(PlayerHand.MAIN_HAND) == null) {
         inventoryData.blockNextArrow = true;
         inventoryData.lastBlockArrowRequest = System.currentTimeMillis();
         if (user.receives(MessageChannel.DEBUG_ITEM_USE)) {
@@ -137,82 +134,119 @@ public class PlayerHandTracker extends Module {
     }
   }
 
-  @PacketSubscription(packetsIn = CLIENT_TICK_END)
-  public void receiveClientTickEnd(User user) {
+  @OnReceive(stage = AFTER, priority = NORMAL)
+  public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
     user.meta().inventory().clearPreviousSpearThisTick();
   }
 
-  @PacketSubscription(
-    packetsOut = {
-      HELD_ITEM_SLOT_OUT
+  @OnSend
+  public void sentSlotSwitch(User user, HeldItemSlot packet, PacketSendEvent event) {
+    if (event.isCancelled()) {
+      return;
     }
-  )
-  public void sentSlotSwitch(User user, HeldItemSlotReader reader) {
-    int slot = reader.slot();
+    int slot = packet.slot();
 
     if (isInvalidSlot(slot)) {
       return;
     }
 
-    user.tickFeedback(() -> {
-      if (slot != user.meta().inventory().handSlot()) {
-        user.meta().attack().attackCooldown().reset();
-      }
+    Modules.feedback().synchronize(user, event, () -> {
       user.meta().inventory().setHeldItemSlot(slot);
       user.meta().inventory().clearPreviousSpearThisTick();
     });
   }
 
   private boolean isInvalidSlot(int slot) {
-    return slot >= 36 || slot < 0;
+    return slot >= 9 || slot < 0;
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.LOWEST,
-    packetsIn = {
-      BLOCK_PLACE, USE_ITEM, USE_ITEM_ON
-    }
-  )
+  @OnSend(priority = LAST)
+  public void sentItemCooldown(User user, ItemCooldownPacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) return;
+    MinecraftKey group = packet.cooldownGroup(user.protocolVersion());
+    if (group == null) return;
+    int ticks = packet.duration();
+    Modules.feedback().synchronize(user, event, () -> {
+      user.meta().inventory().playerInventory().setCooldown(group, ticks);
+      Modules.physicsTestRecorder().recordItemCooldown(user, group, ticks);
+      if (user.receives(MessageChannel.DEBUG_COOLDOWN)) {
+        sendCooldownDebug(user, group, ticks);
+      }
+    });
+  }
+
+  public static void sendCooldownDebug(User user, MinecraftKey group, int ticks) {
+    user.sendMessage("§7Cooldown group  §b" + group + "  §f" + (ticks > 0 ? ticks + "t" : "cleared"));
+  }
+
+  @OnReceive(priority = FIRST)
   public void receiveBlockPlace(
-    User user, Cancellable cancellable, BlockInteractionReader reader
+    User user, Cancellable cancellable, ItemUseRequest packet
   ) {
-    if (reader.isItemUseRequest()) {
+    if (!cancellable.isCancelled() && packet.isItemUseRequest()) {
+      if (packet instanceof Rotated) {
+        user.meta().movement().noteItemUseFacing(((Rotated) packet).rotation());
+      }
       receiveItemUseRequest(
-        cancellable, user, reader.hand(), reader.isItemUseOnBlockRequest()
+        cancellable, user, packet.hand(), !packet.isDirectItemUseRequest()
       );
     }
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.MONITOR,
-    packetsOut = {WINDOW_ITEMS, SET_SLOT}
-  )
+  @OnSend(priority = LAST)
   public void sentInventoryItems(
-    PacketEvent event, User user, WindowItemReader reader
+    PacketSendEvent event, User user, ItemUpdates packet
   ) {
+    if (event.isCancelled()) {
+      return;
+    }
     InventoryMetadata inventory = user.meta().inventory();
     if (!inventory.handActive()) {
       return;
     }
-    int activeSlot = inventory.activeClientInventorySlot(reader.windowId());
-    Map<Integer, ItemStack> items = reader.itemMap();
+    int activeSlot = inventory.activeClientInventorySlot(packet.containerId());
+    Map<Integer, ItemStack> items = packet.itemMap();
     if (activeSlot < 0 || !items.containsKey(activeSlot)) {
       return;
     }
     ItemStack replacement = items.get(activeSlot);
-    Material replacementType = replacement == null || replacement.getAmount() == 0
-      ? Material.AIR : replacement.getType();
     long useSequence = inventory.activeItemUseSequence();
-    user.packetTickFeedback(
-      event,
-      () -> {
-        if (inventory.applyClientActiveItemReplacement(useSequence, replacementType)) {
-          Modules.physicsTestRecorder().recordActiveItemReplacement(
-            user, replacementType
-          );
-        }
+    Modules.feedback().synchronize(user, event, () -> applyReplacement(user, useSequence, replacement));
+  }
+
+  @OnSend(priority = LAST)
+  public void sentHandEquipment(User user, EntityEquipmentPacket packet, PacketSendEvent event) {
+    if (event.isCancelled() || packet.entityId() != user.player().getEntityId()) return;
+    InventoryMetadata inventory = user.meta().inventory();
+    long useSequence = inventory.activeItemUseSequence();
+    List<Runnable> updates = new ArrayList<>();
+    for (EntityEquipmentPacket.Entry entry : packet.equipment()) {
+      PlayerHand hand;
+      switch (entry.slot()) {
+        case MAIN_HAND: hand = PlayerHand.MAIN_HAND; break;
+        case OFF_HAND: hand = PlayerHand.OFF_HAND; break;
+        default: continue;
       }
-    );
+      ItemStack replacement = entry.item();
+      BooleanSupplier update = inventory.playerInventory().updateHandEquipment(hand, replacement);
+      updates.add(() -> {
+        if (!update.getAsBoolean() || !inventory.handActive() || inventory.activeHand() != hand) return;
+        long currentUse = inventory.activeItemUseSequence();
+        // A use started in flight can continue only if this hand still holds its item.
+        if (currentUse == useSequence || !inventory.matchesActiveItem(replacement)) {
+          applyReplacement(user, currentUse, replacement);
+        }
+      });
+    }
+    if (!updates.isEmpty()) Modules.feedback().synchronize(user, event, () -> updates.forEach(Runnable::run));
+  }
+
+  private void applyReplacement(User user, long useSequence, ItemStack replacement) {
+    Material type = replacement == null ? Material.AIR : replacement.bukkitMaterial().orElse(Material.AIR);
+    MinecraftKey key = replacement == null ? AIR : replacement.type();
+    if (user.meta().inventory().applyClientActiveItemReplacement(useSequence, type, key)) {
+      Modules.physicsTestRecorder().recordActiveItemReplacement(user, type, key);
+    }
   }
 
   void receiveItemUseRequest(
@@ -236,39 +270,33 @@ public class PlayerHandTracker extends Module {
       return;
     }
 
-    ItemStack heldItem = inventoryData.heldItem();
-    boolean sword = heldItem != null && heldItem.getType().name().endsWith("_SWORD");
-
-    if (sword && System.currentTimeMillis() - punishmentData.timeLastBlockCancel < 5000) {
-      cancellable.setCancelled(true);
-      return;
+    if (System.currentTimeMillis() - punishmentData.timeLastBlockCancel < 5000) {
+      PlayerHand requestedHand = hand == null ? PlayerHand.MAIN_HAND : hand;
+      ItemStack item = inventoryData.playerInventory().equipped(requestedHand.equipmentSlot());
+      if (item != null && item.type().path().endsWith("_sword")) {
+        cancellable.setCancelled(true);
+        return;
+      }
     }
 
+    // A held use key can start the next item after entity status 9 and before its feedback arrives.
+    finishItemUse(user, inventoryData.serverCompletedItemUseSequence());
     inventoryData.activateHandIfUsable(hand, useOnBlock);
   }
 
-  @PacketSubscription(
-    priority = ListenerPriority.HIGH,
-    packetsIn = {
-      BLOCK_DIG
-    }
-  )
-  public void receiveBlockDigging(PacketEvent event, BlockDigReader reader) {
-    Player player = event.getPlayer();
-    User user = UserRepository.userOf(player);
+  @OnReceive(priority = LATER)
+  public void receiveBlockDigging(User user, BlockDigPacket packet) {
     InventoryMetadata inventoryData = user.meta().inventory();
 
-    PacketContainer packet = event.getPacket();
-    EnumWrappers.PlayerDigType digType = reader.action();
+    PlayerDigAction digType = packet.action();
     if (digType == null) return;
 
-    BlockPosition blockPosition = reader.nativeBlockPosition();
-    if (blockPosition == null) return;
+    if (!packet.hasBlockPosition()) return;
 
-    if (digType == EnumWrappers.PlayerDigType.RELEASE_USE_ITEM) {
+    if (digType == PlayerDigAction.RELEASE_USE_ITEM || digType == PlayerDigAction.CANCEL_USE_ITEM) {
       // Every supported vanilla client releases item use with BlockPos.ZERO
       // and DOWN. Spoofed positions/faces must not clear slowdown state.
-      if (!reader.isCanonicalItemUseRelease()) {
+      if (!packet.isCanonicalItemUseRelease()) {
         inventoryData.markSuspiciousNoSlowdownPacketPatternThisTick();
         return;
       }
@@ -282,22 +310,13 @@ public class PlayerHandTracker extends Module {
     }
 
     switch (digType) {
+      case CANCEL_USE_ITEM:
       case RELEASE_USE_ITEM:
-        inventoryData.clearViaVersionItemUseStateUncertainty();
       case DROP_ALL_ITEMS:
       case DROP_ITEM: {
         inventoryData.deactivateHand();
         break;
       }
-    }
-
-    boolean usedFoodItem = inventoryData.foodItem() && inventoryData.handActive();
-    // Fix eating while sprinting bug: https://www.youtube.com/watch?v=5ZHMrVmtdNY
-    if (digType == EnumWrappers.PlayerDigType.DROP_ITEM && usedFoodItem) {
-      PacketContainer unblockPacket = packet.shallowClone();
-      unblockPacket.getPlayerDigTypes().write(0, EnumWrappers.PlayerDigType.RELEASE_USE_ITEM);
-      user.ignoreNextInboundPacket();
-      PacketSender.receiveClientPacketFrom(player, unblockPacket);
     }
   }
 }

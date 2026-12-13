@@ -18,10 +18,26 @@ import org.junit.jupiter.api.Test;
 import java.util.Collections;
 
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class SessionTest {
+  @Test
+  void reconnectDelayAppliesToOneSessionAndRoundsUpToTicks() {
+    Cloud cloud = new Cloud();
+    Session session = new Session(null);
+    session.close(1251);
+    assertEquals(26, cloud.reconnectDelayTicks(session.reconnectDelayMillis()));
+    assertEquals(1, cloud.reconnectDelayTicks(1));
+    assertEquals(25, cloud.reconnectDelayTicks(1250));
+    assertEquals(Long.MAX_VALUE / 50 + 1, cloud.reconnectDelayTicks(Long.MAX_VALUE));
+    session.reset();
+    assertEquals(0, session.reconnectDelayMillis());
+    long fallback = cloud.reconnectDelayTicks(0);
+    assertTrue(fallback >= 16 * 20 && fallback < 20 * 20);
+  }
+
   @Test
   void doesNotPreparePacketRejectedByNegotiation() {
     Session session = new Session(null);

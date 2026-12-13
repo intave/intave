@@ -1,12 +1,26 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.shape;
 
+import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -42,6 +56,17 @@ final class VoxelShapeTest {
 		assertEquals(BoundingBox.fromBounds(0.25, 0.0, 0.5, 0.75, 1.0, 1.0), shape.outline());
 		assertFalse(shape.isEmpty());
 		assertFalse(shape.isCubic());
+	}
+
+	@Test
+	void lowerFaceCombinesBoxesAndPreservesGaps() {
+		BoundingBox left = BoundingBox.originFrom(0, 0, 0, 0.5, 0.25, 1);
+		BoundingBox right = BoundingBox.originFrom(0.5, 0, 0, 1, 0.75, 1);
+		assertTrue(BlockShapes.merge(left, right).hasFullDownFace());
+		BoundingBox raisedRight = BoundingBox.originFrom(0.5, 0.25, 0, 1, 0.75, 1);
+		assertFalse(BlockShapes.merge(left, raisedRight).hasFullDownFace());
+		BoundingBox offsetRight = BoundingBox.originFrom(0.75, 0, 0, 1, 0.75, 1);
+		assertFalse(BlockShapes.merge(left, offsetRight).hasFullDownFace());
 	}
 
 	@Test
@@ -108,6 +133,50 @@ final class VoxelShapeTest {
 
 		assertFalse(shape.intersectsWith(BoundingBox.fromBounds(0.25, 0.25, 0.1, 0.75, 0.75, 0.4)));
 		assertTrue(shape.intersectsWith(BoundingBox.fromBounds(0.25, 0.25, 0.75, 0.75, 0.75, 0.9)));
+	}
+
+	@Test
+	void blockPickingMissesThroughTheGapBetweenTwoBoxes() {
+		VoxelShape shape = VoxelShape.fromOriginBox(0, 0, 0, 0.25, 1, 1)
+			.combineWith(VoxelShape.fromOriginBox(0.75, 0, 0, 1, 1, 1));
+		assertNull(shape.clip(new Position(0.5, 0.5, 0.5), new Position(0.5, 0.5, 3), BlockPosition.ORIGIN, true));
+	}
+
+	@Test
+	void compositeClipsKeepTheNearestEntryAndGiveInsideHitsPriority() {
+		var left = BoundingBox.originFromX16(0, 0, 0, 4, 16, 16);
+		var right = BoundingBox.originFromX16(12, 0, 0, 16, 16, 16);
+		for (BlockShape shape : List.of(new MergeBlockShape(right, left), new ArrayBlockShape(right, left),
+			VoxelShape.fromBoxes(List.of(right, left)))) {
+			BlockShape translated = shape.contextualized(-3, 5, 7);
+			Position end = new Position(-1, 5.5, 7.5);
+			BlockClip outside = new BlockClip(new Position(-4, 5.5, 7.5), end);
+			assertFalse(translated.clip(outside));
+			assertEquals(new Position(-3, 5.5, 7.5), outside.entryPosition());
+
+			// The first child has an entry ahead, but the sample is already inside the second child.
+			assertTrue(translated.clip(new BlockClip(new Position(-2.875, 5.5, 7.5), end)));
+		}
+	}
+
+	@Test
+	void nestedClipCannotOverwriteTheOuterRay() {
+		BlockShape nestedShape = new ArrayBlockShape(BlockShapes.originCube());
+		Position from = new Position(-1, 0.5, 0.5);
+		Position to = new Position(2, 0.5, 0.5);
+		BlockShape outer = (BlockShape) Proxy.newProxyInstance(BlockShape.class.getClassLoader(), new Class<?>[]{BlockShape.class},
+			(proxy, method, args) -> {
+				if (method.getName().equals("isEmpty")) return false;
+				assertEquals("clip", method.getName());
+				BlockClip outerRay = (BlockClip) args[0];
+				nestedShape.clip(new Position(0, 3, 0), new Position(2, 3, 0), BlockPosition.ORIGIN, true);
+				return outerRay.clipBox(0, 0, 0, 1, 1, 1);
+			});
+		MinecraftVersion.setCurrent(new MinecraftVersion("1.21.11"));
+		var hit = BlockClip.clipShape(outer, from, to, BlockPosition.ORIGIN, true);
+		assertEquals(Direction.WEST, hit.sideHit);
+		assertNull(nestedShape.clip(new Position(0, 3, 0), new Position(2, 3, 0), BlockPosition.ORIGIN, true));
+		assertEquals(new Position(0, 0.5, 0.5), hit.hitVec.toPosition());
 	}
 
 	@Test

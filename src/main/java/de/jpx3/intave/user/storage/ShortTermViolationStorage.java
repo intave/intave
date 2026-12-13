@@ -1,7 +1,19 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.user.storage;
 
 import com.google.common.io.ByteArrayDataInput;
 import com.google.common.io.ByteArrayDataOutput;
+import de.jpx3.intave.access.check.Check;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -27,17 +39,20 @@ public class ShortTermViolationStorage implements Storage {
 
   @Override
   public void readFrom(ByteArrayDataInput input) {
+    Map<String, Map<String, Double>> recovered = new HashMap<>();
     int size = input.readInt();
     for (int i = 0; i < size; i++) {
       String violation = input.readUTF();
       int thresholdSize = input.readInt();
-      Map<String, Double> thresholds = new HashMap<>();
+      String check = Check.canonicalKey(violation);
+      Map<String, Double> thresholds = recovered.computeIfAbsent(check, key -> new HashMap<>());
       for (int j = 0; j < thresholdSize; j++) {
-        thresholds.put(input.readUTF(), input.readDouble());
+        String threshold = Check.canonicalThreshold(violation, input.readUTF());
+        thresholds.merge(threshold, input.readDouble(), Math::max);
       }
-      violations.put(violation, thresholds);
     }
     issuedAt = input.readLong();
+    violations.putAll(recovered);
   }
 
   public void setViolation(String check, String threshold, double value) {

@@ -11,13 +11,14 @@
 
 package de.jpx3.intave.user.meta;
 
-
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.player.Enchantments;
+import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.player.ItemProperties;
+import de.jpx3.intave.player.inventory.PlayerInventory;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -34,10 +35,15 @@ import java.util.Set;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
-import static de.jpx3.intave.check.movement.physics.environment.MoveMetric.RIPTIDE_SPIN;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.RIPTIDE_SPIN;
 
 public final class InventoryMetadata {
+  private static final MinecraftKey BRUSH = MinecraftKey.withDefaultNamespace("brush");
+  private static final MinecraftKey SHIELD = MinecraftKey.withDefaultNamespace("shield");
+  public static final String DEBUG_LABEL = ChatColor.AQUA + "Inventory " + ChatColor.DARK_GRAY + "› " + ChatColor.WHITE;
+  public static final String DEBUG_SEPARATOR = ChatColor.DARK_GRAY + " | " + ChatColor.GRAY;
   private final User user;
+  private final PlayerInventory playerInventory = new PlayerInventory();
   private final Player player;
   private final List<String> whitelistedItemIdRequests = new ArrayList<>();
   public int handActiveTicks, pastHandActiveTicks = 100;
@@ -57,24 +63,22 @@ public final class InventoryMetadata {
   public Material releaseItemType = Material.AIR;
   private boolean deactivateHandAtTickEnd;
   private boolean itemUseSlotSwitchConfirmedThisTick;
-  private boolean viaVersionItemUseStateUncertain;
   private InterruptedItemUse slotSwitchInterruptedItemUse;
   private int heldItemSlotChangesThisTick;
-  public volatile SlotSwitchData slotSwitchData;
+  private volatile int pendingHotbarSlot = -1;
   public int pastSlotSwitch;
   private boolean inventoryOpen;
-  private int handSlot;
   private ItemStack previousSpearThisTick;
   private volatile boolean handActive;
   private volatile PlayerHand activeHand;
   private volatile long activeItemUseSequence;
   private long clientConfirmedItemUseSequence = -1;
-  private long serverCompletedItemUseSequence = -1;
+  private volatile long serverCompletedItemUseSequence = -1;
   private final Lock handActiveLock = new ReentrantLock();
   private Material activeItemType;
+  private @Nullable MinecraftKey activeWireItem;
   private boolean activeItemAllowsSprinting;
   private float activeItemUseSpeedMultiplier = 0.2F;
-  private List<String> items = new ArrayList<>();
   private boolean foodItem;
   private volatile String itemUsePermissionDebug = "UNKNOWN";
   public int lastBlockSequenceNumber;
@@ -83,7 +87,7 @@ public final class InventoryMetadata {
 	  this.user = user;
 	  this.player = player;
     if (player != null) {
-      this.handSlot = player.getInventory().getHeldItemSlot();
+      playerInventory.selectHotbarSlot(player.getInventory().getHeldItemSlot());
     }
     activeItemType = Material.AIR;
   }
@@ -92,18 +96,20 @@ public final class InventoryMetadata {
     return handActive;
   }
 
-  public void noteUseItemMovementSync() {
-    if (user.meta().protocol().viaVersionShieldBlockReplacement()) {
-      viaVersionItemUseStateUncertain = true;
-    }
+  public PlayerInventory playerInventory() {
+    return playerInventory;
   }
 
-  public boolean viaVersionItemUseStateUncertain() {
-    return viaVersionItemUseStateUncertain;
+  public boolean hasEquipped(EquipmentSlot slot, MinecraftKey itemType) {
+    return playerInventory.hasEquipped(slot, itemType);
   }
 
-  public void clearViaVersionItemUseStateUncertainty() {
-    viaVersionItemUseStateUncertain = false;
+  public boolean isKnownEmpty(EquipmentSlot slot) {
+    return playerInventory.isKnownEmpty(slot);
+  }
+
+  public boolean hasUsableGlider() {
+    return playerInventory.hasEquipped((slot, stack) -> stack.usableGliderSlot() == slot);
   }
 
   public String itemUsePermissionDebug() {
@@ -119,11 +125,17 @@ public final class InventoryMetadata {
       return activeHand;
     }
     if (handActive && activeItemType != Material.AIR
-      && activeItemType == offhandItemType()
-      && activeItemType != heldItemType()) {
+      && matchesActiveItem(playerInventory.equipped(EquipmentSlot.OFF_HAND))
+      && !matchesActiveItem(playerInventory.equipped(EquipmentSlot.MAIN_HAND))) {
       return PlayerHand.OFF_HAND;
     }
     return offhandItemPrimary() ? PlayerHand.OFF_HAND : PlayerHand.MAIN_HAND;
+  }
+
+  public boolean matchesActiveItem(@Nullable de.jpx3.intave.item.ItemStack stack) {
+    if (stack == null) return false;
+    return activeWireItem != null ? activeWireItem.equals(stack.type())
+      : stack.bukkitMaterial().orElse(Material.AIR) == activeItemType && activeItemType != Material.AIR;
   }
 
   public boolean activeItemAllowsSprinting() {
@@ -138,21 +150,31 @@ public final class InventoryMetadata {
     return activeItemUseSequence;
   }
 
+  public long serverCompletedItemUseSequence() {
+    return serverCompletedItemUseSequence;
+  }
+
   public int activeClientInventorySlot(int windowId) {
     if (!handActive()) {
       return -1;
     }
     if (windowId == -2) {
-      return activeHand() == PlayerHand.OFF_HAND ? 40 : handSlot;
+      return activeHand().equipmentSlot().inventorySlot(handSlot());
     }
     if (windowId != 0) {
       return -1;
     }
-    return activeHand() == PlayerHand.OFF_HAND ? 45 : 36 + handSlot;
+    return activeHand() == PlayerHand.OFF_HAND ? 45 : 36 + handSlot();
   }
 
   public boolean applyClientActiveItemReplacement(
     long expectedSequence, @Nullable Material replacementType
+  ) {
+    return applyClientActiveItemReplacement(expectedSequence, replacementType, null);
+  }
+
+  public boolean applyClientActiveItemReplacement(
+    long expectedSequence, @Nullable Material replacementType, @Nullable MinecraftKey replacementKey
   ) {
     handActiveLock.lock();
     try {
@@ -160,11 +182,11 @@ public final class InventoryMetadata {
         return false;
       }
       Material type = replacementType == null ? Material.AIR : replacementType;
+      boolean sameItem = activeWireItem != null && replacementKey != null
+        ? activeWireItem.equals(replacementKey) : activeItemType == type && type != Material.AIR;
       // 1.8-1.13 retain the exact ItemStack object captured at use start, so
       // any clientbound replacement ends use. 1.14+ compare only the item type.
-      if (serverCompletedItemUseSequence == expectedSequence
-        || user.meta().protocol().protocolVersion() < ProtocolMetadata.VER_1_14
-        || activeItemType != type) {
+      if (user.protocolVersion() < ProtocolMetadata.VER_1_14 || !sameItem) {
         deactivateHand();
       }
       return true;
@@ -173,29 +195,33 @@ public final class InventoryMetadata {
     }
   }
 
-  public void markServerItemUseCompleted() {
+  public long markServerItemUseCompleted() {
     handActiveLock.lock();
     try {
-      if (handActive) {
-        serverCompletedItemUseSequence = activeItemUseSequence;
-      }
+      serverCompletedItemUseSequence = handActive ? activeItemUseSequence : -1;
+      return serverCompletedItemUseSequence;
     } finally {
       handActiveLock.unlock();
     }
   }
 
-  public void applyClientItemUseFlags(long expectedSequence, boolean usingItem) {
+  public boolean applyClientItemUseFlags(long expectedSequence, boolean usingItem) {
     handActiveLock.lock();
     try {
       if (!handActive || activeItemUseSequence != expectedSequence) {
-        return;
+        return false;
       }
       if (usingItem) {
         clientConfirmedItemUseSequence = expectedSequence;
       } else if (clientConfirmedItemUseSequence == expectedSequence
-        || serverCompletedItemUseSequence == expectedSequence) {
-        deactivateHand();
+        || serverCompletedItemUseSequence == expectedSequence
+        || SHIELD.equals(activeWireItem) || activeItemType.name().equals("SHIELD")) {
+        // LocalPlayer lowers a raised shield on the inactive flag, including when
+        // the axe disabled it before the server sent an active flag for this use.
+        deactivateHandFromServer();
+        return true;
       }
+      return false;
     } finally {
       handActiveLock.unlock();
     }
@@ -213,12 +239,12 @@ public final class InventoryMetadata {
 
   @Nullable
   public ItemStack heldItem() {
-    return player == null ? null : player.getInventory().getItem(handSlot); // heldItem;
+    return player == null ? null : player.getInventory().getItem(handSlot());
   }
 
   @Nullable
   public ItemStack offhandItem() {
-    if (!MinecraftVersions.VER1_9_0.atOrAbove()) {
+    if (!MinecraftVersions.VER1_9_0.atOrAbove() || !user.meta().protocol().combatUpdate()) {
       return null;
     }
     return player == null ? null : player.getInventory().getItemInOffHand();
@@ -230,8 +256,18 @@ public final class InventoryMetadata {
   }
 
   public boolean usableItemInEitherHand() {
-    return ItemProperties.canItemBeUsed(user, heldItem()) ||
-      ItemProperties.canItemBeUsed(user, offhandItem());
+    return handUseProfile(PlayerHand.MAIN_HAND) != null || handUseProfile(PlayerHand.OFF_HAND) != null;
+  }
+
+  @Nullable
+  public ItemProperties.ItemUseProfile handUseProfile(PlayerHand hand) {
+    if (hand == PlayerHand.OFF_HAND && !user.meta().protocol().combatUpdate()) return null;
+    return ItemProperties.clientUseProfile(user, playerInventory.equipped(hand.equipmentSlot()));
+  }
+
+  public boolean startsUsingOnBlock(PlayerHand hand) {
+    return user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+      && playerInventory.hasEquipped(hand.equipmentSlot(), BRUSH);
   }
 
   public boolean usableItemInEitherHandOrHotbar() {
@@ -239,25 +275,14 @@ public final class InventoryMetadata {
   }
 
   public List<ItemProperties.ItemUseProfile> usableItemProfilesInEitherHandOrHotbar() {
-    if (player == null) {
-      return new ArrayList<>();
-    }
     Set<ItemProperties.ItemUseProfile> profiles = new LinkedHashSet<>();
-    addItemUseProfile(profiles, heldItem());
-    addItemUseProfile(profiles, offhandItem());
-    for (int i = 0; i < 9; i++) {
-      addItemUseProfile(profiles, player.getInventory().getItem(i));
+    for (int slot = 0; slot < 9; slot++) {
+      ItemProperties.ItemUseProfile profile = ItemProperties.clientUseProfile(user, playerInventory.item(slot));
+      if (profile != null) profiles.add(profile);
     }
+    ItemProperties.ItemUseProfile offhand = handUseProfile(PlayerHand.OFF_HAND);
+    if (offhand != null) profiles.add(offhand);
     return new ArrayList<>(profiles);
-  }
-
-  private void addItemUseProfile(
-    Set<? super ItemProperties.ItemUseProfile> profiles, @Nullable ItemStack itemStack
-  ) {
-    ItemProperties.ItemUseProfile profile = ItemProperties.itemUseProfile(user, itemStack);
-    if (profile != null) {
-      profiles.add(profile);
-    }
   }
 
   @Nullable
@@ -267,11 +292,20 @@ public final class InventoryMetadata {
   }
 
   public boolean offhandItemPrimary() {
-    return ItemProperties.canItemBeUsed(user, offhandItem()) && !ItemProperties.canItemBeUsed(user, heldItem());
+    return handUseProfile(PlayerHand.OFF_HAND) != null && handUseProfile(PlayerHand.MAIN_HAND) == null;
+  }
+
+  public boolean activeFoodConsumable() {
+    de.jpx3.intave.item.ItemStack stack = playerInventory.equipped(activeHand().equipmentSlot());
+    return stack != null && ItemProperties.clientFoodConsumable(user, stack);
   }
 
   public int handSlot() {
-    return handSlot;
+    return playerInventory.selectedHotbarSlot();
+  }
+
+  public int fireworkPower() {
+    return playerInventory.fireworkPower();
   }
 
   public void recordPreviousHeldItemForReach(ItemStack item) {
@@ -309,23 +343,15 @@ public final class InventoryMetadata {
   public boolean activateHandIfUsable(
     @Nullable PlayerHand hand, boolean useOnBlock
   ) {
-    ItemStack heldItem = heldItem();
-    ItemStack offhandItem = offhandItem();
-    boolean offHandUsable = ItemProperties.canItemBeUsed(user, offhandItem);
-    boolean mainHandUsable = ItemProperties.canItemBeUsed(user, heldItem);
     PlayerHand requestedHand = hand != null ? hand
-      : offHandUsable && !mainHandUsable
-      ? PlayerHand.OFF_HAND : PlayerHand.MAIN_HAND;
-    ItemStack requestedItem = requestedHand == PlayerHand.OFF_HAND
-      ? offhandItem : heldItem;
-    ItemProperties.ItemUseProfile profile = ItemProperties.itemUseProfile(
-      user, requestedItem
-    );
-    if (profile == null || useOnBlock
-      && !ItemProperties.startsUsingOnBlock(user, requestedItem)) {
-      return false;
-    }
-    if (handActive() && handActiveTicks > 0) {
+      : offhandItemPrimary() ? PlayerHand.OFF_HAND : PlayerHand.MAIN_HAND;
+    if (requestedHand == PlayerHand.OFF_HAND && !user.meta().protocol().combatUpdate()) return false;
+    if (useOnBlock && !startsUsingOnBlock(requestedHand)) return false;
+    de.jpx3.intave.item.ItemStack stack = playerInventory.equipped(requestedHand.equipmentSlot());
+    ItemProperties.ItemUseProfile profile = ItemProperties.clientUseProfile(user, stack);
+    if (profile == null) return false;
+    if (handActive() && handActiveTicks > 0
+      && (!activeItemAllowsSprinting || activeItemUseSpeedMultiplier < 1.0F)) {
       // Minecraft suppresses further use attempts while either hand is busy.
       // Once the initial use has crossed a movement boundary, another usable-
       // item request without a release comes from packet-level item-use wrapping
@@ -335,16 +361,13 @@ public final class InventoryMetadata {
     }
     MovementMetadata movement = user.meta().movement();
     if (!user.meta().protocol().combatUpdate()
-      && handActive() && slotSwitchData != null && releaseItemNextTick) {
+      && handActive() && pendingHotbarSlot >= 0 && releaseItemNextTick) {
       // In 1.8, the hotbar change clears the old ItemStack use. On the next
       // client tick C09 is sent first, then a held use key sends C08 for the
       // newly selected item before movement. That C08 starts a new use and
       // supersedes the release scheduled for the old stack.
-      clearItemUseSearchTransitions(movement);
-      restartHandAfterSlotSwitch(requestedHand, requestedItem, profile);
-      return true;
-    }
-    if (handActive()) {
+      resetHandAfterSlotSwitch();
+    } else if (handActive()) {
       // A use request cannot restart active item use. In particular, it must
       // not clear the pending unannounced-slot-switch branch: doing so would
       // let repeated forged use packets create a fresh no-slow branch on each
@@ -352,7 +375,8 @@ public final class InventoryMetadata {
       return true;
     }
     clearItemUseSearchTransitions(movement);
-    activateHand(requestedHand, requestedItem, profile);
+    activateHand(requestedHand, stack.bukkitMaterial().orElse(Material.AIR), stack.type(),
+      ItemProperties.clientFoodConsumable(user, stack), profile);
     return true;
   }
 
@@ -362,11 +386,7 @@ public final class InventoryMetadata {
     movement.setLegacyItemUseSlotSwitchPending(false);
   }
 
-  private void restartHandAfterSlotSwitch(
-    PlayerHand hand,
-    ItemStack item,
-    ItemProperties.ItemUseProfile profile
-  ) {
+  private void resetHandAfterSlotSwitch() {
     handActiveLock.lock();
     try {
       releaseItemNextTick = false;
@@ -375,6 +395,7 @@ public final class InventoryMetadata {
       handActive = false;
       activeHand = null;
       activeItemType = Material.AIR;
+      activeWireItem = null;
       activeItemAllowsSprinting = false;
       activeItemUseSpeedMultiplier = 0.2F;
       foodItem = false;
@@ -383,7 +404,6 @@ public final class InventoryMetadata {
     } finally {
       handActiveLock.unlock();
     }
-    activateHand(hand, item, profile);
   }
 
   public void activateHand(@Nullable PlayerHand hand) {
@@ -392,7 +412,7 @@ public final class InventoryMetadata {
 
   private void activateHand(
     PlayerHand hand,
-    ItemStack item,
+    Material itemType, @Nullable MinecraftKey wireKey, boolean food,
     ItemProperties.ItemUseProfile profile
   ) {
     handActiveLock.lock();
@@ -405,22 +425,19 @@ public final class InventoryMetadata {
       this.clientConfirmedItemUseSequence = -1;
       this.serverCompletedItemUseSequence = -1;
       this.activeHand = hand;
-      this.activeItemType = item.getType();
+      this.activeItemType = itemType;
+      this.activeWireItem = wireKey;
       this.activeItemAllowsSprinting = profile.canSprint();
       this.activeItemUseSpeedMultiplier = profile.speedMultiplier();
 
       user.meta().movement().setLegacyItemUseSlotSwitchPending(false);
       user.meta().movement().handItemSimulationFails = 0;
 
-      if (activeHand == PlayerHand.OFF_HAND) {
-        this.foodItem = ItemProperties.foodConsumable(user, offhandItem());
-      } else {
-        this.foodItem = ItemProperties.foodConsumable(user, heldItem());
-      }
+      this.foodItem = food;
       this.pastItemUsageTransition = 0;
       this.handActiveTicks = 0;
-      this.activatedItemThisTick = true;
-      if (deactivatedItemThisTick) {
+      this.activatedItemThisTick |= !profile.canSprint() || profile.speedMultiplier() < 1.0F;
+      if (activatedItemThisTick && deactivatedItemThisTick) {
         suspiciousNoSlowdownPacketPatternThisTick = true;
       }
 
@@ -434,6 +451,14 @@ public final class InventoryMetadata {
   }
 
   public void deactivateHand() {
+    deactivateHand(true);
+  }
+
+  public void deactivateHandFromServer() {
+    deactivateHand(false);
+  }
+
+  private void deactivateHand(boolean trackRelease) {
     handActiveLock.lock();
     try {
       deactivateHandAtTickEnd = false;
@@ -448,15 +473,10 @@ public final class InventoryMetadata {
         activeItemUseSpeedMultiplier = 0.2F;
         return;
       }
-      ItemStack heldItem = heldItem();
-      ItemStack offhandItem = offhandItem();
-      if ((heldItem != null && Enchantments.tridentRiptideEnchanted(heldItem))
-        || (offhandItem != null && Enchantments.tridentRiptideEnchanted(offhandItem))) {
+      int riptide = Math.max(riptideLevel(EquipmentSlot.MAIN_HAND), riptideLevel(EquipmentSlot.OFF_HAND));
+      if (riptide > 0) {
         movement.activeTick(RIPTIDE_SPIN);
-        movement.highestLocalRiptideLevel = Math.max(
-          movement.highestLocalRiptideLevel,
-          Math.max(Enchantments.resolveRiptideModifier(heldItem), Enchantments.resolveRiptideModifier(offhandItem))
-        );
+        movement.highestLocalRiptideLevel = Math.max(movement.highestLocalRiptideLevel, riptide);
         movement.onGroundWithRiptide = movement.onGround;
       }
       this.handActive = false;
@@ -465,9 +485,11 @@ public final class InventoryMetadata {
       this.serverCompletedItemUseSequence = -1;
       this.pastItemUsageTransition = 0;
       this.handActiveTicks = 0;
-      this.deactivatedItemThisTick = true;
-      if (activatedItemThisTick) {
-        suspiciousNoSlowdownPacketPatternThisTick = true;
+      if (trackRelease) {
+        this.deactivatedItemThisTick |= !activeItemAllowsSprinting || activeItemUseSpeedMultiplier < 1.0F;
+        if (activatedItemThisTick && deactivatedItemThisTick) {
+          suspiciousNoSlowdownPacketPatternThisTick = true;
+        }
       }
       Material activeItem = this.activeItemType;
       if (IntaveControl.DEBUG_ITEM_USAGE) {
@@ -476,6 +498,7 @@ public final class InventoryMetadata {
         System.out.println("Item usage ended: " + activeItem);
       }
       this.activeItemType = Material.AIR;
+      this.activeWireItem = null;
       this.activeHand = null;
       this.activeItemAllowsSprinting = false;
       this.activeItemUseSpeedMultiplier = 0.2F;
@@ -486,6 +509,11 @@ public final class InventoryMetadata {
 
   public Material activeItemType() {
     return activeItemType;
+  }
+
+  private int riptideLevel(EquipmentSlot slot) {
+    de.jpx3.intave.item.ItemStack stack = playerInventory.equipped(slot);
+    return stack == null ? 0 : stack.riptideLevel();
   }
 
   public void releaseItemNextTick() {
@@ -515,34 +543,37 @@ public final class InventoryMetadata {
   }
 
   public void updateSlotSwitch() {
-    if (slotSwitchData != null) {
-      int slot = slotSwitchData.slot();
-      ItemStack item = slotSwitchData.item();
+    if (pendingHotbarSlot >= 0) {
+      int slot = pendingHotbarSlot;
 
       if (user.meta().protocol().combatUpdate()) {
         setHeldItemSlot(slot);
         pastHotBarSlotChange = 0;
-        slotSwitchData = null;
+        pendingHotbarSlot = -1;
         return;
       }
 
-      boolean primaryItemUsable = ItemProperties.canItemBeUsed(user, item);
-      boolean offhandItemUsage = ItemProperties.canItemBeUsed(user, offhandItem());
+      boolean primaryItemUsable = ItemProperties.clientUseProfile(user, playerInventory.item(slot)) != null;
+      boolean offhandItemUsage = handUseProfile(PlayerHand.OFF_HAND) != null;
       if ((!primaryItemUsable && !offhandItemUsage) || !handActive()) {
         deactivateHand();
       }
       setHeldItemSlot(slot);
       pastHotBarSlotChange = 0;
-      slotSwitchData = null;
+      pendingHotbarSlot = -1;
     }
   }
 
   public void setHeldItemSlot(int slot) {
-    this.handSlot = slot;
+    if (!playerInventory.selectHotbarSlot(slot)) return;
+    pendingHotbarSlot = -1; // A later selection supersedes the pending switch.
+    if (user != null && user.receives(MessageChannel.DEBUG_INVENTORY)) {
+      user.sendMessage(IntavePlugin.prefix() + DEBUG_LABEL + "Selected hotbar #" + slot);
+    }
   }
 
-  public void receiveHeldItemSlot(int slot, @Nullable ItemStack item) {
-    boolean changed = slot != handSlot;
+  public void receiveHeldItemSlot(int slot) {
+    boolean changed = slot != handSlot();
     if (changed) {
       MovementMetadata movement = user.meta().movement();
       heldItemSlotChangesThisTick++;
@@ -553,8 +584,8 @@ public final class InventoryMetadata {
     // LivingEntity checks stack identity through 1.13, but item type from 1.14.
     // A same-type switch therefore keeps local use active until the client's
     // synchronized metadata ends it, which can take several movement ticks.
-    boolean keepsUsingSameItem = user.meta().protocol().protocolVersion() >= ProtocolMetadata.VER_1_14
-      && item != null && item.getAmount() > 0 && item.getType() == activeItemType;
+    boolean keepsUsingSameItem = user.protocolVersion() >= ProtocolMetadata.VER_1_14
+      && matchesActiveItem(playerInventory.item(slot));
     if (changed && handActive() && activeHand() == PlayerHand.MAIN_HAND
       && !keepsUsingSameItem) {
       // The selected-slot packet confirms that the client changed its main-hand
@@ -564,8 +595,8 @@ public final class InventoryMetadata {
       // Offhand use is unaffected by a hotbar change.
       if (slotSwitchInterruptedItemUse == null) {
         slotSwitchInterruptedItemUse = new InterruptedItemUse(
-          handSlot,
-          activeItemType,
+          handSlot(),
+          activeItemType, activeWireItem,
           activeItemAllowsSprinting,
           activeItemUseSpeedMultiplier,
           foodItem,
@@ -576,7 +607,7 @@ public final class InventoryMetadata {
       deactivateHand();
     }
     setHeldItemSlot(slot);
-    slotSwitchData = new SlotSwitchData(slot, item);
+    pendingHotbarSlot = slot;
     if (changed && heldItemSlotChangesThisTick > 1
       && slotSwitchInterruptedItemUse != null
       && slot == slotSwitchInterruptedItemUse.slot) {
@@ -596,6 +627,7 @@ public final class InventoryMetadata {
       serverCompletedItemUseSequence = -1;
       activeHand = PlayerHand.MAIN_HAND;
       activeItemType = interrupted.itemType;
+      activeWireItem = interrupted.wireItem;
       activeItemAllowsSprinting = interrupted.allowsSprinting;
       activeItemUseSpeedMultiplier = interrupted.speedMultiplier;
       foodItem = interrupted.foodItem;
@@ -662,6 +694,7 @@ public final class InventoryMetadata {
     this.serverCompletedItemUseSequence = -1;
     if (!handActive) {
       this.activeHand = null;
+      this.activeWireItem = null;
     }
   }
 
@@ -682,12 +715,15 @@ public final class InventoryMetadata {
     boolean activeItemAllowsSprinting,
     float activeItemUseSpeedMultiplier
   ) {
-    this.handSlot = heldSlot;
+    playerInventory.selectHotbarSlot(heldSlot);
     this.handActive = handActive;
     this.activeItemUseSequence++;
     this.clientConfirmedItemUseSequence = -1;
     this.serverCompletedItemUseSequence = -1;
     this.activeHand = activeHand;
+    de.jpx3.intave.item.ItemStack activeStack = handActive && activeHand != null
+      ? playerInventory.equipped(activeHand.equipmentSlot()) : null;
+    this.activeWireItem = activeStack == null ? null : activeStack.type();
     this.handActiveTicks = handActiveTicks;
     this.pastHandActiveTicks = pastHandActiveTicks;
     this.pastItemUsageTransition = pastItemUsageTransition;
@@ -701,7 +737,6 @@ public final class InventoryMetadata {
     this.activeItemAllowsSprinting = activeItemAllowsSprinting;
     this.activeItemUseSpeedMultiplier = activeItemUseSpeedMultiplier;
     this.itemUseSlotSwitchConfirmedThisTick = false;
-    this.viaVersionItemUseStateUncertain = false;
     this.repeatedItemUseRequestThisTick = false;
     this.suspiciousNoSlowdownPacketPatternThisTick = false;
     this.slotSwitchInterruptedItemUse = null;
@@ -709,7 +744,6 @@ public final class InventoryMetadata {
   }
 
   public void updateInventoryOpenState(boolean inventoryOpen) {
-    User user = UserRepository.userOf(player);
     ProtocolMetadata clientData = user.meta().protocol();
     if (!inventoryOpen && clientData.supportsInventoryAchievementPacket()) {
       this.forceInventoryOnClickOpen = true;
@@ -729,6 +763,7 @@ public final class InventoryMetadata {
   }
 
   public void tickComplete() {
+    playerInventory.tickCooldowns();
     if (deactivateHandAtTickEnd) {
       deactivateHandAtTickEnd = false;
       boolean wasHandActive = handActive();
@@ -756,39 +791,14 @@ public final class InventoryMetadata {
   }
 
   public boolean couldChargeCrossbow() {
-    return ItemProperties.canChargeCrossbow(user, heldItem())
-      || ItemProperties.canChargeCrossbow(user, offhandItem());
-  }
-
-  public List<String> items() {
-    return items;
-  }
-
-  public void setItems(List<String> items) {
-    this.items = items;
-  }
-
-  public static class SlotSwitchData {
-    private final int slot;
-    private final ItemStack stack;
-
-    public SlotSwitchData(int slot, ItemStack stack) {
-      this.slot = slot;
-      this.stack = stack;
-    }
-
-    public int slot() {
-      return slot;
-    }
-
-    public ItemStack item() {
-      return stack;
-    }
+    return ItemProperties.clientCrossbowChargeable(user, playerInventory.equipped(EquipmentSlot.MAIN_HAND))
+      || ItemProperties.clientCrossbowChargeable(user, playerInventory.equipped(EquipmentSlot.OFF_HAND));
   }
 
   private static final class InterruptedItemUse {
     private final int slot;
     private final Material itemType;
+    private final MinecraftKey wireItem;
     private final boolean allowsSprinting;
     private final float speedMultiplier;
     private final boolean foodItem;
@@ -797,7 +807,7 @@ public final class InventoryMetadata {
 
     private InterruptedItemUse(
       int slot,
-      Material itemType,
+      Material itemType, MinecraftKey wireItem,
       boolean allowsSprinting,
       float speedMultiplier,
       boolean foodItem,
@@ -806,6 +816,7 @@ public final class InventoryMetadata {
     ) {
       this.slot = slot;
       this.itemType = itemType;
+      this.wireItem = wireItem;
       this.allowsSprinting = allowsSprinting;
       this.speedMultiplier = speedMultiplier;
       this.foodItem = foodItem;

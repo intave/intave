@@ -13,14 +13,13 @@ package de.jpx3.intave.user;
 
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
-import com.comphenix.protocol.events.PacketEvent;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
 import de.jpx3.intave.block.inside.BlockInsideChecks;
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.module.actionbar.DisplayType;
@@ -29,7 +28,9 @@ import de.jpx3.intave.module.feedback.FeedbackObserver;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
-import de.jpx3.intave.packet.Relative;
+import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.ConnectionState;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
@@ -37,12 +38,14 @@ import de.jpx3.intave.player.meta.IntaveMetadataValue;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.MovementCorrection;
 import de.jpx3.intave.share.PositionMoveRotation;
+import de.jpx3.intave.share.Relative;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
+import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
@@ -105,9 +108,17 @@ final class TestUser implements User {
     return null;
   }
 
+	@Override
+  public Binding binding() {
+    Binding binding = (Binding) callback.apply(this, "binding");
+    if (binding == null) throw new UnsupportedOperationException("Test user has no packet binding");
+    return binding;
+  }
+
   @Override
-  public Object playerConnection() {
-    return null;
+  public ConnectionState connectionState() {
+    Binding binding = (Binding) callback.apply(this, "binding");
+    return binding != null ? binding.connectionState() : ConnectionState.PLAY;
   }
 
   @Override
@@ -127,7 +138,7 @@ final class TestUser implements User {
 
   @Override
   public void applyNewProtocolVersion() {
-
+    meta.abilities().applyClientProtocol(meta.protocol().protocolVersion());
   }
 
   @Override
@@ -176,36 +187,6 @@ final class TestUser implements User {
   @Override
   public PermissionCache permissionCache() {
     return null;
-  }
-
-  @Override
-  public boolean shouldIgnoreNextInboundPacket() {
-    return (boolean) callback.apply(this, "shouldIgnoreNextInboundPacket");
-  }
-
-  @Override
-  public boolean shouldIgnoreNextOutboundPacket() {
-    return (boolean) callback.apply(this, "shouldIgnoreNextOutboundPacket");
-  }
-
-  @Override
-  public void ignoreNextInboundPacket() {
-
-  }
-
-  @Override
-  public void ignoreNextOutboundPacket() {
-
-  }
-
-  @Override
-  public void receiveNextInboundPacketAgain() {
-
-  }
-
-  @Override
-  public void receiveNextOutboundPacketAgain() {
-
   }
 
   @Override
@@ -438,6 +419,10 @@ final class TestUser implements User {
   }
 
   @Override
+  public void sendRichMessage(BaseComponent message) {
+  }
+
+  @Override
   public void teleport(PositionMoveRotation change, Set<Relative> relativeSet) {
 
   }
@@ -478,27 +463,17 @@ final class TestUser implements User {
   }
 
   @Override
-  public void packetTickFeedback(PacketEvent event, EmptyFeedbackCallback callback) {
+  public void packetTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback) {
 
   }
 
   @Override
-  public void tracedTickFeedback(EmptyFeedbackCallback callback, FeedbackObserver tracker) {
-    
-  }
-
-  @Override
-  public void tracedPacketTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, FeedbackObserver tracker) {
+  public void doubleTickFeedback(PacketSendEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after) {
 
   }
 
   @Override
-  public void doubleTickFeedback(PacketEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after) {
-
-  }
-
-  @Override
-  public void doubleTracedTickFeedback(PacketEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker) {
+  public void doubleTracedTickFeedback(PacketSendEvent event, EmptyFeedbackCallback callback, EmptyFeedbackCallback callback2, FeedbackObserver tracker) {
 
   }
 }

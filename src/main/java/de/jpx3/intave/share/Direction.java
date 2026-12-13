@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.share;
 
-import com.comphenix.protocol.wrappers.EnumWrappers;
 import com.google.common.base.Predicate;
 import com.google.common.collect.Iterators;
 import com.google.common.collect.Maps;
@@ -313,7 +312,7 @@ public enum Direction {
   public static Direction getFacingFromVector(float p_176737_0_, float p_176737_1_, float p_176737_2_) {
     Direction enumfacing = NORTH;
     float f = Float.MIN_VALUE;
-    for (Direction enumfacing1 : values()) {
+    for (Direction enumfacing1 : VALUES) {
       float f1 = p_176737_0_ * (float) enumfacing1.directionVec.x + p_176737_1_ * (float) enumfacing1.directionVec.y + p_176737_2_ * (float) enumfacing1.directionVec.z;
       if (f1 > f) {
         f = f1;
@@ -329,11 +328,6 @@ public enum Direction {
 
   public String getName() {
     return this.name;
-  }
-
-  // not the best solution, but it should be obfuscation-compatible
-  public EnumWrappers.Direction toDirection() {
-    return EnumWrappers.Direction.values()[getIndex()];
   }
 
   public static Direction func_181076_a(Direction.AxisDirection p_181076_0_, Direction.Axis p_181076_1_) {

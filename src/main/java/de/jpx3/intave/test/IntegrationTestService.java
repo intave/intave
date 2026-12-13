@@ -23,6 +23,7 @@ import de.jpx3.intave.block.interact.FenceGateInteractionTests;
 import de.jpx3.intave.block.interact.TrapdoorInteractionTests;
 import de.jpx3.intave.block.shape.resolve.BlockShapeDrillTests;
 import de.jpx3.intave.block.shape.resolve.BlockShapePipelineTests;
+import de.jpx3.intave.block.state.BlockStateMaterialTests;
 import de.jpx3.intave.block.variant.BlockVariantTests;
 import de.jpx3.intave.check.EventProcessor;
 import de.jpx3.intave.cleanup.ShutdownTasks;
@@ -32,9 +33,8 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.klass.locate.ReferenceExistenceTests;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.feedback.FeedbackTests;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
-import de.jpx3.intave.packet.reader.ReaderTests;
+import de.jpx3.intave.module.tracker.entity.LiveEntityHitboxTests;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.security.HWIDVerification;
@@ -189,26 +189,27 @@ public final class IntegrationTestService implements EventProcessor {
     }
 
     testsStarted = true;
-    if (IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
-      IntaveLogger.logger().info("Start integration testing..");
-    }
-    long start = System.currentTimeMillis();
+    World world = worlds.get(0);
     try {
-      List<Runnable> tests = new ArrayList<>();
+      if (IntaveControl.DEBUG_OUTPUT_FOR_TESTS) {
+        IntaveLogger.logger().info("Start integration testing..");
+      }
+      long start = System.currentTimeMillis();
+      List<IntegrationTestRunner.TestCase> tests = new ArrayList<>();
       addTests(tests, BlockAccessTests.class);
       addTests(tests, BlockVariantTests.class);
+      addTests(tests, BlockStateMaterialTests.class);
       addTests(tests, DoorInteractionTests.class);
       addTests(tests, TrapdoorInteractionTests.class);
       addTests(tests, FenceGateInteractionTests.class);
       addTests(tests, BlockShapeDrillTests.class);
       addTests(tests, BlockShapePipelineTests.class);
       addTests(tests, EntitySizeTests.class);
-      addTests(tests, FeedbackTests.class);
-      addTests(tests, ReaderTests.class);
+      if (IS_INTEGRATION_TEST_RUN) addTests(tests, LiveEntityHitboxTests.class);
+      addTests(tests, NativePacketTests.class);
       addTests(tests, FluidTests.class);
       addTests(tests, ReferenceExistenceTests.class);
 
-      World world = worlds.get(0);
       new IntegrationTestRunner(tests,
         next -> Synchronizer.synchronizeDelayed(world, 0, 0, next, 1),
         () -> testsSucceeded(start), this::testsFailed).run();
@@ -219,6 +220,9 @@ public final class IntegrationTestService implements EventProcessor {
 
   private void testsFailed(Throwable throwable) {
     testsWereRun = true;
+    if (throwable.getCause() != null && throwable.getMessage() != null) {
+      IntaveLogger.logger().error(throwable.getMessage());
+    }
     while (throwable.getCause() != null) {
       throwable = throwable.getCause();
     }
@@ -285,7 +289,7 @@ public final class IntegrationTestService implements EventProcessor {
 
   private static int testsInInstance = 0;
 
-  private void addTests(List<Runnable> tests, Class<? extends IntegrationTests> testsClass) {
+  private void addTests(List<IntegrationTestRunner.TestCase> tests, Class<? extends IntegrationTests> testsClass) {
     testsInInstance++;
     tests.addAll(new IntegrationTester(testsClass).createTests());
   }

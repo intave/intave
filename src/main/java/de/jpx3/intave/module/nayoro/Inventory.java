@@ -13,8 +13,11 @@ package de.jpx3.intave.module.nayoro;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
+import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.codec.JsonStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.item.ItemEnchantments;
+import de.jpx3.intave.share.MinecraftKey;
 import org.bukkit.Material;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
@@ -56,6 +59,8 @@ public class Inventory {
   }
 
   public static class Item {
+    private static final MinecraftKey PROTECTION = MinecraftKey.withDefaultNamespace("protection");
+    private static final MinecraftKey SHARPNESS = MinecraftKey.withDefaultNamespace("sharpness");
     public static final StreamCodec<JsonReader, JsonWriter, Item> JSON_CODEC = object(
       values -> new Item(
         values.value(0), values.value(1), values.value(2),
@@ -142,6 +147,23 @@ public class Inventory {
       );
     }
 
+    static Item fromWireItem(de.jpx3.intave.item.ItemStack stack) {
+      Material type = stack.bukkitMaterial().orElse(null);
+      String name = type == null ? stack.type().path().toUpperCase(Locale.ROOT) : type.name();
+      ItemCategory category = ItemCategory.of(name, BlockStates.hasBlock(stack.protocol(), stack.type()));
+      ItemEnchantments enchantments = stack.enchantments();
+      double[] strength;
+      if (category.isArmor()) {
+        strength = armorValueOf(name, enchantments.enchantmentLevel(PROTECTION));
+      } else if (category.isTool() || category.isSword()) {
+        strength = toolDamage(category, name, enchantments.enchantmentLevel(SHARPNESS));
+      } else {
+        strength = new double[]{1.0, 1.0};
+      }
+      return new Item(name, stack.amount(), category,
+        (type == null || CAN_BE_ENCHANTED.contains(type)) && enchantments.hasEnchantments(), strength[0], strength[1]);
+    }
+
     private static StreamCodec<JsonReader, JsonWriter, Map<Integer, Item>> slotMapJsonCodec() {
       return JsonStreamCodecs.of(
         (writer, items) -> {
@@ -220,31 +242,20 @@ public class Inventory {
     }
 
     public static ItemCategory of(ItemStack item) {
-      if (item == null) {
-        return ItemCategory.OTHER;
+      return item == null ? OTHER : of(item.getType().name(), isBlock(item.getType()));
+    }
+
+    private static ItemCategory of(String name, boolean block) {
+      if (block) return BLOCK;
+      if (name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE") || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS")) {
+        EquipmentSlot slot = EquipmentSlot.of(name);
+        return slot == null ? OTHER : slot.category();
       }
-      if (isBlock(item)) {
-        return ItemCategory.BLOCK;
-      } else if (isArmor(item)) {
-        EquipmentSlot slot = EquipmentSlot.of(item.getType());
-        if (slot == null) {
-          System.out.println("Unknown slot for " + item.getType().name());
-          return ItemCategory.OTHER;
-        }
-        return slot.category();
-      } else if (isSword(item)) {
-        return ItemCategory.SWORD;
-      } else if (isTool(item)) {
-        String name = item.getType().name();
-        if (name.endsWith("_PICKAXE")) {
-          return ItemCategory.PICKAXE;
-        } else if (name.endsWith("_SHOVEL")) {
-          return ItemCategory.SHOVEL;
-        } else if (name.endsWith("_AXE")) {
-          return ItemCategory.AXE;
-        }
-      }
-      return ItemCategory.OTHER;
+      if (name.endsWith("_SWORD")) return SWORD;
+      if (name.endsWith("_PICKAXE")) return PICKAXE;
+      if (name.endsWith("_SHOVEL")) return SHOVEL;
+      if (name.endsWith("_AXE")) return AXE;
+      return OTHER;
     }
 
     private static final Map<Integer, ItemCategory> cache = new HashMap<>();
@@ -279,30 +290,10 @@ public class Inventory {
       return this == BLOCK;
     }
 
-    private static boolean isSword(ItemStack item) {
-      return item.getType().name().endsWith("_SWORD");
-    }
-
-    private static boolean isTool(ItemStack item) {
-      String name = item.getType().name();
-      return name.endsWith("_PICKAXE") ||
-        name.endsWith("_SHOVEL") ||
-        name.endsWith("_AXE");
-    }
-
-    private static boolean isArmor(ItemStack item) {
-      String name = item.getType().name();
-      return name.endsWith("_HELMET") ||
-        name.endsWith("_CHESTPLATE") ||
-        name.endsWith("_LEGGINGS") ||
-        name.endsWith("_BOOTS");
-    }
-
     private static final Set<Material> IS_BLOCK_CACHE = new HashSet<>();
     private static final Set<Material> IS_NOT_BLOCK_CACHE = new HashSet<>();
 
-    private static boolean isBlock(ItemStack item) {
-      Material type = item.getType();
+    private static boolean isBlock(Material type) {
       if (IS_BLOCK_CACHE.contains(type)) {
         return true;
       } else if (IS_NOT_BLOCK_CACHE.contains(type)) {
@@ -336,27 +327,24 @@ public class Inventory {
   public static double[] strengthOf(ItemStack item) {
     ItemCategory category = ItemCategory.of(item);
     if (category.isArmor()) {
-      return armorValueOf(item);
+      return armorValueOf(item.getType().name(), item.getEnchantmentLevel(Enchantment.PROTECTION_ENVIRONMENTAL));
     } else if (category.isTool() || category.isSword()) {
-      return toolDamage(category, item);
+      return toolDamage(category, item.getType().name(), item.getEnchantmentLevel(Enchantment.DAMAGE_ALL));
     }
     return new double[]{1.0, 1.0};
   }
 
-  private static double[] armorValueOf(ItemStack item) {
-    EquipmentSlot slot = EquipmentSlot.of(item.getType());
-    ArmorMaterial material = ArmorMaterial.of(item.getType());
+  private static double[] armorValueOf(String type, int protection) {
+    EquipmentSlot slot = EquipmentSlot.of(type);
+    ArmorMaterial material = ArmorMaterial.of(type);
     if (slot == null || material == null) {
       return new double[]{0.0, 0.0};
     }
-    int protection = item.getEnchantmentLevel(Enchantment.PROTECTION_ENVIRONMENTAL);
     return new double[]{material.damageReductionAmount(slot), (1.0 - (protection / 25f))};
   }
 
-  private static double[] toolDamage(ItemCategory itemCategory, ItemStack item) {
-    int sharpness = item.getEnchantmentLevel(Enchantment.DAMAGE_ALL);
+  private static double[] toolDamage(ItemCategory itemCategory, String typeName, int sharpness) {
     int slot = 0;
-    String typeName = item.getType().name();
     if (typeName.startsWith("NETHERITE")) {
       slot = 5;
     } else if (typeName.startsWith("IRON")) {
@@ -396,19 +384,18 @@ public class Inventory {
       this.toughness = toughness;
     }
 
-    private static final Map<Material, ArmorMaterial> cache = new HashMap<>();
-
     public static ArmorMaterial of(Material type) {
-      ArmorMaterial material = cache.get(type);
-      if (material == null) {
+      return of(type.name());
+    }
+
+    private static ArmorMaterial of(String name) {
+      int split = name.indexOf('_');
+      if (split > 0) {
         try {
-          String typeName = type.name();
-          String materialName = typeName.substring(0, typeName.indexOf('_'));
-          material = ArmorMaterial.valueOf(materialName);
-        } catch (Exception ignored) {}
-        cache.put(type, material);
+          return valueOf(name.substring(0, split));
+        } catch (IllegalArgumentException ignored) {}
       }
-      return material;
+      return null;
     }
 
     public int maxDamageFactor() {
@@ -443,19 +430,16 @@ public class Inventory {
       return category;
     }
 
-    private static final Map<Material, EquipmentSlot> cache = new HashMap<>();
-
     public static EquipmentSlot of(Material type) {
-      EquipmentSlot slot = cache.get(type);
-      if (slot == null) {
-        try {
-          String typeName = type.name();
-          String slotName = typeName.substring(typeName.indexOf('_') + 1);
-          slot = EquipmentSlot.valueOf(slotName);
-        } catch (Exception ignored) {}
-        cache.put(type, slot);
+      return of(type.name());
+    }
+
+    private static EquipmentSlot of(String name) {
+      try {
+        return valueOf(name.substring(name.indexOf('_') + 1));
+      } catch (IllegalArgumentException ignored) {
+        return null;
       }
-      return slot;
     }
   }
 

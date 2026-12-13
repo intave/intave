@@ -11,54 +11,64 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-import com.comphenix.protocol.events.PacketEvent;
-import com.comphenix.protocol.wrappers.EnumWrappers.EntityPose;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.check.movement.physics.environment.Pose;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.Module;
-import de.jpx3.intave.module.linker.packet.PacketSubscription;
-import de.jpx3.intave.packet.reader.EntityMetadataReader;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Material;
 
-import static de.jpx3.intave.module.linker.packet.PacketId.Server.ENTITY_METADATA;
+import java.util.Optional;
+
+import static de.jpx3.intave.packet.ListenerPriority.LATER;
 
 public final class MetadataTracker extends Module {
 
-	@PacketSubscription(
-		packetsOut = {
-			ENTITY_METADATA
-		}
-	)
+	@OnSend(priority = LATER)
 	public void trackMetadata(
-		User user, EntityMetadataReader reader,
-		PacketEvent event
+		User user, EntityMetadataPacket packet,
+		PacketSendEvent event
 	) {
-		if (!reader.targetEntityIdIsSameAs(user)) {
+		if (event.isCancelled() || packet.entityId() != user.player().getEntityId()) {
 			return;
 		}
-		@Nullable BlockPosition sleepingBedPosition = sleepingBedPosition(reader);
-		@Nullable Boolean newGliding = newGlidingStatus(user, reader);
-		@Nullable Pose newPose = newPoseStatus(user, reader);
-		@Nullable Byte livingFlags = reader.livingFlags();
+		@Nullable Optional<BlockPosition> bedUpdate = packet.bedPosition();
+		@Nullable Boolean newGliding = newGlidingStatus(user, packet);
+		@Nullable Pose newPose = user.meta().protocol().applyModernCollider() ? packet.pose() : null;
+		@Nullable Byte livingFlags = packet.livingFlags();
 		long itemUseSequence = user.meta().inventory().activeItemUseSequence();
+		@Nullable Float health = packet.health();
+		AbilityMetadata abilities = user.meta().abilities();
+		if (health != null) {
+			abilities.unsynchronizedHealth = health;
+		}
 
-		user.packetTickFeedback(event, () -> {
+		Modules.feedback().synchronize(user, event, () -> {
+			if (health != null) {
+				abilities.health = health;
+				abilities.ticksToLastHealthUpdate = 0;
+			}
 			MovementMetadata movement = user.meta().movement();
 			InventoryMetadata inventory = user.meta().inventory();
-			movement.sleepingBedPosition = sleepingBedPosition;
-			if (sleepingBedPosition != null) {
-				Material bed = VolatileBlockAccess.typeAccess(user, sleepingBedPosition);
-				Position newPosition = positionFromBedPosition(sleepingBedPosition, bed, user.meta().protocol().protocolVersion());
-				movement.setPosition(newPosition);
-				movement.setVerifiedLastPosition(newPosition, "Bed sleep");
+			if (bedUpdate != null) {
+				BlockPosition sleepingBedPosition = bedUpdate.orElse(null);
+				movement.sleepingBedPosition = sleepingBedPosition;
+				if (sleepingBedPosition != null) {
+					Material bed = VolatileBlockAccess.typeAccess(user, sleepingBedPosition);
+					Position newPosition = positionFromBedPosition(sleepingBedPosition, bed, user.protocolVersion());
+					movement.setPosition(newPosition);
+					movement.setVerifiedLastPosition(newPosition, "Bed sleep");
+				}
 			}
 			if (newGliding != null) {
 				movement.gliding = newGliding;
@@ -66,16 +76,10 @@ public final class MetadataTracker extends Module {
 			if (newPose != null) {
 				movement.setPose(newPose);
 			}
-			if (livingFlags != null) {
-				inventory.applyClientItemUseFlags(
-					itemUseSequence, (livingFlags & 1) != 0
-				);
+			if (livingFlags != null && inventory.applyClientItemUseFlags(itemUseSequence, (livingFlags & 1) != 0)) {
+				Modules.physicsTestRecorder().recordInactiveHandMetadata(user);
 			}
 		});
-	}
-
-	private @Nullable BlockPosition sleepingBedPosition(EntityMetadataReader reader) {
-		return reader.bedPosition().orElse(null);
 	}
 
 	static Position positionFromBedPosition(BlockPosition bedPosition, Material bed, int protocol) {
@@ -89,47 +93,11 @@ public final class MetadataTracker extends Module {
 		);
 	}
 
-	private Boolean newGlidingStatus(User user, EntityMetadataReader reader) {
+	private @Nullable Boolean newGlidingStatus(User user, EntityMetadataPacket packet) {
 		if (!user.meta().protocol().canUseElytra()) {
 			return false;
 		}
-		Object elytraObject = reader.fetchRaw(0);
-		if (elytraObject == null) {
-			return null;
-		}
-		byte data = (byte) elytraObject;
-		return (data & 1 << 7) != 0;
-	}
-
-	private @Nullable Pose newPoseStatus(User user, EntityMetadataReader reader) {
-		if (!MinecraftVersions.VER1_14_0.atOrAbove() || !user.meta().protocol().applyModernCollider()
-		) {
-			return null;
-		}
-		Object rawPose = reader.fetchRaw(6);
-		if (rawPose == null) {
-			return null;
-		}
-		try {
-			EntityPose entityPose = rawPose instanceof EntityPose
-				? (EntityPose) rawPose
-				: EntityPose.fromNms(rawPose);
-			switch (entityPose) {
-				case STANDING:
-					return Pose.STANDING;
-				case FALL_FLYING:
-					return Pose.FALL_FLYING;
-				case SLEEPING:
-					return Pose.SLEEPING;
-				case SWIMMING:
-					return Pose.SWIMMING;
-				case CROUCHING:
-					return Pose.CROUCHING;
-				default:
-					return null;
-			}
-		} catch (RuntimeException ignored) {
-			return null;
-		}
+		Byte flags = packet.entityFlags();
+		return flags == null ? null : (flags & 1 << 7) != 0;
 	}
 }

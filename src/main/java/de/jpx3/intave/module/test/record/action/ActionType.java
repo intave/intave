@@ -23,7 +23,10 @@ public enum ActionType {
 	ATTACK_REDUCTION,
 	ATTACK_REDUCTION_V2,
 	ITEM_USE_PACKET,
-	ACTIVE_ITEM_REPLACEMENT
+	ACTIVE_ITEM_REPLACEMENT,
+	CLIENT_TICK_END,
+	ITEM_COOLDOWN,
+	PISTON
 
 	;
 	public final static StreamCodec<ByteBuf, ByteBuf, @NotNull ActionType> STREAM_CODEC = ByteBufStreamCodecs.STRING.beforeAndAfter(

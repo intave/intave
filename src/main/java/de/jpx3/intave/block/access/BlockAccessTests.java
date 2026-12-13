@@ -1,12 +1,29 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.access;
 
-import com.comphenix.protocol.wrappers.BlockPosition;
+import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.block.type.MaterialSearch;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.MaterialAndVariant;
 import de.jpx3.intave.test.*;
+import de.jpx3.intave.version.ServerProtocolVersion;
+import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.craftbukkit.v1_8_R3.util.LongHashSet;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.Set;
@@ -66,5 +83,42 @@ public final class BlockAccessTests extends IntegrationTests {
   public void tearDown() {
     priorMaterial.restore();
     priorMaterialBelow.restore();
+  }
+
+  @Test(testCode = "queued-unload", severity = Severity.ERROR)
+  public void legacyBlockReadPreservesPendingUnload() throws ReflectiveOperationException {
+    if (MinecraftVersions.VER1_9_0.atOrAbove()) {
+      return;
+    }
+    World world = block.getWorld();
+    Object provider = ChunkProviderServerAccess.chunkProviderServerOf(world);
+    Object queue = provider.getClass().getField("unloadQueue").get(provider);
+    if (!(queue instanceof LongHashSet)) {
+      return; // Some forks use a different queue implementation.
+    }
+    LongHashSet unloads = (LongHashSet) queue;
+    boolean added = unloads.add(0, 0);
+    try {
+      Block read = VolatileBlockAccess.blockAccess(world, 13, 64, 7);
+      assertEquals(13, read.getX());
+      assertEquals(64, read.getY());
+      assertEquals(7, read.getZ());
+      assertSame(read.getChunk(), BlockWrapper.emit(null, read).getChunk());
+      assertTrue(unloads.contains(0, 0));
+    } finally {
+      if (added) {
+        unloads.remove(0, 0);
+      }
+    }
+  }
+
+  @Test(testCode = "wire-state", severity = Severity.ERROR)
+  public void readsPlacedBlockWireState() {
+    block.setType(Material.FURNACE, false);
+    BlockAccessor access = BlockAccess.global();
+    MaterialAndVariant resolved = BlockStates.materialAndVariantOf(ServerProtocolVersion.current(), access.wireStateId(block))
+      .orElseThrow(() -> new AssertionError("Unable to resolve the placed furnace's wire state"));
+    assertEquals(block.getType(), resolved.material());
+    assertEquals(access.variantIndexOf(block), resolved.variantId());
   }
 }

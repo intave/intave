@@ -11,50 +11,51 @@
 
 package de.jpx3.intave.user;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DEBUG;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VIOLATIONS;
+
 /**
  * Class generated using IntelliJ IDEA
  * Created by Richard Strunk 2021
  */
 
 public enum MessageChannel {
-	COMBAT_MODIFIERS("intave.command.combatmodifiers", false),
-	DEBUG_ATTACK_RAYTRACE("intave.command.verbose", false),
-	DEBUG_BLOCK_CACHE("intave.command.verbose", false),
-	DEBUG_COLLISIONS("intave.command.verbose", false),
-	DEBUG_HITBOXES("intave.command.verbose", false),
-	DEBUG_HITBOX("intave.command.verbose", false),
-	DEBUG_HITRAY("intave.command.verbose", false),
-	DEBUG_ITEM_USE("intave.command.verbose", false),
-	DEBUG_MOUNTS("intave.command.verbose", false),
-	DEBUG_MOVEMENT("intave.command.verbose", false),
-	DEBUG_MOTION("intave.command.verbose", false),
-	DEBUG_SENT_INPUT("intave.command.verbose", false),
-	DEBUG_CLOUD_PACKETS("intave.command.verbose", false),
-	DEBUG_PACKET_HOLD("intave.command.verbose", false),
-	DEBUG_PLAYER_ACTIONS("intave.command.verbose", false),
-	DEBUG_NERFS("intave.command.verbose", false),
-	DEBUG_POSITION("intave.command.verbose", false),
-	DEBUG_REACH("intave.command.verbose", false),
-	DEBUG_TELEPORT("intave.command.verbose", false),
-	NOTIFY("intave.command.notify", true),
-	VIOLATION_FINE("intave.command.verbose", false),
-	VIOLATION_SIMPLE("intave.command.verbose", false),
+	DEBUG_BLOCK_CACHE(COMMAND_DEBUG),
+	DEBUG_CHUNKS(COMMAND_DEBUG),
+	DEBUG_PING(COMMAND_DEBUG),
+	DEBUG_PACKETS(COMMAND_DEBUG),
+	DEBUG_COLLISIONS(COMMAND_DEBUG),
+	DEBUG_WATER(COMMAND_DEBUG),
+	DEBUG_BLOCK(COMMAND_DEBUG),
+	DEBUG_ENTITY(COMMAND_DEBUG),
+	DEBUG_COOLDOWN(COMMAND_DEBUG),
+	DEBUG_HITBOXES(COMMAND_DEBUG),
+	DEBUG_HITBOX(COMMAND_DEBUG),
+	DEBUG_HITBOX_CHANGES(COMMAND_DEBUG),
+	DEBUG_HITRAY(COMMAND_DEBUG),
+	DEBUG_INVENTORY(COMMAND_DEBUG),
+	DEBUG_ITEM_USE(COMMAND_DEBUG),
+	DEBUG_MOUNTS(COMMAND_DEBUG),
+	DEBUG_MOVEMENT(COMMAND_DEBUG),
+	DEBUG_MOTION(COMMAND_DEBUG),
+	DEBUG_INPUT(COMMAND_DEBUG),
+	DEBUG_CLOUD_PACKETS(COMMAND_DEBUG),
+	DEBUG_PACKET_HOLD(COMMAND_DEBUG),
+	DEBUG_PLAYER_ACTIONS(COMMAND_DEBUG),
+	DEBUG_NERFS(COMMAND_DEBUG),
+	DEBUG_POSITION(COMMAND_DEBUG),
+	DEBUG_REACH(COMMAND_DEBUG),
+	DEBUG_TELEPORT(COMMAND_DEBUG),
+	VIOLATION_FINE(COMMAND_VIOLATIONS),
+	VIOLATION_SIMPLE(COMMAND_VIOLATIONS);
 
-	;
+	private final String permission;
 
-	final String permission;
-	final boolean enabledByDefault;
-
-	MessageChannel(String permission, boolean enabledByDefault) {
+	MessageChannel(String permission) {
 		this.permission = permission;
-		this.enabledByDefault = enabledByDefault;
 	}
 
 	public String permission() {
 		return permission;
-	}
-
-	public boolean isEnabledByDefault() {
-		return enabledByDefault;
 	}
 }
