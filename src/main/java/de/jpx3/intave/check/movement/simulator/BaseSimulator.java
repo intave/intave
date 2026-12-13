@@ -43,6 +43,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.IN_LAVA;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.RIPTIDE_SPIN;
 import static de.jpx3.intave.share.ClientMath.floor;
 
 class BaseSimulator extends Simulator {
@@ -555,6 +556,7 @@ class BaseSimulator extends Simulator {
     ProtocolMetadata protocol = meta.protocol();
 
     boolean storedVelocityCleared = environment.motionMultiplier() != null || environment.inWeb();
+    double launchMotionY = groundRiptideLaunchMotionY(environment, result, motion, storedVelocityCleared);
     if (environment.motionMultiplier() != null) {
       motion.setNull();
       environment.resetMotionMultiplier();
@@ -626,6 +628,11 @@ class BaseSimulator extends Simulator {
 
     simulateMovementOfCollidedBlocksAfter(user, environment, configuration, motion);
 
+    if (!Double.isNaN(launchMotionY)) {
+      // The unboosted prediction hit the floor. Keep the launch velocity for gravity and drag.
+      motion.motionY = launchMotionY;
+    }
+
     if (inWater && affectedByFluids) {
       simulateWaterAfter(user, environment, configuration, motion, gravity);
     } else if (inLava && affectedByFluids) {
@@ -668,6 +675,30 @@ class BaseSimulator extends Simulator {
     }
 
     return motion;
+  }
+
+  private static double groundRiptideLaunchMotionY(
+    SimulationEnvironment environment, SimulationResult result, Motion received,
+    boolean storedVelocityCleared
+  ) {
+    // Movement advances RIPTIDE_SPIN before end-of-tick collision handling.
+    if (!environment.onGroundWithRiptide() || environment.ticksPast(RIPTIDE_SPIN) != 1
+      || !environment.lastOnGround() || storedVelocityCleared
+      || environment.flying() || environment.isInVehicle() || environment.inWater() || environment.inLava()
+      || result == null || !result.onGround() || !result.collidedVertically()
+      || result.actualMotion() == null || result.actualMotion().motionY > 0.0D) {
+      return Double.NaN;
+    }
+
+    // TridentItem.releaseUsing moves the player up separately from the spin.
+    double groundLift = (double) 1.1999999F;
+    int level = environment.highestLocalRiptideLevel();
+    if (level <= 0 || level > 255 || !Double.isFinite(received.motionY)
+      || received.motionY <= groundLift
+      || received.motionY > groundLift + 0.75D * (level + 1) + 0.001D) {
+      return Double.NaN;
+    }
+    return received.motionY - groundLift;
   }
 
   private static boolean isAffectedByFluids(SimulationEnvironment environment) {
