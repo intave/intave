@@ -108,6 +108,17 @@ class ItemPropertiesTest {
   }
 
   @Test
+  void ordinarySteakWithPositiveUseDurationStillRequiresHunger() {
+    ItemStack steak = componentItem(Material.COOKED_BEEF, false, 1.6F, false, 0.2F);
+    User hungry = userWithFoodLevel(19);
+    User full = userWithFoodLevel(20);
+    assertFalse(ItemProperties.canItemBeUsed(full, steak));
+    assertFalse(ItemProperties.foodConsumable(full, steak));
+    assertTrue(ItemProperties.canItemBeUsed(hungry, steak));
+    assertTrue(ItemProperties.foodConsumable(hungry, steak));
+  }
+
+  @Test
   void recognizesComponentConsumablesWithTheirUseEffectsProfile() {
     User hungry = userWithFoodLevel(10);
     User full = userWithFoodLevel(20);
@@ -199,6 +210,12 @@ class ItemPropertiesTest {
   private static ItemStack componentItem(
     boolean food, float consumeSeconds, boolean canSprint, float speedMultiplier
   ) {
+    return componentItem(Material.STICK, food, consumeSeconds, canSprint, speedMultiplier);
+  }
+
+  private static ItemStack componentItem(
+    Material material, boolean food, float consumeSeconds, boolean canSprint, float speedMultiplier
+  ) {
     FoodComponent foodComponent = proxy(FoodComponent.class, values(
       "canAlwaysEat", false
     ));
@@ -218,7 +235,7 @@ class ItemPropertiesTest {
       "getUseEffects", useEffects,
       "hasKineticWeapon", false
     ));
-    return new ItemStack(Material.STICK) {
+    return new ItemStack(material) {
       @Override
       public boolean hasItemMeta() {
         return true;

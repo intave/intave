@@ -398,8 +398,10 @@ public final class ItemProperties {
     if (foodComponent != null) {
       return componentUsePossible(user, itemStack, foodComponent);
     }
-    return foodConsumable(user, itemStack.getType())
-      || protocolVersion >= ProtocolMetadata.VER_1_21_2
+    if (isFood(itemStack.getType())) {
+      return foodConsumable(user, itemStack.getType());
+    }
+    return protocolVersion >= ProtocolMetadata.VER_1_21_2
       && componentUsePossible(user, itemStack, null);
   }
 
