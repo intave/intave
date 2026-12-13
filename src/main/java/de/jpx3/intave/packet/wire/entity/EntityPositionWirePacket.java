@@ -204,6 +204,11 @@ public final class EntityPositionWirePacket {
 		}
 
 		@Override
+		public boolean hasRelativePosition() {
+			return flags.contains(Relative.X) || flags.contains(Relative.Y) || flags.contains(Relative.Z);
+		}
+
+		@Override
 		public Position absolutePosition(Position base) {
 			return base.filtered(flags).add(position);
 		}

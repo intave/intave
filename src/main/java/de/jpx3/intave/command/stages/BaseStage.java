@@ -65,7 +65,6 @@ import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTI
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_HISTORY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INFO;
-import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_NOTIFY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VERSION;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VIOLATIONS;
 
@@ -345,53 +344,6 @@ public final class BaseStage extends CommandStage {
 
     actionBar.subscribe(user, UserRepository.userOf(selectedPlayer), DisplayType.CLICKS);
 		user.sendMessage(IntavePlugin.prefix() + "Subscribed to " + ChatColor.RED + selectedPlayer.getName() + IntavePlugin.defaultColor() + "'s clicks");
-  }
-
-  @SubCommand(
-    selectors = {"alert", "alerts"},
-    hideInHelp = true,
-    description = "",
-    permission = COMMAND_VIOLATIONS
-  )
-  public void redirectToVerbose(CommandSender sender) {
-    sendMessage(sender, IntavePlugin.prefix() + "Did you mean verbose or notify?");
-  }
-
-  @SubCommand(
-    selectors = {"notify", "notifications"},
-    usage = "[<player...>]",
-    description = "Toggle notifications",
-    permission = COMMAND_NOTIFY
-  )
-  public void notifyCommand(User user, @Optional Player[] selectedPlayers) {
-    boolean receivesNotify = user.receives(MessageChannel.NOTIFY);
-
-    if (user.receives(MessageChannel.NOTIFY)) {
-      if (selectedPlayers != null && !user.hasChannelConstraint(MessageChannel.NOTIFY)) {
-        List<UUID> uniqueIds = Arrays.stream(selectedPlayers).map(Entity::getUniqueId).distinct().collect(Collectors.toList());
-        user.setChannelConstraint(MessageChannel.NOTIFY, player1 -> uniqueIds.contains(player1.getUniqueId()));
-        String names = ChatColor.RED + describePlayerList(Arrays.stream(selectedPlayers).map(Entity::getName).map(s -> ChatColor.RED + s).collect(Collectors.toList()));
-				user.sendMessage(IntavePlugin.prefix() + "You have specified notifications to " + names);
-        return;
-      }
-    }
-
-    user.toggleReceive(MessageChannel.NOTIFY);
-    user.removeChannelConstraint(MessageChannel.NOTIFY);
-
-    if (receivesNotify) {
-			user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.RED + "no longer " + IntavePlugin.defaultColor() + "receiving notifications");
-    } else {
-      if (selectedPlayers == null) {
-        String target = ChatColor.RED + "everyone";
-				user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.GREEN + "now " + IntavePlugin.defaultColor() + "receiving notifications for " + target);
-      } else {
-        List<UUID> uniqueIds = Arrays.stream(selectedPlayers).map(Entity::getUniqueId).distinct().collect(Collectors.toList());
-        user.setChannelConstraint(MessageChannel.NOTIFY, player1 -> uniqueIds.contains(player1.getUniqueId()));
-        String names = ChatColor.RED + describePlayerList(Arrays.stream(selectedPlayers).map(Entity::getName).map(s -> ChatColor.RED + s).collect(Collectors.toList()));
-				user.sendMessage(IntavePlugin.prefix() + "You are " + ChatColor.GREEN + "now" + IntavePlugin.defaultColor() + " receiving notifications for " + names);
-      }
-    }
   }
 
   @SubCommand(selectors = "dump", description = "Display a version report", permission = COMMAND_DIAGNOSTICS_VIEW)

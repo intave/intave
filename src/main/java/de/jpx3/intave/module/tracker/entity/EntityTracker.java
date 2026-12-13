@@ -13,7 +13,8 @@ package de.jpx3.intave.module.tracker.entity;
 
 import ac.intave.samples.event.EntityMoveEvent;
 import ac.intave.samples.event.EntityRemoveEvent;
-import ac.intave.samples.event.EntitySpawnEvent;
+import ac.intave.samples.event.EntityShieldBlockingEvent;
+import ac.intave.samples.event.EntitySizeChangeEvent;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.block.collision.entity.StaticEntityCollisions;
@@ -89,7 +90,7 @@ public final class EntityTracker extends Module {
     this.coverageSelector = PeriodicEntityCoverageSelector.builder()
       .withRefreshIntervalInSeconds(1)
       .withDistanceRequirement(16)
-      .withMaxTracedEntities(4)
+      .withMaxTracedEntities(8)
       .withMaxDoubleTracedEntities(1)
       .withEntityAdditionListener(this::nayoroEntitySpawn)
       .withEntityRemovalListener(this::nayoroEntityDespawn)
@@ -225,7 +226,8 @@ public final class EntityTracker extends Module {
 	    return;
     }
     ConnectionMetadata synchronizeData = user.meta().connection();
-    for (Entity entity : synchronizeData.entitiesForClientTick()) {
+    Collection<Entity> entities = synchronizeData.entitiesForClientTick();
+    for (Entity entity : entities) {
       boolean interpolating = entity.isInterpolating();
       observeHitboxChanges(user, entity, () -> entity.onUpdate(synchronizeData.relativeEntityTickSpeed()));
       if (entity.tracingEnabled() && interpolating) {
@@ -249,6 +251,8 @@ public final class EntityTracker extends Module {
         movement.clearPostTickMotionCandidates();
       }
     }
+    // The client ticks piston block entities after interpolating remote entities.
+    synchronizeData.entityPistons.tick(entities);
   }
 
   @OnSend(priority = LATER)
@@ -302,7 +306,8 @@ public final class EntityTracker extends Module {
     }
 
     double before = distanceToPlayer(user, entity);
-    trackMovement(user, event, entity, before,
+    // Delta moves use the packet base, which a local push cannot displace.
+    trackMovement(user, event, entity, before, hasPosition && packet.stepCount() > 0,
       entity.prepareRelativeMove(packet.stepCount(), packet::delta, offsets, startImmediately, rotation, protocol, hasPosition));
   }
 
@@ -315,10 +320,11 @@ public final class EntityTracker extends Module {
     if (entity instanceof Entity.Destroyed) return;
     boolean teleport = event.packetType() == ENTITY_TELEPORT;
     int protocol = user.protocolVersion();
-    EntityPositionPath.AbsoluteMovement movement = protocol >= VER_26_3
-      && packet instanceof EntityPositionPath.AbsoluteMovement ? (EntityPositionPath.AbsoluteMovement) packet : null;
-    EntityPositionPath path = movement == null ? null : movement.snapshotPath();
-    UnaryOperator<Rotation> rotation = movement == null ? UnaryOperator.identity() : movement.snapshotRotationUpdate();
+    EntityPositionPath.AbsoluteMovement movement = packet instanceof EntityPositionPath.AbsoluteMovement
+      ? (EntityPositionPath.AbsoluteMovement) packet : null;
+    boolean stepped = protocol >= VER_26_3 && movement != null;
+    EntityPositionPath path = stepped ? movement.snapshotPath() : null;
+    UnaryOperator<Rotation> rotation = stepped ? movement.snapshotRotationUpdate() : UnaryOperator.identity();
     UnaryOperator<Position> position = packet.snapshotPositionUpdate();
     Function<Entity, EmptyFeedbackCallback> prepare = target -> target.preparePosition(user, position, path, rotation, protocol, teleport);
     if (entity == null) {
@@ -328,7 +334,8 @@ public final class EntityTracker extends Module {
       return;
     }
     double before = distanceToPlayer(user, entity);
-    trackMovement(user, event, entity, before, prepare.apply(entity));
+    // A relative teleport can inherit the displaced position on one or more axes.
+    trackMovement(user, event, entity, before, movement == null || !movement.hasRelativePosition(), prepare.apply(entity));
   }
 
   private void prepareEntityPosition(User user, int id, Function<Entity, EmptyFeedbackCallback> prepare) {
@@ -397,9 +404,11 @@ public final class EntityTracker extends Module {
   }
 
   private void trackMovement(
-    User user, PacketSendEvent event, Entity entity, double before, EmptyFeedbackCallback update
+    User user, PacketSendEvent event, Entity entity, double before, boolean confirmsPosition, EmptyFeedbackCallback update
   ) {
-    if (!entity.typeData().isLivingEntity() || !entity.tracingEnabled()) {
+    boolean traced = entity.tracingEnabled();
+    // Even outside normal tracing coverage, the client must confirm the new endpoint.
+    if (!entity.typeData().isLivingEntity() || (!traced && !entity.pistonPositionUncertain())) {
       entity.untracedMovementGeneration++;
       observeHitboxChanges(user, entity, update::success);
       entity.clientSynchronized = false;
@@ -420,10 +429,11 @@ public final class EntityTracker extends Module {
       }
       entity.verifiedPosition = false;
       observeHitboxChanges(user, entity, update::success);
+      if (confirmsPosition) entity.confirmPositionAfterPiston();
       if (absolute) {
 	      entity.clientSynchronized = true;
       }
-      nayoroEntityPositionUpdate(user, entity);
+      if (traced) nayoroEntityPositionUpdate(user, entity);
     }, entity.feedbackTracker(), options);
   }
 
@@ -432,14 +442,7 @@ public final class EntityTracker extends Module {
     if (!nayoro.recordingActiveFor(user)) {
       return;
     }
-    EntitySpawnEvent event = new EntitySpawnEvent(
-      null, entity.entityId(),
-      entity.entityName(),
-      SampleTypes.hitboxSize(entity.typeData().size()),
-      null,
-      SampleTypes.position(entity.position.toPosition())
-    );
-    nayoro.emit(user, event);
+    SampleTypes.emitEntitySpawn(entity, event -> nayoro.emit(user, event));
   }
 
   private void nayoroEntityDespawn(User user, Entity entity) {
@@ -488,17 +491,35 @@ public final class EntityTracker extends Module {
   }
 
   private static void observeHitboxChanges(User user, Entity entity, Runnable action) {
-    if (!user.receives(MessageChannel.DEBUG_HITBOX_CHANGES)
-      || user.protocolVersion() < ProtocolMetadata.VER_1_19_4) {
-      action.run();
-      return;
-    }
-    DebugBoxRenderer debugBoxes = Modules.debugBoxes();
+    EntityTypeData before = entity.typeData();
+    DebugBoxRenderer debugBoxes = user.receives(MessageChannel.DEBUG_HITBOX_CHANGES)
+      && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4 ? Modules.debugBoxes() : null;
     if (debugBoxes == null) {
       action.run();
-      return;
+    } else {
+      entity.observeHitboxChanges(change -> debugBoxes.recordHitboxChange(user, entity, change), action);
     }
-    entity.observeHitboxChanges(change -> debugBoxes.recordHitboxChange(user, entity, change), action);
+
+    // refreshDimensions replaces the type data only when width or height changes.
+    EntityTypeData after = entity.typeData();
+    if (after != before && after != null && recordingEntity(user, entity)) {
+      Modules.nayoro().emit(user, new EntitySizeChangeEvent(entity.entityId(), SampleTypes.hitboxSize(after.size())));
+    }
+  }
+
+  private static void updateShield(User user, Entity entity, EmptyFeedbackCallback update) {
+    PlayerHand before = entity.blockingHand();
+    update.success();
+    PlayerHand after = entity.blockingHand();
+    if (before != after && recordingEntity(user, entity)) {
+      Modules.nayoro().emit(user, new EntityShieldBlockingEvent(entity.entityId(), SampleTypes.hand(after)));
+    }
+  }
+
+  private static boolean recordingEntity(User user, Entity entity) {
+    // A pending acknowledgement may belong to a previous spawn with the same id.
+    return entity.tracingEnabled() && entityByIdentifier(user, entity.entityId()) == entity
+      && Modules.nayoro().recordingActiveFor(user);
   }
 
   private void registerEntity(User user, Entity entity) {
@@ -522,8 +543,9 @@ public final class EntityTracker extends Module {
 
     // Since 1.16 the server can send a hand swap in place of two equipment entries.
     if (status == 55) {
-      if (entity.isPlayer && user.protocolVersion() >= VER_1_16 && entity.entityId() != user.player().getEntityId()) {
-        Modules.feedback().synchronize(user, event, entity::swapHandEquipment);
+      if (entity.hasTypeData() && entity.typeData().isLivingEntity()
+        && user.protocolVersion() >= VER_1_16 && entity.entityId() != user.player().getEntityId()) {
+        Modules.feedback().synchronize(user, event, () -> updateShield(user, entity, entity::swapHandEquipment));
       }
       return;
     }
@@ -536,10 +558,10 @@ public final class EntityTracker extends Module {
   }
 
   @OnSend(priority = LATER)
-  public void sendPlayerHandEquipment(User user, EntityEquipmentPacket packet, PacketSendEvent event) {
+  public void sendEntityHandEquipment(User user, EntityEquipmentPacket packet, PacketSendEvent event) {
     if (event.isCancelled() || user.protocolVersion() < VER_1_9 || packet.entityId() == user.player().getEntityId()) return;
     Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity == null || !entity.isPlayer) return;
+    if (entity == null || !entity.hasTypeData() || !entity.typeData().isLivingEntity()) return;
 
     Boolean mainHand = null;
     Boolean offHand = null;
@@ -550,7 +572,8 @@ public final class EntityTracker extends Module {
       }
     }
     if (mainHand != null || offHand != null) {
-      Modules.feedback().synchronize(user, event, entity.prepareShieldEquipment(mainHand, offHand));
+      EmptyFeedbackCallback update = entity.prepareShieldEquipment(mainHand, offHand);
+      Modules.feedback().synchronize(user, event, () -> updateShield(user, entity, update));
     }
   }
 
@@ -653,7 +676,7 @@ public final class EntityTracker extends Module {
     boolean shulkerPeek = entity.typeData().isShulker() && packet.shulkerPeek() != null
       && entity.position.toPosition().distance(movement.positionX, movement.positionY, movement.positionZ) < 2;
     Float health = packet.health();
-    Byte livingFlags = entity.isPlayer ? packet.livingFlags() : null;
+    Byte livingFlags = user.protocolVersion() >= VER_1_9 ? packet.livingFlags() : null;
     boolean traceHealth = health != null && entity.clientSynchronized && entity.tracingEnabled();
     if (health != null && !traceHealth) {
 	    entity.health = health;
@@ -664,7 +687,7 @@ public final class EntityTracker extends Module {
 
     Modules.feedback().synchronize(user, event, () -> {
       if (livingFlags != null) {
-        entity.setLivingFlags(livingFlags);
+        updateShield(user, entity, () -> entity.setLivingFlags(livingFlags));
       }
       if (traceHealth) {
 	      entity.health = health;

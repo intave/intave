@@ -9,6 +9,7 @@
 #   - Killaura at VL 100
 # If you have any questions, contact us on discord.
 
+# Staff alerts use &e for warnings, &c for escalations and &4 for kicks or bans.
 check:
   movement:
     # Severely nerfs the Movement check
@@ -35,10 +36,11 @@ check:
 
     # DO NOT BAN
     thresholds:
-      100: "intave internals sendnotify &c{player}&7/{trust-color}&7 is moving incorrectly"
-      400: "intave internals sendnotify &c{player}&7/{trust-color}&7 is moving incorrectly #2"
+      300: "intave internals staffalert &c%name% &e%checkname%"
       500: "intave internals storelog {player} {check} {vl}"
+      800: "intave internals staffalert &c%name% &c%checkname%"
       999:
+        - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
         - $kick$
 
   timer:
@@ -53,9 +55,9 @@ check:
     blink-limit: 5
 
     thresholds:
-      50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is speeding up their game"
-      75: "intave internals sendnotify &c{player}&7/{trust-color}&7 is speeding up their game #2"
+      75: "intave internals staffalert &c%name% &c%checkname%"
       100:
+        - "intave internals staffalert &c%name% &4%checkname% &7(banned)"
         - $ban$
 
   killaura:
@@ -87,14 +89,12 @@ check:
     thresholds:
       20:
         - "intave internals storelog {player} {check} {vl}"
-        - "intave internals sendnotify &c{player}&7/{trust-color}&7 is acting computer-like #1"
-
+        - "intave internals staffalert &c%name% &e%checkname%"
       40:
-        - "intave internals sendnotify &c{player}&7/{trust-color}&7 is acting computer-like #2"
-
+        - "intave internals staffalert &c%name% &c%checkname%"
       50:
         - "intave internals storelog {player} {check} {vl}"
-        - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been kicked for acting computer-like (on-premise classic heuristics)"
+        - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
         - $kick$
 
   hitbox:
@@ -102,21 +102,22 @@ check:
     applicable-thresholds:
       # BAN at high VL
       reach:
-        50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is attacking suspiciously (reach)"
+        50: "intave internals staffalert &c%name% &e%checkname%"
+        100: "intave internals staffalert &c%name% &c%checkname%"
         150:
           - "intave internals storelog {player} {check} {vl}"
-          - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for attacking suspiciously (reach)"
+          - "intave internals staffalert &c%name% &4%checkname% &7(banned)"
           - $ban$
 
       # BAN NOT NECESSARY
       hitbox:
-        50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is attacking suspiciously (hitbox)"
-        100: "intave internals sendnotify &c{player}&7/{trust-color}&7 is attacking suspiciously #2 (hitbox)"
+        50: "intave internals staffalert &c%name% &e%checkname%"
+        100: "intave internals staffalert &c%name% &c%checkname%"
 
       # BAN NOT NECESSARY
       timeout:
-        50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is attacking suspiciously (backtrack?)"
-        100: "intave internals sendnotify &c{player}&7/{trust-color}&7 is attacking suspiciously #2 (backtrack?)"
+        50: "intave internals staffalert &c%name% &e%checkname%"
+        100: "intave internals staffalert &c%name% &c%checkname%"
 
   interaction:
     enabled: true
@@ -124,14 +125,14 @@ check:
       enabled: true
     # BAN NOT NECESSARY
     thresholds:
-      50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is interacting suspiciously"
-      100: "intave internals sendnotify &c{player}&7/{trust-color}&7 is interacting suspiciously #2"
+      50: "intave internals staffalert &c%name% &e%checkname%"
+      100: "intave internals staffalert &c%name% &c%checkname%"
 
     break-speed:
       enabled: true
       # BAN NOT NECESSARY
       thresholds:
-        100: "intave internals sendnotify &c{player}&7/{trust-color}&7 is breaking blocks too quickly"
+        100: "intave internals staffalert &c%name% &e%checkname%"
 
   autoclicker:
     enabled: true
@@ -139,18 +140,18 @@ check:
       enabled: true
     # DO NOT BAN
     thresholds:
-      50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is clicking statistically anomalously (auto-clicker)"
+      50: "intave internals staffalert &c%name% &e%checkname%"
       100:
-        - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for clicking statistically anomalously (auto-clicker)"
+        - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
         - $kick$
 
     speed-limit:
       enabled: true
       max-cps: 20
       thresholds:
-        50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is attacking too quickly"
+        50: "intave internals staffalert &c%name% &e%checkname%"
         100:
-          - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for attacking too quickly"
+          - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
           - $kick$
 
   protocol:
@@ -158,9 +159,9 @@ check:
     sst-vl: 100
     packet-order-vl: 5
     thresholds:
-      50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is sending invalid packets"
+      50: "intave internals staffalert &c%name% &e%checkname%"
       100:
-        - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for sending invalid packets"
+        - "intave internals staffalert &c%name% &4%checkname% &7(banned)"
         - $ban$
 
   filter:
@@ -185,9 +186,10 @@ check:
     rotation-limit: 3000
 
     thresholds:
+      100: "intave internals staffalert &c%name% &e%checkname%"
       200:
         - "intave internals storelog {player} {check} {vl}"
-        - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for placing blocks suspiciously (scaffold)"
+        - "intave internals staffalert &c%name% &4%checkname% &7(banned)"
         - $ban$
 
   inventory:
@@ -195,9 +197,9 @@ check:
     high-tolerance: true
     # DO NOT BAN
     thresholds:
-      50: "intave internals sendnotify &c{player}&7/{trust-color}&7 is performing invalid item-operations"
+      50: "intave internals staffalert &c%name% &e%checkname%"
       100:
-        - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for clicking suspiciously on items"
+        - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
         - $kick$
 
   cloud:
@@ -211,7 +213,7 @@ check:
       thresholds:
         100:
           - "intave internals storelog {player} {check} {vl}"
-          - "intave internals sendnotify &c{player}&7/{trust-color}&7 has been removed for acting computer-like (cloud detection)"
+          - "intave internals staffalert &c%name% &4%checkname% &7(banned)"
           - $ban$
 
     # Enable/disable in the dashboard
@@ -305,5 +307,5 @@ logging:
 
 layout:
   verbose: "{prefix} &c{player}&7/{trust-color}&7 {message} {details} (+{vladded} -> {vl})"
-  notify: "{prefix} &c&lNotify&8: &7{text}"
+  staff-alert: "{prefix}&c&lAlert &7{text}"
   prefix: "&8[&c&lIntave&8]&7 "

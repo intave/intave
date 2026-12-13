@@ -14,6 +14,7 @@ package de.jpx3.intave.check.movement.environment;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
 import de.jpx3.intave.check.movement.simulator.Simulation;
@@ -209,6 +210,11 @@ final class ImmutableSimulationEnvironmentView implements SimulationEnvironment 
 	@Override
 	public void setPostTickMotionCandidates(@NotNull List<PostTickSimulation> postTickSimulations) {
 		throw new UnsupportedOperationException("Cannot modify unmodifiable view");
+	}
+
+	@Override
+	public PistonTick pistonTick() {
+		return delegate.pistonTick();
 	}
 
 	@Override

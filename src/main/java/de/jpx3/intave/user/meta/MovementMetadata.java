@@ -24,6 +24,7 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.physics.BlockProperties;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.check.interaction.raytrace.BlockTrustChain;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
@@ -140,6 +141,8 @@ public final class MovementMetadata implements SimulationEnvironment {
   public double baseMotionXBeforeVelocity, baseMotionYBeforeVelocity, baseMotionZBeforeVelocity;
   private List<PostTickSimulation> postTickSimulations = Collections.emptyList();
   private List<PistonSlimeMovement> pistonSlimeMovements = Collections.emptyList();
+  public PistonTick pistonTick = PistonTick.EMPTY;
+  private PistonTick simulatedPistonTick;
   private Map<BlockPosition, ShulkerBox> shulkerBoxes = Collections.emptyMap();
   public double endMotionXOverride = Double.NaN, endMotionYOverride = Double.NaN, endMotionZOverride = Double.NaN;
   public int highestLocalRiptideLevel = 0;
@@ -854,6 +857,9 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public void assumeOccurred(Simulation simulation) {
     SimulationResult collider = simulation.result();
+    if (pistonTick != PistonTick.EMPTY && user.meta().protocol().sendsMovementAfterBlockEntities()) {
+      simulatedPistonTick = pistonTick;
+    }
     onGround = collider.onGround();
     collidedHorizontally = collider.collidedHorizontally();
     collidedVertically = collider.collidedVertically();
@@ -880,7 +886,7 @@ public final class MovementMetadata implements SimulationEnvironment {
 //    if (user.meta().protocol().newBlockEntityIntersectionLogic()) {
 //    }
     // <tolerances>
-    Motion offsetMotion = simulation.offsetMotion();
+    Motion offsetMotion = collider.travelOffset();
     Motion actualMotion = simulation.actualMotion();
     if (offsetMotion.horizontalDistance(actualMotion) > 0.1) {
       maskedMotionTolerance.set(
@@ -1198,6 +1204,11 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public void setPostTickMotionCandidates(@NotNull List<PostTickSimulation> postTickSimulations) {
     this.postTickSimulations = new ArrayList<>(postTickSimulations);
+  }
+
+  @Override
+  public PistonTick pistonTick() {
+    return pistonTick;
   }
 
   @Override
@@ -2011,6 +2022,10 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void completeClientTick() {
+    if (pistonTick != PistonTick.EMPTY && user.meta().protocol().sendsClientTickEnd()) {
+      pistonTick.finish(this, simulatedPistonTick == pistonTick);
+    }
+    simulatedPistonTick = null;
     tickComplete(tickHadPosition, tickHadRotation, true);
     tickHadPosition = false;
     tickHadRotation = false;

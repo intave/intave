@@ -1,0 +1,354 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.cloud;
+
+import ac.intave.cloud.protocol.PacketRegistry;
+import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
+import ac.intave.cloud.protocol.packets.player.ClientboundRequestPermissions;
+import ac.intave.cloud.protocol.packets.player.ClientboundSetPlayerId;
+import ac.intave.cloud.protocol.packets.player.ServerboundBroadcast;
+import ac.intave.cloud.protocol.packets.player.ServerboundICER;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogin;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerPermissions;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreGet;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreSet;
+import com.google.common.util.concurrent.MoreExecutors;
+import com.google.gson.JsonObject;
+import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
+import de.jpx3.intave.cloud.request.CloudStorageGateaway;
+import de.jpx3.intave.executor.BackgroundExecutors;
+import de.jpx3.intave.executor.BackgroundExecutors.ExecutorType;
+import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.module.player.StorageLoader;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.storage.PlayerStorage;
+import de.jpx3.intave.user.storage.PlaytimeStorage;
+import de.jpx3.intave.user.storage.Storages;
+import io.netty.channel.embedded.EmbeddedChannel;
+import org.bukkit.Bukkit;
+import org.bukkit.Server;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import sun.reflect.ReflectionFactory;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+
+import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
+import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
+import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
+import static org.junit.jupiter.api.Assertions.*;
+
+final class CloudPlayerTest {
+  private static final long PLAYER_ID = 4_294_967_296L;
+  private final Cloud cloud = new Cloud();
+  private final Session session = new Session(null);
+  private final EmbeddedChannel channel = new EmbeddedChannel(new StandardClientRetriever(session));
+  private final UUID uuid = UUID.randomUUID();
+  private PlayerStorage storage = Storages.emptyPlayerStorageFor(uuid);
+  private boolean loaded;
+  private boolean receivesAlerts;
+  private final List<String> messages = new ArrayList<>();
+  private final Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class[]{Player.class},
+    (proxy, method, args) -> switch (method.getName()) {
+      case "getUniqueId" -> uuid;
+      case "getName" -> "Alice";
+      case "getAddress" -> new InetSocketAddress("127.0.0.1", 25565);
+      case "getEntityId" -> 1024;
+      case "isOnline" -> true;
+      case "isOp" -> false;
+      case "getEffectivePermissions" -> Set.of();
+      case "hasPermission" -> receivesAlerts && ALERT_RECEIVE.equals(args[0]);
+      default -> throw new AssertionError(method);
+    });
+  private final User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class[]{User.class},
+    (proxy, method, args) -> switch (method.getName()) {
+      case "id" -> uuid;
+      case "player" -> player;
+      case "hasPlayer" -> true;
+      case "protocolVersion" -> 771;
+      case "sendMessage" -> messages.add((String) args[0]);
+      case "mainStorage" -> storage;
+      case "storageLoaded" -> loaded;
+      case "notifyStorageLoadSubscribers" -> loaded = true;
+      case "unregister" -> null;
+      default -> throw new AssertionError(method);
+    });
+  private Map<ExecutorType, ExecutorService> executors;
+  private ExecutorService previousExecutor;
+
+  @BeforeEach
+  @SuppressWarnings("unchecked")
+  void connect() throws ReflectiveOperationException {
+    executors = (Map<ExecutorType, ExecutorService>) field(BackgroundExecutors.class, "executorServices").get(null);
+    previousExecutor = executors.put(ExecutorType.IN_TIME, MoreExecutors.newDirectExecutorService());
+    cloud.configInit(new YamlConfiguration());
+    field(Cloud.class, "session").set(cloud, session);
+    field(Session.class, "channel").set(session, channel);
+    field(Session.class, "started").setBoolean(session, true);
+    for (var direction : List.of(CLIENTBOUND, SERVERBOUND)) {
+      var names = PacketRegistry.packetNamesOf(direction);
+      session.protocol().overrideAvailablePackets(direction, names);
+      session.protocol().overridePacketIds(direction, new ArrayList<>(names));
+    }
+    UserRepository.manuallyRegisterUser(player, user);
+    session.setUserId(uuid, PLAYER_ID);
+  }
+
+  @AfterEach
+  void disconnect() {
+    UserRepository.unregisterUser(player);
+    executors.remove(ExecutorType.IN_TIME).shutdown();
+    if (previousExecutor != null) {
+      executors.put(ExecutorType.IN_TIME, previousExecutor);
+    }
+    channel.pipeline().remove(StandardClientRetriever.class);
+    channel.finishAndReleaseAll();
+  }
+
+  @Test
+  void cloudSeesReceivePermissionEvenWhenTheProviderDoesNotEnumerateIt() throws ReflectiveOperationException {
+    Field executor = field(Synchronizer.class, "synchronizationExecutor");
+    Object previous = executor.get(null);
+    try {
+      executor.set(null, (Executor) Runnable::run);
+      receivesAlerts = true;
+      channel.writeInbound(new ClientboundRequestPermissions(PLAYER_ID, UUID.randomUUID()));
+      var granted = assertInstanceOf(ServerboundPlayerPermissions.class, channel.readOutbound());
+      assertEquals(List.of(ALERT_RECEIVE), granted.permissions());
+
+      receivesAlerts = false;
+      channel.writeInbound(new ClientboundRequestPermissions(PLAYER_ID, UUID.randomUUID()));
+      var revoked = assertInstanceOf(ServerboundPlayerPermissions.class, channel.readOutbound());
+      assertTrue(revoked.permissions().isEmpty());
+    } finally {
+      executor.set(null, previous);
+    }
+  }
+
+  @Test
+  void staffAlertsUseOnePermissionAndFallBackLocallyOnlyWhenNeeded() throws ReflectiveOperationException {
+    Field server = field(Bukkit.class, "server");
+    Server previous = Bukkit.getServer();
+    server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class[]{Server.class},
+      (proxy, method, args) -> List.of(player)));
+    try {
+      receivesAlerts = true;
+      cloud.broadcastStaffAlert("&cAlice &4Protocol &7(banned)");
+      var alert = assertInstanceOf(ServerboundBroadcast.class, channel.readOutbound());
+      assertTrue(alert.hasIdempotencyToken());
+      assertEquals(List.of("intave.alert.receive"), alert.requiredPermissions());
+      assertEquals("Alice Protocol (banned)", alert.message().toPlainText());
+      assertTrue(alert.message().toLegacyText().endsWith("§cAlice §4Protocol §7(banned)"));
+      assertTrue(messages.isEmpty());
+
+      session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("HELLO"));
+      cloud.broadcastStaffAlert("&cAlice &4Movement &7(kicked)");
+      field(Cloud.class, "session").set(cloud, null);
+      cloud.broadcastStaffAlert("&cAlice &4Protocol &7(banned)");
+      receivesAlerts = false;
+      cloud.broadcastStaffAlert("Permission revoked");
+      assertEquals(List.of("§cAlice §4Movement §7(kicked)", "§cAlice §4Protocol §7(banned)"), messages);
+      assertNull(channel.readOutbound());
+    } finally {
+      server.set(null, previous);
+    }
+  }
+
+  @Test
+  void repliesMatchPlayerAndKeyInRequestOrderIncludingMissingKeys() {
+    List<JsonObject> results = new ArrayList<>();
+    assertTrue(cloud.requestPlayerStore(user, "settings", results::add));
+    assertTrue(cloud.requestPlayerStore(user, "settings", results::add));
+    for (int i = 0; i < 2; i++) {
+      var get = assertInstanceOf(ServerboundPlayerStoreGet.class, channel.readOutbound());
+      assertEquals(PLAYER_ID, get.playerId());
+      assertEquals("settings", get.key());
+      assertTrue(get.hasIdempotencyToken());
+    }
+    channel.writeInbound(new ClientboundPlayerStoreGive(0, "settings", null));
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "another", null));
+    assertTrue(results.isEmpty());
+    JsonObject value = new JsonObject();
+    value.addProperty("enabled", true);
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "settings", value));
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "settings", null));
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "settings", value));
+    assertEquals(2, results.size());
+    assertEquals(value, results.get(0));
+    assertNull(results.get(1));
+  }
+
+  @Test
+  void lateRepliesForExpiredReadsCannotCompleteANewerRead() {
+    List<JsonObject> results = new ArrayList<>();
+    assertTrue(cloud.requestPlayerStore(user, "settings", ignored -> fail("Expired request completed")));
+    session.garbageCollectCallbacks(Long.MAX_VALUE);
+    assertTrue(cloud.requestPlayerStore(user, "settings", ignored -> fail("Expired request completed")));
+    session.garbageCollectCallbacks(Long.MAX_VALUE);
+    assertTrue(cloud.requestPlayerStore(user, "settings", results::add));
+
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "settings", new JsonObject()));
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "settings", null));
+    assertTrue(results.isEmpty());
+    JsonObject current = new JsonObject();
+    current.addProperty("revision", 3);
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "settings", current));
+    assertEquals(List.of(current), results);
+  }
+
+  @Test
+  void expiredReadsDoNotBlockOtherKeysOrALaterLogin() {
+    List<String> results = new ArrayList<>();
+    assertTrue(cloud.requestPlayerStore(user, "settings", ignored -> fail("Expired request completed")));
+    session.garbageCollectCallbacks(Long.MAX_VALUE);
+    assertTrue(cloud.requestPlayerStore(user, "other", ignored -> results.add("other")));
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "other", null));
+    session.sendUserLogout(user);
+    session.setUserId(uuid, PLAYER_ID);
+    assertTrue(cloud.requestPlayerStore(user, "settings", ignored -> results.add("new login")));
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "settings", null));
+    assertEquals(List.of("other", "new login"), results);
+  }
+
+  @Test
+  void rejoinBeforeFirstIdLoadsStorageOnlyForTheNewLogin() throws ReflectiveOperationException {
+    Field singleton = field(IntavePlugin.class, "singletonInstance");
+    Object previousPlugin = singleton.get(null);
+    Field version = field(MinecraftVersion.class, "currentVersion");
+    Object previousVersion = version.get(null);
+    var plugin = ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
+    field(IntavePlugin.class, "cloud").set(plugin, cloud);
+    try {
+      singleton.set(null, plugin);
+      MinecraftVersion.setCurrent(new MinecraftVersion(1, 21, 6));
+      StorageLoader loader = new StorageLoader();
+      loader.setStorageGateway(new CloudStorageGateaway(cloud));
+      session.removeUserId(user);
+      session.announceUser(user);
+      var first = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+      loader.requestStorageFor(player);
+      session.sendUserLogout(user);
+      session.announceUser(user);
+      loader.requestStorageFor(player);
+      assertNull(channel.readOutbound());
+
+      channel.writeInbound(new ClientboundSetPlayerId(first.identity(), PLAYER_ID));
+      assertEquals(PLAYER_ID, assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound()).playerId());
+      var second = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+      assertNull(channel.readOutbound());
+      channel.writeInbound(new ClientboundSetPlayerId(second.identity(), PLAYER_ID + 1));
+      var get = assertInstanceOf(ServerboundPlayerStoreGet.class, channel.readOutbound());
+      assertEquals(PLAYER_ID + 1, get.playerId());
+      assertNull(channel.readOutbound());
+      channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, get.key(), null));
+      assertFalse(loaded);
+      channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID + 1, get.key(), null));
+      assertTrue(loaded);
+    } finally {
+      singleton.set(null, previousPlugin);
+      version.set(null, previousVersion);
+    }
+  }
+
+  @Test
+  void roundTripsPlayerStorageAndQueuesTheSaveBeforeLogout() {
+    StorageLoader loader = new StorageLoader();
+    loader.setStorageGateway(new CloudStorageGateaway(cloud));
+    loader.requestStorageFor(player);
+    var get = assertInstanceOf(ServerboundPlayerStoreGet.class, channel.readOutbound());
+    loader.saveStorageFor(player);
+    assertNull(channel.readOutbound(), "Do not replace a pending load with empty player data");
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, get.key(), null));
+    assertTrue(loaded);
+    storage.storageOf(PlaytimeStorage.class).incrementMinutesPlayedBy(23);
+    loader.saveStorageFor(player);
+    session.sendUserLogout(user);
+    var set = assertInstanceOf(ServerboundPlayerStoreSet.class, channel.readOutbound());
+    assertEquals(PLAYER_ID, set.playerId());
+    assertEquals(get.key(), set.key());
+    assertTrue(set.hasIdempotencyToken());
+    assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound());
+
+    loaded = false;
+    storage = Storages.emptyPlayerStorageFor(uuid);
+    session.setUserId(uuid, PLAYER_ID + 1);
+    loader.requestStorageFor(player);
+    assertInstanceOf(ServerboundPlayerStoreGet.class, channel.readOutbound());
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID + 1, set.key(), set.value()));
+    assertTrue(loaded);
+    assertEquals(23, storage.storageOf(PlaytimeStorage.class).minutesPlayed());
+  }
+
+  @Test
+  void logoutAndReassignmentDiscardOutstandingCallbacks() {
+    List<JsonObject> results = new ArrayList<>();
+    cloud.requestPlayerStore(user, "key", results::add);
+    session.sendUserLogout(user);
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "key", null));
+    session.setUserId(uuid, PLAYER_ID);
+    cloud.requestPlayerStore(user, "key", results::add);
+    session.setUserId(UUID.randomUUID(), PLAYER_ID);
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "key", null));
+    assertTrue(results.isEmpty());
+  }
+
+  @Test
+  void commandReportsAreAttestedAndIndependentOfStorageSettings() {
+    YamlConfiguration settings = new YamlConfiguration();
+    settings.set("check.cloud.features.storage", false);
+    cloud.configInit(settings);
+    assertFalse(cloud.requestPlayerStore(user, "key", ignored -> fail()));
+    assertFalse(cloud.setPlayerStore(user, "key", new JsonObject()));
+    cloud.reportCommandExecution(user, "warn %player%", "warn Alice", "physics", "thresholds");
+    var report = assertInstanceOf(ServerboundICER.class, channel.readOutbound());
+    assertTrue(report.hasIdempotencyToken());
+    assertEquals(PLAYER_ID, report.playerId());
+    assertEquals("warn %player%", report.rawCommand());
+    assertEquals("warn Alice", report.command());
+    assertEquals("physics", report.check());
+    assertEquals("thresholds", report.threshold());
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void missingNegotiatedPacketsDisableOnlyTheAffectedOperations() {
+    session.protocol().overrideAvailablePackets(CLIENTBOUND, Set.of("DISCONNECT"));
+    assertFalse(cloud.requestPlayerStore(user, "key", ignored -> fail()));
+    session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("PLAYER_LOGIN"));
+    assertFalse(cloud.setPlayerStore(user, "key", new JsonObject()));
+    cloud.reportCommandExecution(user, "warn %player%", "warn Alice", "physics", "thresholds");
+    assertNull(channel.readOutbound());
+  }
+
+  private static Field field(Class<?> owner, String name) throws ReflectiveOperationException {
+    Field field = owner.getDeclaredField(name);
+    field.setAccessible(true);
+    return field;
+  }
+}

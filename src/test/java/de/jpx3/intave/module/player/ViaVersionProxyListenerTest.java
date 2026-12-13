@@ -83,7 +83,7 @@ final class ViaVersionProxyListenerTest {
 
   @Test
   void unrelatedStaffAndTrustPermissionsKeepTheGenericReason() {
-    receive(connection(Set.of("intave.command.notify", "intave.trust.green")), "vv:proxy_details", REPORT);
+    receive(connection(Set.of("intave.alert.receive", "intave.trust.green")), "vv:proxy_details", REPORT);
     assertEquals(List.of("Connection closed."), kicks);
   }
 

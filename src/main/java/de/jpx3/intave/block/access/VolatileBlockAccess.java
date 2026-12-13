@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.access;
 
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShape;
@@ -21,7 +22,9 @@ import de.jpx3.intave.cleanup.GarbageCollector;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -30,12 +33,15 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.metadata.MetadataValue;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class VolatileBlockAccess {
+  private static boolean legacyChunkAccess;
+
   public static void setup() {
+    legacyChunkAccess = MinecraftVersions.VER1_9_0.below();
   }
 
   public static Block fakeBlockAccess(User user, Location location) {
@@ -110,6 +116,13 @@ public final class VolatileBlockAccess {
   }
 
   public static Block blockAccess(World blockAccess, int x, int y, int z) {
+    if (legacyChunkAccess) {
+      // On 1.8 even an already loaded chunk is removed from the unload queue by World.getBlockAt.
+      Chunk chunk = ChunkProviderServerAccess.legacyChunkIfLoaded(blockAccess, x >> 4, z >> 4);
+      return chunk == null
+        ? EMERGENCY_FALLBACK_BLOCKS.computeIfAbsent(blockAccess, FakeFallbackBlock::new)
+        : chunk.getBlock(x & 15, y, z & 15);
+    }
     if (isInLoadedChunk(blockAccess, x, z) || Bukkit.isPrimaryThread()) {
       try {
         return blockAccess.getBlockAt(x, y, z);
@@ -122,7 +135,7 @@ public final class VolatileBlockAccess {
     return fallbackBlock(blockAccess);
   }
 
-  private static final Map<World, Block> EMERGENCY_FALLBACK_BLOCKS = GarbageCollector.watch(new HashMap<>());
+  private static final Map<World, Block> EMERGENCY_FALLBACK_BLOCKS = GarbageCollector.watch(new ConcurrentHashMap<>());
 
   private static Block fallbackBlock(World world) {
     Location spawnLocation = world.getSpawnLocation();

@@ -13,7 +13,6 @@ package de.jpx3.intave.check.movement.search;
 
 import de.jpx3.intave.annotate.Immutable;
 import de.jpx3.intave.annotate.Mutable;
-import de.jpx3.intave.block.tick.BlockTickEntities;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranch;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranchers;
 import de.jpx3.intave.check.movement.branch.MovementSearchInput;
@@ -537,13 +536,17 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 	) {
 		SimulationResult result = environment.simulationResult();
 		boolean activeFlight = environment.flying() && !environment.isInVehicle();
-		Motion inputMotion = activeFlight || motionType == PostTickMotionType.SIMULATED_MOTION
-			? result.actualMotion()
-			: environment.sentOffsetMotion();
-		Motion outputMotion = simulator.simulateAfterTick(
+		Motion inputMotion;
+		if (activeFlight || motionType == PostTickMotionType.SIMULATED_MOTION) {
+			inputMotion = result.actualMotion();
+		} else if (result != null && result.pistonPush(environment) != null) {
+			inputMotion = result.travelOffset();
+		} else {
+			inputMotion = environment.sentOffsetMotion();
+		}
+		return simulator.simulateAfterTickWithBlockEntities(
 			user, environment, configuration, position, inputMotion.copy()
 		);
-		return BlockTickEntities.tick(user, environment, position, outputMotion);
 	}
 
 	private static void addFlightTransitionCandidate(

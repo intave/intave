@@ -291,6 +291,10 @@ public interface User {
 
   Storage mainStorage();
 
+  default boolean storageLoaded() {
+    return false;
+  }
+
   void onStorageReady(Consumer<? super Storage> consumer);
 
   void notifyStorageLoadSubscribers();

@@ -375,6 +375,10 @@ public final class ProtocolMetadata {
     return protocolVersion >= VER_1_21_2;
   }
 
+  public boolean sendsMovementAfterBlockEntities() {
+    return protocolVersion >= VER_26_3;
+  }
+
   public RotationTarget entityRotationTarget() {
     if (protocolVersion <= VER_1_14_4) {
       return PACKET_BASE;

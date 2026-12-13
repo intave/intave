@@ -14,6 +14,7 @@ package de.jpx3.intave.check.movement.environment;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
 import de.jpx3.intave.check.movement.simulator.Simulation;
@@ -23,6 +24,7 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.border.WorldBorder;
@@ -99,6 +101,8 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   private boolean simulationResultOverridden;
   private MovementConfiguration configuration;
   private SimulationResult simulationResult;
+  private SimulationResult travelResult;
+  private PistonTick pistonTick;
   private boolean interactingFluidOverridden;
   private Fluid interactingFluid;
   private boolean eyesInWaterOverridden;
@@ -341,6 +345,11 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
     List<PostTickSimulation> candidatesCopy = new ArrayList<>(postTickSimulations);
     this.postTickSimulations = candidatesCopy;
     defer(environment -> environment.setPostTickMotionCandidates(candidatesCopy));
+  }
+
+  @Override
+  public PistonTick pistonTick() {
+    return pistonTick == null ? delegate.pistonTick() : pistonTick;
   }
 
   @Override
@@ -939,7 +948,8 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
 
   @Override
   public SimulationResult simulationResult() {
-    return simulationResultOverridden ? simulationResult : delegate.simulationResult();
+    if (simulationResultOverridden) return simulationResult;
+    return travelResult == null ? delegate.simulationResult() : travelResult;
   }
 
   @Override
@@ -1557,6 +1567,26 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
 
   public static MutableSimulationEnvironmentView of(SimulationEnvironment delegate) {
     return new MutableSimulationEnvironmentView(delegate);
+  }
+
+  // Travel ends before the piston moves. These inputs are local to the calculation
+  // and must never overwrite the packet position or its collision result on commit.
+  static MutableSimulationEnvironmentView beforePush(
+    SimulationEnvironment delegate, Position position, SimulationResult travel, PistonTick pistons
+  ) {
+    MutableSimulationEnvironmentView view = of(delegate);
+    view.pistonTick = pistons;
+    view.setPositionOverride(position.getX(), position.getY(), position.getZ());
+    if (travel != null) {
+      view.travelResult = travel;
+      Motion offset = travel.offsetMotion();
+      view.setMotionOverride(offset.motionX, offset.motionY, offset.motionZ);
+      view.onGroundOverridden = view.collidedHorizontallyOverridden = view.collidedVerticallyOverridden = true;
+      view.onGround = travel.onGround();
+      view.collidedHorizontally = travel.collidedHorizontally();
+      view.collidedVertically = travel.collidedVertically();
+    }
+    return view;
   }
 
   private interface EnvironmentMutation {

@@ -117,7 +117,7 @@ final class PlayerUser implements User {
   private String currentActionDisplay = "", overrideActionDisplay = "";
   private volatile UUID actionTarget = null;
   private TrustFactor trustFactor = TrustFactor.DARK_RED;
-  private boolean storageLoaded;
+  private volatile boolean storageLoaded;
   private boolean disconnectQueued = false;
 
   PlayerUser(Player player) {
@@ -135,20 +135,10 @@ final class PlayerUser implements User {
     this.fluidFlow = Fluids.suitableFluidflowFor(this);
     this.simpleCollider = Colliders.suitableSimpleColliderProcessorFor(this);
     this.blockInsideChecks = BlockInsideChecks.suitableFor(this);
-    Synchronizer.synchronize(this, this::setDefaultMessagingChannel);
     this.playerContext = PlayerContext.of(player);
     this.storage = Storages.emptyPlayerStorageFor(player.getUniqueId());
     this.poseSizes = Pose.poseSizesByVersion(metadata.protocol().protocolVersion());
     this.metadata.setup();
-  }
-
-  public void setDefaultMessagingChannel() {
-    for (MessageChannel channel : MessageChannel.values()) {
-      if (channel.enabledByDefault && BukkitPermissionCheck.permissionCheck(player(), channel.permission())) {
-        toggleReceive(channel);
-        removeChannelConstraint(channel);
-      }
-    }
   }
 
   @Override
@@ -270,6 +260,11 @@ final class PlayerUser implements User {
   @Override
   public Storage mainStorage() {
     return storage;
+  }
+
+  @Override
+  public boolean storageLoaded() {
+    return storageLoaded;
   }
 
   @Override

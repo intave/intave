@@ -26,6 +26,7 @@ import de.jpx3.intave.module.feedback.OutboundPacketBuffer;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
 import de.jpx3.intave.module.feedback.key.KeyGenerator;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.EntityPistonTracker;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.Player;
 
@@ -49,6 +50,7 @@ public final class ConnectionMetadata {
   private final Map<Integer, Entity> entitiesById = Maps.newConcurrentMap();
   // The connection's event loop queues movement here while Bukkit resolves a missed spawn.
   private final Map<Integer, Queue<Consumer<Entity>>> pendingEntityMoves = new HashMap<>();
+  public final EntityPistonTracker entityPistons = new EntityPistonTracker();
   private final Map<Integer, Integer> entityVehicles = Maps.newConcurrentMap();
   private final Map<Integer, Set<Integer>> entityMounts = Maps.newConcurrentMap();
   private float relativeEntityTickSpeed = 1f;

@@ -68,7 +68,7 @@ public final class UserLifetimeService extends Module {
     }
   }
 
-  @BukkitEventSubscription(priority = EventPriority.HIGHEST)
+  @BukkitEventSubscription(priority = EventPriority.MONITOR)
   public void receiveQuit(PlayerQuitEvent event) {
     UserRepository.unregisterUser(event.getPlayer());
   }

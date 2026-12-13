@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.movement.simulator;
 
-import de.jpx3.intave.block.tick.BlockTickEntities;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
@@ -138,10 +138,9 @@ public final class Simulation {
     next.updateMovement(position, null);
     next.setLastPosition(environment.verifiedLastPosition());
     next.assumeOccurred(this);
-    Motion motion = next.simulator().simulateAfterTick(
+    Motion motion = next.simulator().simulateAfterTickWithBlockEntities(
       user, next, configuration, position, actualMotion().copy()
     );
-    motion = BlockTickEntities.tick(user, next, position, motion);
     next.clearPostTickMotionCandidates();
     next.setBaseMotion(motion);
     next.setLastOnGround(next.onGround());
@@ -334,6 +333,10 @@ public final class Simulation {
 
   public static Simulation of(User user, MovementConfiguration configuration, SimulationEnvironment environment, SimulationResult simulationResult) {
     Simulation simulation = SIMULATION_OBJ_CACHE.get(user);
+    PistonTick pistons = environment.pistonTick();
+    if (pistons != PistonTick.EMPTY && simulationResult.isValid()) {
+      simulationResult = pistons.beforeSend(environment, simulationResult);
+    }
     simulation.flush(configuration, environment, simulationResult);
     return simulation;
   }

@@ -45,6 +45,10 @@ public final class EntityPositionPath {
 	}
 
 	public interface AbsoluteMovement extends EntityPositionUpdate {
+		default boolean hasRelativePosition() {
+			return false;
+		}
+
 		default EntityPositionPath snapshotPath() {
 			return null;
 		}

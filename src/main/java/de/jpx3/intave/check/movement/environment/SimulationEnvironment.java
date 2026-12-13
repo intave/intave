@@ -20,6 +20,7 @@ import de.jpx3.intave.block.physics.MaterialMagic;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
@@ -200,6 +201,10 @@ public interface SimulationEnvironment {
 
   List<PostTickSimulation> postTickMotionCandidates();
   void setPostTickMotionCandidates(@NotNull List<PostTickSimulation> postTickSimulations);
+
+  default PistonTick pistonTick() {
+    return PistonTick.EMPTY;
+  }
 
   List<PistonSlimeMovement> pistonSlimeMovements();
   void setPistonSlimeMovements(@NotNull List<PistonSlimeMovement> pistonSlimeMovements);
@@ -870,6 +875,7 @@ public interface SimulationEnvironment {
     double positionY = positionY();
     double positionZ = positionZ();
 
+    PistonTick pistons = pistonTick();
     CubeIterator iterator = new CubeIterator(startX, startY, startZ, endX, endY, endZ);
     while (iterator.advance()) {
       int x = iterator.nextX();
@@ -879,13 +885,19 @@ public interface SimulationEnvironment {
       if (type == CubeIterator.TYPE_CORNER) {
         continue;
       }
-      BlockShape shape = user.blockCache().collisionShapeAt(x, y, z);
-      if (shape.isEmpty()) {
-        continue;
-      } else if (shape.isCubic() && !box.intersectsWith(BoundingBox.fromBounds(x, y, z, x + 1, y + 1, z + 1))) {
-        continue;
-      } else if (!shape.isCubic() && !shape.intersectsWith(box)) {
-        continue;
+      BlockShape moving = pistons == PistonTick.EMPTY ? null : pistons.collisionAt(x, y, z);
+      if (moving != null) {
+        // Even a full moving cube can be outside the cell that owns its block entity.
+        if (!moving.intersectsWith(box)) continue;
+      } else {
+        BlockShape shape = user.blockCache().collisionShapeAt(x, y, z);
+        if (shape.isEmpty()) {
+          continue;
+        } else if (shape.isCubic() && !box.intersectsWith(BoundingBox.fromBounds(x, y, z, x + 1, y + 1, z + 1))) {
+          continue;
+        } else if (!shape.isCubic() && !shape.intersectsWith(box)) {
+          continue;
+        }
       }
       double distanceToCenter = distanceToCenter(x, y, z, positionX, positionY, positionZ);
       int comparison = compare(x, y, z, blockX, blockY, blockZ);
@@ -931,6 +943,10 @@ public interface SimulationEnvironment {
 
   default SimulationEnvironment mutableView() {
     return MutableSimulationEnvironmentView.of(this);
+  }
+
+  default SimulationEnvironment mutableViewBeforePush(Position position, SimulationResult travel, PistonTick pistons) {
+    return MutableSimulationEnvironmentView.beforePush(this, position, travel, pistons);
   }
 
   default void commitTo(SimulationEnvironment other) {

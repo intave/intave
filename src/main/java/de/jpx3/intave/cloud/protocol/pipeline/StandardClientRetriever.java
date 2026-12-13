@@ -64,6 +64,7 @@ import java.util.stream.Collectors;
 import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
 import static de.jpx3.intave.access.check.Check.canonicalThreshold;
 import static de.jpx3.intave.module.nayoro.OperationalMode.CLOUD_TRANSMISSION;
+import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
 
 public final class StandardClientRetriever extends ChannelInboundHandlerAdapter implements Clientbound {
 	private final Session session;
@@ -87,7 +88,7 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 	@Override
 	public void onCloseConnection(ClientboundDisconnect packet) {
 		IntaveLogger.logger().info("[Cloud] Connection closed by cloud: " + packet.reason());
-		session.close();
+		session.close(packet.reconnectDelayMillis());
 	}
 
 	@Override
@@ -165,7 +166,10 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 		if (strat == null) {
 			return;
 		}
-		if (packet.durationMillis() == 0L) {
+		JsonElement scope = packet.properties() == null ? null : packet.properties().get("scope");
+		if (scope != null && scope.isJsonPrimitive() && "network-ip".equals(scope.getAsString())) {
+			Modules.mitigate().combat().mitigateForIp(user, strat, packet.durationMillis());
+		} else if (packet.durationMillis() == 0L) {
 			user.nerfOnce(strat, "cc");
 		} else if (packet.durationMillis() < 0L) {
 			user.nerfPermanently(strat, "cc");
@@ -264,7 +268,14 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 			if (!player.isOnline()) {
 				return;
 			}
-			List<String> permissions = player.getEffectivePermissions().stream().filter(PermissionAttachmentInfo::getValue).map(PermissionAttachmentInfo::getPermission).collect(Collectors.toList());
+			List<String> permissions = player.getEffectivePermissions().stream()
+				.filter(PermissionAttachmentInfo::getValue)
+				.map(PermissionAttachmentInfo::getPermission)
+				.collect(Collectors.toList());
+			// Permission providers may resolve wildcards without listing individual nodes.
+			if (player.hasPermission(ALERT_RECEIVE) && !permissions.contains(ALERT_RECEIVE)) {
+				permissions.add(ALERT_RECEIVE);
+			}
 			session.sendPacket(new ServerboundPlayerPermissions(packet.playerId(), player.isOp() ? 4 : 0, permissions, packet.requestUuid()));
 		});
 	}
@@ -404,6 +415,11 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 	@Override
 	public void onRespondPlaytime(ClientboundRespondPlaytime packet) {
 		session.completePlaytime(packet.requestUuid(), packet.playtimeOfDay());
+	}
+
+	@Override
+	public void onGivePlayerStore(ClientboundPlayerStoreGive packet) {
+		session.completePlayerStore(packet.playerId(), packet.key(), packet.value());
 	}
 
 	@Override

@@ -95,25 +95,20 @@ final class RecordEventSink extends EventSink {
       visit(new PropertiesEvent(environment.properties()));
       environment.mainPlayer().applyIfUserPresent(user -> {
         for (Entity tracedEntity : user.meta().connection().tracedEntities()) {
-          visit(new EntitySpawnEvent(
-            null, tracedEntity.entityId(), tracedEntity.entityName(),
-            SampleTypes.hitboxSize(tracedEntity.typeData().size()),
-            null,
-            SampleTypes.position(tracedEntity.position.toPosition())
-          ));
+          SampleTypes.emitEntitySpawn(tracedEntity, this::visitSelect);
         }
       });
     }
   }
 
   @Override
-  public void visit(EntitySpawnEvent event) {
+  public synchronized void visit(EntitySpawnEvent event) {
     entities.add(event.id());
     visitAny(event);
   }
 
   @Override
-  public void visit(AttackEvent event) {
+  public synchronized void visit(AttackEvent event) {
     if (isIdInContextCurrent(event.source()) && isIdInContextCurrent(event.target())) {
       visitAny(event);
     }
@@ -125,9 +120,29 @@ final class RecordEventSink extends EventSink {
 
   @Override
   public void visit(EntityMoveEvent event) {
-    if (entities.contains(event.entityId())) {
+    visitTracked(event.entityId(), event);
+  }
+
+  @Override
+  public void visit(EntityShieldBlockingEvent event) {
+    visitTracked(event.entityId(), event);
+  }
+
+  @Override
+  public void visit(EntitySizeChangeEvent event) {
+    visitTracked(event.entityId(), event);
+  }
+
+  private synchronized void visitTracked(int id, Event event) {
+    if (entities.contains(id)) {
       visitAny(event);
     }
+  }
+
+  @Override
+  public synchronized void visit(WorldChangeEvent event) {
+    entities.clear();
+    visitAny(event);
   }
 
   @Override
@@ -149,7 +164,7 @@ final class RecordEventSink extends EventSink {
   }
 
   @Override
-  public void visit(EntityRemoveEvent event) {
+  public synchronized void visit(EntityRemoveEvent event) {
     if (entities.remove(event.id())) {
       visitAny(event);
     }

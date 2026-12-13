@@ -23,11 +23,13 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
 import de.jpx3.intave.block.shape.resolve.ShapeResolver;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.MutableBlockPosition;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
@@ -64,10 +66,16 @@ public final class Collision {
   public static BlockShape shape(
     User user, SimulationEnvironment environment, BoundingBox box
   ) {
+    return shape(user, environment, box, null);
+  }
+
+  public static BlockShape shape(
+    User user, SimulationEnvironment environment, BoundingBox box, Direction noClipPiston
+  ) {
     int collisionLimit = scaleAdjustedCollisionLimitOf(user);
     return collectCollisionShapes(
       user, environment.immutableView(), box, collisionLimit,
-      SHAPE_COMPILATION, BlockShapes::emptyShape
+      SHAPE_COMPILATION, BlockShapes::emptyShape, noClipPiston
     );
   }
 
@@ -87,6 +95,13 @@ public final class Collision {
     Collector<BlockShape, C, R> primaryCollector,
     Supplier<? extends R> escapeReturn
   ) {
+    return collectCollisionShapes(user, environment, playerBox, collisionLimit, primaryCollector, escapeReturn, null);
+  }
+
+  private static <C, R> R collectCollisionShapes(
+    User user, SimulationEnvironment environment, BoundingBox playerBox, int collisionLimit,
+    Collector<BlockShape, C, R> primaryCollector, Supplier<? extends R> escapeReturn, Direction noClipPiston
+  ) {
     Supplier<C> containerSupplier = primaryCollector.supplier();
     C container = null;
     BiConsumer<C, BlockShape> accumulator = primaryCollector.accumulator();
@@ -103,7 +118,10 @@ public final class Collision {
     int collisionChecksRemaining = collisionLimitAdjusted;
     int collisionsRemaining = Math.min(collisionLimit, collisionLimitAdjusted);
 
-    for (BlockShape pistonShape : environment.pistonSlimeCollisionShapes(playerBox)) {
+    PistonTick pistons = environment.pistonTick();
+    List<BlockShape> pistonShapes = pistons == PistonTick.EMPTY
+      ? environment.pistonSlimeCollisionShapes(playerBox) : pistons.collisionShapes(playerBox, noClipPiston);
+    for (BlockShape pistonShape : pistonShapes) {
       if (container == null) {
         container = containerSupplier.get();
       }
@@ -128,9 +146,6 @@ public final class Collision {
           if (collisionChecksRemaining-- <= 0) {
             break exit;
           }
-          BlockCacheEntry blockCacheEntry = stateAccess.stateAt(x, y, z);
-          Material material = blockCacheEntry.type();
-
           boolean blockOutsideBorder = !blockInsideBorder(environment, x, z);
           if (blockOutsideBorder && !playerOutsideBorder(environment)) {
             BlockShape borderShape = BlockShapes.cubeAt(x, y, z);
@@ -153,6 +168,9 @@ public final class Collision {
             }
           }
 
+          if (pistons != PistonTick.EMPTY && pistons.replaces(x, y, z)) continue;
+          BlockCacheEntry blockCacheEntry = stateAccess.stateAt(x, y, z);
+          Material material = blockCacheEntry.type();
           // can only happen when the underlying block is air
           if (material == Material.AIR) {
             BlockShape entityInducedShape = StaticEntityCollisions.inducedEntityShape(user, x, y, z);

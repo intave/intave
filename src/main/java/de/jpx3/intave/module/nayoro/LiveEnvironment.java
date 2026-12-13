@@ -12,7 +12,9 @@
 package de.jpx3.intave.module.nayoro;
 
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 
@@ -58,6 +60,21 @@ public final class LiveEnvironment implements Environment {
       return null;
     }
     return entity.position.toPosition();
+  }
+
+  @Override
+  @Nullable
+  public HitboxSize hitboxSizeOf(int id) {
+    Entity entity = user.meta().connection().entityBy(id);
+    if (entity == null || entity instanceof Entity.Destroyed || !entity.hasTypeData()) return null;
+    return entity.typeData().size();
+  }
+
+  @Override
+  @Nullable
+  public PlayerHand blockingHand(int id) {
+    Entity entity = user.meta().connection().entityBy(id);
+    return entity == null ? null : entity.blockingHand();
   }
 
   // not used

@@ -15,7 +15,7 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.SubCommand;
 import de.jpx3.intave.executor.Synchronizer;
-import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.violation.MessageFormatter;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.storage.LongTermViolationStorage;
@@ -27,28 +27,26 @@ import org.bukkit.entity.Player;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_SEND;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INTERNALS_COLLECTIVEKICK;
-import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INTERNALS_SENDNOTIFY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INTERNALS_STORELOG;
 
 public final class InternalsStage extends CommandStage {
   private static InternalsStage singletonInstance;
-  private final IntavePlugin plugin;
 
   private InternalsStage() {
     super(BaseStage.singletonInstance(), "internals");
-    plugin = IntavePlugin.singletonInstance();
   }
 
   @SubCommand(
-    selectors = "sendnotify",
-    usage = "<message...>",
-    permission = COMMAND_INTERNALS_SENDNOTIFY,
-    description = "Send notifications"
+    selectors = "staffalert",
+    usage = "<message>",
+    permission = ALERT_SEND,
+    description = "Send a staff alert"
   )
-  public void internalCommand(CommandSender commandSender, String[] message) {
-    String fullMessage = Arrays.stream(message).map(s -> s + " ").collect(Collectors.joining()).trim();
-    Modules.violationProcessor().broadcastNotify(fullMessage);
+  public void staffAlert(CommandSender sender, String[] message) {
+    String alert = MessageFormatter.formatStaffAlert(String.join(" ", message));
+    IntavePlugin.singletonInstance().cloud().broadcastStaffAlert(alert);
   }
 
   @SubCommand(

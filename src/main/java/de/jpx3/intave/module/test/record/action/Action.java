@@ -27,6 +27,7 @@ public abstract class Action {
 	private static final StreamCodec<ByteBuf, ByteBuf, Action> CURRENT_CODEC = StreamCodec.dispatchBuilder(Action.class, ActionType.STREAM_CODEC)
 		.subtype(ActionType.RECEIVE_VELOCITY, ReceiveVelocity.class, () -> ReceiveVelocity.STREAM_CODEC)
 		.subtype(ActionType.PISTON_SLIME, PistonSlimeAction.class, () -> PistonSlimeAction.STREAM_CODEC)
+		.subtype(ActionType.PISTON, PistonAction.class, () -> PistonAction.STREAM_CODEC)
 		.subtype(ActionType.SHULKER_BOX, ShulkerBoxAction.class, () -> ShulkerBoxAction.STREAM_CODEC)
 		.subtype(ActionType.ATTACK_REDUCTION_V2, AttackReduction.class, () -> AttackReduction.STREAM_CODEC)
 		.subtype(ActionType.ITEM_USE_PACKET, ItemUsePacketAction.class, () -> ItemUsePacketAction.STREAM_CODEC)

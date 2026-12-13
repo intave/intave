@@ -129,12 +129,13 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       }
 
       boolean inTeleport = movement.ticksPast(TELEPORT) == 0;
+      boolean allowImmediately = !inTeleport && !entityInTimeout(user, entity, attack.pendingFeedbackPackets());
       Raytrace preliminary = null;
-      if (!inTeleport && !entityInTimeout(user, entity, entity.pendingFeedbackPackets())) {
+      if (allowImmediately && !attack.pistonExempt()) {
         // Make a first attempt at ray-tracing to enhance player experience
         preliminary = attack.raytrace(user, computeExpansionFor(user, true));
+        allowImmediately = preliminary.reach() <= attack.maximumReach();
       }
-      boolean firstRaytraceSuccessful = preliminary != null && preliminary.reach() <= attack.maximumReach();
       if (debugReach) {
         String firstTrace = "";
         if (preliminary != null) {
@@ -146,7 +147,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       }
 
       boolean pendingPushable = pendingActions.size() < MAX_ALLOWED_PENDING_ATTACKS;
-      boolean resendLater = !firstRaytraceSuccessful || !pendingPushable;
+      boolean resendLater = !allowImmediately || !pendingPushable;
       if (resendLater) {
         if (pendingPushable) {
           attack.replay = user.binding().replayTaskFor(event.packet());
@@ -301,6 +302,11 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         // As entity attack redirections are processed inside this, we don't need to do anything extra to block hits besides
         // just not raytracing
         if (hasNotTimedOut) {
+          if (pendingAttack.pistonExempt()) {
+            debugReachSkipped(user, pendingAttack.entityId(), "target position uncertain after piston contact");
+            pendingAttack.replayIfHeld();
+            continue;
+          }
           // This might seem confusing but this is definitely required! DO NOT TINKER
           if (entityOutOfSync) {
             processAttackRaytraceBruteforceFor(user, attackedEntity, pendingAttack);
@@ -764,6 +770,8 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
    * @since 14.5.8
    */
   public static class Attack extends Action {
+    // Two 0.5625 pushes and a possible 0.25 finishing push on 1.8, plus the pick margin.
+    private static final double PISTON_REACH_ALLOWANCE = 1.5D;
     private static final MinecraftVersion COMPONENT_VERSION = new MinecraftVersion("1.21.11");
     private static boolean warned;
 
@@ -774,6 +782,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     private final boolean useAlternativeY;
     private final Raytracing.EyeHeights eyes;
     private final boolean targetSynchronized;
+    private final boolean pistonExempt;
     private final Position origin;
     private final long pendingFeedbackPackets;
     private final Pose playerPose;
@@ -815,6 +824,22 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       this.reachKnown = reach != null;
       this.maximumReach = reachKnown ? reach[0] : 0.0D;
       this.hitboxMargin = reachKnown ? reach[1] : 0.0D;
+      this.pistonExempt = reachKnown && target != null && target.pistonPositionUncertain()
+        && withinPistonReach(user.meta().movement().eyeHeight(playerPose));
+    }
+
+    private boolean withinPistonReach(double eyeHeight) {
+      Position eye = origin.add(0, eyeHeight, 0);
+      double limit = maximumReach + PISTON_REACH_ALLOWANCE;
+      return eye.distanceSquared(
+        MathHelper.minmax(targetHitbox.minX, eye.getX(), targetHitbox.maxX),
+        MathHelper.minmax(targetHitbox.minY, eye.getY(), targetHitbox.maxY),
+        MathHelper.minmax(targetHitbox.minZ, eye.getZ(), targetHitbox.maxZ)
+      ) <= limit * limit;
+    }
+
+    boolean pistonExempt() {
+      return pistonExempt;
     }
 
     public int entityId() {

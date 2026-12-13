@@ -125,6 +125,7 @@ class BaseSimulator extends Simulator {
     MutableBlockPosition mutable = position.mutable();
     for (int y = (int) Math.floor(boundingBox.minY); y < Math.ceil(boundingBox.maxY); y++) {
       mutable.setY(y);
+      if (environment.pistonTick().replaces(position.getX(), y, position.getZ())) continue;
       Material type = VolatileBlockAccess.typeAccess(user, mutable);
       BlockShape collisionShape = VolatileBlockAccess.collisionShapeAccess(user, mutable);
       if (BlockProperties.of(type).suffocates() && collisionShape.isCubic()) {

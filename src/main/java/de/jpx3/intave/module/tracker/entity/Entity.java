@@ -26,6 +26,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.locks.ReentrantLock;
@@ -47,6 +48,7 @@ public class Entity {
   private volatile EntityTypeData typeData;
   private final EntityTypeData spawnTypeData;
   private SteppedEntityInterpolation interpolation;
+  private PistonPosition pistonPosition = PistonPosition.TRACKED;
   private HorsePassengerAttachment horseAttachment;
   private boolean blockAlignedShulker;
   private EntityDimensions dimensions;
@@ -165,7 +167,14 @@ public class Entity {
 
   /** The viewer sees item use in the hand equipped with a shield. */
   public boolean isShieldRaised() {
-    return (livingFlags & 1) != 0 && ((livingFlags & 2) != 0 ? offHandShield : mainHandShield);
+    return blockingHand() != null;
+  }
+
+  @Nullable
+  public PlayerHand blockingHand() {
+    if ((livingFlags & 1) == 0) return null;
+    if ((livingFlags & 2) != 0) return offHandShield ? PlayerHand.OFF_HAND : null;
+    return mainHandShield ? PlayerHand.MAIN_HAND : null;
   }
 
   void applyMetadataEntries(EntityMetadataEntries update, int protocol) {
@@ -379,6 +388,34 @@ public class Entity {
     }
     this.onEntityUpdate();
     this.onLivingUpdate(tickSpeed);
+    if (pistonPosition == PistonPosition.INTERPOLATING && !isInterpolating()) {
+      clearPistonContact();
+    }
+  }
+
+  // A client-side push changes the displayed position without changing the packet delta base.
+  private enum PistonPosition { TRACKED, UNCERTAIN, INTERPOLATING }
+
+  void checkPistonContact(BoundingBox area) {
+    // A confirmed lerp still converges if a push occurs before its final step. A push
+    // on that last step is checked after onUpdate has cleared the previous contact.
+    if (pistonPositionUncertain()) return;
+    if (!hasTypeData() || !typeData.isLivingEntity() || typeData.isShulker() || isInVehicle()) return;
+    if (area.intersectsWith(boundingBox())) pistonPosition = PistonPosition.UNCERTAIN;
+  }
+
+  void confirmPositionAfterPiston() {
+    if (pistonPositionUncertain()) {
+      pistonPosition = isInterpolating() ? PistonPosition.INTERPOLATING : PistonPosition.TRACKED;
+    }
+  }
+
+  public boolean pistonPositionUncertain() {
+    return pistonPosition != PistonPosition.TRACKED;
+  }
+
+  void clearPistonContact() {
+    pistonPosition = PistonPosition.TRACKED;
   }
 
   /**

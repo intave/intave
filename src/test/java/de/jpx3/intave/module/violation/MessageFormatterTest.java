@@ -11,12 +11,30 @@
 
 package de.jpx3.intave.module.violation;
 
+import de.jpx3.intave.module.violation.placeholder.Placeholders;
+import de.jpx3.intave.module.violation.placeholder.PlayerContext;
+import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext;
 import org.junit.jupiter.api.Test;
+
+import java.net.InetAddress;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class MessageFormatterTest {
+  @Test
+  void staffAlertsKeepThePlayerNameRedForEverySeverity() {
+    var player = new PlayerContext("Alice", UUID.randomUUID(), InetAddress.getLoopbackAddress());
+    var violation = new ViolationPlaceholderContext("Movement", "", "", 0, 100);
+    for (String color : new String[] {"&e", "&c", "&4"}) {
+      String command = "intave internals staffalert &c%name% " + color + "%checkname%";
+      String resolved = Placeholders.replacePlaceholders(command, player, violation);
+      assertEquals("intave internals staffalert &cAlice " + color + "Movement",
+        MessageFormatter.formatCommand(resolved, label -> true));
+    }
+  }
+
   @Test
   void formatsMinecraftCommandsRegardlessOfLabelOrMessagePosition() {
     for (String command : new String[] {"say", "minecraft:me", "kick Player", "ban Player", "execute as @a run say"}) {
@@ -33,7 +51,7 @@ class MessageFormatterTest {
 
   @Test
   void leavesPluginCommandsTheirColorSyntaxIncludingWhenTheyOverrideAVanillaLabel() {
-    for (String command : new String[] {"intave internals sendnotify", "staffalert", "essentials:kick Player", "kick Player"}) {
+    for (String command : new String[] {"intave internals staffalert", "staffalert", "essentials:kick Player", "kick Player"}) {
       assertEquals(command + " &cAlert &aGreen", MessageFormatter.formatCommand(command + " §cAlert &aGreen", label -> {
         assertEquals(command.split(" ")[0], label);
         return true;

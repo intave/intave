@@ -242,6 +242,28 @@ public final class BlockShapeDrillTests extends IntegrationTests {
     }
   }
 
+  @Test(testCode = "PISTON-VARIANT-1.8", severity = Severity.ERROR)
+  public void testLegacyPistonUsesSentVariantForBothShapes() {
+    if (MinecraftVersions.VER1_8_0.below() || MinecraftVersions.VER1_9_0.atOrAbove()) return;
+    ShapeResolverPipeline pipeline = ShapeResolver.createPipelineFor(drill);
+    for (String name : new String[]{"PISTON_BASE", "PISTON_STICKY_BASE"}) {
+      Material material = Material.valueOf(name);
+      for (Direction facing : Direction.values()) {
+        for (boolean extended : new boolean[]{false, true}) {
+          int variant = facing.getIndex() | (extended ? 8 : 0);
+          BlockShape collision = pipeline.collisionShapeOf(block.getWorld(), user, material, variant, 2, 64, -3);
+          BlockShape outline = pipeline.outlineShapeOf(block.getWorld(), user, material, variant, 2, 64, -3);
+          assertEquals(collision.outline(), outline.outline());
+          for (Direction.Axis axis : Direction.Axis.values()) {
+            double origin = axis.select(2, 64, -3);
+            assertEquals(origin + (extended && facing == axis.negative() ? 0.25 : 0), collision.min(axis));
+            assertEquals(origin + (extended && facing == axis.positive() ? 0.75 : 1), collision.max(axis));
+          }
+        }
+      }
+    }
+  }
+
   @Test(testCode = "PISTON-FACE", severity = Severity.ERROR)
   public void testDownwardPistonFaceAfterCachingRetractedShape() {
     if (!MinecraftVersions.VER26_4.atOrAbove()) return;

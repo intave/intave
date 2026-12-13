@@ -14,6 +14,7 @@ package de.jpx3.intave.check.movement.environment;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
 import de.jpx3.intave.check.movement.simulator.Simulation;
@@ -45,6 +46,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	private final double baseMotionX, baseMotionY, baseMotionZ;
 	private final boolean motionXReset, motionZReset;
 	private final List<PostTickSimulation> postTickSimulations;
+	private final PistonTick pistonTick;
 	private final List<PistonSlimeMovement> pistonSlimeMovements;
 	private final Map<BlockPosition, ShulkerBox> shulkerBoxes;
 	private final Vector motionMultiplier;
@@ -231,6 +233,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 		this.clientElytraFlying = source.shouldHaveFallFlyingPose();
 		this.sleeping = source.isSleeping();
 		this.postTickSimulations = copyPostTickMotionCandidates(source.postTickMotionCandidates());
+		this.pistonTick = source.pistonTick();
 		this.pistonSlimeMovements = new ArrayList<>(source.pistonSlimeMovements());
 		this.shulkerBoxes = new LinkedHashMap<>(source.shulkerBoxes());
 		this.mainSupportingBlockPos = source.mainSupportingBlockPos();
@@ -394,6 +397,11 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	@Override
 	public void setPostTickMotionCandidates(@NotNull List<PostTickSimulation> postTickSimulations) {
 		throw immutableCopyException();
+	}
+
+	@Override
+	public PistonTick pistonTick() {
+		return pistonTick;
 	}
 
 	@Override

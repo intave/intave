@@ -13,6 +13,7 @@ package de.jpx3.intave.command;
 
 import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.command.stages.CheckStage;
+import de.jpx3.intave.command.stages.InternalsStage;
 import de.jpx3.intave.user.MessageChannel;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
@@ -47,7 +48,10 @@ final class CommandPermissionsTest {
     }
     assertEquals(Set.of(ADMIN, TRUST_GREEN), opDefaults);
     Set<String> staff = grants(nodes, STAFF);
-    assertEquals(Set.of(STAFF, COMMAND_VERSION, COMMAND_NOTIFY, COMMAND_INFO, COMMAND_CPS, COMMAND_HISTORY, COMMAND_VIOLATIONS), staff);
+    assertEquals(Set.of(STAFF, ALERT_RECEIVE, COMMAND_VERSION, COMMAND_INFO, COMMAND_CPS, COMMAND_HISTORY, COMMAND_VIOLATIONS), staff);
+    assertTrue(grants(nodes, COMMAND_INTERNALS).contains(ALERT_SEND));
+    assertFalse(nodes.containsKey("intave.command.notify"));
+    assertFalse(nodes.containsKey("intave.command.internals.sendnotify"));
 
     Set<String> admin = grants(nodes, ADMIN);
     assertTrue(admin.containsAll(staff));
@@ -77,6 +81,23 @@ final class CommandPermissionsTest {
       }
     }
     return granted;
+  }
+
+  @Test
+  void onlySendPermissionExposesStaffAlert() {
+    CommandStage root = BaseStage.singletonInstance();
+    InternalsStage.singletonInstance();
+    List<String> messages = new ArrayList<>();
+    CommandSender receiver = sender(CommandSender.class, Set.of(ALERT_RECEIVE), messages);
+    assertTrue(root.tabComplete(receiver, "internals ").isEmpty());
+    root.execute(receiver, "internals staffalert Hello");
+    assertTrue(messages.get(0).contains("do not have permission"));
+
+    CommandSender sender = sender(CommandSender.class, Set.of(ALERT_SEND), messages);
+    assertEquals(List.of("internals"), root.tabComplete(sender, ""));
+    assertEquals(List.of("staffalert"), root.tabComplete(sender, "internals "));
+    root.execute(sender, "internals staffalert");
+    assertTrue(messages.get(1).contains("/intave internals staffalert <message>"));
   }
 
   @Test

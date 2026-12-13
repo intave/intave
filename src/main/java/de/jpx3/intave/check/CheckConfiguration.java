@@ -92,6 +92,10 @@ public final class CheckConfiguration {
         } else {
           output.add(configurationSection.getString(configurationSectionKey));
         }
+        // Existing advanced.yml files may still use the old notification command.
+        output.replaceAll(command -> command.replaceFirst(
+          "(?i)^(intave|iac) internals sendnotify ", "$1 internals staffalert "
+        ));
         thresholdMap.put(Integer.parseInt(configurationSectionKey), output);
       }
       thresholds.put(key, thresholdMap);

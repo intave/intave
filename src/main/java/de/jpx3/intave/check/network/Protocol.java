@@ -16,17 +16,16 @@ import de.jpx3.intave.check.network.protocol.*;
 
 public final class Protocol extends Check {
 
-	public Protocol() {
+  public Protocol() {
     super("Protocol", "protocol");
 
-		appendCheckParts(
+    appendCheckParts(
       new InvalidPitch(this),
       new SkinBlinker(this),
       new InvalidRelease(this)
-//      ,
-//      new PacketConstraint(this)
     );
     appendPlayerCheckPart(SentSlotTwice.class);
     appendPlayerCheckPart(MoveTickLimit.class);
+    appendPlayerCheckPart(Constraints.class);
   }
 }

@@ -16,12 +16,23 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class CheckConfigurationTest {
+  @Test
+  void upgradesOldStaffThresholdsWithoutRewritingMessageText() {
+    YamlConfiguration configuration = new YamlConfiguration();
+    configuration.set("thresholds.10", "intave internals sendnotify &c{player} moved");
+    configuration.set("thresholds.20", List.of("iac internals sendnotify {player}", "say intave internals sendnotify"));
+    var thresholds = settingsFor(configuration, "movement").defaultThresholds();
+    assertEquals(List.of("intave internals staffalert &c{player} moved"), thresholds.get(10));
+    assertEquals(List.of("iac internals staffalert {player}", "say intave internals sendnotify"), thresholds.get(20));
+  }
+
   @Test
   void heuristicsUsesLegacyClassicSettingsAsFallback() {
     YamlConfiguration configuration = new YamlConfiguration();

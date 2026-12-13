@@ -35,4 +35,3 @@ rejoin-delay: 3600
 privacy: BEST_DETECTION
 
 verbose: "{prefix} &c{player}&7/{trust-color}&7 {message} {details} (+{vladded} -> {vl})"
-notify: "{prefix} &c&lInfo&8: &7{text}"

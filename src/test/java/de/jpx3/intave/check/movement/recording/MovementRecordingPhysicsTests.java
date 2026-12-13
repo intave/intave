@@ -18,6 +18,7 @@ import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.physics.BlockPhysics;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.shape.resolve.DenyShapeResolverPipeline;
 import de.jpx3.intave.block.shape.resolve.DrillResolver;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
@@ -716,9 +717,17 @@ final class MovementRecordingPhysicsTests {
 		MovementRecording recording,
 		MovementObserver observer
 	) {
+		processRecording(resourcePath, recording, recording.actionsForReplay(), observer);
+	}
+
+	static void processRecording(
+		String resourcePath,
+		MovementRecording recording,
+		List<Action> actions,
+		MovementObserver observer
+	) {
 		System.out.print("\r[START] " + resourcePath + "...");
 		List<MoveFrame> frames = recording.frames();
-		List<Action> actions = recording.actionsForReplay();
 		int firstPositionFrame = firstPositionFrame(frames);
 		if (firstPositionFrame < 0) {
 			fail(resourcePath + " does not contain a position frame");
@@ -747,7 +756,8 @@ final class MovementRecordingPhysicsTests {
 			initialFrameState == null ? MovementFrameState.empty() : initialFrameState,
 			packetDrivenItemUse,
 			packetDrivenItemUse && !recording.clientWireMovement() && !recordsActiveItemReplacements,
-			recording.clientWireMovement() && recording.clientProtocolVersion() >= VER_1_21_2
+			recording.clientProtocolVersion() >= VER_1_21_2 && (recording.clientWireMovement()
+				|| actions.stream().anyMatch(ClientTickEndAction.class::isInstance))
 		);
 		User user = createReplayUser(recording, blockCache, world, currentLocation, replayPlayerState);
 		MovementMetadata metadata = user.meta().movement();
@@ -773,8 +783,12 @@ final class MovementRecordingPhysicsTests {
 		ThreeTickSimulationSearch strictSearch = new ThreeTickSimulationSearch(true);
 		List<String> lastMessages = new LinkedList<>();
 
+		int skippedPositionlessFrames = 0;
 		for (int tick = firstPositionFrame + 1; tick < frames.size(); tick++) {
 			MoveFrame frame = frames.get(tick);
+			// A block entity can change ground contact after the previous packet.
+			applyRecordedGroundBeforeTick(metadata, frames.get(tick - 1).clientOnGround());
+			boolean tickingPiston = metadata.pistonTick() != PistonTick.EMPTY;
 			if (recording.clientWireMovement()) applyActionsForTick(actions, user, tick);
 			Input input = frame.input();
 
@@ -785,6 +799,7 @@ final class MovementRecordingPhysicsTests {
 			applyAttributesForTick(recording, user, tick);
 			applyInputsForTick(user, input);
 			if (!recording.clientWireMovement()) applyActionsForTick(actions, user, tick, legacyUse);
+			if (tickingPiston || metadata.pistonTick() != PistonTick.EMPTY) skippedPositionlessFrames = 0;
 			blockCache.updateBlocks(frame.blocks());
 			if (!recording.clientWireMovement() && isLegacyItemUseSync(user, metadata, frame)) {
 				if (legacyUse != null) legacyUse.pendingSync = true;
@@ -816,17 +831,13 @@ final class MovementRecordingPhysicsTests {
 			if (packetDrivenItemUse) {
 				applyPacketDrivenItemUseBeforePhysics(user, hasMovement);
 			}
-			// The packet bit is the client state after its movement. The previous
-			// frame is therefore the state entering this client tick.
-			applyRecordedGroundBeforeTick(
-				metadata, frames.get(tick - 1).clientOnGround()
-			);
 			Simulator simulator = Simulators.selectFor(metadata);
 			metadata.setSimulator(simulator);
 			metadata.stepHeight = simulator.stepHeight(user);
 			metadata.treatThisFlyPacketAsMovePacket = false;
-			if (!hasMovement && (!hasPerFramePhysicalState
+			if (!hasMovement && metadata.pistonTick() == PistonTick.EMPTY && (!hasPerFramePhysicalState
 				|| framesUntilNextPosition(frames, tick) <= 2)) {
+				skippedPositionlessFrames++;
 				if (replayPlayerState.explicitTickEnds) {
 					metadata.recordTickMovement(hasMovement, hasRotation);
 				} else if (packetDrivenItemUse) {
@@ -839,8 +850,9 @@ final class MovementRecordingPhysicsTests {
 			Motion previousBaseMotion = metadata.mutableBaseMotionCopy();
 
 			int precedingFlyingPackets = hasMovement && hasPerFramePhysicalState
-				? Math.min(2, positionlessFramesBefore(frames, tick))
+				? Math.min(2, skippedPositionlessFrames)
 				: 0;
+			skippedPositionlessFrames = 0;
 			if (precedingFlyingPackets > 0) {
 				// An exact replay starts before the first omitted-position tick. Its
 				// ground bit is the result of that tick, not the state entering it.
@@ -952,17 +964,6 @@ final class MovementRecordingPhysicsTests {
 			}
 		}
 		return 0;
-	}
-
-	private static int positionlessFramesBefore(List<MoveFrame> frames, int tick) {
-		int count = 0;
-		for (int previousTick = tick - 1;
-			 previousTick >= 0 && frames.get(previousTick).moveTo() == null;
-			 previousTick--
-		) {
-			count++;
-		}
-		return count;
 	}
 
 	private static void finishPositionlessTick(
@@ -1245,7 +1246,7 @@ final class MovementRecordingPhysicsTests {
 		return clientOnGround == null ? "not recorded" : clientOnGround.toString();
 	}
 
-	private static void preparePhysicsTestRuntime(MovementRecording recording) {
+	static void preparePhysicsTestRuntime(MovementRecording recording) {
 		MinecraftVersion serverVersion = recording.serverVersion();
 		MinecraftVersion.setCurrent(serverVersion);
 		ItemProperties.setup();
@@ -1253,6 +1254,15 @@ final class MovementRecordingPhysicsTests {
 		Fluids.overrideFluids(recording.fluids());
 		BlockVariantRegister.overrideVariants(recording.blockVariants());
 		BlockPhysics.setup(serverVersion);
+	}
+
+	static User createReplayUser(MovementRecording recording, PlaybackBlockCacheView blockCache, Position position) {
+		preparePhysicsTestRuntime(recording);
+		World world = createReplayWorld();
+		User user = createReplayUser(recording, blockCache, world,
+			new AtomicReference<>(locationOf(world, position, Rotation.zero())));
+		seedInitialMovementState(user, user.meta().movement(), position, Rotation.zero());
+		return user;
 	}
 
 	private static User createReplayUser(
@@ -1709,6 +1719,10 @@ final class MovementRecordingPhysicsTests {
 					metadata.activeTick(EXTERNAL_VELOCITY);
 					metadata.activeTick(RECEIVED_VELOCITY_PACKET);
 					metadata.activeTick(VELOCITY);
+				}
+			} else if (action instanceof PistonAction piston && piston.frameIndex() == tick) {
+				if (user.protocolVersion() >= VER_1_21_2) {
+					metadata.pistonTick = metadata.pistonTick.start(piston.movement());
 				}
 			} else if (action instanceof PistonSlimeAction piston) {
 				if (piston.tickRange().start() == tick) {

@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.access;
 
 import de.jpx3.intave.adapter.MinecraftVersions;
@@ -30,19 +41,20 @@ public final class BlockWrapper {
   }
 
   public static Block emit(User user, Block input) {
-    return InternalWrapper.emit(user, input.getWorld(), input.getX(), input.getY(), input.getZ());
+    return InternalWrapper.emit(user, input);
   }
 
   @PatchyAutoTranslation
   public static class InternalWrapper {
     @PatchyAutoTranslation
-    public static Block emit(User user, World world, int x, int y, int z) {
+    public static Block emit(User user, Block input) {
       if (MinecraftVersions.VER1_13_0.atOrAbove()) {
-        return new v13WrappedBlock(user, x, y, z);
-      } else {
-        CraftChunk chunkAt = (CraftChunk) world.getChunkAt(x >> 4, z >> 4);
-        return new v8WrappedBlock(user, chunkAt, x, y, z);
+        return new v13WrappedBlock(user, input.getX(), input.getY(), input.getZ());
       }
+      if (input instanceof FakeFallbackBlock) {
+        return input;
+      }
+      return new v8WrappedBlock(user, (CraftChunk) input.getChunk(), input.getX(), input.getY(), input.getZ());
     }
   }
 

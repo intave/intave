@@ -24,6 +24,8 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.share.TeamCollisionRule;
@@ -186,6 +188,34 @@ final class EntityTrackerMovementTest {
       assertEquals(20f, replacement.health);
       assertFalse(replacement.fakeDead);
     }
+  }
+
+  @Test
+  void relativeTeleportCannotResolveAPistonPushOnTheSameAxis() {
+    User user = client(776);
+    user.meta().movement().setPast(TELEPORT, 5);
+    Entity entity = spawn(user);
+    entity.setResponseTracingEnabled(true);
+    user.meta().connection().entityPistons.start(new BlockPosition(-14, 64, 3), Direction.EAST, true, false, false);
+    Packet tick = WirePackets.createPlayPacket(CLIENT_TICK_END, 776);
+    for (int i = 0; i < 2; i++) PacketEventBus.dispatch(new PacketReceiveEvent(user, tick));
+    assertTrue(entity.pistonPositionUncertain());
+
+    Packet relative = roundTrip(CLIENTBOUND, ENTITY_TELEPORT, 776, out -> {
+      VARINT.encode(out, ID);
+      out.writeDouble(1).writeDouble(64).writeDouble(3);
+      out.writeZero(24 + 8);
+      out.writeInt(1).writeBoolean(false); // relative X
+    });
+    acknowledge(user, send(user, ENTITY_TELEPORT, relative, false), ENTITY_TELEPORT);
+    for (int i = 0; i < 3; i++) PacketEventBus.dispatch(new PacketReceiveEvent(user, tick));
+    assertTrue(entity.pistonPositionUncertain());
+
+    Packet sync = absolute(776, ENTITY_POSITION_SYNC, -11.5);
+    acknowledge(user, send(user, ENTITY_POSITION_SYNC, sync, false), ENTITY_POSITION_SYNC);
+    assertTrue(entity.pistonPositionUncertain());
+    for (int i = 0; i < 3; i++) PacketEventBus.dispatch(new PacketReceiveEvent(user, tick));
+    assertFalse(entity.pistonPositionUncertain());
   }
 
   @Test

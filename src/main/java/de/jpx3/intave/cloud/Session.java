@@ -17,12 +17,17 @@ import ac.intave.cloud.protocol.compression.CompressionAlgorithms;
 import ac.intave.cloud.protocol.listener.Clientbound;
 import ac.intave.cloud.protocol.listener.Serverbound;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
+import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
 import ac.intave.cloud.protocol.packets.player.ServerboundPacketLog;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogin;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreGet;
 import ac.intave.cloud.protocol.packets.player.playtime.PlaytimeOfDay;
 import ac.intave.cloud.protocol.packets.player.violation.ViolationHistorySession;
 import ac.intave.cloud.protocol.pipeline.*;
+import com.google.common.collect.HashBasedTable;
+import com.google.common.collect.Table;
+import com.google.gson.JsonObject;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersion;
@@ -81,6 +86,7 @@ public final class Session {
 	private CompressionAlgorithm compressionAlgorithm = CompressionAlgorithms.initial();
 
 	private volatile boolean started;
+	private volatile long reconnectDelayMillis;
 	private final LongAdder receivedBytes = new LongAdder();
 	private final LongAdder sentBytes = new LongAdder();
 
@@ -95,6 +101,7 @@ public final class Session {
 	private final Map<UUID, PendingConsumer<List<ViolationHistorySession>>> violationHistoryCallbacks = new ConcurrentHashMap<>();
 	private final Map<UUID, PendingConsumer<PlaytimeOfDay[]>> playtimeCallbacks = new ConcurrentHashMap<>();
 	private final Map<UUID, PendingConsumer<String>> incidentIdCallbacks = new ConcurrentHashMap<>();
+	private final Table<Long, String, PlayerStoreCallbacks> playerStoreCallbacks = HashBasedTable.create();
 	private final ObjectStore objectStore;
 
 
@@ -203,6 +210,7 @@ public final class Session {
 		protocol = new ProtocolSpecification();
 		compressionAlgorithm = CompressionAlgorithms.initial();
 		started = false;
+		reconnectDelayMillis = 0;
 		pendingIncoming.clear();
 		pendingOutgoing.clear();
 		userToPlayerId.clear();
@@ -243,6 +251,34 @@ public final class Session {
 		incidentIdCallbacks.put(requestId, new PendingConsumer<>(callback));
 	}
 
+	boolean canRequestPlayerStore() {
+		return canSend(ServerboundPlayerStoreGet.class)
+			&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundPlayerStoreGive.class));
+	}
+
+	synchronized void requestPlayerStore(User user, String key, Consumer<JsonObject> callback) {
+		Objects.requireNonNull(key, "key");
+		Objects.requireNonNull(callback, "callback");
+		sendUserPacket(user, id -> {
+			playerStoreCallbacks.row(id).computeIfAbsent(key, ignored -> new PlayerStoreCallbacks()).add(callback);
+			return new ServerboundPlayerStoreGet(id, key);
+		});
+	}
+
+	public synchronized void completePlayerStore(long playerId, String key, JsonObject value) {
+		PlayerStoreCallbacks callbacks = playerStoreCallbacks.get(playerId, key);
+		if (callbacks == null) {
+			return;
+		}
+		PendingConsumer<JsonObject> pending = callbacks.poll(System.currentTimeMillis());
+		if (callbacks.isEmpty()) {
+			playerStoreCallbacks.remove(playerId, key);
+		}
+		if (pending != null) {
+			BackgroundExecutors.execute(() -> pending.accept(value));
+		}
+	}
+
 	public void rememberKickRequest(long playerId, UUID requestId) {
 		UUID playerUuid = playerUUIDBy(playerId);
 		if (playerUuid != null && requestId != null) {
@@ -267,10 +303,14 @@ public final class Session {
 	}
 
 	public void garbageCollectCallbacks() {
-		long now = System.currentTimeMillis();
+		garbageCollectCallbacks(System.currentTimeMillis());
+	}
+
+	synchronized void garbageCollectCallbacks(long now) {
 		violationHistoryCallbacks.entrySet().removeIf(entry -> entry.getValue().expired(now));
 		playtimeCallbacks.entrySet().removeIf(entry -> entry.getValue().expired(now));
 		incidentIdCallbacks.entrySet().removeIf(entry -> entry.getValue().expired(now));
+		playerStoreCallbacks.values().forEach(callbacks -> callbacks.expire(now));
 	}
 
 	public synchronized void announceUser(User user) {
@@ -383,6 +423,15 @@ public final class Session {
 
 	public CloudToken shard() {
 		return cloudToken;
+	}
+
+	public void close(long reconnectDelayMillis) {
+		this.reconnectDelayMillis = reconnectDelayMillis;
+		close();
+	}
+
+	long reconnectDelayMillis() {
+		return reconnectDelayMillis;
 	}
 
 	public void close() {
@@ -518,11 +567,13 @@ public final class Session {
 			long previousPlayerId = userToPlayerId.get(userId);
 			if (previousPlayerId != playerId) {
 				playerIdToUser.remove(previousPlayerId);
+				playerStoreCallbacks.row(previousPlayerId).clear();
 			}
 		}
 		UUID previousUserId = playerIdToUser.get(playerId);
 		if (previousUserId != null && !previousUserId.equals(userId)) {
 			userToPlayerId.remove(previousUserId);
+			playerStoreCallbacks.row(playerId).clear();
 		}
 		userToPlayerId.put(userId, playerId);
 		playerIdToUser.put(playerId, userId);
@@ -530,10 +581,12 @@ public final class Session {
 
 		if (pendingPlayerLogouts.remove(userId)) {
 			sendPacket(new ServerboundPlayerLogout(playerId));
-			removeUserId(userId);
 			if (locallyOnlineUsers.contains(userId)) {
-				User currentUser = UserRepository.userOf(userId);
-				announceUser(currentUser);
+				// Logout already cleared the old queue. Packets queued since then belong to the rejoin.
+				unmapPlayerId(userId);
+				announceUser(UserRepository.userOf(userId));
+			} else {
+				removeUserId(userId);
 			}
 			return;
 		}
@@ -553,12 +606,18 @@ public final class Session {
 	}
 
 	private void removeUserId(UUID userId) {
-		long playerId = userToPlayerId.getOrDefault(userId, -1L);
-		userToPlayerId.remove(userId);
-		playerIdToUser.remove(playerId);
+		unmapPlayerId(userId);
 		requestedPlayerIds.remove(userId);
 		pendingPlayerLogouts.remove(userId);
 		pendingPlayerPackets.remove(userId);
+	}
+
+	private void unmapPlayerId(UUID userId) {
+		Long playerId = userToPlayerId.remove(userId);
+		if (playerId != null) {
+			playerIdToUser.remove(playerId.longValue());
+			playerStoreCallbacks.row(playerId).clear();
+		}
 	}
 
 	public synchronized boolean hasUserId(User user) {
@@ -656,6 +715,38 @@ public final class Session {
 		violationHistoryCallbacks.clear();
 		playtimeCallbacks.clear();
 		incidentIdCallbacks.clear();
+		playerStoreCallbacks.clear();
+	}
+
+	// Store replies carry only the player and key. Count expired reads to preserve reply order
+	// without retaining their callbacks for the rest of the login.
+	private static final class PlayerStoreCallbacks {
+		private final Queue<PendingConsumer<JsonObject>> pending = new ArrayDeque<>();
+		private int expiredReplies;
+
+		void add(Consumer<JsonObject> callback) {
+			pending.add(new PendingConsumer<>(callback));
+		}
+
+		void expire(long now) {
+			while (!pending.isEmpty() && pending.element().expired(now)) {
+				pending.remove();
+				expiredReplies++;
+			}
+		}
+
+		PendingConsumer<JsonObject> poll(long now) {
+			expire(now);
+			if (expiredReplies > 0) {
+				expiredReplies--;
+				return null;
+			}
+			return pending.remove();
+		}
+
+		boolean isEmpty() {
+			return expiredReplies == 0 && pending.isEmpty();
+		}
 	}
 
 	private static <T> void complete(

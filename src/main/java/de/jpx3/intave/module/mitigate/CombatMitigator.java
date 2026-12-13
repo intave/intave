@@ -45,8 +45,10 @@ import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.access.player.trust.TrustFactor.RED;
+import static de.jpx3.intave.access.player.trust.TrustFactor.BYPASS;
 import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.RECEIVE_MORE_KNOCKBACK;
 
 public final class CombatMitigator extends Module {
@@ -87,8 +89,11 @@ public final class CombatMitigator extends Module {
 
   public void storageSave(User user) {
     NerferStorage nerferStorage = user.storageOf(NerferStorage.class);
-    for (AttackNerfer activeNerfer : user.meta().punishment().activeNerfers()) {
-      nerferStorage.addNerfer(activeNerfer.strategy().typeName(), activeNerfer.expiry());
+    // IP rules are restored by the cloud after checking the new connection's network and IP.
+    for (AttackNerfer nerfer : user.meta().punishment().allNerfers()) {
+      if (nerfer.activeForAccount()) {
+        nerferStorage.addNerfer(nerfer.strategy().typeName(), nerfer.accountExpiry());
+      }
     }
   }
 
@@ -273,6 +278,27 @@ public final class CombatMitigator extends Module {
       nerfer.activateOnce();
       if (!wasActive) {
         notify(user, nerfer, checkId);
+      }
+    });
+  }
+
+  public void mitigateForIp(User user, AttackNerfStrategy type, long remainingMillis) {
+    if (remainingMillis <= 0 || remainingMillis > TimeUnit.DAYS.toMillis(1)) {
+      return;
+    }
+    long expires = System.currentTimeMillis() + remainingMillis;
+    Synchronizer.synchronize(user, () -> {
+      if (!user.hasPlayer() || !user.player().isOnline() || user.trustFactor().atLeast(BYPASS)) {
+        return;
+      }
+      AttackNerfer nerfer = user.meta().punishment().nerferOfType(type);
+      if (nerfer == null) {
+        return;
+      }
+      boolean wasActive = nerfer.active();
+      nerfer.activateForIpUntil(expires);
+      if (!wasActive) {
+        notify(user, nerfer, "cc");
       }
     });
   }

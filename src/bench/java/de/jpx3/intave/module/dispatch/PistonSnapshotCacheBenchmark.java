@@ -11,11 +11,13 @@
 
 package de.jpx3.intave.module.dispatch;
 
+import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.test.FakeWorldFactory;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.PistonMoveReaction;
 import org.openjdk.jmh.annotations.*;
 
 import java.lang.reflect.Proxy;
@@ -43,13 +45,15 @@ public class PistonSnapshotCacheBenchmark {
     World world = FakeWorldFactory.createWorld((method, args) -> method.equals("getUID") ? worldId : null);
     for (int i = 0; i < pistons.length; i++) pistons[i] = block(world, i, Material.PISTON);
     moved = List.of(block(world, 1, movedType));
-    cache = new PistonSnapshotCache();
+    // Measure snapshot capture without the server's native shape lookup.
+    cache = new PistonSnapshotCache((block, type) -> BlockShapes.originCube());
   }
 
   private static Block block(World world, int x, Material type) {
     return (Block) Proxy.newProxyInstance(Block.class.getClassLoader(), new Class<?>[]{Block.class},
       (proxy, method, args) -> switch (method.getName()) {
         case "getType" -> type;
+        case "getPistonMoveReaction" -> PistonMoveReaction.MOVE;
         case "getWorld" -> world;
         case "getX" -> x;
         case "getY" -> 64;
@@ -67,7 +71,7 @@ public class PistonSnapshotCacheBenchmark {
   public void verifySources() {
     int last = (index - 1) & (pistons.length - 1);
     List<BlockPosition> expected = movedType == Material.SLIME_BLOCK ? List.of(new BlockPosition(1, 64, 0)) : List.of();
-    if (!cache.slimeSources(worldId, new BlockPosition(last, 64, 0), true).equals(expected)) {
+    if (!cache.lookup(worldId, new BlockPosition(last, 64, 0), true).slimeSources.equals(expected)) {
       throw new AssertionError("Unexpected captured slime sources");
     }
   }

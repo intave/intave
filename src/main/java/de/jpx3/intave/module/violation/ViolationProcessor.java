@@ -24,7 +24,6 @@ import de.jpx3.intave.metric.ServerHealth;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.violation.placeholder.PlaceholderContext;
-import de.jpx3.intave.module.violation.placeholder.TextContext;
 import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext;
 import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext.DetailScope;
 import de.jpx3.intave.user.MessageChannel;
@@ -99,14 +98,15 @@ public final class ViolationProcessor extends Module {
     }
     fillInVLContext(violationContext);
     processViolationEvent(violationContext);
-    processViolationSpam(violationContext);
+    if (exceedsSpamLimit(violationContext, user.meta().violationLevel(), System.currentTimeMillis())) {
+      user.kick("You are sending too many packets :[");
+    }
     processViolationStatistics(violationContext);
     processViolationVerbose(violationContext);
     forwardViolationToAnalytics(violationContext);
     processViolationLevelIncrease(violationContext);
     lookupThresholdCommands(violationContext);
-    processThresholdsEvents(violationContext);
-    executeCommands(violationContext);
+    executeCommands(user, violationContext);
     if (!violationContext.completed() && violationContext.violationLevelPassedPreventionActivation()) {
       violationContext.counterThreatBecause("Activation prevention reached");
     }
@@ -167,23 +167,15 @@ public final class ViolationProcessor extends Module {
     }
   }
 
-  private void processViolationSpam(
-    ViolationContext violationContext
-  ) {
-    if (violationContext.completed()) {
-      return;
+  boolean exceedsSpamLimit(ViolationContext context, ViolationMetadata data, long now) {
+    if (context.completed() || context.violation().addedViolationPoints() == 0) {
+      return false;
     }
-    Violation violation = violationContext.violation();
-    Player player = violation.findPlayer().orElseThrow(IllegalStateException::new);
-    User user = UserRepository.userOf(player);
-    ViolationMetadata violationLevelData = user.meta().violationLevel();
-    if (System.currentTimeMillis() - violationLevelData.detectionCounterReset > 10000) {
-      violationLevelData.detectionCounter = 0;
-      violationLevelData.detectionCounterReset = System.currentTimeMillis();
+    if (now - data.detectionCounterReset > 10_000) {
+      data.detectionCounter = 0;
+      data.detectionCounterReset = now;
     }
-    if (violationLevelData.detectionCounter++ > 300) {
-      user.kick("You are sending too many packets :[");
-    }
+    return data.detectionCounter++ > 300;
   }
 
   private void processViolationStatistics(
@@ -308,44 +300,42 @@ public final class ViolationProcessor extends Module {
     }
   }
 
-  private void processThresholdsEvents(
-    ViolationContext violationContext
-  ) {
+  private void executeCommands(User user, ViolationContext violationContext) {
     if (violationContext.completed() || violationContext.commands().isEmpty()) {
       return;
     }
     Violation violation = violationContext.violation();
-    Player player = violation.findPlayer().orElseThrow(IllegalStateException::new);
+    Player player = user.player();
     String checkName = violation.check().name().toLowerCase(Locale.ROOT);
+    String threshold = violation.threshold();
     String message = violation.message();
     String details = violation.details();
     double afterVL = violationContext.violationLevelAfter();
-    List<String> newCommands = new ArrayList<>();
-    for (String command : violationContext.commands()) {
-      ViolationPlaceholderContext placeholderContext = violationContext.placeholder(DetailScope.FULL /* automatically striped when not enterprise */);
-      String executedCommand = MessageFormatter.resolveCommandReplacements(player, command, placeholderContext);
+    List<String> accepted = new ArrayList<>();
+    ViolationPlaceholderContext placeholderContext = violationContext.placeholder(DetailScope.FULL);
+    for (String rawCommand : violationContext.commands()) {
+      String executedCommand = MessageFormatter.resolveCommandReplacements(player, rawCommand, placeholderContext);
       IntaveCommandExecutionEvent commandTriggerEvent = Modules.eventInvoker().invokeEvent(
         IntaveCommandExecutionEvent.class,
         event -> event.copy(player, executedCommand, checkName, message, details, afterVL, false)
       );
-      if (!commandTriggerEvent.isCancelled()) {
-        newCommands.add(commandTriggerEvent.command());
-      }
+      scheduleCommand(user, rawCommand, threshold, commandTriggerEvent, accepted);
     }
-    violationContext.setCommands(newCommands);
+    violationContext.setCommands(accepted);
   }
 
-  private void executeCommands(ViolationContext violationContext) {
-    if (violationContext.completed() || violationContext.commands().isEmpty()) {
+  void scheduleCommand(User user, String rawCommand, String threshold, IntaveCommandExecutionEvent event, List<String> accepted) {
+    if (event.isCancelled()) {
       return;
     }
-    violationContext.commands().forEach(this::executeCommand);
-  }
-
-  private void executeCommand(String command) {
+    // The event instance is reused for the next command.
+    String command = event.command();
+    String checkName = event.violationCheck();
+    accepted.add(command);
     Synchronizer.synchronizeGlobal(() -> {
       String resolvedCommand = MessageFormatter.formatCommand(command, this::isPluginCommand);
       plugin.logger().commandExecution(resolvedCommand);
+      plugin.cloud().reportCommandExecution(user, rawCommand, resolvedCommand, checkName, threshold);
       Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolvedCommand);
     });
   }
@@ -353,22 +343,6 @@ public final class ViolationProcessor extends Module {
   private boolean isPluginCommand(String label) {
     return commandMap == null ? Bukkit.getPluginCommand(label) != null
       : commandMap.getCommand(label) instanceof PluginIdentifiableCommand;
-  }
-
-  private static final MessageChannel NOTIFY_MESSAGE_CHANNEL = MessageChannel.NOTIFY;
-
-  public void broadcastNotify(String fullMessage) {
-    Collection<Player> receivers = MessageChannelSubscriptions.receiverOf(NOTIFY_MESSAGE_CHANNEL);
-    if (receivers.isEmpty()) {
-      return;
-    }
-    String notifyMessage = MessageFormatter.resolveNotifyReplacements(new TextContext(fullMessage));
-    for (Player receiver : receivers/*Bukkit.getOnlinePlayers()*/) {
-      User user = UserRepository.userOf(receiver);
-      if (user.receives(NOTIFY_MESSAGE_CHANNEL)) {
-        synchronizedMessage(receiver, notifyMessage, Collections.emptyMap());
-      }
-    }
   }
 
   private static final List<MessageChannel> VERBOSE_MESSAGE_CHANNELS =

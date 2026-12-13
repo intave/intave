@@ -11,16 +11,19 @@
 
 package de.jpx3.intave.block.access;
 
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.block.type.MaterialSearch;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MaterialAndVariant;
 import de.jpx3.intave.test.*;
 import de.jpx3.intave.version.ServerProtocolVersion;
+import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.craftbukkit.v1_8_R3.util.LongHashSet;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.Set;
@@ -80,6 +83,33 @@ public final class BlockAccessTests extends IntegrationTests {
   public void tearDown() {
     priorMaterial.restore();
     priorMaterialBelow.restore();
+  }
+
+  @Test(testCode = "queued-unload", severity = Severity.ERROR)
+  public void legacyBlockReadPreservesPendingUnload() throws ReflectiveOperationException {
+    if (MinecraftVersions.VER1_9_0.atOrAbove()) {
+      return;
+    }
+    World world = block.getWorld();
+    Object provider = ChunkProviderServerAccess.chunkProviderServerOf(world);
+    Object queue = provider.getClass().getField("unloadQueue").get(provider);
+    if (!(queue instanceof LongHashSet)) {
+      return; // Some forks use a different queue implementation.
+    }
+    LongHashSet unloads = (LongHashSet) queue;
+    boolean added = unloads.add(0, 0);
+    try {
+      Block read = VolatileBlockAccess.blockAccess(world, 13, 64, 7);
+      assertEquals(13, read.getX());
+      assertEquals(64, read.getY());
+      assertEquals(7, read.getZ());
+      assertSame(read.getChunk(), BlockWrapper.emit(null, read).getChunk());
+      assertTrue(unloads.contains(0, 0));
+    } finally {
+      if (added) {
+        unloads.remove(0, 0);
+      }
+    }
   }
 
   @Test(testCode = "wire-state", severity = Severity.ERROR)

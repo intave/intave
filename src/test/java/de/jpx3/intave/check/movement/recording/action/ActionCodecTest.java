@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.movement.recording.action;
 
 
+import de.jpx3.intave.block.tick.piston.PistonMovement;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.module.test.record.TickRange;
@@ -27,6 +28,26 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ActionCodecTest {
+	@Test
+	void preservesPistonGeometryAndOrderBetweenIdleTickEnds() {
+		var base = new BlockPosition(-214, 65, 220);
+		var slime = new PistonMovement.MovedBlock(base.east(2),
+			List.of(new BoundingBox(0, 0, 0, 1, 1, 1)), true, false);
+		var slab = new PistonMovement.MovedBlock(base.east(2).up(),
+			List.of(new BoundingBox(0, 0, 0, 1, 0.5, 1)), false, false);
+		var piston = new PistonMovement(base, Direction.EAST, false, List.of(slime, slab));
+		List<Action> actions = List.of(new ClientTickEndAction(7), new PistonAction(7, piston),
+			new ClientTickEndAction(7));
+		ByteBuf buffer = Unpooled.buffer();
+		try {
+			Action.LIST_STREAM_CODEC.encode(buffer, actions);
+			assertEquals(actions, Action.LIST_STREAM_CODEC.decode(buffer));
+			assertEquals(0, buffer.readableBytes());
+		} finally {
+			buffer.release();
+		}
+	}
+
 	@Test
 	void readsPackedBlockPositionsFromUnversionedActionLists() {
 		PistonSlimeAction piston = new PistonSlimeAction(

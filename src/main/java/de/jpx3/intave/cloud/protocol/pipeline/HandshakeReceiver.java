@@ -163,7 +163,7 @@ public final class HandshakeReceiver extends ChannelInboundHandlerAdapter implem
   @Override
   public void onCloseConnection(ClientboundDisconnect packet) {
     IntaveLogger.logger().info("[Cloud] Connection closed: " + packet.reason());
-    session.close();
+    session.close(packet.reconnectDelayMillis());
   }
 
   private ServerboundConfirmEncryption buildConfirmEncryptionPacket() {

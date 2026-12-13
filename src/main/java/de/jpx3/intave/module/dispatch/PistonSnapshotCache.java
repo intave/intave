@@ -11,14 +11,22 @@
 
 package de.jpx3.intave.module.dispatch;
 
+import de.jpx3.intave.block.access.BlockAccess;
+import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.shape.resolve.ShapeResolver;
+import de.jpx3.intave.block.tick.piston.PistonMovement.MovedBlock;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.BoundingBox;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.block.PistonMoveReaction;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiFunction;
 
 final class PistonSnapshotCache {
   private static final long RETENTION_NANOS = TimeUnit.SECONDS.toNanos(2);
@@ -26,36 +34,59 @@ final class PistonSnapshotCache {
   private final Map<Key, Snapshot> snapshots = new ConcurrentHashMap<>();
   private final AtomicLong nextCleanup = new AtomicLong(System.nanoTime());
 
+  private final BiFunction<Block, Material, BlockShape> collisionShape;
+
+  PistonSnapshotCache() {
+    this((block, type) -> ShapeResolver.pipelineDrill().collisionShapeOf(
+      block.getWorld(), null, type, BlockAccess.global().variantIndexOf(block),
+      block.getX(), block.getY(), block.getZ()
+    ));
+  }
+
+  PistonSnapshotCache(BiFunction<Block, Material, BlockShape> collisionShape) {
+    this.collisionShape = collisionShape;
+  }
+
+  // Capture before the server replaces the source blocks. Every recipient can reuse the same data.
   void capture(Block piston, List<Block> movedBlocks, boolean extending) {
     long now = System.nanoTime();
     removeExpired(now);
 
-    List<BlockPosition> slimeSources = null;
-    for (Block movedBlock : movedBlocks) {
-      if (movedBlock.getType() == Material.SLIME_BLOCK) {
-        if (slimeSources == null) {
-          slimeSources = new ArrayList<>();
-        }
-        slimeSources.add(new BlockPosition(movedBlock.getX(), movedBlock.getY(), movedBlock.getZ()));
+    Key key = new Key(piston.getWorld().getUID(), position(piston), extending);
+    List<MovedBlock> blocks = new ArrayList<>(movedBlocks.size());
+    List<BlockPosition> slimeSources = new ArrayList<>();
+    for (Block block : movedBlocks) {
+      // Bukkit also includes blocks that break in front of the piston.
+      if (block.getPistonMoveReaction() == PistonMoveReaction.BREAK) continue;
+      BlockPosition source = position(block);
+      Material type = block.getType();
+      if (type == Material.SLIME_BLOCK) {
+        slimeSources.add(source);
+        blocks.add(new MovedBlock(source, BlockShapes.originCube().elementaryBoxes(), true, false));
+      } else if (type.name().equals("HONEY_BLOCK")) {
+        BoundingBox honey = new BoundingBox(0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375);
+        blocks.add(new MovedBlock(source, Collections.singletonList(honey), false, true));
+      } else {
+        BlockShape shape = collisionShape.apply(block, type);
+        blocks.add(new MovedBlock(source, shape.normalized(source).elementaryBoxes(), false, false));
       }
     }
 
-    BlockPosition position = new BlockPosition(piston.getX(), piston.getY(), piston.getZ());
-    Key key = new Key(piston.getWorld().getUID(), position, extending);
-    if (slimeSources == null) {
+    if (blocks.isEmpty()) {
       snapshots.remove(key);
     } else {
-      snapshots.put(key, new Snapshot(slimeSources, now));
+      snapshots.put(key, new Snapshot(blocks, slimeSources, now));
     }
   }
 
-  List<BlockPosition> slimeSources(UUID worldId, BlockPosition pistonPosition, boolean extending) {
-    long now = System.nanoTime();
+  private BlockPosition position(Block block) {
+    return new BlockPosition(block.getX(), block.getY(), block.getZ());
+  }
+
+  Snapshot lookup(UUID worldId, BlockPosition pistonPosition, boolean extending) {
+    if (worldId == null) return Snapshot.EMPTY;
     Snapshot snapshot = snapshots.get(new Key(worldId, pistonPosition, extending));
-    if (snapshot == null || snapshot.expired(now)) {
-      return Collections.emptyList();
-    }
-    return snapshot.slimeSources;
+    return snapshot == null || snapshot.expired(System.nanoTime()) ? Snapshot.EMPTY : snapshot;
   }
 
   private void removeExpired(long now) {
@@ -102,11 +133,15 @@ final class PistonSnapshotCache {
     }
   }
 
-  private static final class Snapshot {
-    private final List<BlockPosition> slimeSources;
+  static final class Snapshot {
+    static final Snapshot EMPTY = new Snapshot(Collections.emptyList(), Collections.emptyList(), 0);
+
+    final List<MovedBlock> blocks;
+    final List<BlockPosition> slimeSources;
     private final long capturedAt;
 
-    private Snapshot(List<BlockPosition> slimeSources, long capturedAt) {
+    private Snapshot(List<MovedBlock> blocks, List<BlockPosition> slimeSources, long capturedAt) {
+      this.blocks = Collections.unmodifiableList(blocks);
       this.slimeSources = Collections.unmodifiableList(slimeSources);
       this.capturedAt = capturedAt;
     }

@@ -11,6 +11,12 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
+import ac.intave.samples.event.EntityShieldBlockingEvent;
+import ac.intave.samples.event.EntitySizeChangeEvent;
+import ac.intave.samples.event.EntitySpawnEvent;
+import ac.intave.samples.event.Event;
+import ac.intave.samples.event.EventSink;
+import ac.intave.samples.share.Hand;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.Pose;
@@ -21,6 +27,9 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.nayoro.LiveEnvironment;
+import de.jpx3.intave.module.nayoro.Nayoro;
+import de.jpx3.intave.module.nayoro.SampleTypes;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
@@ -40,11 +49,13 @@ import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -841,9 +852,85 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
+  void samplesOnlyChangedDimensionsOfTracedEntitiesWithoutNeedingMovement() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity player = client.spawn(10, "Player");
+      Queue<Event> samples = client.recordEvents();
+      var update = client.metadata(10);
+      update.setPose(Pose.CROUCHING);
+      client.write(Server.ENTITY_METADATA, update);
+      assertTrue(samples.isEmpty());
+
+      player.setResponseTracingEnabled(true);
+      SampleTypes.emitEntitySpawn(player, samples::add);
+      assertEquals(1.5F, assertInstanceOf(EntitySpawnEvent.class, samples.remove()).size().height());
+      client.write(Server.ENTITY_METADATA, update);
+      assertTrue(samples.isEmpty());
+
+      update.setPose(Pose.STANDING);
+      client.write(Server.ENTITY_METADATA, update);
+      EntitySizeChangeEvent standing = assertInstanceOf(EntitySizeChangeEvent.class, samples.remove());
+      assertEquals(10, standing.entityId());
+      assertEquals(1.8F, standing.size().height());
+
+      var scale = (MutableEntityAttributesPacket) WirePackets.createPlayPacket(Server.UPDATE_ATTRIBUTES, 776);
+      scale.setEntityId(10);
+      scale.setAttributes(Collections.singletonList(
+        Attribute.newBuilder().withAttributeKey("scale").withBaseValue(2).build()));
+      client.write(Server.UPDATE_ATTRIBUTES, scale);
+      client.write(Server.UPDATE_ATTRIBUTES, scale);
+      EntitySizeChangeEvent scaled = assertInstanceOf(EntitySizeChangeEvent.class, samples.remove());
+      assertEquals(1.2F, scaled.size().width());
+      assertEquals(3.6F, scaled.size().height());
+      assertEquals(scaled.size(), SampleTypes.hitboxSize(new LiveEnvironment(client.user).hitboxSizeOf(10)));
+      assertTrue(samples.isEmpty());
+    }
+  }
+
+  @Test
+  void samplesShieldUseWhenEquipmentArrivesAfterLivingFlagsOnAMob() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity zombie = client.trackType(10, "zombie", true);
+      zombie.setResponseTracingEnabled(true);
+      Queue<Event> samples = client.recordEvents();
+      var metadata = client.metadata(10);
+      metadata.setLivingFlags((byte) 3);
+      client.write(Server.ENTITY_METADATA, metadata);
+      client.acknowledge();
+      client.write(Server.ENTITY_EQUIPMENT, roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 776, out -> {
+        out.writeByte(10).writeByte(1);
+        ItemStack.codecFor(776).encode(out, new ItemStack(MinecraftKey.withDefaultNamespace("shield"), 1, 776));
+      }));
+      assertTrue(samples.isEmpty());
+      client.acknowledge();
+      assertEquals(Hand.OFF_HAND, assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).hand());
+      assertTrue(samples.isEmpty());
+    }
+  }
+
+  @Test
+  void recordsAnimatedResizesOnClientTicks() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity shulker = client.trackType(10, "shulker", true);
+      shulker.setResponseTracingEnabled(true);
+      Queue<Event> samples = client.recordEvents();
+      client.user.meta().movement().setPast(TELEPORT, 5);
+      client.field(shulker, "peek", "byte", out -> out.writeByte(100));
+      assertTrue(samples.isEmpty());
+      client.receive(PacketType.Client.CLIENT_TICK_END);
+      EntitySizeChangeEvent change = assertInstanceOf(EntitySizeChangeEvent.class, samples.remove());
+      assertEquals(10, change.entityId());
+      assertEquals(1.05F, change.size().height());
+      assertTrue(samples.isEmpty());
+    }
+  }
+
+  @Test
   void shieldUseFollowsTheAcknowledgedHandAndEquipmentForEachSpawn() throws Exception {
     try (Client client = new Client(776)) {
       Entity player = client.spawn(10, "Player");
+      player.setResponseTracingEnabled(true);
+      Queue<Event> samples = client.recordEvents();
       Packet equipment = roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 776, out -> {
         VARINT.encode(out, 10);
         out.writeByte(0x80); // Main hand, followed by another slot.
@@ -865,8 +952,20 @@ final class EntityDestroyFeedbackTest {
       metadata.setLivingFlags((byte) 3);
       client.write(Server.ENTITY_METADATA, metadata);
       assertFalse(player.isShieldRaised());
+      assertTrue(samples.isEmpty());
       client.acknowledge();
       assertTrue(player.isShieldRaised());
+      EntityShieldBlockingEvent raised = assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove());
+      assertEquals(10, raised.entityId());
+      assertEquals(Hand.OFF_HAND, raised.hand());
+      assertEquals(PlayerHand.OFF_HAND, new LiveEnvironment(client.user).blockingHand(10));
+      client.write(Server.ENTITY_METADATA, metadata);
+      client.acknowledge();
+      assertTrue(samples.isEmpty());
+
+      SampleTypes.emitEntitySpawn(player, samples::add);
+      assertInstanceOf(EntitySpawnEvent.class, samples.remove());
+      assertEquals(Hand.OFF_HAND, assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).hand());
 
       var unrelated = client.metadata(10);
       unrelated.setEntityFlags((byte) 0);
@@ -876,10 +975,12 @@ final class EntityDestroyFeedbackTest {
       metadata.setLivingFlags((byte) 2); // Off-hand bit alone is inactive.
       assertTrue(PacketEventBus.dispatch(new PacketSendEvent(client.user, metadata, true)).isEmpty());
       assertTrue(player.isShieldRaised());
+      assertTrue(samples.isEmpty());
       client.write(Server.ENTITY_METADATA, metadata);
       client.acknowledge();
       assertFalse(player.isShieldRaised());
       assertTrue(player.isHoldingShield());
+      assertFalse(assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).blocking());
 
       client.write(Server.ENTITY_STATUS, roundTrip(CLIENTBOUND, Server.ENTITY_STATUS, 776, out -> out.writeInt(10).writeByte(55)));
       client.acknowledge();
@@ -887,6 +988,16 @@ final class EntityDestroyFeedbackTest {
       client.write(Server.ENTITY_METADATA, metadata);
       client.acknowledge();
       assertTrue(player.isShieldRaised());
+      assertEquals(Hand.MAIN_HAND, assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).hand());
+
+      Packet swap = roundTrip(CLIENTBOUND, Server.ENTITY_STATUS, 776, out -> out.writeInt(10).writeByte(55));
+      client.write(Server.ENTITY_STATUS, swap);
+      assertTrue(samples.isEmpty());
+      client.acknowledge();
+      assertFalse(assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).blocking());
+      client.write(Server.ENTITY_STATUS, swap);
+      client.acknowledge();
+      assertEquals(Hand.MAIN_HAND, assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).hand());
 
       client.write(Server.ENTITY_EQUIPMENT, roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 776,
         out -> out.writeByte(10).writeByte(0).writeByte(0))); // Empty main hand.
@@ -894,12 +1005,18 @@ final class EntityDestroyFeedbackTest {
       client.acknowledge();
       assertFalse(player.isShieldRaised());
       assertFalse(player.isHoldingShield());
+      assertFalse(assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).blocking());
 
+      metadata.setLivingFlags((byte) 3);
+      client.write(Server.ENTITY_METADATA, metadata);
+      client.acknowledge();
       var pendingEquipment = PacketEventBus.dispatch(new PacketSendEvent(client.user, equipment));
       Entity replacement = client.spawn(10, "Player");
       PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(client.user, pendingEquipment.get(1)));
       assertTrue(player.isHoldingShield());
+      assertTrue(player.isShieldRaised());
       assertFalse(replacement.isHoldingShield());
+      assertTrue(samples.isEmpty());
     }
   }
 
@@ -1024,6 +1141,31 @@ final class EntityDestroyFeedbackTest {
       var state = Binding.class.getDeclaredField("connectionState");
       state.setAccessible(true);
       state.set(binding, ConnectionState.PLAY);
+    }
+
+    @SuppressWarnings("unchecked")
+    Queue<Event> recordEvents() throws ReflectiveOperationException {
+      Queue<Event> events = new ArrayDeque<>();
+      Nayoro nayoro = new Nayoro();
+      feedback.register(nayoro);
+      Field recording = Nayoro.class.getDeclaredField("recording");
+      recording.setAccessible(true);
+      ((Map<UUID, Boolean>) recording.get(nayoro)).put(user.id(), true);
+      EventSink sink = new EventSink() {
+        @Override
+        public void visitAny(Event event) {
+          events.add(event);
+        }
+
+        @Override
+        public String name() {
+          return "entity-test";
+        }
+      };
+      Field sinks = Nayoro.class.getDeclaredField("eventSinks");
+      sinks.setAccessible(true);
+      sinks.set(nayoro, UserLocal.withInitial(() -> Collections.singleton(sink)));
+      return events;
     }
 
     void provideServerEntity() {

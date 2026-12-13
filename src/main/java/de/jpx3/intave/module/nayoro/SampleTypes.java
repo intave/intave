@@ -11,16 +11,21 @@
 
 package de.jpx3.intave.module.nayoro;
 
+import ac.intave.samples.event.EntityShieldBlockingEvent;
+import ac.intave.samples.event.EntitySpawnEvent;
+import ac.intave.samples.event.Event;
 import ac.intave.samples.event.InventoryActionEvent.Action;
 import ac.intave.samples.share.*;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.item.HashedItemStack;
+import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Converts Intave runtime values at the boundary of the samples API. */
@@ -70,6 +75,21 @@ public final class SampleTypes {
     return new ac.intave.samples.share.HitboxSize(size.width(), size.height());
   }
 
+  public static HitboxSize hitboxSize(ac.intave.samples.share.HitboxSize size) {
+    return size == null ? null : HitboxSize.of(size.width(), size.height());
+  }
+
+  public static void emitEntitySpawn(Entity entity, Consumer<Event> emit) {
+    emit.accept(new EntitySpawnEvent(
+      null, entity.entityId(), entity.entityName(), hitboxSize(entity.typeData().size()),
+      null, position(entity.position.toPosition())
+    ));
+    PlayerHand blockingHand = entity.blockingHand();
+    if (blockingHand != null) {
+      emit.accept(new EntityShieldBlockingEvent(entity.entityId(), hand(blockingHand)));
+    }
+  }
+
   public static ac.intave.samples.share.Direction direction(Direction direction) {
     return direction == null
       ? null
@@ -78,6 +98,10 @@ public final class SampleTypes {
 
   public static Hand hand(PlayerHand hand) {
     return hand == null ? null : Hand.valueOf(hand.name());
+  }
+
+  static PlayerHand playerHand(Hand hand) {
+    return hand == null ? null : PlayerHand.valueOf(hand.name());
   }
 
   public static ac.intave.samples.share.Vector3d vector(RawVector3d vector) {

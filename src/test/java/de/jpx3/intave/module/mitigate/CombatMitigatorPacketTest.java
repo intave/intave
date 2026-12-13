@@ -80,6 +80,26 @@ final class CombatMitigatorPacketTest {
   }
 
   @Test
+  void ipExpiryIsIndependentOfAccountStorageAndShorterMitigations() {
+    var nerfer = user(SELF, 773).meta().punishment().nerferOfType(AttackNerfStrategy.DMG_MEDIUM);
+    long now = System.currentTimeMillis();
+    nerfer.activateForIpUntil(now - 1);
+    assertFalse(nerfer.active());
+    long deadline = now + 86_400_000L;
+    nerfer.activateForIpUntil(deadline);
+    assertTrue(nerfer.active());
+    assertFalse(nerfer.activeForAccount());
+    assertTrue(nerfer.accountExpiry() < now);
+    nerfer.activateForIpUntil(now + 1000);
+    nerfer.activate();
+    assertTrue(nerfer.activeForAccount());
+    assertEquals(deadline, nerfer.expiry());
+    assertTrue(nerfer.accountExpiry() < deadline);
+    nerfer.activatePermanently();
+    assertEquals(Long.MAX_VALUE, nerfer.expiry());
+  }
+
+  @Test
   void reducedKnockbackIsConsumedOnceAndTrackedAtClientPrecision() {
     User attacker = user(SELF + 1, 773);
     UserRepository.manuallyRegisterUser(attacker.player(), attacker);

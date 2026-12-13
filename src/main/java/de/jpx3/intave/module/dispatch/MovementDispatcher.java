@@ -18,6 +18,8 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.special.BedWakeupPositionSearch;
+import de.jpx3.intave.block.tick.piston.PistonMovement;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.check.interaction.Interaction;
@@ -38,6 +40,7 @@ import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.TickRange;
+import de.jpx3.intave.module.test.record.action.PistonAction;
 import de.jpx3.intave.module.test.record.action.PistonSlimeAction;
 import de.jpx3.intave.module.test.record.action.ShulkerBoxAction;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -76,6 +79,7 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -95,7 +99,9 @@ import static de.jpx3.intave.user.MessageChannel.DEBUG_TELEPORT;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
 
 public final class MovementDispatcher extends Module {
-  private static final double PISTON_SLIME_SYNC_DISTANCE = 8;
+  private static final double PISTON_SYNC_DISTANCE = 8;
+  // A sticky retraction can start a twelve-block chain two cells from the base.
+  private static final double MAX_PISTON_DISTANCE = PISTON_SYNC_DISTANCE + 13;
   private final PistonSnapshotCache pistonSnapshots = new PistonSnapshotCache();
 
 	private Movement physicsCheck;
@@ -105,11 +111,13 @@ public final class MovementDispatcher extends Module {
 
   @BukkitEventSubscription(priority = EventPriority.MONITOR, ignoreCancelled = true)
   public void capturePistonExtension(BlockPistonExtendEvent event) {
+    if (event.isCancelled()) return;
     pistonSnapshots.capture(event.getBlock(), event.getBlocks(), true);
   }
 
   @BukkitEventSubscription(priority = EventPriority.MONITOR, ignoreCancelled = true)
   public void capturePistonRetraction(BlockPistonRetractEvent event) {
+    if (event.isCancelled()) return;
     pistonSnapshots.capture(event.getBlock(), event.getBlocks(), false);
   }
 
@@ -199,6 +207,14 @@ public final class MovementDispatcher extends Module {
 
     Modules.feedback().synchronize(user, event, () -> {
       meta.attack().attackCooldown().respawn(user.protocolVersion());
+      meta.connection().entityPistons.reset(meta.connection().entities());
+      movement.tickAmbiguousUpdates.removeIf(update -> update instanceof PistonActionUpdate);
+      movement.setPistonSlimeMovements(Collections.emptyList());
+      movement.pistonTick = PistonTick.EMPTY;
+      movement.pistonMotionToleranceRemaining = 0;
+      movement.pistonHorizontalAllowance = 0;
+      movement.pistonVerticalAllowance = 0;
+      movement.pistonCollisionArea = null;
       movement.sneaking = false;
       movement.sleepingBedPosition = null;
       movement.setSprinting(false);
@@ -766,38 +782,60 @@ public final class MovementDispatcher extends Module {
       if (facing != null) {
         queueShulkerBoxAction(user, event, blockPosition, facing, openCount == 1);
       }
-    } else if (block.path().contains("piston")) {
+    } else if (block.path().equals("piston") || block.path().equals("sticky_piston")) {
       int facingIndex = packet.data() & 7;
       if (facingIndex > 5) {
         return;
       }
       Direction facing = Direction.getFront(facingIndex);
       int action = packet.action();
-      if (action != 0 && action != 1) {
+      boolean explicitTicks = user.meta().protocol().sendsClientTickEnd();
+      if (action != 0 && action != 1 && !(explicitTicks && action == 2)) {
         return;
       }
 
       boolean extending = action == 0;
-      if (user.protocolVersion() >= VER_1_9) {
-        queuePistonAction(user, event, blockPosition, extending, facing);
-      }
-
+      boolean sticky = block.path().equals("sticky_piston");
       MovementMetadata movement = user.meta().movement();
-      // Skip piston collision sync for players outside the synchronization range
+      // A player may be close to a moved block even if the piston base is farther away.
       double dxToPiston = blockPosition.getX() + 0.5 - movement.positionX;
       double dyToPiston = blockPosition.getY() + 0.5 - movement.positionY;
       double dzToPiston = blockPosition.getZ() + 0.5 - movement.positionZ;
-      if (dxToPiston * dxToPiston + dyToPiston * dyToPiston + dzToPiston * dzToPiston > PISTON_SLIME_SYNC_DISTANCE * PISTON_SLIME_SYNC_DISTANCE) {
-        return;
+      double distanceSquared = dxToPiston * dxToPiston + dyToPiston * dyToPiston + dzToPiston * dzToPiston;
+      boolean nearBase = distanceSquared <= PISTON_SYNC_DISTANCE * PISTON_SYNC_DISTANCE;
+      if (distanceSquared > MAX_PISTON_DISTANCE * MAX_PISTON_DISTANCE) return;
+      boolean movesBlocks = extending || (sticky && action == 1);
+      PistonSnapshotCache.Snapshot snapshot = movesBlocks && user.protocolVersion() >= VER_1_9
+        ? pistonSnapshots.lookup(user.meta().connection().playerWorldId, blockPosition, extending)
+        : PistonSnapshotCache.Snapshot.EMPTY;
+      if (!explicitTicks && !snapshot.slimeSources.isEmpty()) {
+        queuePistonAction(user, event, snapshot.slimeSources, extending ? facing : facing.getOpposite());
       }
+      PistonMovement piston = explicitTicks
+        ? new PistonMovement(blockPosition, facing, extending, snapshot.blocks) : null;
+      if (!nearBase && (piston == null || !piston.near(movement.position(), PISTON_SYNC_DISTANCE))) return;
 
       Modules.feedback().synchronize(user, event, () -> {
-        // First off, check if the player is even affected by this
+        // The block event and its trailing marker are handled in the same client bundle.
+        // Keep this ordering even if several tick ends occur between position reports.
+        if (piston != null) {
+          movement.pistonTick = movement.pistonTick.start(piston);
+          MovementRecording recording = Modules.physicsTestRecorder().recordingSessionOf(user);
+          if (recording != null) recording.insertAction(new PistonAction(recording.ticks(), piston));
+        }
+        if (!nearBase) return;
+        // The observer can see another entity pushed even when standing outside the piston.
+        user.meta().connection().entityPistons.start(blockPosition, facing, extending, sticky, user.protocolVersion() < VER_1_9);
+        // The explicit tick already accounts for this displacement. Only clients
+        // without a tick-end packet need the legacy allowance as well as entity tracking.
+        if (explicitTicks) return;
+        BlockPosition head = blockPosition.offset(facing);
+
         RawVector3d directionVec = facing.directionVector();
         BoundingBox pistonCollisionArea = new BoundingBox(0, 0, 0, 1.1f, 1.1f, 1.1f);
-        int expectedPistonX = (int) directionVec.x() + blockPosition.getX();
-        int expectedPistonY = (int) directionVec.y() + blockPosition.getY();
-        int expectedPistonZ = (int) directionVec.z() + blockPosition.getZ();
+        int expectedPistonX = head.getX();
+        int expectedPistonY = head.getY();
+        int expectedPistonZ = head.getZ();
         BoundingBox expandingBlockArea = pistonCollisionArea.offset(expectedPistonX, expectedPistonY, expectedPistonZ);
         boolean playerAffected = expandingBlockArea.intersectsWith(user.meta().movement().boundingBox());
 
@@ -932,23 +970,14 @@ public final class MovementDispatcher extends Module {
   private void queuePistonAction(
     User user,
     PacketSendEvent event,
-    BlockPosition pistonPosition,
-    boolean extending,
-    Direction facing
+    List<BlockPosition> slimeSources,
+    Direction movementDirection
   ) {
-    List<BlockPosition> slimeSources = pistonSnapshots.slimeSources(
-      user.player().getWorld().getUID(), pistonPosition, extending
-    );
-    if (slimeSources.isEmpty()) {
-      return;
-    }
-
     MovementMetadata movement = user.meta().movement();
     // Only players near the moved slime can be launched by it
-    if (!withinDistanceOfAny(movement, slimeSources, PISTON_SLIME_SYNC_DISTANCE)) {
+    if (!withinDistanceOfAny(movement, slimeSources, PISTON_SYNC_DISTANCE)) {
       return;
     }
-    Direction movementDirection = extending ? facing : facing.getOpposite();
     AtomicReference<PistonActionUpdate> update = new AtomicReference<>(null);
     AtomicLong recordingStart = new AtomicLong(-1);
     Modules.feedback().doubleSynchronize(user, event,

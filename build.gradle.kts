@@ -87,9 +87,6 @@ object IntaveTaskGroups {
  * Dependencies
  */
 repositories {
-  mavenLocal {
-    content { includeModule("ac.intave", "samples") }
-  }
   providers.gradleProperty("mavenCentralMirror").orNull?.let { maven(it) }
   mavenCentral()
   exclusiveContent {
@@ -133,8 +130,8 @@ dependencies {
   )
 
   // Bundled libraries.
-  implementation("ac.intave:samples:0.0.16") { isTransitive = false }
-  implementation("ac.intave:cloud-protocol:0.0.11") { isTransitive = false }
+  implementation("ac.intave:samples:0.0.17") { isTransitive = false }
+  implementation("ac.intave:cloud-protocol:0.0.12") { isTransitive = false }
   implementation("it.unimi.dsi:fastutil:8.5.18")
   implementation("com.viaversion:nbt:5.4.1")
   implementation("net.bytebuddy:byte-buddy:1.18.2")
@@ -275,14 +272,15 @@ bukkit {
     }
 
     node("staff", "Investigate player violations.",
-      "command.version", "command.notify", "command.info", "command.cps", "command.history", "command.violations"
+      "alert.receive", "command.version", "command.info", "command.cps", "command.history", "command.violations"
     )
     node("admin", "Manage checks, cloud operations and server diagnostics.",
       "staff", "command", "command.verbose", "command.check", "command.cloud", "command.diagnostics",
       "command.diagnostics.lootchest", op = true)
 
+    node("alert.receive", "Receive staff alerts.")
+    node("alert.send", "Send staff alerts.")
     node("command.version", "View the installed Intave version.")
-    node("command.notify", "Toggle violation notifications and select players to follow.")
     node("command.info", "Inspect a player's protocol, latency, trust and playtime.")
     node("command.cps", "Watch a player's click rate.")
     node("command.history", "Read a player's violation history.")
@@ -313,9 +311,8 @@ bukkit {
       "command.diagnostics.stats", "command.diagnostics.logs")
 
     node("command.internals", "Run internal automation commands.", "command.internals.delay",
-      "command.internals.rejoinblock", "command.internals.sendnotify", "command.internals.collectivekick",
+      "command.internals.rejoinblock", "alert.send", "command.internals.collectivekick",
       "command.internals.bot")
-    node("command.internals.sendnotify", "Broadcast an Intave notification.")
     node("command.internals.storelog", "Write a violation history entry.")
     node("command.internals.collectivekick", "Disconnect players sharing a target's IP.")
     node("command.internals.delay", "Reserved legacy delay permission.")

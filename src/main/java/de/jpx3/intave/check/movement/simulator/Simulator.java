@@ -14,8 +14,10 @@ package de.jpx3.intave.check.movement.simulator;
 import de.jpx3.intave.annotate.Immutable;
 import de.jpx3.intave.annotate.Mutable;
 import de.jpx3.intave.block.tick.BlockTickEntities;
+import de.jpx3.intave.block.tick.piston.PistonPush;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
@@ -54,13 +56,10 @@ public abstract class Simulator {
     /*
      * Post-tick
      */
-    Motion afterPostTickMotion = tickSimulator.simulateAfterTick(
+    Motion afterPostTickMotion = tickSimulator.simulateAfterTickWithBlockEntities(
       user, environment,
       config,
       environment.position(), simulation.actualMotion()
-    );
-    afterPostTickMotion = BlockTickEntities.tick(
-      user, environment, environment.position(), afterPostTickMotion
     );
     environment.clearPostTickMotionCandidates();
 
@@ -85,13 +84,10 @@ public abstract class Simulator {
     environment.assumeOccurred(simulation);
 
     // after tick
-    Motion afterTickMotion = simulateAfterTick(
+    Motion afterTickMotion = simulateAfterTickWithBlockEntities(
       user, environment,
       simulation.configuration(),
       firstTickPosition, actualMotion
-    );
-    afterTickMotion = BlockTickEntities.tick(
-      user, environment, firstTickPosition, afterTickMotion
     );
     environment.clearPostTickMotionCandidates();
     environment.setBaseMotion(afterTickMotion);
@@ -140,6 +136,23 @@ public abstract class Simulator {
     @Immutable Position position,
     @Immutable Motion motion
   );
+
+  public final Motion simulateAfterTickWithBlockEntities(
+    User user, SimulationEnvironment environment, MovementConfiguration configuration,
+    Position position, Motion motion
+  ) {
+    SimulationResult result = environment.simulationResult();
+    PistonPush.Impact push = result == null ? null : result.pistonPush(environment);
+    if (push != null) {
+      SimulationEnvironment travel = push.travelView(environment);
+      motion = simulateAfterTick(user, travel, configuration, travel.position(), motion);
+      travel.commitTo(environment);
+      push.apply(environment, motion);
+    } else {
+      motion = simulateAfterTick(user, environment, configuration, position, motion);
+    }
+    return BlockTickEntities.tick(user, environment, position, motion);
+  }
 
   public float stepHeight(User user) {
     return 0.6f;
