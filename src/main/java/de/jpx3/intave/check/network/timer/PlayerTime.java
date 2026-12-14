@@ -78,6 +78,11 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       }
       ConnectionMetadata connection = user.meta().connection();
       Modules.feedback().synchronize(user, () -> connection.queueToNextTransaction(() -> {
+        long skipped = timer.limitToBeApplied - timer.time;
+        if (skipped >= 50_000_000) {
+          timer.catchUp = Math.min(timer.catchUp + skipped, 500_000_000);
+          timer.lastSkip = System.nanoTime();
+        }
         timer.time = Math.max(timer.time, timer.limitToBeApplied);
         timer.queuedLimit = tickTime;
       }));
@@ -175,6 +180,12 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     statisticApply(user, CheckStatistics::increaseTotal);
 
     int limit = 40_000_000;
+    if (diff > limit && System.nanoTime() - checkMeta.lastSkip < 1_000_000_000) {
+      long caughtUp = Math.min(diff - limit, checkMeta.catchUp);
+      checkMeta.catchUp -= caughtUp;
+      checkMeta.time -= caughtUp;
+      diff -= caughtUp;
+    }
     if (diff > limit) {
       double displayValue = diff / (50 * 1_000_000f);
       if (displayValue < 0.01) {
@@ -296,6 +307,8 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     public long limitToBeApplied = System.nanoTime();
     public boolean gameJoinReceived;
     public long lastTimerFlag;
+    public long catchUp;
+    public long lastSkip;
     public boolean inTeleport = false;
   }
 }
