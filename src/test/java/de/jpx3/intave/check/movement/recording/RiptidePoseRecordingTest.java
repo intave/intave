@@ -29,7 +29,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class RiptidePoseRecordingTest {
-  private static final String RECORDING = "physics_test_runs/pose/riptide/lily_pad_and_oak_leaves_26.3.ptr";
+  // The capture omits server corrections at the lily pad and leaves, so only replay individual poses.
+  private static final String POSE_FIXTURE = "physics_fixtures/pose/riptide/lily_pad_and_oak_leaves_26.3.ptr";
 
   @Test
   void leavingWaterDuringSpinSlowsOnlyOneInputAndFreshUseStartsAtZero() throws IOException {
@@ -70,7 +71,7 @@ final class RiptidePoseRecordingTest {
 
   @Test
   void spinningAtTheSurfaceLetsThePlayerStartSwimming() {
-    var recording = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(RECORDING));
+    var recording = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(POSE_FIXTURE));
     var frames = recording.frames();
     var cache = new PlaybackBlockCacheView(recording);
     for (int i = 0; i <= 249; i++) cache.updateBlocks(frames.get(i).blocks());
@@ -123,7 +124,7 @@ final class RiptidePoseRecordingTest {
   // The recorder skipped both rejected moves. Reconstruct them from the last accepted
   // packet's velocity, input and rotation and check the actual map on both sides of the flag.
   private void checkPassage(int nextFrame, double dx, double dy, double dz) {
-    var recording = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(RECORDING));
+    var recording = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(POSE_FIXTURE));
     assertEquals(2, recording.actions().stream()
       .filter(action -> action instanceof ClientTickEndAction end && end.frameIndex() == nextFrame).count());
     var cache = new PlaybackBlockCacheView(recording);
