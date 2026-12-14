@@ -15,6 +15,7 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.check.movement.environment.RiptideSpin;
 import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.inventory.PlayerInventory;
@@ -206,6 +207,10 @@ public final class InventoryMetadata {
   }
 
   public boolean applyClientItemUseFlags(long expectedSequence, boolean usingItem) {
+    return applyClientItemUseFlags(expectedSequence, usingItem, false);
+  }
+
+  public boolean applyClientItemUseFlags(long expectedSequence, boolean usingItem, boolean spinChanged) {
     handActiveLock.lock();
     try {
       if (!handActive || activeItemUseSequence != expectedSequence) {
@@ -213,11 +218,11 @@ public final class InventoryMetadata {
       }
       if (usingItem) {
         clientConfirmedItemUseSequence = expectedSequence;
-      } else if (clientConfirmedItemUseSequence == expectedSequence
+      } else if (spinChanged || clientConfirmedItemUseSequence == expectedSequence
         || serverCompletedItemUseSequence == expectedSequence
         || SHIELD.equals(activeWireItem) || activeItemType.name().equals("SHIELD")) {
-        // LocalPlayer lowers a raised shield on the inactive flag, including when
-        // the axe disabled it before the server sent an active flag for this use.
+        // LocalPlayer.onSyncedDataUpdated reads the use bit even when only the spin bit
+        // changed. A local charge or a raised shield may never have been confirmed.
         deactivateHandFromServer();
         return true;
       }
@@ -450,15 +455,21 @@ public final class InventoryMetadata {
     }
   }
 
+  private enum HandEnd { INTERRUPTED, RELEASED, SERVER_RESET }
+
   public void deactivateHand() {
-    deactivateHand(true);
+    deactivateHand(HandEnd.INTERRUPTED);
+  }
+
+  public void releaseActiveItem() {
+    deactivateHand(HandEnd.RELEASED);
   }
 
   public void deactivateHandFromServer() {
-    deactivateHand(false);
+    deactivateHand(HandEnd.SERVER_RESET);
   }
 
-  private void deactivateHand(boolean trackRelease) {
+  private void deactivateHand(HandEnd reason) {
     handActiveLock.lock();
     try {
       deactivateHandAtTickEnd = false;
@@ -473,11 +484,8 @@ public final class InventoryMetadata {
         activeItemUseSpeedMultiplier = 0.2F;
         return;
       }
-      int riptide = Math.max(riptideLevel(EquipmentSlot.MAIN_HAND), riptideLevel(EquipmentSlot.OFF_HAND));
-      if (riptide > 0) {
-        movement.activeTick(RIPTIDE_SPIN);
-        movement.highestLocalRiptideLevel = Math.max(movement.highestLocalRiptideLevel, riptide);
-        movement.onGroundWithRiptide = movement.onGround;
+      if (reason == HandEnd.RELEASED) {
+        trackRiptideRelease(movement);
       }
       this.handActive = false;
       this.activeItemUseSequence++;
@@ -485,7 +493,7 @@ public final class InventoryMetadata {
       this.serverCompletedItemUseSequence = -1;
       this.pastItemUsageTransition = 0;
       this.handActiveTicks = 0;
-      if (trackRelease) {
+      if (reason != HandEnd.SERVER_RESET) {
         this.deactivatedItemThisTick |= !activeItemAllowsSprinting || activeItemUseSpeedMultiplier < 1.0F;
         if (activatedItemThisTick && deactivatedItemThisTick) {
           suspiciousNoSlowdownPacketPatternThisTick = true;
@@ -511,9 +519,22 @@ public final class InventoryMetadata {
     return activeItemType;
   }
 
-  private int riptideLevel(EquipmentSlot slot) {
-    de.jpx3.intave.item.ItemStack stack = playerInventory.equipped(slot);
-    return stack == null ? 0 : stack.riptideLevel();
+  private void trackRiptideRelease(MovementMetadata movement) {
+    if (activeHand == null || !user.meta().protocol().aquaticUpdate()) return;
+    de.jpx3.intave.item.ItemStack stack = playerInventory.equipped(activeHand.equipmentSlot());
+    if (stack == null || !matchesActiveItem(stack)) return;
+    int level = stack.riptideLevel();
+    if (level <= 0 || level > 255 || stack.nextDamageWillBreak() || !ItemProperties.wetForRiptide(user)) return;
+
+    // Older clients can omit stationary ticks, so the count is only a lower bound there.
+    boolean explicitTicks = user.meta().protocol().sendsClientTickEnd();
+    if (explicitTicks && handActiveTicks < 10) return;
+    if (user.protocolVersion() >= ProtocolMetadata.VER_26_2 && movement.isInVehicle()) return;
+    movement.activeTick(RIPTIDE_SPIN);
+    movement.highestLocalRiptideLevel = level;
+    movement.onGroundWithRiptide = movement.onGround;
+    movement.setRiptideSpin(explicitTicks && !movement.isInVehicle() && !movement.flying()
+      && !movement.shouldHaveFallFlyingPose() ? new RiptideSpin(level, movement.currentTick()) : null);
   }
 
   public void releaseItemNextTick() {

@@ -92,6 +92,10 @@ public final class MovementMetadata implements SimulationEnvironment {
   public double stepHeightThisMove = 0d;
   public double widthRounded, heightRounded;
   public volatile boolean gliding;
+  public volatile boolean autoSpinAttack;
+  public volatile boolean raining;
+  public volatile boolean sentRaining;
+  public volatile @Nullable String sentWeatherDimension;
   private @Nullable Boolean simulatedFlying;
   private @Nullable Boolean simulatedFlyingDisablePending;
   private volatile boolean legacyItemUseSlotSwitchPending;
@@ -146,6 +150,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   private Map<BlockPosition, ShulkerBox> shulkerBoxes = Collections.emptyMap();
   public double endMotionXOverride = Double.NaN, endMotionYOverride = Double.NaN, endMotionZOverride = Double.NaN;
   public int highestLocalRiptideLevel = 0;
+  private RiptideSpin riptideSpin;
   public boolean physicsResetMotionX, physicsResetMotionZ;
   public int keyForward, keyStrafe;
   public int lastKeyForward, lastKeyStrafe;
@@ -581,6 +586,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     switch (pose) {
       case SWIMMING:
       case FALL_FLYING:
+      case SPIN_ATTACK:
         output = 0.4f;
         break;
       case SLEEPING:
@@ -701,6 +707,11 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public boolean onGround() {
     return onGround;
+  }
+
+  @Override
+  public void setOnGround(boolean onGround) {
+    this.onGround = onGround;
   }
 
   @Override
@@ -936,6 +947,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     lastSneaking = sneaking;
     if (isRealClientTick) {
       currentTick++;
+      if (riptideSpin != null && riptideSpin.expired(currentTick)) riptideSpin = null;
       tickAmbiguousUpdates.removeIf(tau -> tau.expired(this));
       if (!pistonSlimeMovements.isEmpty()) {
         pistonSlimeMovements.removeIf(movement -> movement.expired(currentTick));
@@ -1483,6 +1495,16 @@ public final class MovementMetadata implements SimulationEnvironment {
     return onGroundWithRiptide;
   }
 
+  @Override
+  public RiptideSpin riptideSpin() {
+    return riptideSpin;
+  }
+
+  @Override
+  public void setRiptideSpin(RiptideSpin spin) {
+    this.riptideSpin = spin;
+  }
+
   public double jumpMotion() {
     return jumpMotion;
   }
@@ -1733,6 +1755,11 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public boolean shouldHaveFallFlyingPose() {
     return gliding;
+  }
+
+  @Override
+  public boolean isAutoSpinAttack() {
+    return autoSpinAttack;
   }
 
   public float friction(boolean sprinting) {

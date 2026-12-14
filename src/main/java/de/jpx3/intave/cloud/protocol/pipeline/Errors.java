@@ -26,20 +26,12 @@ public final class Errors extends ChannelInboundHandlerAdapter {
 
   @Override
   public void exceptionCaught(ChannelHandlerContext context, Throwable throwable) {
-    String phase = session.started() ? "active session" : "handshake";
-    String failure;
     if (rootCause(throwable) instanceof ReadTimeoutException) {
-      failure = "read timeout";
+      session.recordCloseReason("Read timeout after " + Session.READ_TIMEOUT_SECONDS + " seconds without incoming data");
     } else {
-      failure = Session.describeFailure(throwable);
+      session.recordCloseReason("Network pipeline failed (" + Session.describeFailure(throwable)
+        + ", handlers: " + context.pipeline().names() + ")");
     }
-    IntaveLogger.logger().error(
-      "[Cloud] Network pipeline failed during " + phase
-        + " with " + context.channel().remoteAddress()
-        + " (handlers: " + context.pipeline().names() + "): "
-        + failure + ". Closing the connection"
-    );
-    throwable.printStackTrace();
     context.close().addListener(closeFuture -> {
       if (!closeFuture.isSuccess()) {
         IntaveLogger.logger().error(

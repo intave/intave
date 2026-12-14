@@ -25,6 +25,7 @@ public final class SimulationResult {
 	public static final StreamCodec<JsonReader, JsonWriter, SimulationResult> JSON_CODEC = SimulationResultJsonCodec.INSTANCE;
 
 	private final Motion offsetMotion;
+	private final Motion travelOffset;
 	private final Motion intermittentResult;
 	private final boolean onGround, collidedHorizontally, collidedVertically;
 	private final boolean resetMotionX, resetMotionZ;
@@ -37,6 +38,7 @@ public final class SimulationResult {
 	private SimulationResult() {
 		this.pistonPush = null;
 		this.offsetMotion = null;
+		this.travelOffset = null;
 		this.intermittentResult = null;
 		this.onGround = false;
 		this.collidedHorizontally = false;
@@ -60,14 +62,14 @@ public final class SimulationResult {
 		double yStepHeight
 	) {
 		this(actualMotion, offsetMotion, intermittentResult, onGround, collidedHorizontally, collidedVertically,
-			resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, null);
+			resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, offsetMotion, null);
 	}
 
 	private SimulationResult(
 		Motion actualMotion, Motion offsetMotion, Motion intermittentResult,
 		boolean onGround, boolean collidedHorizontally, boolean collidedVertically,
 		boolean resetMotionX, boolean resetMotionZ, boolean step, boolean edgeSneak,
-		double yStepHeight, PistonPush.Impact pistonPush
+		double yStepHeight, Motion travelOffset, PistonPush.Impact pistonPush
 	) {
 		this.pistonPush = pistonPush;
 		if (offsetMotion == null) {
@@ -75,6 +77,7 @@ public final class SimulationResult {
 		}
 		this.actualMotion = actualMotion;
 		this.offsetMotion = offsetMotion;
+		this.travelOffset = travelOffset;
 		this.intermittentResult = intermittentResult;
 		this.onGround = onGround;
 		this.collidedHorizontally = collidedHorizontally;
@@ -96,14 +99,21 @@ public final class SimulationResult {
 	}
 
 	public Motion travelOffset() {
-		return pistonPush == null ? offsetMotion : pistonPush.travelOffset();
+		return travelOffset;
+	}
+
+	// The position packet includes both Entity.move calls. Collision response only uses the second.
+	public SimulationResult withGroundLift(double lift) {
+		return new SimulationResult(actualMotion, offsetMotion.copy().add(0, lift, 0), intermittentResult,
+			onGround, collidedHorizontally, collidedVertically, resetMotionX, resetMotionZ,
+			step, edgeSneak, yStepHeight, travelOffset, pistonPush);
 	}
 
 	public SimulationResult withPistonPush(
 		Motion offset, boolean grounded, boolean horizontal, boolean vertical, PistonPush.Impact push
 	) {
 		return new SimulationResult(actualMotion, offset, intermittentResult, grounded, horizontal, vertical,
-			resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, push);
+			resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, travelOffset, push);
 	}
 
 	public Motion offsetMotion() {
@@ -325,7 +335,7 @@ public final class SimulationResult {
 		return new SimulationResult(
 			actualMotion, offsetMotion, intermittentResult,
 			onGround, collidedHorizontally, collidedVertically,
-			resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, pistonPush
+			resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, travelOffset, pistonPush
 		);
 	}
 
@@ -333,6 +343,6 @@ public final class SimulationResult {
 		if (this == INVALID_SIMULATION) {
 			return INVALID_SIMULATION;
 		}
-		return new SimulationResult(actualMotion, offsetMotion, intermittentResult, onGround, collidedHorizontally, collidedVertically, resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, pistonPush);
+		return new SimulationResult(actualMotion, offsetMotion, intermittentResult, onGround, collidedHorizontally, collidedVertically, resetMotionX, resetMotionZ, step, edgeSneak, yStepHeight, travelOffset, pistonPush);
 	}
 }

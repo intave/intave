@@ -77,6 +77,9 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
   private double fallDistance;
   private boolean inWeb;
   private boolean onGround;
+  private RiptideSpin riptideSpin;
+  private Pose pose = Pose.STANDING;
+  private boolean autoSpinAttack;
   private boolean lastOnGround;
   private WorldBorder worldBorder = WorldBorder.createDefault();
 
@@ -315,8 +318,19 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
     this.inWeb = inWeb;
   }
 
+  @Override
   public void setOnGround(boolean onGround) {
     this.onGround = onGround;
+  }
+
+  @Override
+  public RiptideSpin riptideSpin() {
+    return riptideSpin;
+  }
+
+  @Override
+  public void setRiptideSpin(RiptideSpin spin) {
+    this.riptideSpin = spin;
   }
 
   public void setLastOnGround(boolean lastOnGround) {
@@ -325,12 +339,25 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
 
   @Override
   public Pose pose() {
-    return Pose.STANDING;
+    return pose;
   }
 
   @Override
   public void setPose(Pose pose) {
+    this.pose = pose;
+    if (user != null) {
+      updateSize();
+      boundingBox = pose.boundingBoxOf(user, this);
+    }
+  }
 
+  @Override
+  public boolean isAutoSpinAttack() {
+    return autoSpinAttack;
+  }
+
+  public void setAutoSpinAttack(boolean autoSpinAttack) {
+    this.autoSpinAttack = autoSpinAttack;
   }
 
   @Override
@@ -1003,7 +1030,7 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
 
   @Override
   public void setHeight(float height) {
-
+    this.height = height;
   }
 
   @Override
@@ -1013,7 +1040,7 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
 
   @Override
   public void setWidth(float width) {
-
+    this.width = width;
   }
 
   @Override
@@ -1028,7 +1055,7 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
 
   @Override
   public float eyeHeight() {
-    return height - 0.08F;
+    return user == null ? height - 0.08F : user.meta().movement().eyeHeight(pose);
   }
 
   @Override

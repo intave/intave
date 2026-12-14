@@ -992,6 +992,9 @@ public final class Movement extends Check {
           case FALL_FLYING:
             poseName = "E";
             break;
+          case SPIN_ATTACK:
+            poseName = "Spin";
+            break;
           case SWIMMING:
             poseName = "U";
             break;

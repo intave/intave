@@ -329,6 +329,7 @@ public final class EntityMetadataWirePacket {
 				case 1: return Pose.FALL_FLYING;
 				case 2: return Pose.SLEEPING;
 				case 3: return Pose.SWIMMING;
+				case 4: return Pose.SPIN_ATTACK;
 				case 5: return Pose.CROUCHING;
 				default: return null;
 			}
@@ -398,6 +399,7 @@ public final class EntityMetadataWirePacket {
 				case FALL_FLYING: id = 1; break;
 				case SLEEPING: id = 2; break;
 				case SWIMMING: id = 3; break;
+				case SPIN_ATTACK: id = 4; break;
 				case CROUCHING: id = 5; break;
 				default: throw new IllegalArgumentException("Unsupported pose " + pose);
 			}

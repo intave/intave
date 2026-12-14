@@ -16,6 +16,7 @@ import ac.intave.cloud.protocol.compression.CompressionAlgorithm;
 import ac.intave.cloud.protocol.compression.CompressionAlgorithms;
 import ac.intave.cloud.protocol.listener.Clientbound;
 import ac.intave.cloud.protocol.listener.Serverbound;
+import ac.intave.cloud.protocol.packets.base.ClientboundDisconnect;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
 import ac.intave.cloud.protocol.packets.player.ServerboundPacketLog;
@@ -59,6 +60,7 @@ import java.security.PublicKey;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
 import java.util.function.LongFunction;
@@ -70,6 +72,9 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
 public final class Session {
+	public static final int READ_TIMEOUT_SECONDS = 120;
+	private static final int CONNECT_WAIT_SECONDS = 10;
+
 	private CloudToken cloudToken;
 	private volatile Channel channel;
 	private ProtocolSpecification protocol = new ProtocolSpecification();
@@ -87,6 +92,8 @@ public final class Session {
 
 	private volatile boolean started;
 	private volatile long reconnectDelayMillis;
+	private final AtomicReference<String> closeReason = new AtomicReference<>();
+	private volatile String connectionReport;
 	private final LongAdder receivedBytes = new LongAdder();
 	private final LongAdder sentBytes = new LongAdder();
 
@@ -103,8 +110,6 @@ public final class Session {
 	private final Map<UUID, PendingConsumer<String>> incidentIdCallbacks = new ConcurrentHashMap<>();
 	private final Table<Long, String, PlayerStoreCallbacks> playerStoreCallbacks = HashBasedTable.create();
 	private final ObjectStore objectStore;
-
-
 	private final Attestations attestations = new Attestations();
 
 	public Session(CloudToken cloudToken) {
@@ -120,63 +125,66 @@ public final class Session {
 		return objectStore;
 	}
 
-	public void tryToConnect(Consumer<Boolean> lazyReturn) {
-		EventLoopGroup group = new NioEventLoopGroup(2, IntaveThreadFactory.ofPriority(3));
-		Bootstrap bootstrap = new Bootstrap().group(group).channel(NioSocketChannel.class).option(CONNECT_TIMEOUT_MILLIS, 8000).handler(new ChannelInitializer<SocketChannel>() {
-			@Override
-			protected void initChannel(SocketChannel ch) {
-				ch.pipeline().addLast("timeout", new ReadTimeoutHandler(120))
-					.addLast("decompression", new Decompression(256, compressionAlgorithm))
-					.addLast("compression", new Compression(256, compressionAlgorithm))
-					.addLast("batching", new Batching(1024 * 128, 500, MILLISECONDS))
-					.addLast("codec", new PacketCodec(protocol, CLIENTBOUND))
-					.addLast("processor", new HandshakeReceiver(Session.this))
-					.addLast("errors", new Errors(Session.this));
-			}
-		});
-
+	public void tryToConnect(Consumer<Boolean> connectionListener) {
+		ConnectionDiagnostics diagnostics = new ConnectionDiagnostics(cloudToken, System::nanoTime);
+		EventLoopGroup group = null;
 		try {
-			ChannelFuture connectFuture = bootstrap.connect(cloudToken.domain(), cloudToken.port());
+			group = new NioEventLoopGroup(2, IntaveThreadFactory.ofPriority(3));
+			ChannelFuture connectFuture = bootstrap(group, diagnostics).connect(cloudToken.domain(), cloudToken.port());
 			channel = connectFuture.channel();
-			if (!connectFuture.await(10, SECONDS)) {
+			if (!connectFuture.await(CONNECT_WAIT_SECONDS, SECONDS)) {
+				connectionReport = diagnostics.failed("Connection timed out after " + CONNECT_WAIT_SECONDS + " seconds", null);
 				connectFuture.cancel(false);
-				connectFuture.channel().close();
-				IntaveLogger.logger().error("Timed out connecting to cloud after 10 seconds");
-				group.shutdownGracefully();
-				lazyReturn.accept(false);
+			} else if (!connectFuture.isSuccess()) {
+				connectionReport = diagnostics.failed("Unable to connect", connectFuture.cause());
+			} else {
+				connectionListener.accept(true);
+				listenForClose(group, diagnostics, connectionListener);
 				return;
 			}
-			if (!connectFuture.isSuccess()) {
-				IntaveLogger.logger().error("Unable to connect to cloud: " + describeFailure(connectFuture.cause()));
-				connectFuture.channel().close();
-				group.shutdownGracefully();
-				lazyReturn.accept(false);
-				return;
-			}
-//			IntaveLogger.logger().info("Connection established with cloud; starting handshake");
-			lazyReturn.accept(true);
-			channel.closeFuture().addListener(closeFuture -> {
-				started = false;
-				if (closeFuture.cause() == null) {
-					IntaveLogger.logger().info("Connection to cloud closed");
-				} else {
-					IntaveLogger.logger().error("Connection to cloud closed unexpectedly: " + describeFailure(closeFuture.cause()));
-				}
-				notifyShutdownSubscribers();
-				group.shutdownGracefully();
-				lazyReturn.accept(false);
-			});
 		} catch (InterruptedException exception) {
 			Thread.currentThread().interrupt();
-			IntaveLogger.logger().error("Interrupted while connecting to cloud: " + describeFailure(exception));
-			group.shutdownGracefully();
-			lazyReturn.accept(false);
+			connectionReport = diagnostics.failed("Interrupted while connecting", exception);
 		} catch (Exception exception) {
-			IntaveLogger.logger().error("Failed to initialize connection to cloud: " + describeFailure(exception));
-			exception.printStackTrace();
-			group.shutdownGracefully();
-			lazyReturn.accept(false);
+			connectionReport = diagnostics.failed("Failed to initialize connection", exception);
 		}
+		if (channel != null) {
+			channel.close();
+		}
+		if (group != null) {
+			group.shutdownGracefully();
+		}
+		connectionListener.accept(false);
+	}
+
+	private Bootstrap bootstrap(EventLoopGroup group, ConnectionDiagnostics diagnostics) {
+		return new Bootstrap().group(group).channel(NioSocketChannel.class)
+			.option(CONNECT_TIMEOUT_MILLIS, 8000).handler(new ChannelInitializer<SocketChannel>() {
+				@Override
+				protected void initChannel(SocketChannel ch) {
+					ch.pipeline().addLast("diagnostics", diagnostics)
+						.addLast("timeout", new ReadTimeoutHandler(READ_TIMEOUT_SECONDS))
+						.addLast("decompression", new Decompression(256, compressionAlgorithm))
+						.addLast("compression", new Compression(256, compressionAlgorithm))
+						.addLast("batching", new Batching(1024 * 128, 500, MILLISECONDS))
+						.addLast("codec", new PacketCodec(protocol, CLIENTBOUND))
+						.addLast("processor", new HandshakeReceiver(Session.this))
+						.addLast("errors", new Errors(Session.this));
+				}
+			});
+	}
+
+	private void listenForClose(EventLoopGroup group, ConnectionDiagnostics diagnostics, Consumer<Boolean> connectionListener) {
+		channel.closeFuture().addListener(closeFuture -> {
+			connectionReport = diagnostics.closed(this, closeReason.get(), closeFuture.cause());
+			started = false;
+			try {
+				notifyShutdownSubscribers();
+			} finally {
+				group.shutdownGracefully();
+				connectionListener.accept(false);
+			}
+		});
 	}
 
 	public void keepAliveTick() {
@@ -211,6 +219,8 @@ public final class Session {
 		compressionAlgorithm = CompressionAlgorithms.initial();
 		started = false;
 		reconnectDelayMillis = 0;
+		closeReason.set(null);
+		connectionReport = null;
 		pendingIncoming.clear();
 		pendingOutgoing.clear();
 		userToPlayerId.clear();
@@ -219,7 +229,6 @@ public final class Session {
 		pendingPlayerLogouts.clear();
 		locallyOnlineUsers.clear();
 		pendingPlayerPackets.clear();
-		pendingKickRequests.clear();
 		clearPendingRequests();
 	}
 
@@ -425,6 +434,24 @@ public final class Session {
 		return cloudToken;
 	}
 
+	String connectionReport() {
+		return connectionReport;
+	}
+
+	// Netty's close future usually succeeds even when a pipeline exception caused the close.
+	public void recordCloseReason(String reason) {
+		closeReason.compareAndSet(null, reason);
+	}
+
+	public void closeFromCloud(ClientboundDisconnect packet) {
+		String reason = packet.reason();
+		if (reason == null || reason.trim().isEmpty()) {
+			reason = "no reason supplied";
+		}
+		reconnectDelayMillis = packet.reconnectDelayMillis();
+		close("Cloud requested disconnect (" + reason + ")");
+	}
+
 	public void close(long reconnectDelayMillis) {
 		this.reconnectDelayMillis = reconnectDelayMillis;
 		close();
@@ -435,10 +462,15 @@ public final class Session {
 	}
 
 	public void close() {
-		pendingKickRequests.clear();
+		close("Closed locally by Intave");
+	}
+
+	private void close(String reason) {
+		recordCloseReason(reason);
 		clearPendingRequests();
-		if (channel != null) {
-			channel.close();
+		Channel current = channel;
+		if (current != null) {
+			current.close();
 		}
 	}
 
@@ -463,7 +495,6 @@ public final class Session {
 		flushPendingPackets();
 		startupSubscribers.forEach(subscriber -> subscriber.accept(null));
 		startupSubscribers.clear();
-		IntaveLogger.logger().info("Handshake with cloud completed");
 	}
 
 	public boolean started() {
@@ -759,11 +790,6 @@ public final class Session {
 		if (pending != null && !pending.expired(System.currentTimeMillis())) {
 			BackgroundExecutors.execute(() -> pending.accept(value));
 		}
-	}
-
-	private String endpoint() {
-		CloudToken token = cloudToken;
-		return token == null ? "<unknown>" : token.domain() + ":" + token.port();
 	}
 
 	public static String describeFailure(Throwable throwable) {

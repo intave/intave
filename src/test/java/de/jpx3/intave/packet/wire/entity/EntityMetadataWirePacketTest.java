@@ -207,7 +207,7 @@ final class EntityMetadataWirePacketTest {
 
 	@TestFactory
 	Stream<DynamicTest> mapsPoseWireIdsWithoutUsingSimulationOrdinals() {
-		return Stream.of("0,STANDING", "1,FALL_FLYING", "2,SLEEPING", "3,SWIMMING", "5,CROUCHING").map(row -> DynamicTest.dynamicTest(row, () -> {
+		return Stream.of("0,STANDING", "1,FALL_FLYING", "2,SLEEPING", "3,SWIMMING", "4,SPIN_ATTACK", "5,CROUCHING").map(row -> DynamicTest.dynamicTest(row, () -> {
 			String[] values = row.split(",");
 			mapsPoseWireIdsWithoutUsingSimulationOrdinalsCase(Integer.parseInt(values[0]), Pose.valueOf(values[1]));
 		}));

@@ -29,6 +29,7 @@ public enum Pose {
   SWIMMING,
   SLEEPING,
   CROUCHING,
+  SPIN_ATTACK,
 
   ;
 
@@ -37,6 +38,7 @@ public enum Pose {
     .put(SLEEPING, HitboxSize.of(0.2f, 0.2f))
     .put(FALL_FLYING, HitboxSize.of(0.6f, 0.6f))
     .put(SWIMMING, HitboxSize.of(0.6f, 0.6f))
+    .put(SPIN_ATTACK, HitboxSize.of(0.6f, 0.6f))
     .build();
 
   public static final Map<Pose, HitboxSize> AT_LEAST_1_8_POSE = ImmutableMap.<Pose, HitboxSize>builder()

@@ -24,6 +24,7 @@ import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.movement.Movement;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.update.MotionUpdate;
 import de.jpx3.intave.check.movement.update.PistonActionUpdate;
 import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
@@ -197,8 +198,16 @@ public final class MovementDispatcher extends Module {
 
   @OnSend(stage = AFTER, priority = LATER)
   public void sentRespawn(User user, RespawnPacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) return;
     MetadataBundle meta = user.meta();
     MovementMetadata movement = meta.movement();
+    // The client keeps its level on a same-dimension respawn. Join Game doesn't expose the initial key.
+    String dimension = packet.isWorldKeyAvailable()
+      ? packet.worldKey().fullKey() : Integer.toString(packet.legacyDimensionId());
+    boolean newLevel = !dimension.equals(movement.sentWeatherDimension);
+    movement.sentWeatherDimension = dimension;
+    if (newLevel) movement.sentRaining = false;
+    boolean keepEntityData = !packet.isKeepMaskAvailable() || (packet.keepMask() & 2) != 0;
     movement.replaceRecoveryWithExternalTeleport();
     movement.discardVelocityBefore(Long.MAX_VALUE);
     ViolationMetadata violationLevelData = meta.violationLevel();
@@ -206,6 +215,7 @@ public final class MovementDispatcher extends Module {
     violationLevelData.physicsVL = Math.max(0, violationLevelData.physicsVL - 10);
 
     Modules.feedback().synchronize(user, event, () -> {
+      if (newLevel) applyRain(user, false);
       meta.attack().attackCooldown().respawn(user.protocolVersion());
       meta.connection().entityPistons.reset(meta.connection().entities());
       movement.tickAmbiguousUpdates.removeIf(update -> update instanceof PistonActionUpdate);
@@ -217,6 +227,11 @@ public final class MovementDispatcher extends Module {
       movement.pistonCollisionArea = null;
       movement.sneaking = false;
       movement.sleepingBedPosition = null;
+      movement.setRiptideSpin(null);
+      if (!keepEntityData) {
+        movement.autoSpinAttack = false;
+        if (movement.pose() == Pose.SPIN_ATTACK) movement.setPose(Pose.STANDING);
+      }
       movement.setSprinting(false);
       movement.setSwimming(false);
       if (user.protocolVersion() >= VER_1_16) {
@@ -626,6 +641,46 @@ public final class MovementDispatcher extends Module {
 
     movement.lastInput = movement.input;
     movement.input = input;
+  }
+
+  @OnSend(priority = LAST)
+  public void sentWeather(User user, GameStateChangePacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) return;
+    GameStateChangeType type = packet.gameStateChangeType();
+    float level;
+    // ClientPacketListener starts the fade at 0 for rain and 1 for clearing skies.
+    if (type == GameStateChangeType.BEGIN_RAIN) {
+      level = 0.0F;
+    } else if (type == GameStateChangeType.END_RAIN) {
+      level = 1.0F;
+    } else if (type == GameStateChangeType.RAIN_LEVEL_CHANGE) {
+      level = packet.value();
+      if (!Float.isFinite(level)) return;
+    } else {
+      return;
+    }
+
+    MovementMetadata movement = user.meta().movement();
+    boolean raining = level > 0.2D;
+    // Compare with the last level sent so a fade only queues feedback when crossing the threshold.
+    if (movement.sentRaining == raining) return;
+    movement.sentRaining = raining;
+    Modules.feedback().synchronize(user, event, () -> applyRain(user, raining));
+  }
+
+  @OnReceive
+  public void leavePlay(User user, ConfigurationAckPacket packet) {
+    MovementMetadata movement = user.meta().movement();
+    movement.sentWeatherDimension = null;
+    movement.sentRaining = false;
+    applyRain(user, false);
+  }
+
+  private void applyRain(User user, boolean raining) {
+    MovementMetadata movement = user.meta().movement();
+    if (movement.raining == raining) return;
+    movement.raining = raining;
+    Modules.physicsTestRecorder().recordRain(user, raining);
   }
 
   @OnSend

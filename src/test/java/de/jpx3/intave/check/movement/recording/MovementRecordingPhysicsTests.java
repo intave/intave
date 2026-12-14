@@ -34,6 +34,8 @@ import de.jpx3.intave.check.movement.update.MotionUpdate;
 import de.jpx3.intave.check.movement.update.PistonActionUpdate;
 import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
+import de.jpx3.intave.item.ItemEnchantments;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.test.record.MoveFrame;
 import de.jpx3.intave.module.test.record.MovementFrameState;
 import de.jpx3.intave.module.test.record.MovementRecording;
@@ -297,7 +299,7 @@ final class MovementRecordingPhysicsTests {
 				0.6F, 1.95F, false, true, 0.1, 64.0, 0.1, false
 			)),
 			"IN_WATER", "IN_AIR", 0.8F, 64.7D,
-			2, 0, 4
+			2, 0, 4, true
 		);
 		ReplayPlayerState replayState = new ReplayPlayerState(state);
 		User user = createReplayUser(recording, blockCache, world, currentLocation, replayState);
@@ -305,6 +307,7 @@ final class MovementRecordingPhysicsTests {
 		replayState.apply(user, state);
 
 		assertSame(Simulators.BOAT, Simulators.selectFor(user.meta().movement()));
+		assertTrue(user.meta().movement().isAutoSpinAttack());
 		assertTrue(user.meta().abilities().flying());
 		assertTrue(user.meta().inventory().hasUsableGlider());
 		assertEquals(2, user.meta().movement().activeFireworkRockets());
@@ -585,6 +588,32 @@ final class MovementRecordingPhysicsTests {
 	}
 
 	@Test
+	void recordedRainChangesTakeEffectInOrderWithRiptideUse() {
+		MovementRecording recording = MovementRecording.create(VER_1_21_2, MinecraftVersions.VER1_21_4);
+		preparePhysicsTestRuntime(recording);
+		World world = createReplayWorld();
+		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+			new AtomicReference<>(new Location(world, 0, 64, 0)));
+		var inventory = user.meta().inventory();
+		var trident = new ItemStack(MinecraftKey.withDefaultNamespace("trident"), 1, user.protocolVersion());
+		trident.setEnchantments(ItemEnchantments.of(Map.of(MinecraftKey.withDefaultNamespace("riptide"), 3)));
+		inventory.playerInventory().update(user.protocolVersion(), 0, false, Map.of(36, trident), false, null).run();
+		inventory.setHeldItemSlot(0);
+		List<Action> actions = List.of(
+			ItemUsePacketAction.useItem(PlayerHand.MAIN_HAND, 1),
+			new RainChangeAction(true, 1),
+			ItemUsePacketAction.useItem(PlayerHand.MAIN_HAND, 2),
+			new RainChangeAction(false, 2)
+		);
+		applyActionsForTick(actions, user, 1);
+		assertFalse(inventory.handActive());
+		assertTrue(ItemProperties.wetForRiptide(user));
+		applyActionsForTick(actions, user, 2);
+		assertTrue(inventory.handActive());
+		assertFalse(ItemProperties.wetForRiptide(user));
+	}
+
+	@Test
 	void recordedShieldDisableKeepsUseAttemptsInPacketOrder() {
 		MovementRecording recording = MovementRecording.create(VER_1_21_2, MinecraftVersions.VER1_21_4);
 		preparePhysicsTestRuntime(recording);
@@ -764,6 +793,11 @@ final class MovementRecordingPhysicsTests {
 		if (initialFrameState != null) {
 			replayPlayerState.applyInitial(user, initialFrameState);
 		}
+		for (Action action : actions) {
+			if (action instanceof RainChangeAction rain && rain.frameIndex <= firstPositionFrame) {
+				metadata.raining = rain.raining;
+			}
+		}
 		applyAttributesForTick(recording, user, firstPositionFrame);
 		metadata.gliding = firstFrame.gliding();
 		seedInitialMovementState(user, metadata, initialPosition, initialRotation);
@@ -789,10 +823,13 @@ final class MovementRecordingPhysicsTests {
 			// A block entity can change ground contact after the previous packet.
 			applyRecordedGroundBeforeTick(metadata, frames.get(tick - 1).clientOnGround());
 			boolean tickingPiston = metadata.pistonTick() != PistonTick.EMPTY;
-			if (recording.clientWireMovement()) applyActionsForTick(actions, user, tick);
+			MovementFrameState frameState = frame.movementState();
+			if (recording.clientWireMovement()) {
+				boolean spinEnded = metadata.isAutoSpinAttack() && frameState != null && !frameState.autoSpinAttack();
+				applyActionsForTick(actions, user, tick, null, spinEnded);
+			}
 			Input input = frame.input();
 
-			MovementFrameState frameState = frame.movementState();
 			if (frameState != null) {
 				replayPlayerState.apply(user, frameState);
 			}
@@ -1409,7 +1446,6 @@ final class MovementRecordingPhysicsTests {
 		return FakeWorldFactory.createWorld(
 			(methodName, _) -> switch (methodName) {
 				case "isChunkLoaded", "isChunkInUse" -> true;
-				case "isThundering", "hasStorm" -> false;
 				default -> null;
 			}
 		);
@@ -1697,6 +1733,12 @@ final class MovementRecordingPhysicsTests {
 	private static void applyActionsForTick(
 		List<Action> actions, User user, int tick, LegacyItemUseReplay legacyUse
 	) {
+		applyActionsForTick(actions, user, tick, legacyUse, false);
+	}
+
+	private static void applyActionsForTick(
+		List<Action> actions, User user, int tick, LegacyItemUseReplay legacyUse, boolean spinEnded
+	) {
 		MovementMetadata metadata = user.meta().movement();
 		int recordedAttackReductions = 0;
 		for (Action action : actions) {
@@ -1762,6 +1804,8 @@ final class MovementRecordingPhysicsTests {
 					metadata.activeTick(ATTACK_REDUCE);
 					recordedAttackReductions++;
 				}
+			} else if (action instanceof RainChangeAction rain && rain.frameIndex == tick) {
+				metadata.raining = rain.raining;
 			} else if (action instanceof ItemCooldownAction cooldown && cooldown.frameIndex == tick) {
 				user.meta().inventory().playerInventory().setCooldown(cooldown.group, cooldown.duration);
 			} else if (action instanceof ClientTickEndAction end && end.frameIndex() == tick) {
@@ -1770,6 +1814,14 @@ final class MovementRecordingPhysicsTests {
 				recordedAttackReductions = 0;
 			} else if (action instanceof ItemUsePacketAction itemUse
 				&& itemUse.tickRange().start() == tick) {
+				// Earlier recorders missed the inactive hand bit when a spin ended. Minecraft
+				// only sends a fresh use after the previous use has stopped.
+				if (spinEnded && (itemUse.packet() == ItemUsePacketAction.Packet.USE_MAIN_HAND
+					|| itemUse.packet() == ItemUsePacketAction.Packet.USE_OFF_HAND)) {
+					InventoryMetadata inventory = user.meta().inventory();
+					inventory.applyClientItemUseFlags(inventory.activeItemUseSequence(), false, true);
+				}
+				spinEnded = false;
 				if (legacyUse != null) legacyUse.observePacket(user.meta().inventory(), itemUse);
 				applyItemUsePacket(user, itemUse);
 			} else if (action instanceof ActiveItemReplacementAction replacement
@@ -1836,6 +1888,9 @@ final class MovementRecordingPhysicsTests {
 				inventory.activateHandIfUsable(PlayerHand.OFF_HAND);
 				break;
 			case RELEASE_USE_ITEM:
+				inventory.releaseActiveItem();
+				break;
+			case CANCEL_USE_ITEM:
 				inventory.deactivateHand();
 				break;
 			case INACTIVE_HAND_METADATA:
@@ -1907,9 +1962,11 @@ final class MovementRecordingPhysicsTests {
 		if (recordedPose == null) {
 			return;
 		}
-		// A recorded pose is Intave's derived state, not a client-authored field. Old recordings can
-		// therefore contain the former active-flight crouch bug. Preserve the replay's end-of-tick
-		// pose here so the client's collision fallback remains ordered and stateful.
+		// Older recordings store Intave's derived pose. Keep the client's end-of-tick pose
+		// when the recorder missed a swim start just above the surface or crouched in flight.
+		if (metadata.isSwimming() && !metadata.inWater() && metadata.pose() == Pose.SWIMMING) {
+			return;
+		}
 		if (user.protocolVersion() >= VER_1_14
 			&& metadata.flying()
 			&& recordedPose == Pose.CROUCHING) {

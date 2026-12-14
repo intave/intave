@@ -23,6 +23,7 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MovementCharacteristics;
 import de.jpx3.intave.check.movement.environment.Pose;
+import de.jpx3.intave.check.movement.environment.RiptideSpin;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -38,6 +39,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -52,12 +54,63 @@ class BaseSimulator extends Simulator {
     SimulationEnvironment environment
   ) {
     baseMotion = baseMotion.copy();
+    RiptideSpin spin = environment.riptideSpin();
+    if (spin != null) {
+      if (spin.expired(environment.currentTick())) {
+        environment.setRiptideSpin(null);
+      } else if (spin.pending()) {
+        launchRiptide(user, environment, spin, baseMotion);
+      }
+    }
     updateAquatics(user, baseMotion, environment, false);
     environment.updateSwimming(environment.lastSprinting());
     moveOutOfBlocks(user, baseMotion, environment);
     handleSneakInWater(user, baseMotion, environment);
     simulateMotionClamp(user, baseMotion, environment);
     return baseMotion;
+  }
+
+  private void launchRiptide(User user, SimulationEnvironment environment, RiptideSpin spin, Motion velocity) {
+    // TridentItem.releaseUsing always pushes, then calls Entity.move only on the ground.
+    spin.push(environment, velocity);
+    if (!environment.onGroundWithRiptide()) {
+      environment.setRiptideSpin(spin.afterLaunch(0.0D));
+      return;
+    }
+    SimulationResult lift = Colliders.collision(user, environment, new Motion(0, RiptideSpin.GROUND_LIFT, 0),
+      environment.inWeb(), environment.verifiedLastPositionX(), environment.verifiedLastPositionY(),
+      environment.verifiedLastPositionZ());
+    double dy = lift.offsetMotion().motionY;
+    environment.setRiptideSpin(spin.afterLaunch(dy));
+    environment.setBoundingBox(environment.boundingBox().offset(0, dy, 0));
+    environment.setOnGround(false);
+    environment.setLastOnGround(false);
+    environment.checkSupportingBlock(false, lift.offsetMotion());
+    if (environment.motionMultiplier() != null || environment.inWeb()) {
+      velocity.setNull();
+      environment.resetMotionMultiplier();
+      environment.resetInWeb();
+      return;
+    }
+
+    // Sample the blocks at the end of the first move without changing the packet destination.
+    SimulationEnvironment lifted = environment.mutableView();
+    lifted.setPosition(environment.verifiedLastPositionX(), environment.travelStartY(), environment.verifiedLastPositionZ());
+    lifted.compileSpecialBlocks();
+    if (lift.collidedVertically()) {
+      if (user.meta().protocol().supportsMovementAttributes()) {
+        restituteMovementAfterCollisions(user, lifted, lift.withActualMotion(velocity.copy()), velocity,
+          environment.gravity(), (float) user.meta().abilities().airDragModifier(), false);
+      } else {
+        Motion landed = BlockPhysics.blockLanded(user, lifted, lifted.collideMaterial(),
+          velocity.motionX, velocity.motionY, velocity.motionZ);
+        if (landed == null) velocity.motionY = 0.0D;
+        else velocity.setTo(landed);
+      }
+    }
+    float speedFactor = lifted.blockSpeedFactor();
+    velocity.motionX *= speedFactor;
+    velocity.motionZ *= speedFactor;
   }
 
   private void moveOutOfBlocks(User user, Motion motion, SimulationEnvironment environment) {
@@ -351,7 +404,7 @@ class BaseSimulator extends Simulator {
     float yawSine = environment.yawSine();
     float yawCosine = environment.yawCosine();
     double positionX = environment.verifiedLastPositionX();
-    double positionY = environment.verifiedLastPositionY();
+    double positionY = environment.travelStartY();
     double positionZ = environment.verifiedLastPositionZ();
     boolean inWater = environment.inWater();
     boolean inLava = environment.inLava();
@@ -431,6 +484,10 @@ class BaseSimulator extends Simulator {
 
     Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER.start();
     SimulationResult collisionResult = Colliders.collision(user, environment, motion, environment.inWeb(), positionX, positionY, positionZ);
+    RiptideSpin spin = environment.riptideSpin();
+    if (spin != null && spin.launching(environment.currentTick())) {
+      collisionResult = collisionResult.withGroundLift(spin.lift(environment.currentTick()));
+    }
     Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER.stop();
     Timings.CHECK_PHYSICS_SIMULATOR_BASE.stop();
     Timings.CHECK_PHYSICS_SIMULATOR.stop();
@@ -482,7 +539,7 @@ class BaseSimulator extends Simulator {
     boolean onClimbable = MovementCharacteristics.onClimbable(
       user,
       environment.verifiedLastPositionX(),
-      environment.verifiedLastPositionY(),
+      environment.travelStartY(),
       environment.verifiedLastPositionZ()
     );
     if (flying && user.protocolVersion() >= ProtocolMetadata.VER_1_21_5) {
@@ -500,7 +557,7 @@ class BaseSimulator extends Simulator {
       Material type = VolatileBlockAccess.typeAccess(
         user, user.player().getWorld(),
         floor(environment.verifiedLastPositionX()),
-        floor(environment.verifiedLastPositionY()),
+        floor(environment.travelStartY()),
         floor(environment.verifiedLastPositionZ())
       );
       if (environment.isSneaking() && context.motionY < 0.0D && BlockProperties.of(type).climbableSneakLimit()) {
@@ -536,12 +593,15 @@ class BaseSimulator extends Simulator {
     MovementConfiguration configuration,
     Position position, Motion motion
   ) {
-    motion = motion.copy();
+    SimulationResult result = environment.simulationResult();
+    RiptideSpin spin = environment.riptideSpin();
+    // Neither the separate lift nor the clipped travel distance is a velocity.
+    Motion actualMoveMotion = result == null ? null : result.actualMotion();
+    boolean launching = spin != null && spin.launching(environment.currentTick());
+    motion = launching && actualMoveMotion != null ? actualMoveMotion.copy() : motion.copy();
     boolean affectedByFluids = isAffectedByFluids(environment);
     boolean flying = environment.flying() && !environment.isInVehicle();
     double flyingInputMotionY = motion.motionY;
-    SimulationResult result = environment.simulationResult();
-    Motion actualMoveMotion = result == null ? null : result.actualMotion();
     double motionYBeforeMove = actualMoveMotion == null ? motion.motionY : actualMoveMotion.motionY;
     boolean fallingBeforeMove = motionYBeforeMove <= 0.0D;
 //    SimulationResult beforeMoveCollider = environment.result();
@@ -605,7 +665,7 @@ class BaseSimulator extends Simulator {
 
     // Entity.move updates support from the collision, even when a web cleared stored velocity.
     if (user.meta().protocol().trailsAndTailsUpdate() && result != null) {
-      environment.checkSupportingBlock(result.onGround(), result.offsetMotion());
+      environment.checkSupportingBlock(result.onGround(), result.travelOffset());
       environment.compileSpecialBlocks();
     }
 
@@ -655,6 +715,9 @@ class BaseSimulator extends Simulator {
     }
 
     if (protocol.combatUpdate()) {
+      if (spin != null) {
+        spin.checkContact(environment, boundingBox, motion);
+      }
       performGlobalEntityPush(user, environment, motion, boundingBox);
     }
 
@@ -767,7 +830,7 @@ class BaseSimulator extends Simulator {
       return;
     }
 
-    Motion clippedMovement = result.offsetMotion();
+    Motion clippedMovement = result.travelOffset();
     boolean xCollision = !similar(collisionInput.motionX, clippedMovement.motionX);
     boolean zCollision = !similar(collisionInput.motionZ, clippedMovement.motionZ);
     boolean horizontalCollision = xCollision || zCollision;
@@ -809,7 +872,7 @@ class BaseSimulator extends Simulator {
       double gravityCompensation;
       double effectiveDrag;
       if (restitution > 0.0D) {
-        double portionWithMovement = result.offsetMotion().motionY / currentMotionY;
+        double portionWithMovement = clippedMovement.motionY / currentMotionY;
         gravityCompensation = portionWithMovement * gravity;
         float airDrag = MovementCharacteristics.computeModifiedFriction(0.98F, airDragModifier);
         effectiveDrag = 1.0D + portionWithMovement * ((double) airDrag - 1.0D);
@@ -853,14 +916,23 @@ class BaseSimulator extends Simulator {
     Position from = environment.lastPosition();
     Position to = environment.position();
     Motion intermittentResult = result.intermittentResult();
-    List<EntityMovement> movements = Collections.singletonList(EntityMovement.of(from, to, intermittentResult));
+    List<EntityMovement> movements;
+    RiptideSpin spin = environment.riptideSpin();
+    double lift = spin == null ? 0.0D : spin.lift(environment.currentTick());
+    if (lift > 0.0D) {
+      Position lifted = from.add(0, lift, 0);
+      movements = Arrays.asList(EntityMovement.of(from, lifted, new Motion(0, RiptideSpin.GROUND_LIFT, 0)),
+        EntityMovement.of(lifted, to, intermittentResult));
+    } else {
+      movements = Collections.singletonList(EntityMovement.of(from, to, intermittentResult));
+    }
     BlockInsideCheck check = BlockInsideChecks.select(user, user.blockInsideChecks(), configuration);
     if (user.meta().protocol().usesCombinedFluidInteraction()) {
       boolean touchedWater = check.checkInsideBlocksAndWater(user, environment, motion, movements);
       if (environment.onGround() || environment.inWater() || touchedWater) {
         environment.resetFallDistance();
       } else {
-        double dy = to.getY() - from.getY();
+        double dy = to.getY() - (from.getY() + lift);
         if (dy < 0.0D) environment.addFallDistance(-dy);
         if (environment.inLava()) environment.addFallDistance(-environment.fallDistance() * 0.5D);
       }
@@ -915,7 +987,7 @@ class BaseSimulator extends Simulator {
     if (user.meta().protocol().usesCombinedFluidInteraction() && !configuration.isJumping() && !environment.isSwimming()) return;
 
     double offsetY = user.meta().protocol().aquaticUpdate()
-      ? motion.motionY + 0.6F - environment.positionY() + environment.verifiedLastPositionY()
+      ? motion.motionY + 0.6F - environment.positionY() + environment.travelStartY()
       : motion.motionY + 0.3F;
     if (MovementCharacteristics.isOffsetPositionInLiquid(user, environment, environment.boundingBox(), motion.motionX, offsetY, motion.motionZ)) {
       motion.motionY = 0.3F;

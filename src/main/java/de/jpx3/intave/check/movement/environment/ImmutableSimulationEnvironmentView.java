@@ -54,6 +54,11 @@ final class ImmutableSimulationEnvironmentView implements SimulationEnvironment 
 	}
 
 	@Override
+	public boolean isAutoSpinAttack() {
+		return delegate.isAutoSpinAttack();
+	}
+
+	@Override
 	public void setPose(Pose pose) {
 		throw new UnsupportedOperationException("This environment view is unmodifiable");
 	}
@@ -548,6 +553,11 @@ final class ImmutableSimulationEnvironmentView implements SimulationEnvironment 
 	}
 
 	@Override
+	public void setOnGround(boolean onGround) {
+		throw new UnsupportedOperationException("Cannot modify unmodifiable view");
+	}
+
+	@Override
 	public boolean lastOnGround() {
 		return delegate.lastOnGround();
 	}
@@ -940,6 +950,16 @@ final class ImmutableSimulationEnvironmentView implements SimulationEnvironment 
 	@Override
 	public boolean onGroundWithRiptide() {
 		return delegate.onGroundWithRiptide();
+	}
+
+	@Override
+	public RiptideSpin riptideSpin() {
+		return delegate.riptideSpin();
+	}
+
+	@Override
+	public void setRiptideSpin(RiptideSpin spin) {
+		throw new UnsupportedOperationException("Cannot modify unmodifiable view");
 	}
 
 	@Override

@@ -16,6 +16,8 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.check.movement.environment.Pose;
+import de.jpx3.intave.check.movement.environment.RiptideSpin;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
@@ -25,13 +27,17 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.mutable.MutableRespawnPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.world.GameStateChangeWirePacket;
+import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.GameStateChangeType;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
@@ -61,6 +67,7 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.ENTITY_ACTION_IN;
 import static de.jpx3.intave.packet.contract.PacketType.Client.PLAYER_INPUT;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.share.GameStateChangeType.*;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_1;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -222,6 +229,70 @@ final class MovementDispatcherPacketTest {
   }
 
   @Test
+  void rainThresholdFollowsAcknowledgedPacketsForEachPlayer() {
+    User user = client(777);
+    User other = client(777);
+    var cancelled = new GameStateChangeWirePacket(RAIN_LEVEL_CHANGE.id(), 1F);
+    assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, cancelled, true)).isEmpty());
+    assertEquals(1, send(user, GAME_STATE_CHANGE, b -> b.writeByte(255).writeFloat(1F)).size());
+    assertEquals(1, weather(user, THUNDER_LEVEL_CHANGE, 1F).size());
+    assertEquals(1, weather(user, RAIN_LEVEL_CHANGE, Float.NaN).size());
+    assertEquals(1, weather(user, RAIN_LEVEL_CHANGE, Math.nextDown(0.2F)).size());
+    // Level.isRaining compares the float level to the double literal 0.2.
+    var wet = weather(user, RAIN_LEVEL_CHANGE, 0.2F);
+    assertEquals(1, weather(user, RAIN_LEVEL_CHANGE, 0.8F).size());
+    var dry = weather(user, RAIN_LEVEL_CHANGE, 0.1F);
+    assertFalse(ItemProperties.wetForRiptide(user));
+    acknowledge(user, wet.get(1));
+    assertTrue(ItemProperties.wetForRiptide(user));
+    assertFalse(ItemProperties.wetForRiptide(other));
+    acknowledge(user, dry.get(1));
+    assertFalse(ItemProperties.wetForRiptide(user));
+    assertEquals(0, user.meta().connection().feedbackQueue().size());
+  }
+
+  @Test
+  void rainEventsInitializeTheClientsFadeBeforeLevelUpdates() {
+    User user = client(404);
+    assertEquals(1, weather(user, BEGIN_RAIN, 1F).size());
+    acknowledge(user, weather(user, RAIN_LEVEL_CHANGE, 1F).get(1));
+    assertTrue(ItemProperties.wetForRiptide(user));
+    assertEquals(1, weather(user, END_RAIN, 0F).size());
+    acknowledge(user, weather(user, RAIN_LEVEL_CHANGE, 0F).get(1));
+    assertFalse(ItemProperties.wetForRiptide(user));
+    acknowledge(user, weather(user, END_RAIN, 0F).get(1));
+    assertTrue(ItemProperties.wetForRiptide(user));
+    acknowledge(user, weather(user, BEGIN_RAIN, 1F).get(1));
+    assertFalse(ItemProperties.wetForRiptide(user));
+  }
+
+  @Test
+  void rainIsScopedToTheClientLevel() throws Exception {
+    withQueuedSynchronization(scheduled -> {
+      User user = client(777);
+      var respawn = WirePackets.<MutableRespawnPacket>createPlayPacket(RESPAWN, user.protocolVersion());
+      acknowledge(user, PacketEventBus.dispatch(new PacketSendEvent(user, respawn)).get(1));
+      acknowledge(user, weather(user, RAIN_LEVEL_CHANGE, 1F).get(1));
+      acknowledge(user, PacketEventBus.dispatch(new PacketSendEvent(user, respawn)).get(1));
+      assertTrue(ItemProperties.wetForRiptide(user));
+      respawn.setWorldKey(MinecraftKey.withDefaultNamespace("other_world"));
+      var change = PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
+      var rain = weather(user, RAIN_LEVEL_CHANGE, 1F);
+      assertTrue(ItemProperties.wetForRiptide(user));
+      acknowledge(user, change.get(1));
+      assertFalse(ItemProperties.wetForRiptide(user));
+      acknowledge(user, rain.get(1));
+      assertTrue(ItemProperties.wetForRiptide(user));
+      receive(user, Client.CONFIGURATION_ACK, b -> {});
+      assertFalse(ItemProperties.wetForRiptide(user));
+    });
+  }
+
+  private static List<Packet> weather(User user, GameStateChangeType type, float level) {
+    return send(user, GAME_STATE_CHANGE, b -> b.writeByte(type.id()).writeFloat(level));
+  }
+
+  @Test
   void respawnResetsViolationsOnSendAndMovementOnAcknowledgement() throws Exception {
     withQueuedSynchronization(scheduled -> {
       for (int protocol : new int[]{47, 776}) {
@@ -250,6 +321,30 @@ final class MovementDispatcherPacketTest {
         assertEquals(1, scheduled.size());
         scheduled.remove().run();
         assertTrue(meta.inventory().releaseItemNextTick);
+      }
+    });
+  }
+
+  @Test
+  void acknowledgedRespawnKeepsSpinPoseOnlyWithEntityDataAndAlwaysStopsLocalAttack() throws Exception {
+    withQueuedSynchronization(scheduled -> {
+      for (byte mask : new byte[]{0, 1, 2, 3}) {
+        User user = client(777);
+        var movement = user.meta().movement();
+        movement.autoSpinAttack = true;
+        movement.setPose(Pose.SPIN_ATTACK);
+        movement.setRiptideSpin(new RiptideSpin(3, movement.currentTick()));
+        var packet = WirePackets.<MutableRespawnPacket>createPlayPacket(RESPAWN, user.protocolVersion());
+        packet.setKeepMask(mask);
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+        assertTrue(movement.isAutoSpinAttack());
+        assertNotNull(movement.riptideSpin());
+        acknowledge(user, sent.get(1));
+        boolean keepEntityData = (mask & 2) != 0;
+        assertEquals(keepEntityData, movement.isAutoSpinAttack());
+        assertEquals(keepEntityData ? Pose.SPIN_ATTACK : Pose.STANDING, movement.pose());
+        assertNull(movement.riptideSpin());
+        scheduled.remove().run();
       }
     });
   }

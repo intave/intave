@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.cloud;
 
-import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.cloud.protocol.CloudToken;
 import de.jpx3.intave.share.Result;
@@ -19,13 +18,17 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class CloudConfig {
-  private boolean enabled;
+  private final CloudFeatures features = new CloudFeatures();
   private CloudToken connectionSettings;
+  private String connectionError;
   private PrivacyMode privacyMode;
-  private CloudFeatures features;
 
   public boolean isEnabled() {
-    return this.enabled;
+    return hasConnectionSettings();
+  }
+
+  @Nullable String connectionError() {
+    return connectionError;
   }
 
   public CloudFeatures features() {
@@ -46,39 +49,37 @@ public final class CloudConfig {
     ConfigurationSection section,
     ConfigurationSection legacySection
   ) {
-    boolean requestedEnabled = booleanValue(section, legacySection, false, "enabled");
-    boolean cloudStorage = booleanValue(
+    CloudConfig config = new CloudConfig();
+    if (booleanValue(section, legacySection, false, "enabled")) {
+      config.readToken(stringValue(section, legacySection, null, "token"));
+    }
+    config.features.cloudStorage = booleanValue(
       section, legacySection, true, "features.storage", "features.cloud-storage"
     );
-    boolean cloudTrustFactor = booleanValue(
+    config.features.cloudTrustFactor = booleanValue(
       section, legacySection, true, "features.trustfactor", "features.cloud-trustfactor"
     );
-    boolean cloudSamples = booleanValue(
+    config.features.cloudSamples = booleanValue(
       section, legacySection, true, "features.samples", "features.cloud-heuristics"
     );
-    PrivacyMode privacyMode = PrivacyMode.fromString(
+    config.privacyMode = PrivacyMode.fromString(
       stringValue(section, legacySection, "BEST_DETECTION", "privacy-mode")
     );
-    String cloudToken = stringValue(section, legacySection, null, "token");
-    CloudToken connectionSettings = null;
-    if (requestedEnabled && usableToken(cloudToken)) {
-      Result<CloudToken, String> connectionStringResult = CloudToken.fromString(cloudToken);
-      if (connectionStringResult.erroneous()) {
-        IntaveLogger.logger().error("Unable to read cloud token: " + connectionStringResult.error());
-      } else {
-        connectionSettings = connectionStringResult.result();
-      }
-    }
-    CloudFeatures features = new CloudFeatures();
-    features.cloudStorage = cloudStorage;
-    features.cloudTrustFactor = cloudTrustFactor;
-    features.cloudSamples = cloudSamples;
-    CloudConfig config = new CloudConfig();
-    config.enabled = requestedEnabled && connectionSettings != null;
-    config.connectionSettings = connectionSettings;
-    config.features = features;
-    config.privacyMode = privacyMode;
     return config;
+  }
+
+  private void readToken(@Nullable String token) {
+    String trimmed = token == null ? "" : token.trim();
+    if (trimmed.isEmpty() || "ct_EXAMPLE-TOKEN".equals(trimmed)) {
+      connectionError = "Cloud is enabled but the token is missing or still set to the example value";
+      return;
+    }
+    Result<CloudToken, String> parsed = CloudToken.fromString(token);
+    if (parsed.erroneous()) {
+      connectionError = "Unable to read cloud token: " + parsed.error();
+    } else {
+      connectionSettings = parsed.result();
+    }
   }
 
   private static boolean booleanValue(
@@ -119,14 +120,6 @@ public final class CloudConfig {
     return def;
   }
 
-  private static boolean usableToken(String cloudToken) {
-    if (cloudToken == null) {
-      return false;
-    }
-    String trimmedToken = cloudToken.trim();
-    return !trimmedToken.isEmpty() && !"ct_EXAMPLE-TOKEN".equals(trimmedToken);
-  }
-
   public @Nullable CloudToken connectionSettings() {
     return this.connectionSettings;
   }
@@ -155,6 +148,5 @@ public final class CloudConfig {
     public boolean sampleTransmission() {
       return this.cloudSamples;
     }
-
   }
 }

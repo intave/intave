@@ -36,6 +36,7 @@ import java.util.*;
 final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment {
 	private final User user;
 	private final Pose pose;
+	private final boolean autoSpinAttack;
 	private final Vector lookVector;
 	private final double positionX, positionY, positionZ;
 	private final double verifiedLastPositionX, verifiedLastPositionY, verifiedLastPositionZ;
@@ -107,6 +108,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	private final float itemUseSpeedMultiplier;
 	private final int highestLocalRiptideLevel;
 	private final boolean onGroundWithRiptide;
+	private final RiptideSpin riptideSpin;
 	private final double baseMoveSpeed;
 	private final boolean areEyesInWater;
 	private final boolean clientElytraFlying;
@@ -119,6 +121,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	private ImmutableSimulationEnvironmentCopy(SimulationEnvironment source) {
 		this.user = source.user();
 		this.pose = source.pose();
+		this.autoSpinAttack = source.isAutoSpinAttack();
 		this.lookVector = copyVector(source.lookVector());
 		this.positionX = source.positionX();
 		this.positionY = source.positionY();
@@ -229,6 +232,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 		this.currentlyInBlock = source.currentlyInBlock();
 		this.highestLocalRiptideLevel = source.highestLocalRiptideLevel();
 		this.onGroundWithRiptide = source.onGroundWithRiptide();
+		this.riptideSpin = source.riptideSpin();
 		this.baseMoveSpeed = source.baseMoveSpeed();
 		this.clientElytraFlying = source.shouldHaveFallFlyingPose();
 		this.sleeping = source.isSleeping();
@@ -256,6 +260,11 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	@Override
 	public Pose pose() {
 		return pose;
+	}
+
+	@Override
+	public boolean isAutoSpinAttack() {
+		return autoSpinAttack;
 	}
 
 	@Override
@@ -719,6 +728,11 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	}
 
 	@Override
+	public void setOnGround(boolean onGround) {
+		throw immutableCopyException();
+	}
+
+	@Override
 	public boolean lastOnGround() {
 		return lastOnGround;
 	}
@@ -1122,6 +1136,16 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	}
 
 	@Override
+	public RiptideSpin riptideSpin() {
+		return riptideSpin;
+	}
+
+	@Override
+	public void setRiptideSpin(RiptideSpin spin) {
+		throw immutableCopyException();
+	}
+
+	@Override
 	public void updateEyesInWater() {
 		throw immutableCopyException();
 	}
@@ -1232,6 +1256,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 		);
 		other.setLastPosition(lastPositionX, lastPositionY, lastPositionZ);
 		other.setLastRotation(lastRotationYaw, lastRotationPitch);
+		other.setPose(pose);
 		other.setBoundingBox(copyBoundingBox(boundingBox));
 		other.setWorldBorder(worldBorder);
 		other.setBaseMotion(baseMotionX, baseMotionY, baseMotionZ);
@@ -1255,6 +1280,8 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 		other.setLavaDepth(lavaDepth);
 		other.setInWeb(inWeb);
 		other.setLastOnGround(lastOnGround);
+		other.setOnGround(onGround);
+		other.setRiptideSpin(riptideSpin);
 		applyFallDistanceTo(other);
 		other.setPushedByEntity(pushedByEntity);
 		other.setSimulationResult(copySimulationResult(beforeMoveCollider));

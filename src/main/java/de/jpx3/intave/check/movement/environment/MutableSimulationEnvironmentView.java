@@ -51,6 +51,8 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   private double verifiedLastPositionX, verifiedLastPositionY, verifiedLastPositionZ;
   private String verifiedLastPositionReason;
   private boolean lastPositionOverridden;
+  private boolean riptideSpinOverridden;
+  private RiptideSpin riptideSpin;
   private double lastPositionX, lastPositionY, lastPositionZ;
   private boolean motionOverridden;
   private double motionX, motionY, motionZ;
@@ -163,6 +165,11 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   @Override
   public Pose pose() {
     return poseOverridden ? pose : delegate.pose();
+  }
+
+  @Override
+  public boolean isAutoSpinAttack() {
+    return delegate.isAutoSpinAttack();
   }
 
   @Override
@@ -504,8 +511,8 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
 
   @Override
   public float friction(boolean sprinting) {
-    // A simulated landing changes the next tick's ground acceleration inside this branch.
-    if (!lastOnGroundOverridden || !lastOnGround || delegate.lastOnGround()) {
+    // Both landing and a pre-travel Riptide lift change acceleration inside this branch.
+    if (!lastOnGroundOverridden || lastOnGround == delegate.lastOnGround()) {
       return delegate.friction(sprinting);
     }
     return resolveFriction(
@@ -756,6 +763,13 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   @Override
   public boolean onGround() {
     return onGroundOverridden ? onGround : delegate.onGround();
+  }
+
+  @Override
+  public void setOnGround(boolean onGround) {
+    this.onGroundOverridden = true;
+    this.onGround = onGround;
+    defer(environment -> environment.setOnGround(onGround));
   }
 
   @Override
@@ -1215,6 +1229,18 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   }
 
   @Override
+  public RiptideSpin riptideSpin() {
+    return riptideSpinOverridden ? riptideSpin : delegate.riptideSpin();
+  }
+
+  @Override
+  public void setRiptideSpin(RiptideSpin spin) {
+    riptideSpinOverridden = true;
+    riptideSpin = spin;
+    defer(environment -> environment.setRiptideSpin(spin));
+  }
+
+  @Override
   public void updateEyesInWater() {
     SimulationEnvironment.super.updateEyesInWater();
   }
@@ -1264,7 +1290,7 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
 
   @Override
   public float eyeHeight() {
-    return delegate.eyeHeight();
+    return poseOverridden && user() != null ? user().meta().movement().eyeHeight(pose) : delegate.eyeHeight();
   }
 
   @Override

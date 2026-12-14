@@ -26,7 +26,8 @@ public enum ActionType {
 	ACTIVE_ITEM_REPLACEMENT,
 	CLIENT_TICK_END,
 	ITEM_COOLDOWN,
-	PISTON
+	PISTON,
+	RAIN_CHANGE
 
 	;
 	public final static StreamCodec<ByteBuf, ByteBuf, @NotNull ActionType> STREAM_CODEC = ByteBufStreamCodecs.STRING.beforeAndAfter(

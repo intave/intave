@@ -13,16 +13,15 @@ package de.jpx3.intave.player;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
+import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Material;
-import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -232,11 +231,9 @@ public final class ItemProperties {
     return !tridentRiptideEnchanted(itemStack) || wetForRiptide(user);
   }
 
-  private static boolean wetForRiptide(User user) {
-    Player player = user.player();
-    World world = player.getWorld();
-    SimulationEnvironment movementData = user.meta().movement();
-    return movementData.inWater() || world.isThundering() || world.hasStorm();
+  public static boolean wetForRiptide(User user) {
+    MovementMetadata movement = user.meta().movement();
+    return movement.inWater() || movement.raining;
   }
 
   private static List<Material> materialsMatching(String name) {
@@ -315,7 +312,8 @@ public final class ItemProperties {
       switch (name) {
         case "bow": return projectileAvailable(user, false);
         case "crossbow": return clientCrossbowChargeable(user, stack);
-        case "trident": return protocol >= ProtocolMetadata.VER_1_13 && (stack.riptideLevel() == 0 || wetForRiptide(user));
+        case "trident": return protocol >= ProtocolMetadata.VER_1_13 && !stack.nextDamageWillBreak()
+          && (stack.riptideLevel() == 0 || wetForRiptide(user));
       }
     }
     boolean food = hasDefaultFood(stack);

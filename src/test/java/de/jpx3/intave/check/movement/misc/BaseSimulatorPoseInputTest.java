@@ -37,6 +37,7 @@ import java.util.UUID;
 
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 final class BaseSimulatorPoseInputTest {
@@ -48,6 +49,84 @@ final class BaseSimulatorPoseInputTest {
 	@BeforeEach
 	void setUp() {
 		MinecraftVersion.setCurrent(new MinecraftVersion("26.1.2"));
+	}
+
+	@Test
+	void spinHasFullInputSpeedOutsideWater() {
+		Motion standing = simulate(VER_26_3, Pose.STANDING, false, false);
+		assertMotionEquals(standing, simulate(VER_26_3, Pose.SPIN_ATTACK, false, false));
+	}
+
+	@Test
+	void startingASwimUsesTheEyeSampleAndFrom117AlsoRequiresWaterAtTheFeetBlock() {
+		for (int protocol : new int[]{VER_1_16_4, VER_1_17, VER_26_3, VER_26_4}) {
+			var movement = flyingSneakEnvironment(protocol, new MockFullBlockStaticPlane());
+			try {
+				movement.user().meta().abilities().setFlying(false);
+				movement.setEyesInWater(true);
+				movement.setInWater(false);
+				movement.updateSwimming(true);
+				assertEquals(protocol < VER_1_17, movement.isSwimming());
+				movement.setSwimming(true);
+				movement.updateSwimming(true);
+				assertFalse(movement.isSwimming());
+			} finally {
+				UserRepository.unregisterUser(movement.user().player());
+			}
+		}
+	}
+
+	@Test
+	void synchronizedSpinSurvivesPoseUpdatesAndEndsWithCollisionFallback() {
+		for (int protocol : new int[]{VER_1_13_2, VER_1_14, VER_1_21_4, VER_26_3}) {
+			var movement = flyingSneakEnvironment(protocol, new UpperSlabBlockCache());
+			movement.user().meta().abilities().setFlying(false);
+			movement.autoSpinAttack = true;
+			movement.updatePose();
+			assertEquals(Pose.SPIN_ATTACK, movement.pose());
+			assertEquals(0.6F, movement.height());
+			assertEquals(0.6F, movement.width());
+			assertEquals(0.4F, movement.eyeHeight());
+			assertEquals(0.6F, (float) (movement.boundingBox().maxY - movement.boundingBox().minY));
+
+			movement.setSneaking(false);
+			movement.lastSneaking = false;
+			var snapshot = movement.immutableCopy();
+			var view = movement.immutableView();
+			movement.autoSpinAttack = false;
+			movement.updatePose();
+			assertEquals(protocol < VER_1_14 ? Pose.SPIN_ATTACK : Pose.CROUCHING, movement.pose());
+			assertFalse(view.isAutoSpinAttack());
+			var branch = snapshot.mutableView();
+			branch.updatePose();
+			assertEquals(Pose.SPIN_ATTACK, branch.pose());
+			assertEquals(0.4F, branch.eyeHeight());
+			branch.setPose(Pose.STANDING);
+			assertEquals(1.62F, branch.eyeHeight());
+			assertEquals(Pose.SPIN_ATTACK, snapshot.pose());
+		}
+	}
+
+	@Test
+	void spinFollowsSwimmingAndFallFlyingInTheClientPoseOrder() {
+		for (int protocol : new int[]{VER_1_21_4, VER_1_21_5, VER_26_3}) {
+			var movement = flyingSneakEnvironment(protocol, new MockFullBlockStaticPlane());
+			movement.autoSpinAttack = true;
+			movement.gliding = true;
+			movement.setSwimming(true);
+			movement.updatePose();
+			assertEquals(protocol < VER_1_21_5 ? Pose.FALL_FLYING : Pose.SWIMMING, movement.pose());
+			movement.setSwimming(false);
+			movement.updatePose();
+			assertEquals(Pose.FALL_FLYING, movement.pose());
+			movement.gliding = false;
+			movement.updatePose();
+			assertEquals(Pose.SPIN_ATTACK, movement.pose());
+			movement.autoSpinAttack = false;
+			movement.updatePose();
+			assertEquals(Pose.STANDING, movement.pose());
+			assertEquals(1.62F, movement.eyeHeight());
+		}
 	}
 
 	@Test

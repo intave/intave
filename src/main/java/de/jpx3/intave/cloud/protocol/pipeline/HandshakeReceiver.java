@@ -20,7 +20,6 @@ import ac.intave.cloud.protocol.packets.base.ClientboundDisconnect;
 import ac.intave.cloud.protocol.packets.base.ClientboundHello;
 import ac.intave.cloud.protocol.packets.base.ServerboundConfirmEncryption;
 import ac.intave.cloud.protocol.packets.base.ServerboundHello;
-import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.cloud.Session;
 import de.jpx3.intave.cloud.protocol.CloudToken;
 import io.netty.channel.ChannelHandlerContext;
@@ -162,8 +161,7 @@ public final class HandshakeReceiver extends ChannelInboundHandlerAdapter implem
 
   @Override
   public void onCloseConnection(ClientboundDisconnect packet) {
-    IntaveLogger.logger().info("[Cloud] Connection closed: " + packet.reason());
-    session.close(packet.reconnectDelayMillis());
+    session.closeFromCloud(packet);
   }
 
   private ServerboundConfirmEncryption buildConfirmEncryptionPacket() {

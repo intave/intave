@@ -75,13 +75,14 @@ public final class MovementFrameState {
 			.field("reduceTicks", ByteBufStreamCodecs.INTEGER, () -> 0)
 			.field("attackReduceTicksPast", ByteBufStreamCodecs.INTEGER, () -> 100)
 			.field("entityUseTicksPast", ByteBufStreamCodecs.INTEGER, () -> 100)
+			.field("autoSpinAttack", ByteBufStreamCodecs.BOOLEAN, () -> false)
 			.build();
 
 	private static final MovementFrameState EMPTY = new MovementFrameState(
 		AbilityState.empty(), EffectState.empty(), InventoryState.empty(),
 		1, 0, null, Collections.emptyList(),
 		BoatSimulator.Status.ON_LAND.name(), BoatSimulator.Status.ON_LAND.name(),
-		0.0F, 0.0D, 0, 100, 100
+		0.0F, 0.0D, 0, 100, 100, false
 	);
 
 	private final AbilityState abilities;
@@ -98,6 +99,7 @@ public final class MovementFrameState {
 	private final int reduceTicks;
 	private final int attackReduceTicksPast;
 	private final int entityUseTicksPast;
+	private final boolean autoSpinAttack;
 
 	public MovementFrameState(
 		AbilityState abilities,
@@ -113,7 +115,8 @@ public final class MovementFrameState {
 		double boatWaterLevel,
 		int reduceTicks,
 		int attackReduceTicksPast,
-		int entityUseTicksPast
+		int entityUseTicksPast,
+		boolean autoSpinAttack
 	) {
 		this.abilities = Objects.requireNonNull(abilities, "abilities");
 		this.effects = Objects.requireNonNull(effects, "effects");
@@ -129,6 +132,7 @@ public final class MovementFrameState {
 		this.reduceTicks = reduceTicks;
 		this.attackReduceTicksPast = attackReduceTicksPast;
 		this.entityUseTicksPast = entityUseTicksPast;
+		this.autoSpinAttack = autoSpinAttack;
 	}
 
 	public static MovementFrameState capture(User user) {
@@ -151,7 +155,8 @@ public final class MovementFrameState {
 			movement.boatWaterLevel(),
 			movement.reduceTicks(),
 			movement.ticksPast(MoveMetric.ATTACK_REDUCE),
-			movement.ticksPast(MoveMetric.ENTITY_USE)
+			movement.ticksPast(MoveMetric.ENTITY_USE),
+			movement.isAutoSpinAttack()
 		);
 	}
 
@@ -181,6 +186,7 @@ public final class MovementFrameState {
 		);
 
 		MovementMetadata movement = user.meta().movement();
+		movement.autoSpinAttack = autoSpinAttack;
 		movement.restoreRecordedFireworkState(fireworkRocketsPower, activeFireworkRockets);
 		movement.restoreRecordedVehicle(vehicle == null ? null : vehicle.toEntity());
 		movement.setBoatStatus(statusOf(boatStatus));
@@ -218,6 +224,10 @@ public final class MovementFrameState {
 		return inventory;
 	}
 
+	public boolean autoSpinAttack() {
+		return autoSpinAttack;
+	}
+
 	public @Nullable EntityState vehicle() {
 		return vehicle;
 	}
@@ -240,6 +250,7 @@ public final class MovementFrameState {
 			&& reduceTicks == other.reduceTicks
 			&& attackReduceTicksPast == other.attackReduceTicksPast
 			&& entityUseTicksPast == other.entityUseTicksPast
+			&& autoSpinAttack == other.autoSpinAttack
 			&& Float.compare(boatGlide, other.boatGlide) == 0
 			&& Double.compare(boatWaterLevel, other.boatWaterLevel) == 0
 			&& abilities.equals(other.abilities)
@@ -256,7 +267,7 @@ public final class MovementFrameState {
 		return Objects.hash(
 			abilities, effects, inventory, fireworkRocketsPower, activeFireworkRockets,
 			vehicle, tracedEntities, boatStatus, previousBoatStatus, boatGlide, boatWaterLevel,
-			reduceTicks, attackReduceTicksPast, entityUseTicksPast
+			reduceTicks, attackReduceTicksPast, entityUseTicksPast, autoSpinAttack
 		);
 	}
 

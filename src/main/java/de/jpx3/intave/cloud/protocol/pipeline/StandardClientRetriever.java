@@ -87,8 +87,7 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 
 	@Override
 	public void onCloseConnection(ClientboundDisconnect packet) {
-		IntaveLogger.logger().info("[Cloud] Connection closed by cloud: " + packet.reason());
-		session.close(packet.reconnectDelayMillis());
+		session.closeFromCloud(packet);
 	}
 
 	@Override
@@ -569,18 +568,5 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 			}
 		}
 		return identity.name() == null ? null : Bukkit.getPlayerExact(identity.name());
-	}
-
-	@Override
-	public void exceptionCaught(ChannelHandlerContext channelHandlerContext, Throwable throwable) {
-		channelHandlerContext.fireExceptionCaught(throwable);
-	}
-
-	@Override
-	public void channelInactive(ChannelHandlerContext context) {
-		if (session.started()) {
-			IntaveLogger.logger().warn("[Cloud] Channel became inactive while the cloud session was ready");
-		}
-		context.fireChannelInactive();
 	}
 }

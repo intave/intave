@@ -280,9 +280,9 @@ final class EntityDimensions {
     }
     switch (pose) {
       case "crouching": return Pose.poseSizesByVersion(protocol).get(Pose.CROUCHING);
-      case "fall_flying":
-      case "swimming":
-      case "spin_attack": return Pose.poseSizesByVersion(protocol).get(Pose.SWIMMING);
+      case "fall_flying": return Pose.poseSizesByVersion(protocol).get(Pose.FALL_FLYING);
+      case "swimming": return Pose.poseSizesByVersion(protocol).get(Pose.SWIMMING);
+      case "spin_attack": return Pose.poseSizesByVersion(protocol).get(Pose.SPIN_ATTACK);
       default: return base;
     }
   }

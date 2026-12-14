@@ -15,6 +15,7 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.combat.Hitbox;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.AttributeType;
@@ -189,6 +190,29 @@ class RaytracingReachTest {
       assertFalse(result.missed());
       assertTrue(result.reach() > 6.0D);
       assertEquals(9.5D, result.reach(), 1.0E-6D);
+    } finally {
+      UserRepository.unregisterUser(player);
+    }
+  }
+
+  @Test
+  void horizontalRayUsesTheSpinEyeHeightOnlyWhileSpinning() {
+    Player player = playerIn(GameMode.SURVIVAL);
+    var blocks = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(-10);
+    User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
+      case "blockCache" -> blocks;
+      case "protocolVersion" -> ProtocolMetadata.VER_26_3;
+      default -> null;
+    });
+    UserRepository.manuallyRegisterUser(player, user);
+    try {
+      var lowTarget = new BoundingBox(-0.3D, 0.3D, 2.0D, 0.3D, 0.5D, 2.6D);
+      for (Pose pose : new Pose[]{Pose.STANDING, Pose.SPIN_ATTACK, Pose.STANDING}) {
+        user.meta().movement().setPose(pose);
+        var result = Raytracing.entityRaytrace(player, lowTarget, 0.0D,
+          0.0D, 0.0D, 0.0D, 0.0F, 0.0F, 0.0D, IGNORE_BLOCKS, 3.0D);
+        assertEquals(pose != Pose.SPIN_ATTACK, result.missed());
+      }
     } finally {
       UserRepository.unregisterUser(player);
     }

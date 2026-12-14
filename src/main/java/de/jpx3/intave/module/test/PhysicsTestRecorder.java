@@ -20,6 +20,7 @@ import de.jpx3.intave.module.test.record.action.ActiveItemReplacementAction;
 import de.jpx3.intave.module.test.record.action.ClientTickEndAction;
 import de.jpx3.intave.module.test.record.action.ItemCooldownAction;
 import de.jpx3.intave.module.test.record.action.ItemUsePacketAction;
+import de.jpx3.intave.module.test.record.action.RainChangeAction;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
@@ -68,6 +69,10 @@ public final class PhysicsTestRecorder extends Module {
 		}
 		input = input.overrideFromPartial(Input.partialFrom(movement));
 		MovementFrameState frameState = MovementFrameState.capture(user);
+		// Replay seeds its state from the first movement frame, which can be mid-storm.
+		if (movementRecording.frameCount() == 0 && movement.raining) {
+			movementRecording.insertAction(new RainChangeAction(true, 0));
+		}
 
 		if (position == null && !movementRecording.firstPositionHasBeenSent()) {
 			position = movement.position();
@@ -117,7 +122,9 @@ public final class PhysicsTestRecorder extends Module {
 			|| !packet.isCanonicalItemUseRelease()) {
 			return;
 		}
-		recording.insertAction(ItemUsePacketAction.releaseUseItem(recording.ticks()));
+		recording.insertAction(packet.action() == PlayerDigAction.CANCEL_USE_ITEM
+			? ItemUsePacketAction.cancelUseItem(recording.ticks())
+			: ItemUsePacketAction.releaseUseItem(recording.ticks()));
 	}
 
 	@OnReceive(stage = AFTER)
@@ -190,6 +197,13 @@ public final class PhysicsTestRecorder extends Module {
 	public void recordItemCooldown(User user, MinecraftKey group, int duration) {
 		MovementRecording recording = recordingSessionOf(user);
 		if (recording != null) recording.insertAction(new ItemCooldownAction(group, duration, recording.ticks()));
+	}
+
+	public void recordRain(User user, boolean raining) {
+		MovementRecording recording = recordingSessionOf(user);
+		if (recording != null && recording.frameCount() > 0) {
+			recording.insertAction(new RainChangeAction(raining, recording.ticks()));
+		}
 	}
 
 	public void recordInactiveHandMetadata(User user) {

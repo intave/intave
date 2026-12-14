@@ -27,6 +27,7 @@ public final class ItemUsePacketAction extends Action {
 		USE_MAIN_HAND,
 		USE_OFF_HAND,
 		RELEASE_USE_ITEM,
+		CANCEL_USE_ITEM,
 		HELD_ITEM_SLOT,
 		MOVEMENT_SYNC,
 		INACTIVE_HAND_METADATA,
@@ -65,6 +66,10 @@ public final class ItemUsePacketAction extends Action {
 
 	public static ItemUsePacketAction releaseUseItem(long tick) {
 		return new ItemUsePacketAction(Packet.RELEASE_USE_ITEM, -1, oneTick(tick));
+	}
+
+	public static ItemUsePacketAction cancelUseItem(long tick) {
+		return new ItemUsePacketAction(Packet.CANCEL_USE_ITEM, -1, oneTick(tick));
 	}
 
 	public static ItemUsePacketAction inactiveHandMetadata(long tick) {

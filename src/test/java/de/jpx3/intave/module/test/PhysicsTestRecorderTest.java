@@ -162,7 +162,7 @@ final class PhysicsTestRecorderTest {
 	void savesClientItemActionsAndTickEndsBetweenMovementFrames() throws IOException {
 		MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
 		var recorder = new PhysicsTestRecorder();
-		User user = user(769);
+		User user = user(778); // CANCEL_USE_ITEM was introduced in 26.4.
 		recorder.setRecordingStatus(user, true);
 		var recording = recorder.recordingSessionOf(user);
 		insert(recording, 0);
@@ -172,11 +172,15 @@ final class PhysicsTestRecorderTest {
 			MutableUseItemPacket use = WirePackets.createPlayPacket(USE_ITEM, user.protocolVersion());
 			use.setHand(PlayerHand.OFF_HAND);
 			PacketEventBus.dispatch(new PacketReceiveEvent(user, use, true));
+			recorder.recordRain(user, true);
 			PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
+			recorder.recordRain(user, false);
 			MutableBlockDigPacket release = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
 			release.setAction(PlayerDigAction.RELEASE_USE_ITEM);
 			release.setBlockPosition(BlockPosition.ORIGIN);
 			release.setDirection(Direction.DOWN);
+			PacketEventBus.dispatch(new PacketReceiveEvent(user, release));
+			release.setAction(PlayerDigAction.CANCEL_USE_ITEM);
 			PacketEventBus.dispatch(new PacketReceiveEvent(user, release));
 			PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(2)));
 		} finally {
@@ -190,8 +194,10 @@ final class PhysicsTestRecorderTest {
 		recorder.saveRecordingDataTo(user, file);
 		var saved = MovementRecording.loadFrom(Resources.resourceFromFile(file));
 		assertTrue(saved.clientWireMovement());
-		assertEquals(List.of(ItemUsePacketAction.useItem(PlayerHand.OFF_HAND, 1),
-			ItemUsePacketAction.releaseUseItem(1), ItemUsePacketAction.heldItemSlot(2, 1),
+		assertEquals(List.of(new RainChangeAction(true, 1), ItemUsePacketAction.useItem(PlayerHand.OFF_HAND, 1),
+			new RainChangeAction(false, 1),
+			ItemUsePacketAction.releaseUseItem(1), ItemUsePacketAction.cancelUseItem(1),
+			ItemUsePacketAction.heldItemSlot(2, 1),
 			new ClientTickEndAction(1), new ClientTickEndAction(1)), saved.actions());
 	}
 

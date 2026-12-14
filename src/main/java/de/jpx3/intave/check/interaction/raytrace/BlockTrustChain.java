@@ -28,9 +28,15 @@ public class BlockTrustChain {
   private final ReentrantLock lock = new ReentrantLock();
 
   public boolean tryAction(BlockPosition position, BlockPosition anchor) {
+    return tryAction(position, anchor, System.currentTimeMillis());
+  }
+
+  boolean tryAction(BlockPosition position, BlockPosition anchor, long now) {
     lock.lock();
     try {
-      BlockTrust anchorTrust = pendingMap.get(anchor) == null ? null : pendingMap.get(anchor).peek();
+      clearExpired(now);
+      Queue<BlockTrust> queue = pendingMap.get(anchor);
+      BlockTrust anchorTrust = queue == null ? null : queue.peek();
       if (IntaveControl.DEBUG_INTERACTION_TRUST_CHAIN) {
         System.out.println("tryAction(" + position + ", " + anchor + ")");
       }
@@ -39,18 +45,18 @@ public class BlockTrustChain {
           System.out.println("  anchorTrust = " + anchorTrust);
         }
         int chainLength = anchorTrust.chainLength();
-        if (!anchorTrust.hasBenefitOfDoubt() || chainLength > MAXIMUM_CHAIN_LENGTH) {
+        boolean trusted = anchorTrust.hasBenefitOfDoubt(now);
+        if (!trusted || chainLength > MAXIMUM_CHAIN_LENGTH) {
           if (IntaveControl.DEBUG_INTERACTION_TRUST_CHAIN) {
-            System.out.println("  return false, benefitOfDoubt = " + anchorTrust.hasBenefitOfDoubt() + ", chainLength = " + (chainLength));
+            System.out.println("  return false, benefitOfDoubt = " + trusted + ", chainLength = " + chainLength);
           }
           return false;
         }
       }
-      clearExpired();
       // if anchor is not pending, placement is not speculative
       pendingMap
         .computeIfAbsent(position, x -> new LinkedList<>())
-        .add(new BlockTrust(anchorTrust, nextTick()));
+        .add(new BlockTrust(anchorTrust, nextTick(), now));
       if (IntaveControl.DEBUG_INTERACTION_TRUST_CHAIN) {
         System.out.println("  return true");
       }
@@ -125,9 +131,9 @@ public class BlockTrustChain {
     return currentTick++;
   }
 
-  private void clearExpired() {
+  private void clearExpired(long now) {
     pendingMap.values().removeIf(queue -> {
-      queue.removeIf(BlockTrust::expired);
+      queue.removeIf(trust -> trust.expired(now));
       return queue.isEmpty();
     });
   }
@@ -135,13 +141,18 @@ public class BlockTrustChain {
   public static class BlockTrust {
     // trust anchor, null if placement not speculative
     private BlockTrust anchor;
-    private final long birth = System.currentTimeMillis();
+    private final long birth;
     private final long tick;
     private boolean benefitOfDoubt = true;
 
     public BlockTrust(BlockTrust anchor, long tick) {
+      this(anchor, tick, System.currentTimeMillis());
+    }
+
+    private BlockTrust(BlockTrust anchor, long tick, long birth) {
       this.anchor = anchor;
       this.tick = tick;
+      this.birth = birth;
     }
 
     public void clearAnchor() {
@@ -156,8 +167,12 @@ public class BlockTrustChain {
     }
 
     public boolean hasBenefitOfDoubt() {
-      return benefitOfDoubt && System.currentTimeMillis() - birth < MAXIMUM_CHAIN_AGE &&
-        (anchor == null || anchor.hasBenefitOfDoubt());
+      return hasBenefitOfDoubt(System.currentTimeMillis());
+    }
+
+    private boolean hasBenefitOfDoubt(long now) {
+      return benefitOfDoubt && !expired(now) &&
+        (anchor == null || anchor.hasBenefitOfDoubt(now));
     }
 
     public int chainLength() {
@@ -173,7 +188,11 @@ public class BlockTrustChain {
     }
 
     public boolean expired() {
-      return System.currentTimeMillis() - birth > MAXIMUM_CHAIN_AGE;
+      return expired(System.currentTimeMillis());
+    }
+
+    private boolean expired(long now) {
+      return now - birth >= MAXIMUM_CHAIN_AGE;
     }
 
     @Override

@@ -201,11 +201,15 @@ final class MovementRecordingSerializerTest {
 				0.6F, 1.95F, false, true, 4.2, 64.0, 8.1, false
 			)),
 			"IN_WATER", "IN_AIR", 0.8F, 64.7D,
-			2, 0, 4
+			2, 0, 4, true
 		);
 		recording.insertFrame(
 			BoundingBox.empty(), Input.none(), Position.immutableEmpty(), Rotation.zero(),
 			new MockFullBlockStaticPlane(), Map.of(), true, Pose.FALL_FLYING, state, true
+		);
+		recording.insertFrame(
+			BoundingBox.empty(), Input.none(), Position.immutableEmpty(), Rotation.zero(),
+			new MockFullBlockStaticPlane(), Map.of(), false, Pose.SPIN_ATTACK, state, true
 		);
 
 		ByteBuf buffer = Unpooled.buffer();
@@ -214,6 +218,8 @@ final class MovementRecordingSerializerTest {
 			MovementRecording decoded = MovementRecording.STREAM_CODEC.decode(buffer);
 
 			assertEquals(state, decoded.frames().get(0).movementState());
+			assertEquals(Pose.FALL_FLYING, decoded.frames().get(0).physicalPose());
+			assertEquals(Pose.SPIN_ATTACK, decoded.frames().get(1).physicalPose());
 			assertEquals(Boolean.TRUE, decoded.frames().get(0).clientOnGround());
 			assertEquals(recording, decoded);
 		} finally {

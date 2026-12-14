@@ -56,15 +56,16 @@ import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
 
 @HighOrderService
 public final class Cloud {
-	// later
-	private volatile Session session;
-	private volatile int reconnectAttempts = 0;
+	private static final int MAX_RECONNECT_ATTEMPTS = 20;
+	private static final int RECONNECT_COOLDOWN_HOURS = 12;
+
 	private final ObjectStore objectStore = new ObjectStore();
 	private final CloudStorageGateaway storageGateway = new CloudStorageGateaway(this);
 
 	private CloudConfig cloudConfig;
 	private Task keepAliveTask;
-	private boolean lastAttemptFailed = false;
+	private volatile Session session;
+	private volatile int reconnectAttempts;
 	private volatile boolean shuttingDown;
 
 	public void init() {
@@ -90,6 +91,8 @@ public final class Cloud {
 		if (cloudConfig.isEnabled()) {
 			openSession(cloudConfig.connectionSettings());
 			ShutdownTasks.add(this::disable);
+		} else if (cloudConfig.connectionError() != null) {
+			IntaveLogger.logger().error("[Cloud] " + cloudConfig.connectionError() + ". No connection attempted.");
 		} else {
 			IntaveLogger.logger().info("Cloud is disabled");
 		}
@@ -114,59 +117,71 @@ public final class Cloud {
 		if (cloudToken == null) {
 			throw new IllegalArgumentException("Shard cannot be null");
 		}
-		Session session = new Session(cloudToken, objectStore);
-		session.tryToConnect(success -> {
-			if (success) {
-				if (shuttingDown) {
-					session.close();
-					return;
-				}
-				this.session = session;
-				session.subscribeToStarted(unused -> {
-					reconnectAttempts = 0;
-					if (lastAttemptFailed) {
-						IntaveLogger.logger().info("Successfully reconnected to cloud");
-						lastAttemptFailed = false;
-					}
-					setupPlayerStorage(session);
-					Synchronizer.synchronize(() -> UserRepository.applyOnAll(user ->
-						Synchronizer.synchronize(user, () -> {
-							if (this.session != session || UserRepository.userOf(user.id()) != user) {
-								return;
-							}
-							session.announceUser(user);
-							if (Modules.storage().storageGateway() == storageGateway && !user.storageLoaded()) {
-								Modules.storage().requestStorageFor(user.player());
-							}
-						})
-					));
-				});
+		Session target = new Session(cloudToken, objectStore);
+		target.tryToConnect(connected -> {
+			if (connected) {
+				onConnected(target);
 			} else {
-				if (shuttingDown) {
-					if (this.session == session) {
-						this.session = null;
-					}
-					return;
-				}
-				if (this.session != null && this.session != session) {
-					return;
-				}
-				String reason = this.session == session ? "Cloud connection closed" : "Cloud reconnect unsuccessful";
-				this.session = null;
-				lastAttemptFailed = true;
-				long delayTicks = reconnectDelayTicks(session.reconnectDelayMillis());
-				if (reconnectAttempts < 20) {
-					IntaveLogger.logger().warning(reason + ", retrying in " + (delayTicks / 20.0)
-						+ " seconds, attempt " + (++reconnectAttempts) + "/20");
-				} else if (session.reconnectDelayMillis() > 0) {
-					IntaveLogger.logger().warning(reason + ", retrying in " + (delayTicks / 20.0) + " seconds");
-				} else {
-					IntaveLogger.logger().warning("Unable to connect to cloud after 20 attempts, retrying in 12 hours");
-				}
-				Tasks.delayedNamed("Cloud.reconnect", () ->
-					BackgroundExecutors.executeWhenever(() -> openSession(cloudToken)), delayTicks).startSync();
+				onDisconnected(target, cloudToken);
 			}
 		});
+	}
+
+	private void onConnected(Session target) {
+		if (shuttingDown) {
+			target.close();
+			return;
+		}
+		session = target;
+		target.subscribeToStarted(unused -> onHandshakeCompleted(target));
+	}
+
+	private void onHandshakeCompleted(Session target) {
+		IntaveLogger.logger().info("Handshake with cloud completed");
+		if (reconnectAttempts > 0) {
+			reconnectAttempts = 0;
+			IntaveLogger.logger().info("Successfully reconnected to cloud");
+		}
+		setupPlayerStorage(target);
+		Synchronizer.synchronize(() -> UserRepository.applyOnAll(user ->
+			Synchronizer.synchronize(user, () -> announceUser(target, user))
+		));
+	}
+
+	private void announceUser(Session target, User user) {
+		if (session != target || UserRepository.userOf(user.id()) != user) {
+			return;
+		}
+		target.announceUser(user);
+		if (Modules.storage().storageGateway() == storageGateway && !user.storageLoaded()) {
+			Modules.storage().requestStorageFor(user.player());
+		}
+	}
+
+	private void onDisconnected(Session target, CloudToken cloudToken) {
+		if (session != null && session != target) {
+			return;
+		}
+		session = null;
+		if (shuttingDown) {
+			return;
+		}
+
+		long requestedMillis = target.reconnectDelayMillis();
+		long delayTicks = reconnectDelayTicks(requestedMillis);
+		String retry = "Retrying in " + (delayTicks / 20.0) + " seconds";
+		if (requestedMillis > 0) {
+			retry += " as requested by the cloud";
+		}
+		if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+			reconnectAttempts++;
+			retry += ", attempt " + reconnectAttempts + "/" + MAX_RECONNECT_ATTEMPTS;
+		} else if (requestedMillis <= 0) {
+			retry = MAX_RECONNECT_ATTEMPTS + " attempts failed, retrying in " + RECONNECT_COOLDOWN_HOURS + " hours";
+		}
+		IntaveLogger.logger().warn(target.connectionReport() + ". " + retry);
+		Tasks.delayedNamed("Cloud.reconnect", () ->
+			BackgroundExecutors.executeWhenever(() -> openSession(cloudToken)), delayTicks).startSync();
 	}
 
 	long reconnectDelayTicks(long requestedMillis) {
@@ -174,8 +189,8 @@ public final class Cloud {
 			// Round up to a full tick without overflowing for large delays.
 			return 1 + (requestedMillis - 1) / 50;
 		}
-		if (reconnectAttempts >= 20) {
-			return 20L * 60 * 60 * 12;
+		if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+			return 20L * 60 * 60 * RECONNECT_COOLDOWN_HOURS;
 		}
 		int seconds = (int) (Math.pow(2, reconnectAttempts + 1.75) * 2) + 10;
 		return 20L * (seconds + (int) (seconds * Math.random() * 0.25));

@@ -143,12 +143,19 @@ public final class ItemStack implements Itemlike {
 		}
 
 		if (!hasComponent(GLIDER, elytra)) return null;
+		return nextDamageWillBreak() ? null : equipmentSlot();
+	}
+
+	public boolean nextDamageWillBreak() {
 		int baseDurability = EquipmentDefaults.value("max_damage", type, 0);
+		if (!usesComponents()) {
+			return baseDurability > 0 && tagOrComponentDamage() >= baseDurability - 1
+				&& (tag == null || !tag.getBoolean("Unbreakable", false));
+		}
 		int maxDamage = componentInt(MAX_DAMAGE, baseDurability);
 		boolean damageable = hasComponent(MAX_DAMAGE, baseDurability > 0)
 			&& hasComponent(DAMAGE, baseDurability > 0) && !hasComponent(UNBREAKABLE, false);
-		if (damageable && componentInt(DAMAGE, 0) >= maxDamage - 1) return null;
-		return equipmentSlot();
+		return damageable && componentInt(DAMAGE, 0) >= maxDamage - 1;
 	}
 
 	/** The flight power used for rocket tracking, or zero when this stack is not a rocket. */

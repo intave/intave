@@ -310,8 +310,10 @@ public class PlayerHandTracker extends Module {
     }
 
     switch (digType) {
-      case CANCEL_USE_ITEM:
       case RELEASE_USE_ITEM:
+        inventoryData.releaseActiveItem();
+        break;
+      case CANCEL_USE_ITEM:
       case DROP_ALL_ITEMS:
       case DROP_ITEM: {
         inventoryData.deactivateHand();

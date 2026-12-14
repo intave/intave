@@ -99,8 +99,7 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
         tags.add(EvaluationTag.WATERFLOW);
       }
 
-      // Riptide
-      if (movement.ticksPast(RIPTIDE_SPIN) < 4) {
+      if (needsRiptideTolerance(movement)) {
         motionYTolerance = resolveRiptideDeviation(movement);
         tags.add(EvaluationTag.RIPTIDE);
       }
@@ -462,12 +461,10 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
         }
       }
 
-      // Riptide
-      if (movement.ticksPast(RIPTIDE_SPIN) < 4) {
+      if (needsRiptideTolerance(movement)) {
         double riptideTolerance = resolveRiptideDeviation(movement);
         motionXTolerance = Math.max(motionXTolerance, riptideTolerance);
         motionZTolerance = Math.max(motionZTolerance, riptideTolerance);
-//      player.sendMessage(Collision.present(player, BoundingBox.fromPosition(user, movement, movement.positionX, movement.positionY, movement.positionZ).grow(0.1)) + " " + movement.past(RIPTIDE_SPIN));
         tags.add(EvaluationTag.RIPTIDE);
       }
 
@@ -643,6 +640,11 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
   //  private static final double RIPTIDE_TOLERANCE = 3.005;
   private static final double RIPTIDE_TOLERANCE_2 = 0.05;
   private static final double RIPTIDE_GROUND_TOLERANCE_2 = 2.5;
+
+  private boolean needsRiptideTolerance(SimulationEnvironment movement) {
+    // A simulated launch already includes the impulse and any ground lift.
+    return movement.ticksPast(RIPTIDE_SPIN) < 4 && movement.riptideSpin() == null;
+  }
 
   private double resolveRiptideDeviation(SimulationEnvironment movementData) {
     double riptideTolerance;

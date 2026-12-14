@@ -73,10 +73,17 @@ public final class MetadataTracker extends Module {
 			if (newGliding != null) {
 				movement.gliding = newGliding;
 			}
+			// LivingEntity.isAutoSpinAttack reads synchronized flags independently of the local attack timer.
+			boolean spinChanged = false;
+			if (livingFlags != null && user.meta().protocol().aquaticUpdate()) {
+				boolean spinning = (livingFlags & 4) != 0;
+				spinChanged = movement.isAutoSpinAttack() != spinning;
+				movement.autoSpinAttack = spinning;
+			}
 			if (newPose != null) {
 				movement.setPose(newPose);
 			}
-			if (livingFlags != null && inventory.applyClientItemUseFlags(itemUseSequence, (livingFlags & 1) != 0)) {
+			if (livingFlags != null && inventory.applyClientItemUseFlags(itemUseSequence, (livingFlags & 1) != 0, spinChanged)) {
 				Modules.physicsTestRecorder().recordInactiveHandMetadata(user);
 			}
 		});

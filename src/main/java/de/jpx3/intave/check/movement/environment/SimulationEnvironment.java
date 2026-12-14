@@ -48,6 +48,7 @@ import java.util.Map;
 
 import static de.jpx3.intave.share.ClientMath.floor;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_5;
 
 public interface SimulationEnvironment {
   User user();
@@ -128,8 +129,12 @@ public interface SimulationEnvironment {
   }
   double verifiedLastPositionX();
   double verifiedLastPositionY();
-
   double verifiedLastPositionZ();
+
+  default double travelStartY() {
+    RiptideSpin spin = riptideSpin();
+    return spin == null ? verifiedLastPositionY() : verifiedLastPositionY() + spin.lift(currentTick());
+  }
 
   void setVerifiedLastPosition(Position position, String reason);
 
@@ -150,39 +155,36 @@ public interface SimulationEnvironment {
 
   Pose pose();
   void setPose(Pose pose);
+  boolean isAutoSpinAttack();
+
+  default Pose desiredPose() {
+    // Player.getDesiredPose moved fall flying behind sleeping and swimming in 1.21.5.
+    if (user().protocolVersion() < VER_1_21_5 && shouldHaveFallFlyingPose()) return Pose.FALL_FLYING;
+    if (shouldBeInSleepingPose()) return Pose.SLEEPING;
+    if (shouldHaveSwimmingPose()) return Pose.SWIMMING;
+    if (shouldHaveFallFlyingPose()) return Pose.FALL_FLYING;
+    if (isAutoSpinAttack()) return Pose.SPIN_ATTACK;
+    return shouldHaveSneakingPose() ? Pose.CROUCHING : Pose.STANDING;
+  }
 
   default void updatePose() {
     User user = user();
-    Pose suggestedPose;
-    if (shouldHaveSwimmingPose()) {
-      suggestedPose = Pose.SWIMMING;
-    } else if (shouldBeInSleepingPose()) {
-      suggestedPose = Pose.SLEEPING;
-    } else if (shouldHaveFallFlyingPose()) {
-      suggestedPose = Pose.FALL_FLYING;
-    } else if (shouldHaveSneakingPose()) {
-      suggestedPose = Pose.CROUCHING;
-    } else {
-      suggestedPose = Pose.STANDING;
-    }
-    Pose actualPose;
     if (user.protocolVersion() >= VER_1_14) {
       if (!isPoseClear(Pose.SWIMMING)) {
         return;
       }
-      if (!isPoseClear(suggestedPose)) {
-        if (isPoseClear(Pose.CROUCHING)) {
-          actualPose = Pose.CROUCHING;
-        } else {
-          actualPose = Pose.SWIMMING;
-        }
-      } else {
-        actualPose = suggestedPose;
+      Pose desired = desiredPose();
+      if (!isInVehicle() && !user.meta().abilities().inGameMode(GameMode.SPECTATOR) && !isPoseClear(desired)) {
+        desired = isPoseClear(Pose.CROUCHING) ? Pose.CROUCHING : Pose.SWIMMING;
       }
+      setPose(desired);
     } else {
-      actualPose = suggestedPose;
+      Pose desired = desiredPose();
+      // 1.13 only resizes when the new dimensions fit, without a crouch/crawl fallback.
+      if ((pose() == Pose.SPIN_ATTACK || desired == Pose.SPIN_ATTACK)
+        && !Collision.nonePresent(user, this, desired.boundingBoxOf(user, this))) return;
+      setPose(desired);
     }
-    setPose(actualPose);
   }
 
   default boolean isPoseClear(Pose pose) {
@@ -363,6 +365,7 @@ public interface SimulationEnvironment {
   void setInWeb(boolean inWeb);
   void resetInWeb();
   boolean onGround();
+  void setOnGround(boolean onGround);
 
   boolean lastOnGround();
   void setLastOnGround(boolean lastOnGround);
@@ -552,7 +555,7 @@ public interface SimulationEnvironment {
       this.setEyesInWater(interactingFluid() != null && interactingFluid().isOfWater());
     }
     refreshInteractingFluid(
-      verifiedLastPositionX(), verifiedLastPositionY(), verifiedLastPositionZ()
+      verifiedLastPositionX(), travelStartY(), verifiedLastPositionZ()
     );
     if (!protocol.stagesEyeFluidState()) {
       this.setEyesInWater(interactingFluid() != null && interactingFluid().isOfWater());
@@ -731,6 +734,9 @@ public interface SimulationEnvironment {
     return false;
   }
 
+  RiptideSpin riptideSpin();
+  void setRiptideSpin(RiptideSpin spin);
+
   void aquaticUpdateLavaReset();
 
   float height();
@@ -817,9 +823,11 @@ public interface SimulationEnvironment {
       return;
     }
 
+    // LocalPlayer.isUnderWater uses the eye sample taken before Entity.baseTick refreshes
+    // body contact. Only continuing a swim requires current contact with the water surface.
     boolean underWater = protocol.usesCombinedFluidInteraction()
       ? interactingFluid() != null && interactingFluid().isOfWater()
-      : areEyesInWater() && inWater();
+      : areEyesInWater();
     if (!sprinting || !underWater) {
       setSwimming(false);
       return;
@@ -829,7 +837,7 @@ public interface SimulationEnvironment {
       || VolatileBlockAccess.fluidAccess(
         user(),
         verifiedLastPositionX(),
-        verifiedLastPositionY(),
+        travelStartY(),
         verifiedLastPositionZ()
       ).isOfWater();
     setSwimming(waterAtBlockPosition);

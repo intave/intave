@@ -144,6 +144,37 @@ final class MetadataTrackerTest {
 	}
 
 	@Test
+	void synchronizesSpinFlagAndPoseIndependently() {
+		for (int protocol : new int[]{340, 393, 404, 477, 769, 777, 778}) {
+			User user = client(protocol, Material.AIR);
+			var movement = user.meta().movement();
+			var flags = packet(user);
+			flags.setLivingFlags((byte) 4);
+			var ack = send(user, flags, false).get(1);
+			flags.setLivingFlags((byte) 0);
+			assertFalse(movement.isAutoSpinAttack());
+			acknowledge(user, ack);
+			assertEquals(protocol >= 393, movement.isAutoSpinAttack());
+			assertEquals(Pose.STANDING, movement.pose());
+
+			if (protocol >= 477) {
+				var pose = packet(user);
+				pose.setPose(Pose.SPIN_ATTACK);
+				Packet poseAck = send(user, pose, false).get(1);
+				assertEquals(Pose.STANDING, movement.pose());
+				acknowledge(user, poseAck);
+				assertEquals(Pose.SPIN_ATTACK, movement.pose());
+				assertEquals(0.6F, movement.height());
+				assertEquals(0.4F, movement.eyeHeight());
+				assertTrue(movement.isAutoSpinAttack());
+			}
+			acknowledge(user, send(user, flags, false).get(1));
+			assertFalse(movement.isAutoSpinAttack());
+			if (protocol >= 477) assertEquals(Pose.SPIN_ATTACK, movement.pose());
+		}
+	}
+
+	@Test
 	void repeatedUpdatesUseTheLastSentValuesAfterAcknowledgement() {
 		User user = client(776, Material.RED_BED);
 		MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, 776, out -> {
@@ -224,6 +255,25 @@ final class MetadataTrackerTest {
 		assertEquals(1, send(user, packet, false).size());
 		assertFalse(user.meta().movement().gliding);
 		assertEquals(Pose.STANDING, user.meta().movement().pose());
+	}
+
+	@Test
+	void spinEndAcknowledgementStopsUnconfirmedItemUseOnlyWhenTheHandBitIsClear() {
+		for (int flags : new int[]{0, 1}) {
+			User user = client(777, Material.AIR);
+			var movement = user.meta().movement();
+			var inventory = user.meta().inventory();
+			movement.autoSpinAttack = true;
+			inventory.setHandActive(true);
+			var stop = packet(user);
+			stop.setLivingFlags((byte) flags);
+			var ack = send(user, stop, false).get(1);
+			assertTrue(inventory.handActive());
+			assertTrue(movement.isAutoSpinAttack());
+			acknowledge(user, ack);
+			assertFalse(movement.isAutoSpinAttack());
+			assertEquals(flags == 1, inventory.handActive());
+		}
 	}
 
 	@Test
