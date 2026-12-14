@@ -65,7 +65,8 @@ final class RecordEventSink extends EventSink {
 
   static JsonWriter openWriter(OutputStream output) throws IOException {
     OutputStream chunks = new PeriodicFlushOutputStream(output, COMPRESSION_FLUSH_THRESHOLD);
-    OutputStream compressed = new ZstdOutputStream(chunks, LIVE_COMPRESSION_LEVEL).setCloseFrameOnFlush(false);
+    // Frames stay open on flush by default. Some servers load a Zstd version without the setter.
+    OutputStream compressed = new ZstdOutputStream(chunks, LIVE_COMPRESSION_LEVEL);
     return new JsonWriter(new BufferedWriter(new OutputStreamWriter(compressed, StandardCharsets.UTF_8)));
   }
 

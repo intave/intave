@@ -66,6 +66,7 @@ val testShadedJar = tasks.register<Test>("testShadedJar") {
 
   filter {
     includeTestsMatching("de.jpx3.intave.library.BundledDependenciesTest")
+    includeTestsMatching("de.jpx3.intave.module.nayoro.NayoroRecordingTest")
     includeTestsMatching("de.jpx3.intave.codec.CompoundTagCodecTest")
     includeTestsMatching("de.jpx3.classloader.NativeLibraryTest")
     includeTestsMatching("de.jpx3.intave.share.CertificateTest")

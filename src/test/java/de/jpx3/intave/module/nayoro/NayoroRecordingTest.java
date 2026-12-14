@@ -30,6 +30,7 @@ import ac.intave.samples.share.Item;
 import ac.intave.samples.share.Position;
 import ac.intave.samples.share.Rotation;
 import ac.intave.samples.share.Vector3d;
+import com.github.luben.zstd.Zstd;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -96,6 +97,7 @@ final class NayoroRecordingTest {
     assertEquals(0xb5, recording[1] & 0xff);
     assertEquals(0x2f, recording[2] & 0xff);
     assertEquals(0xfd, recording[3] & 0xff);
+    assertEquals(recording.length, Zstd.findFrameCompressedSize(recording), "Flush must keep the Zstd frame open");
 
     try (JsonReader reader = new JsonReader(new ByteArrayInputStream(recording))) {
       HeaderEvent decodedHeader = assertInstanceOf(HeaderEvent.class, reader.nextEvent());
