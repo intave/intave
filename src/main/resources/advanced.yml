@@ -39,9 +39,6 @@ check:
       300: "intave internals staffalert &c%name% &e%checkname%"
       500: "intave internals storelog {player} {check} {vl}"
       800: "intave internals staffalert &c%name% &c%checkname%"
-      999:
-        - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
-        - $kick$
 
   timer:
     # Enable if you want to halt outgoing packets if a player is not sending packets to us
@@ -199,8 +196,7 @@ check:
     thresholds:
       50: "intave internals staffalert &c%name% &e%checkname%"
       100:
-        - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
-        - $kick$
+        - "intave internals staffalert &c%name% &4%checkname%"
 
   cloud:
     enabled: true
