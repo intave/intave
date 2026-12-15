@@ -20,11 +20,12 @@ import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
-import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.AttributeTracker;
 import de.jpx3.intave.module.tracker.player.EffectTracker;
+import de.jpx3.intave.module.tracker.player.MetadataTracker;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
+import de.jpx3.intave.module.tracker.player.PlayerVitalsTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.PacketType.Server;
@@ -34,6 +35,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableAttackEntityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityEffectPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityInteraction;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -620,7 +622,6 @@ final class AttackDispatcherTest {
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 0, 64, 0);
-      case "isDead" -> false;
       default -> null;
     });
     User user = UserFactory.createTestUserFor(player, protocol);
@@ -633,20 +634,16 @@ final class AttackDispatcherTest {
 
   @Test
   void usesTheClientsTickBoundaryAndCancelsEntityUseFromDeadPlayers() throws ReflectiveOperationException {
-    var version = MinecraftVersion.class.getDeclaredField("currentVersion");
-    version.setAccessible(true);
-    var previous = version.get(null);
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
-    PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
-    try {
-      linker.linkSubscriptionsIn(new AttackDispatcher());
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new MetadataTracker());
+      runtime.linker.linkSubscriptionsIn(new PlayerVitalsTracker());
       for (int protocol : new int[]{47, 767, 768, 776, 777}) {
         var world = FakeWorldFactory.createWorld((name, args) -> null);
-        var dead = new AtomicBoolean();
         var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
           case "getWorld" -> world;
           case "getLocation" -> new Location(world, 0, 64, 0);
-          case "isDead" -> dead.get();
           default -> null;
         });
         User user = UserFactory.createTestUserFor(player, protocol);
@@ -671,21 +668,28 @@ final class AttackDispatcherTest {
         Client type = protocol >= 775 ? ATTACK_ENTITY : USE_ENTITY;
         var attack = (Packet & MutableEntityInteraction) WirePackets.createPlayPacket(type, protocol);
         attack.setAction(EntityUseAction.ATTACK);
-        dead.set(true);
+        MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+        metadata.setEntityId(player.getEntityId());
+        metadata.setHealth(0);
+        var death = PacketEventBus.dispatch(new PacketSendEvent(user, metadata));
+        assertTrue(user.isDeadOnServer());
+        assertFalse(user.isDead());
         var cancelled = new PacketReceiveEvent(user, attack);
         PacketEventBus.dispatch(cancelled);
         assertTrue(cancelled.isCancelled());
         assertEquals(1, cooldown.minimumTicksSinceLastAttack());
-        dead.set(false);
-        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+        PacketEventBus.dispatch(acknowledgement(user, death.get(1)));
+        PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(Server.RESPAWN, protocol)));
+        assertTrue(user.isDead());
+        assertFalse(user.isDeadOnServer());
+        var allowed = new PacketReceiveEvent(user, attack);
+        PacketEventBus.dispatch(allowed);
+        assertFalse(allowed.isCancelled());
         assertEquals(0, cooldown.minimumTicksSinceLastAttack());
         dispatch(user, protocol >= 768 ? CLIENT_TICK_END : LOOK);
         dispatch(user, protocol >= 777 ? PUNCH : ARM_ANIMATION);
         assertEquals(protocol == 47 ? 1 : 0, cooldown.minimumTicksSinceLastAttack());
       }
-    } finally {
-      linker.disable();
-      version.set(null, previous);
     }
   }
 

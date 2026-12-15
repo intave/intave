@@ -16,6 +16,7 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
+import de.jpx3.intave.module.tracker.player.PlayerVitalsTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
@@ -29,6 +30,7 @@ import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.WirePacketTestSupport;
+import de.jpx3.intave.packet.wire.player.UpdateHealthWirePacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.share.Position;
@@ -81,7 +83,6 @@ final class PacketDelayerTest {
     var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
       case "getUniqueId" -> id;
       case "getEntityId" -> PLAYER_ID;
-      case "isDead" -> false;
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;
@@ -194,6 +195,23 @@ final class PacketDelayerTest {
       assertTrue(connection.timestampRequiredForAttack > 0);
     } finally {
       PacketEventBus.removeListener(mutateCancelled);
+    }
+  }
+
+  @Test
+  void releasesBufferedPacketsBeforeTheClientAcknowledgesDeath() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(new PlayerVitalsTracker());
+      assertFalse(write(ENTITY_EQUIPMENT, emptyMainHand(1)));
+      assertTrue(connection.outboundPacketBuffer().isBlinking());
+
+      PacketEventBus.dispatch(new PacketSendEvent(user, new UpdateHealthWirePacket(0, 20, 5)));
+      assertFalse(user.isDead());
+      assertTrue(user.isDeadOnServer());
+      assertTrue(write(ENTITY_EQUIPMENT, emptyMainHand(2)));
+      assertForwarded(ENTITY_EQUIPMENT, emptyMainHand(1));
+      assertForwarded(ENTITY_EQUIPMENT, emptyMainHand(2));
+      assertFalse(connection.outboundPacketBuffer().isBlinking());
     }
   }
 

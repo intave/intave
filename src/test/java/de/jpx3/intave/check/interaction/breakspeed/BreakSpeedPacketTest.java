@@ -23,7 +23,9 @@ import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
 import de.jpx3.intave.check.interaction.raytrace.InteractionType;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.immutable.BlockChangedAckPacket;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
@@ -46,8 +48,10 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Server;
 import org.bukkit.block.Block;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,6 +89,8 @@ final class BreakSpeedPacketTest {
       default -> throw new AssertionError(method);
     });
   private int serverStateId = 6787;
+  private float blockDamage = 0.25f;
+  private long nowMillis = 1_000;
   private MinecraftVersion savedVersion;
   private Object savedExecutor;
   private Object savedAccessor;
@@ -102,7 +108,7 @@ final class BreakSpeedPacketTest {
     savedAccessor = accessor.get(null);
     accessor.set(null, Proxy.newProxyInstance(BlockAccessor.class.getClassLoader(), new Class<?>[]{BlockAccessor.class},
       (proxy, method, args) -> {
-        if (method.getName().equals("blockDamage")) return 0.25f;
+        if (method.getName().equals("blockDamage")) return blockDamage;
         assertEquals("wireStateId", method.getName());
         assertSame(block, args[0]);
         return VER1_13_0.below() ? InvocationHandler.invokeDefault(proxy, method, args) : serverStateId;
@@ -113,7 +119,7 @@ final class BreakSpeedPacketTest {
     field(Binding.class, "connectionState").set(binding, PLAY);
     // Skip the plugin configuration and Bukkit scheduler used by the normal constructor.
     var parent = enabledCheck(Interaction.class);
-    completion = new CompletionDurationCheck(parent);
+    completion = new CompletionDurationCheck(parent, () -> nowMillis);
     restart = new RestartCheck(parent, completion);
     linker.linkSubscriptionsIn(completion);
     linker.linkSubscriptionsIn(restart);
@@ -202,6 +208,178 @@ final class BreakSpeedPacketTest {
     } finally {
       accessor.set(null, saved);
     }
+  }
+
+  @Test
+  void clickingTheNextChestEarlyStillPaysTheFullMiningDelay() throws Exception {
+    // MiningRestartGameTest selected the axe at tick zero after 22 idle ticks.
+    // Each group of four offsets starts and finishes two adjacent chests.
+    int[] digs = {9, 18, 19, 33, 71, 85, 86, 100, 138, 152, 153, 167,
+      205, 219, 220, 234, 272, 286, 287, 301, 339, 353, 354, 368};
+    blockDamage = 8f / 2.5f / 30f; // Diamond axe on a chest, ten damage ticks.
+    for (int protocol : new int[]{47, 774, 777}) {
+      User user = miningUser(protocol);
+      int next = 0;
+      for (int tick = -22; tick < 397; tick++) {
+        if (next < digs.length && tick == digs[next]) {
+          var target = next % 4 < 2 ? TARGET : TARGET.offset(Direction.SOUTH);
+          var digType = next % 2 == 0 ? START_DESTROY_BLOCK : STOP_DESTROY_BLOCK;
+          assertFalse(dig(user, digType, target, false).isCancelled());
+          if (digType == STOP_DESTROY_BLOCK) assertEquals(0, restartBalance(user), "tick " + tick);
+          next++;
+        }
+        miningTick(user);
+      }
+      assertEquals(digs.length, next);
+      assertTrue(scheduled.isEmpty());
+    }
+  }
+
+  @Test
+  void delayedDeepslateBreaksKeepTheTimeSpentWaitingForDelivery() throws Exception {
+    // MiningDelayGameTest selected the pickaxe at tick zero after 22 idle ticks.
+    // START/STOP offsets count client ticks. Delivery gaps and durations are in milliseconds.
+    int[] starts = {11, 54, 102, 150, 198};
+    int[] stops = {22, 70, 118, 166, 214};
+    int[] gaps = {48, 489, 489, 489, 490};
+    int[] durations = {550, 356, 363, 363, 363};
+    blockDamage = 8f / 3f / 30f; // Diamond pickaxe on deepslate, twelve damage ticks.
+    for (int protocol : new int[]{774, 777}) {
+      User user = miningUser(protocol);
+      int round = 0;
+      long started = 0;
+      long nextTick = nowMillis;
+      for (int tick = -22; tick < 235; tick++) {
+        nextTick += 50;
+        if (round < starts.length && tick == starts[round]) {
+          nowMillis += gaps[round];
+          started = nowMillis;
+          assertFalse(dig(user, START_DESTROY_BLOCK, false).isCancelled());
+        } else if (round < stops.length && tick == stops[round]) {
+          nowMillis = started + durations[round];
+          assertFalse(dig(user, STOP_DESTROY_BLOCK, false).isCancelled());
+          assertEquals(0, completion.metaOf(user).balance, "round " + round);
+          round++;
+        } else {
+          // Tick ends queued during the stall are delivered together after START.
+          nowMillis = Math.max(nowMillis, nextTick);
+        }
+        movement(user, CLIENT_TICK_END, false);
+      }
+      assertEquals(starts.length, round);
+    }
+  }
+
+  @Test
+  void aDeliveryGapAndEnoughDamageTicksAreBothRequired() throws Exception {
+    blockDamage = 8f / 3f / 30f;
+    for (int protocol : new int[]{774, 777}) {
+      assertEquals(1, completionBalance(protocol, 490, 10, TARGET), "one damage tick short");
+      assertEquals(1, completionBalance(protocol, 50, 11, TARGET), "no preceding delay");
+      assertEquals(1, completionBalance(protocol, 490, 11, TARGET.up()), "different block");
+      // 360 ms plus the gap in excess of 50 ms must still satisfy the 100 ms tolerance.
+      assertEquals(1, completionBalance(protocol, 189, 11, TARGET));
+      assertEquals(0, completionBalance(protocol, 190, 11, TARGET));
+    }
+    assertEquals(1, completionBalance(47, 490, 11, TARGET), "no explicit tick ends");
+  }
+
+  @Test
+  void aLongPauseCannotPayForMoreThanTenTicksOfMining() throws Exception {
+    blockDamage = 0.05f; // Twenty damage ticks. Even with catch-up, 360 + 500 ms is too short.
+    assertEquals(1, completionBalance(777, 5_000, 19, TARGET));
+  }
+
+  private double completionBalance(int protocol, int gapMillis, int ticks, BlockPosition stop) throws Exception {
+    User user = miningUser(protocol);
+    for (int i = 0; i < 10; i++) miningTick(user);
+    nowMillis += gapMillis;
+    dig(user, START_DESTROY_BLOCK, false);
+    for (int i = 0; i < ticks; i++) movement(user, protocol == 47 ? FLYING : CLIENT_TICK_END, false);
+    nowMillis += 360;
+    dig(user, STOP_DESTROY_BLOCK, stop, false);
+    return completion.metaOf(user).balance;
+  }
+
+  @Test
+  void onlyTheUnpaidPartOfTheDelayOnAMatchingBreakCounts() throws Exception {
+    User user = user(777);
+    for (int i = 0; i < 8; i++) miningTick(user);
+    dig(user, START_DESTROY_BLOCK, false);
+    for (int i = 0; i < 3; i++) miningTick(user);
+    dig(user, STOP_DESTROY_BLOCK, false);
+
+    miningTick(user);
+    dig(user, START_DESTROY_BLOCK, false);
+    dig(user, ABORT_DESTROY_BLOCK, false);
+    dig(user, STOP_DESTROY_BLOCK, false);
+    assertEquals(0, restartBalance(user));
+
+    miningTick(user);
+    dig(user, START_DESTROY_BLOCK, false);
+    for (int i = 0; i < 3; i++) miningTick(user);
+    dig(user, STOP_DESTROY_BLOCK, TARGET.up(), false);
+    assertEquals(0, restartBalance(user));
+
+    miningTick(user);
+    dig(user, START_DESTROY_BLOCK, false);
+    assertEquals(0, restartBalance(user));
+    // STOP at tick 8 instead of 9 for a four-tick block. Only one tick was saved.
+    for (int i = 0; i < 7; i++) miningTick(user);
+    dig(user, STOP_DESTROY_BLOCK, false);
+    assertEquals(1, restartBalance(user));
+  }
+
+  @Test
+  void skippingTheDelayBetweenCompletedBreaksStillTriggersACorrection() throws Exception {
+    var server = field(Bukkit.class, "server");
+    var previous = server.get(null);
+    try (var modules = new NativeFeedbackTestSupport()) {
+      modules.register(new ViolationProcessor());
+      // Offline player lookup makes the violation processor request a correction.
+      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
+        (proxy, method, args) -> null));
+      for (int protocol : new int[]{47, 774, 777}) {
+        User user = miningUser(protocol);
+        for (int i = 0; i < 8; i++) miningTick(user);
+        dig(user, START_DESTROY_BLOCK, false);
+        for (int tick = 0; tick < 3; tick++) miningTick(user);
+        dig(user, STOP_DESTROY_BLOCK, false);
+        for (int i = 1; i <= 5; i++) {
+          miningTick(user);
+          assertFalse(dig(user, START_DESTROY_BLOCK, false).isCancelled());
+          // Four damage ticks including the start tick, with no delay from the previous break.
+          for (int tick = 0; tick < 3; tick++) miningTick(user);
+          assertEquals(i == 5, dig(user, STOP_DESTROY_BLOCK, false).isCancelled());
+          assertEquals(i * 5, restartBalance(user));
+        }
+        assertEquals(1, scheduled.size());
+        scheduled.remove().run();
+        assertCorrection(protocol, protocol == 47 ? (1 << 4) | 3 : serverStateId);
+      }
+    } finally {
+      server.set(null, previous);
+    }
+  }
+
+  private User miningUser(int protocol) throws Exception {
+    MinecraftVersion.setCurrent(switch (protocol) {
+      case 47 -> VER1_8_0;
+      case 774 -> new MinecraftVersion("1.21.11");
+      case 777 -> VER26_3;
+      default -> throw new AssertionError(protocol);
+    });
+    return user(protocol);
+  }
+
+  private void miningTick(User user) {
+    nowMillis += 50;
+    movement(user, user.protocolVersion() == 47 ? FLYING : CLIENT_TICK_END, false);
+  }
+
+  private double restartBalance(User user) throws Exception {
+    var start = restart.metaOf(user);
+    return field(start.getClass(), "blockBreakStartVL").getDouble(start);
   }
 
   @Test
@@ -451,6 +629,7 @@ final class BreakSpeedPacketTest {
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getUniqueId" -> id;
       case "getWorld" -> world;
+      case "isOnGround" -> true;
       case "getLocation" -> new Location(world, 0, 64, 0);
       case "updateInventory" -> ++inventoryUpdates;
       default -> null;
@@ -467,9 +646,13 @@ final class BreakSpeedPacketTest {
   }
 
   private static PacketReceiveEvent dig(User user, PlayerDigAction action, boolean cancelled) {
+    return dig(user, action, action == DROP_ITEM ? BlockPosition.ORIGIN : TARGET, cancelled);
+  }
+
+  private static PacketReceiveEvent dig(User user, PlayerDigAction action, BlockPosition position, boolean cancelled) {
     MutableBlockDigPacket packet = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
     packet.setAction(action);
-    packet.setBlockPosition(action == DROP_ITEM ? BlockPosition.ORIGIN : TARGET);
+    packet.setBlockPosition(position);
     var event = new PacketReceiveEvent(user, packet, cancelled);
     PacketEventBus.dispatch(event);
     return event;

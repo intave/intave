@@ -12,22 +12,27 @@
 package de.jpx3.intave.check.movement.update;
 
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
-import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.meta.MovementMetadata;
 
 public final class Reduce extends TickAmbiguousUpdate {
 	private final boolean lastActiveInTick;
 	private final boolean mandatory;
 	private final CausalConstraint constraint;
+	private final boolean explicitClientTick;
 
 	public Reduce(boolean lastActiveInTick, CausalConstraint constraint) {
 		this(lastActiveInTick, true, constraint);
 	}
 
 	public Reduce(boolean lastActiveInTick, boolean mandatory, CausalConstraint constraint) {
+		this(lastActiveInTick, mandatory, constraint, false);
+	}
+
+	private Reduce(boolean lastActiveInTick, boolean mandatory, CausalConstraint constraint, boolean explicitClientTick) {
 		this.lastActiveInTick = lastActiveInTick;
 		this.mandatory = mandatory;
 		this.constraint = constraint;
+		this.explicitClientTick = explicitClientTick;
 	}
 
 	public boolean lastActiveInTick() {
@@ -40,10 +45,7 @@ public final class Reduce extends TickAmbiguousUpdate {
 
 	@Override
 	public void applyTo(SimulationEnvironment environment) {
-		Motion motion = environment.mutableBaseMotionCopy();
-		motion.motionX *= 0.6D;
-		motion.motionZ *= 0.6D;
-		environment.setBaseMotion(motion);
+		environment.setBaseMotion(environment.mutableBaseMotionCopy().multiplyXZByFactor(0.6D));
 	}
 
 	@Override
@@ -70,14 +72,18 @@ public final class Reduce extends TickAmbiguousUpdate {
 
 	@Override
 	public boolean canRunInSameTickWith(TickAmbiguousUpdate other) {
-		return !lastActiveInTick
-			|| !(other instanceof Reduce)
-			|| !((Reduce) other).lastActiveInTick;
+		if (!lastActiveInTick || !(other instanceof Reduce)) return true;
+		Reduce reduction = (Reduce) other;
+		if (!reduction.lastActiveInTick) return true;
+		// Attacks on separate idle client ticks can share the next position report.
+		return explicitClientTick && reduction.explicitClientTick
+			&& constraint.notBefore() != reduction.constraint.notBefore();
 	}
 
 	@Override
 	public boolean expired(SimulationEnvironment environment) {
 		return environment.activeSequence() >= constraint.sequenceNumber()
+			|| (explicitClientTick && !mandatory && environment.currentTick() > constraint.notBefore())
 			|| super.expired(environment);
 	}
 
@@ -87,7 +93,8 @@ public final class Reduce extends TickAmbiguousUpdate {
 		return new Reduce(
 			lastActiveInTick,
 			mandatory,
-			CausalConstraint.openEnded(metadata.currentTick(), metadata.newSequenceNumber())
+			CausalConstraint.openEnded(metadata.currentTick(), metadata.newSequenceNumber()),
+			metadata.user().meta().protocol().sendsClientTickEnd()
 		);
 	}
 

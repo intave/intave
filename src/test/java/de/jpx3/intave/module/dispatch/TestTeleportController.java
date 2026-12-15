@@ -12,6 +12,9 @@
 package de.jpx3.intave.module.dispatch;
 
 import ac.intave.samples.event.TeleportEvent;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutableTeleportAcceptPacket;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.PositionAndRotation;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Teleport;
@@ -44,6 +47,14 @@ public final class TestTeleportController extends TeleportController {
     this.onSend = onSend;
     this.onEvent = onEvent;
     this.onForwardMovement = onForwardMovement;
+  }
+
+  boolean receiveTeleportAccept(User user, int id, PositionAndRotation state) {
+    MutableTeleportAcceptPacket packet = WirePackets.createPlayPacket(
+      PacketType.Client.TELEPORT_ACCEPT, user.meta().protocol().protocolVersion());
+    packet.setTeleportId(id);
+    if (state != null) packet.setPositionAndRotation(state);
+    return receiveTeleportAccept(user, packet);
   }
 
   @Override void sendCorrection(User user, long recovery, PositionMoveRotation snapshot, Boolean onGround) {

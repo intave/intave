@@ -30,7 +30,7 @@ class TeleportRetryOrderingTest {
   private User user;
   private MovementMetadata movement;
   private final List<Teleport> sent = new ArrayList<>();
-  private final TeleportController controller = new TestTeleportController(Runnable::run, sent::add);
+  private final TestTeleportController controller = new TestTeleportController(Runnable::run, sent::add);
 
   @BeforeEach void setup() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);

@@ -102,8 +102,7 @@ public final class AttackDispatcher extends Module {
 
   @OnReceive(priority = EARLY)
   public void receiveUseEntity(User user, Cancellable cancellable, EntityInteraction packet) {
-    Player player = user.player();
-    if (player.isDead()) {
+    if (user.isDeadOnServer()) {
       cancellable.setCancelled(true);
       return;
     }

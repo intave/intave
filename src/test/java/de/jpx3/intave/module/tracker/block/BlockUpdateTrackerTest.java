@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.module.tracker.block;
 
+import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.block.variant.BlockVariant;
@@ -134,6 +136,19 @@ final class BlockUpdateTrackerTest {
     assertEquals(List.of(32, 33, 32, 34, 35), applied.stream().map(call -> call.args.get(1)).toList());
     assertEquals(List.of(42, 42, 43, 43, 42), applied.stream().map(call -> call.args.get(5)).toList());
     assertTrue(h.pending.isEmpty());
+  }
+
+  @Test
+  void batchesSkipOnlyStatesMissingFromTheServerProtocol() {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
+    Harness h = client(774);
+    MutableMultiBlockChangePacket packet = WirePackets.createPlayPacket(MULTI_BLOCK_CHANGE, 774);
+    packet.setBlockUpdates(List.of(h.update(32, "stone"), h.update(33, "cactus_flower"),
+      h.update(34, "cactus_flower"), h.update(35, "granite")));
+    h.send(MULTI_BLOCK_CHANGE, packet, false);
+    var applied = h.calls.stream().filter(call -> call.name.equals("override")).toList();
+    assertEquals(List.of(32, 35), applied.stream().map(call -> call.args.get(1)).toList());
+    assertEquals(List.of(42, 43), applied.stream().map(call -> call.args.get(5)).toList());
   }
 
   @Test
@@ -321,7 +336,7 @@ final class BlockUpdateTrackerTest {
     }
 
     private BlockUpdate update(int x, String name) {
-      var state = BlockStates.translate(47, name.equals("granite") ? 17 : 16, user.protocolVersion());
+      var state = BlockStates.stateOf(user.protocolVersion(), MinecraftKey.withDefaultNamespace(name), Map.of());
       return new BlockUpdate(new BlockPosition(x, 64, 0), state.id());
     }
 

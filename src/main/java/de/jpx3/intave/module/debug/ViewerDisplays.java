@@ -13,6 +13,7 @@ package de.jpx3.intave.module.debug;
 
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityDestroyPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockPosition;
@@ -20,6 +21,7 @@ import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
+import org.bukkit.event.Cancellable;
 
 import java.util.EnumMap;
 import java.util.Map;
@@ -33,6 +35,36 @@ final class ViewerDisplays {
   private final Map<MessageChannel, DebugOverlay.Ticking> ticking = new EnumMap<>(MessageChannel.class);
   private final Map<MessageChannel, WireframeOverlay> wireframes = new EnumMap<>(MessageChannel.class);
   private int nextEntityId = Integer.MIN_VALUE;
+  private ShieldBot shieldBot;
+
+  void updateShieldBot(User user) {
+    if (shieldBot != null) shieldBot.lookAtViewer(user);
+  }
+
+  void interact(User user, Cancellable cancellation, EntityInteraction packet) {
+    if (shieldBot != null) shieldBot.interact(user, cancellation, packet);
+  }
+
+  void leavePlay() {
+    // The client has already changed protocol state. Don't send play packets here.
+    if (shieldBot != null) shieldBot.cancelCooldown();
+  }
+
+  boolean toggleShieldBot(User user) {
+    if (shieldBot != null) {
+      removeShieldBot(user);
+      return false;
+    }
+    shieldBot = new ShieldBot(allocateIds(1), user.meta().movement());
+    shieldBot.spawn(user);
+    return true;
+  }
+
+  private void removeShieldBot(User user) {
+    if (shieldBot == null) return;
+    shieldBot.despawn(user);
+    shieldBot = null;
+  }
 
   boolean isTicking(MessageChannel channel) {
     DebugOverlay.Ticking overlay = ticking.get(channel);
@@ -82,7 +114,7 @@ final class ViewerDisplays {
   }
 
   boolean isEmpty() {
-    return ticking.isEmpty() && wireframes.isEmpty();
+    return shieldBot == null && ticking.isEmpty() && wireframes.isEmpty();
   }
 
   void clear(User user, MessageChannel channel) {
@@ -92,6 +124,7 @@ final class ViewerDisplays {
   }
 
   void clear(User user) {
+    removeShieldBot(user);
     destroy(user, Stream.concat(ticking.values().stream(), wireframes.values().stream())
       .flatMapToInt(DebugOverlay::entityIds).toArray());
     ticking.clear();

@@ -38,7 +38,9 @@ public final class CausalConstraint {
 	}
 
 	public boolean mustHappenThisTick(SimulationEnvironment environment) {
-		return environment.currentTick() == notAfterMove;
+		// A tick without a position can leave acknowledged motion pending past its deadline.
+		// The next reported move must account for every such update in order.
+		return environment.currentTick() >= notAfterMove;
 	}
 
 	public CausalConstraint notAfter(

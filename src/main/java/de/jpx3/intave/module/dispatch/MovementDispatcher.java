@@ -15,6 +15,7 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.special.BedWakeupPositionSearch;
@@ -251,8 +252,11 @@ public final class MovementDispatcher extends Module {
   public void classifyMovement(User user, PlayerMovement packet, PacketReceiveEvent event) {
     MovementMetadata movement = user.meta().movement();
     movement.beginMovementPacket();
-    Player player = user.player();
-    if (event.isCancelled() || player.isDead()) {
+    if (movement.movementCheckFailed) {
+      movement.ignoreMovement(packet, IgnoredMovement.CANCEL);
+      return;
+    }
+    if (event.isCancelled() || user.isDead()) {
       movement.ignoreMovement(packet, IgnoredMovement.FORWARD);
       return;
     }
@@ -320,7 +324,7 @@ public final class MovementDispatcher extends Module {
       granulars.put("TO", position.getX() + " " + position.getY() + " " + position.getZ());
       granulars.put("MOTION", movement.baseMotionX + " " + movement.baseMotionY + " " + movement.baseMotionZ);
       Violation violation = Violation.builderFor(Movement.class)
-        .forPlayer(player).withMessage(message).withDetails(details)
+        .forUser(user).withMessage(message).withDetails(details)
         .withGranulars(granulars).withVL(25).build();
       Modules.violationProcessor().processViolation(violation);
       movement.ignoreMovement(packet, IgnoredMovement.CANCEL);
@@ -359,6 +363,7 @@ public final class MovementDispatcher extends Module {
     if (movement.isInVehicle() && !vehicleMove && hasRotation && !hasMovement) {
       movement.setLastRotation(movement.rotation());
       movement.setRotation(rotation.yaw(), rotation.pitch());
+      timerCheck.receiveRiderLook(user);
       return;
     }
 
@@ -527,16 +532,13 @@ public final class MovementDispatcher extends Module {
     MutablePlayerMovement packet,
     Cancellable cancellable
   ) {
-    Player player = user.player();
     MetadataBundle meta = user.meta();
     MovementMetadata movement = meta.movement();
 
     boolean vehicleMove = packet.isVehicleMove();
-    boolean claimsToBeOnGround = vehicleMove ? player.isOnGround() : Boolean.TRUE.equals(packet.onGround());
-
     boolean duplicateServerPosition = meta.protocol().teleportAcceptIncludesPositionAndRotation()
       && !vehicleMove && packet.hasPosition() && movement.serverReceivedPositionThisTick;
-    if (player.isDead() || movement.ignoresMovement(packet)) {
+    if (user.isDead() || movement.ignoresMovement(packet)) {
       if (duplicateServerPosition) {
         cancellable.setCancelled(true);
       }
@@ -544,6 +546,7 @@ public final class MovementDispatcher extends Module {
     }
 
     if (!movement.isRiderLook(packet) && !vehicleMove && !movement.isSleeping() && !movement.invalidMovement && !movement.dropPostTickMotionProcessing) {
+      boolean claimsToBeOnGround = Boolean.TRUE.equals(packet.onGround());
       if (claimsToBeOnGround != movement.onGround) {
         double requiredFallDistance = Collision.present(user, movement, movement.boundingBox().grow(0.1, 0.1, 0.1)) ? 0.5 : 0.1;
         boolean shulkerInteraction = movement.shulkerXToleranceRemaining > 0 || movement.shulkerYToleranceRemaining > 0 || movement.shulkerZToleranceRemaining > 0;
@@ -603,7 +606,7 @@ public final class MovementDispatcher extends Module {
   }
 
   private void completeClientTick(User user) {
-    if (user.player().isDead()) return;
+    if (user.isDead()) return;
     user.meta().completeClientTick();
   }
 
@@ -791,8 +794,7 @@ public final class MovementDispatcher extends Module {
   @OnSend(priority = LAST)
   public void sentExplosion(User user, MutableExplosionPacket packet, PacketSendEvent event) {
     if (user == null || event.isCancelled()) return;
-    Motion knockback = packet.motion();
-    if (knockback != null) trackAdditiveMotion(user, event, knockback);
+    trackAdditiveMotion(user, event, packet.motion());
   }
 
   @OnSend(priority = LAST)
@@ -801,7 +803,8 @@ public final class MovementDispatcher extends Module {
     trackAdditiveMotion(user, event, packet.motion());
   }
 
-  private void trackAdditiveMotion(User user, PacketSendEvent event, Motion knockback) {
+  private void trackAdditiveMotion(User user, PacketSendEvent event, @Nullable Motion knockback) {
+    if (knockback == null || knockback.isZero()) return;
     MovementMetadata movement = user.meta().movement();
     movement.pendingVelocityPackets.incrementAndGet();
     user.meta().connection().feedbackAndTeleportLock.lock();

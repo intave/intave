@@ -20,6 +20,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.violation.Violation;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
@@ -30,23 +31,48 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.*;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 
 public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> {
+  private final LongSupplier millis;
+
   public MicroBlink(Timer parentCheck) {
+    this(parentCheck, System::currentTimeMillis);
+  }
+
+  MicroBlink(Timer parentCheck, LongSupplier millis) {
     super(parentCheck, MicroBlinkMeta.class);
+    this.millis = millis;
     onEnable();
   }
 
   @OnReceive
   public void receiveUseEntity(User user, EntityInteraction packet) {
     if (packet.action() == ATTACK) {
-      metaOf(user).lastAttack = System.currentTimeMillis();
+      metaOf(user).lastAttack = millis.getAsLong();
     }
+  }
+
+  @OnReceive(stage = AFTER)
+  public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
+    if (!user.meta().protocol().sendsClientTickEnd()) return;
+    MicroBlinkMeta meta = metaOf(user);
+    if (meta.movedThisTick) {
+      meta.movedThisTick = false;
+      return;
+    }
+
+    // Standing against a wall can produce tick ends without movement. Keep the longest
+    // interval so a burst of queued tick ends cannot erase a real delivery pause.
+    long now = millis.getAsLong();
+    meta.longestGap = Math.max(meta.longestGap, now - meta.lastTick);
+    meta.lastTick = now;
   }
 
   private void onEnable() {
@@ -68,7 +94,8 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
     MicroBlinkMeta meta = metaOf(user);
     MovementMetadata movement = user.meta().movement();
     double horizontalDistance = movement.sentOffsetMotion().horizontalLength();
-    long pastAttack = System.currentTimeMillis() - meta.lastAttack;
+    long now = millis.getAsLong();
+    long pastAttack = now - meta.lastAttack;
 
     Histogram timeHistogram = meta.timeHistogram;
 
@@ -76,7 +103,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
     meta.movementsPendingToTick.incrementAndGet();
 
     if (horizontalDistance > 0.125 && meta.lastHorizontalDistance > 0.125) {
-      long timeDifference = System.currentTimeMillis() - meta.lastMovement;
+      long timeDifference = Math.max(meta.longestGap, now - meta.lastTick);
       timeHistogram.add(timeDifference);
       double probability = timeHistogram.normalProbability(timeDifference);
 //      if (!user.meta().protocol().combatUpdate()) {
@@ -180,7 +207,9 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
         }
 //      }
 
-      if (probability < 0.000001 && timeDifference > 150 && timeDifference < 400 && pastAttack < 1250 && movement.ticksPast(TELEPORT) > 5) {
+      // The upper bound applies to the whole movement interval, even if a shorter stall occurred within it.
+      if (probability < 0.000001 && timeDifference > 150 && now - meta.lastMovement < 400
+          && pastAttack < 1250 && movement.ticksPast(TELEPORT) > 5) {
         if (++meta.violationLevel > 5) {
           Map<String, String> granular = new HashMap<>();
           granular.put("delay", String.valueOf(timeDifference));
@@ -214,7 +243,10 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
       }
     }
 
-    meta.lastMovement = System.currentTimeMillis();
+    meta.lastMovement = now;
+    meta.lastTick = now;
+    meta.longestGap = 0;
+    meta.movedThisTick = true;
     meta.lastHorizontalDistance = horizontalDistance;
   }
 
@@ -261,7 +293,10 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
   }
 
   public static class MicroBlinkMeta extends CheckCustomMetadata {
-    private long lastMovement = 0L;
+    private long lastMovement;
+    private long lastTick;
+    private long longestGap;
+    private boolean movedThisTick;
     private double lastHorizontalDistance = 0.0;
     private final Histogram timeHistogram = new Histogram(0, 500, 10, 20 * 60 * 2);
     private final ContingencyTable lagToCombatTable = new ContingencyTable(2, 2);

@@ -25,6 +25,7 @@ import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.MotionUpdate;
 import de.jpx3.intave.packet.contract.immutable.PlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerTeleportPacket;
+import de.jpx3.intave.packet.contract.immutable.TeleportAcceptPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
@@ -109,6 +110,55 @@ class NativeTeleportFeedbackTest {
 	}
 
 	@Test
+	void nativeCombinedAcceptForwardsOnlyTheResolvedDestinationUntilTheClientCatchesUp() throws Exception {
+		for (int protocol : new int[]{777, 778}) {
+			try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(protocol)) {
+				feedback.linker.linkSubscriptionsIn(client.controller);
+				var movement = client.user.meta().movement();
+				var start = new Position(3, 64, 7);
+				var target = new Position(8, 72, 7);
+				var view = new Rotation(90, 15);
+				movement.setVerifiedLastPosition(start, "before relative teleport");
+				MutablePlayerTeleportPacket packet = WirePackets.createPlayPacket(Server.POSITION, protocol);
+				packet.setPosition(new Position(5, 72, 0));
+				packet.setFlags(EnumSet.of(Relative.X, Relative.Z));
+				packet.setTeleportId(42);
+				assertTrue(client.channel.writeOutbound(client.encode(Server.POSITION, packet)));
+				client.read(Server.BUNDLE_DELIMITER);
+				var before = client.readFeedback(true);
+				client.read(Server.POSITION);
+				client.readFeedback(true);
+				client.read(Server.BUNDLE_DELIMITER);
+				var pending = client.pending();
+				client.ack(before);
+
+				// A passenger can acknowledge the native ID while still at the previous position.
+				MutableTeleportAcceptPacket accept = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, protocol);
+				accept.setTeleportId(42);
+				accept.setPositionAndRotation(new PositionAndRotation(start, view));
+				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+				TeleportAcceptPacket forwarded = client.readInbound(PacketType.Client.TELEPORT_ACCEPT);
+				assertEquals(42, forwarded.teleportId());
+				assertEquals(new PositionAndRotation(target, view), forwarded.positionAndRotation());
+				assertSame(pending, client.pending());
+				assertFalse(pending.wasAccepted());
+				assertEquals(start, movement.verifiedLastPosition());
+				assertFalse(client.controller.forwardMovementPackets(client.user));
+				assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+
+				accept.setPositionAndRotation(new PositionAndRotation(target, view));
+				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+				PlayerPositionLookPacket confirmed = client.readInbound(PacketType.Client.POSITION_LOOK);
+				assertEquals(target, confirmed.position());
+				assertTrue(pending.wasAccepted());
+				assertEquals(target, movement.verifiedLastPosition());
+				assertTrue(client.controller.forwardMovementPackets(client.user));
+				assertNull(client.channel.readInbound());
+			}
+		}
+	}
+
+	@Test
 	void bypassCanMoveAtTheServerDestinationBeforeALateTeleportAccept() throws Exception {
 		for (int protocol : new int[]{768, 777}) {
 			try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(protocol, TrustFactor.BYPASS)) {
@@ -135,7 +185,14 @@ class NativeTeleportFeedbackTest {
 
 				MutableTeleportAcceptPacket accept = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, protocol);
 				accept.setTeleportId(42);
-				if (protocol == 777) accept.setPositionAndRotation(new PositionAndRotation(target, Rotation.zero()));
+				if (protocol == 777) {
+					// The fallback already retired the queue entry. Only its original destination is valid.
+					var laterPosition = new Position(1000, 71, -850);
+					movement.setVerifiedLastPosition(laterPosition, "movement after teleport fallback");
+					accept.setPositionAndRotation(new PositionAndRotation(laterPosition, Rotation.zero()));
+					assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+					accept.setPositionAndRotation(new PositionAndRotation(target, Rotation.zero()));
+				}
 				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
 				client.channel.<ByteBuf>readInbound().release();
 				if (protocol == 768) assertTrue(movement.splitTeleportAcceptPacketNumber > 0);

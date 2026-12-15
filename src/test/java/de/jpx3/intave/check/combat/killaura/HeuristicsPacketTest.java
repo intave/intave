@@ -506,8 +506,13 @@ final class HeuristicsPacketTest {
   }
 
   private static PacketReceiveEvent dig(User user, PlayerDigAction action, boolean cancelled) {
+    return dig(user, action, BlockPosition.ORIGIN, cancelled);
+  }
+
+  private static PacketReceiveEvent dig(User user, PlayerDigAction action, BlockPosition position, boolean cancelled) {
     MutableBlockDigPacket packet = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
     packet.setAction(action);
+    packet.setBlockPosition(position);
     var event = decodedEvent(user, BLOCK_DIG, packet, cancelled);
     PacketEventBus.dispatch(event);
     return event;
@@ -637,7 +642,7 @@ final class HeuristicsPacketTest {
     linker.linkSubscriptionsIn(new PlayerHandTracker());
     User user = user(47);
     var meta = tool.metaOf(user);
-    meta.ticksSinceLastStop = 5;
+    dig(user, PlayerDigAction.START_DESTROY_BLOCK, false);
     MutableHeldItemSlotInPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, 47);
     slot.setSlot(3);
     receive(user, HELD_ITEM_SLOT_IN, slot, false);
@@ -649,6 +654,91 @@ final class HeuristicsPacketTest {
     receive(user, HELD_ITEM_SLOT_IN, slot, false);
     assertEquals(4, meta.lastSlot);
     assertEquals(2, blocking.metaOf(user).heldItemOperations);
+  }
+
+  @Test
+  void changingFromShovelToPickaxeOnTheNextBlockCountsAsOneSelection() throws Exception {
+    var tool = new ToolSwitchHeuristic(check);
+    linker.linkSubscriptionsIn(tool);
+    linker.linkSubscriptionsIn(new PlayerHandTracker());
+    var dirt = BlockPosition.of(0, 65, 2);
+    var stone = BlockPosition.of(0, 65, 3);
+    withReportCounter(reports -> {
+      for (int protocol : new int[]{774, 777}) {
+        User user = user(protocol);
+        // MiningToolChangeGameTest started with the shovel selected and mined four dirt/stone pairs.
+        for (int pair = 0; pair < 4; pair++) {
+          if (pair > 0) selectSlot(user, 0);
+          miningTicks(user, 8);
+          dig(user, PlayerDigAction.START_DESTROY_BLOCK, dirt, false);
+          miningTicks(user, pair == 0 ? 2 : 7);
+          dig(user, PlayerDigAction.STOP_DESTROY_BLOCK, dirt, false);
+          receive(user, CLIENT_TICK_END);
+          dig(user, PlayerDigAction.START_DESTROY_BLOCK, stone, false);
+          selectSlot(user, 1);
+          miningTicks(user, 12);
+          dig(user, PlayerDigAction.STOP_DESTROY_BLOCK, stone, false);
+          miningTicks(user, 8);
+        }
+        assertEquals(0, reports.get(), "client " + protocol);
+        assertEquals(0, tool.metaOf(user).vl);
+      }
+    });
+  }
+
+  @Test
+  void toolSwitchDiscardsAbortedAndMismatchedBreaks() {
+    var tool = new ToolSwitchHeuristic(check);
+    linker.linkSubscriptionsIn(tool);
+    linker.linkSubscriptionsIn(new PlayerHandTracker());
+    User user = user(774);
+    var meta = tool.metaOf(user);
+    selectSlot(user, 1);
+    assertFalse(meta.suspiciousBreakStart);
+    assertEquals(0, meta.vl);
+
+    dig(user, PlayerDigAction.START_DESTROY_BLOCK, false);
+    selectSlot(user, 2);
+    assertTrue(meta.suspiciousBreakStart);
+    dig(user, PlayerDigAction.ABORT_DESTROY_BLOCK, false);
+    assertFalse(meta.suspiciousBreakStart);
+
+    dig(user, PlayerDigAction.START_DESTROY_BLOCK, false);
+    selectSlot(user, 3);
+    assertTrue(meta.suspiciousBreakStart);
+    dig(user, PlayerDigAction.STOP_DESTROY_BLOCK, BlockPosition.of(1, 0, 0), false);
+    assertFalse(meta.suspiciousBreakStart);
+    assertEquals(0, meta.vl);
+  }
+
+  private static void miningTicks(User user, int count) {
+    Client tick = user.protocolVersion() < 768 ? FLYING : CLIENT_TICK_END;
+    for (int i = 0; i < count; i++) receive(user, tick);
+  }
+
+  @Test
+  void toolSwitchStillCountsTheSameSlotAtBothEndsOfOneBreak() throws Exception {
+    var tool = new ToolSwitchHeuristic(check);
+    linker.linkSubscriptionsIn(tool);
+    linker.linkSubscriptionsIn(new PlayerHandTracker());
+    withReportCounter(reports -> {
+      for (int protocol : new int[]{47, 774, 777}) {
+        User user = user(protocol);
+        int before = reports.get();
+        for (int i = 0; i < 4; i++) {
+          miningTicks(user, 2);
+          if (i > 0) selectSlot(user, 0);
+          dig(user, PlayerDigAction.START_DESTROY_BLOCK, false);
+          selectSlot(user, 1);
+          miningTicks(user, 2);
+          selectSlot(user, 2);
+          dig(user, PlayerDigAction.STOP_DESTROY_BLOCK, false);
+          miningTicks(user, 1);
+          selectSlot(user, 1);
+          assertEquals(before + (i == 3 ? 1 : 0), reports.get());
+        }
+      }
+    });
   }
 
   @Test

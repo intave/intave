@@ -26,6 +26,7 @@ import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.LiveEnvironment;
 import de.jpx3.intave.module.nayoro.Nayoro;
@@ -36,6 +37,7 @@ import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityAttributesPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityInteraction;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -48,6 +50,7 @@ import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.registry.PacketTypeRegistries;
+import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
@@ -77,6 +80,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -926,6 +930,72 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
+  void shieldBotOnlyDropsItsShieldForAxeAttacksAndRecoversOncePerCooldown() throws Exception {
+    var renderer = new DebugBoxRenderer();
+    feedback.linker.linkSubscriptionsIn(renderer);
+    renderer.enable();
+    for (int protocol : PacketTypeRegistries.serverbound().supportedProtocolVersions()) {
+      if (protocol < 107) continue;
+      try (Client client = new Client(protocol)) {
+        client.channel.freezeTime();
+        User user = client.user;
+        renderer.toggleShieldBot(user);
+        client.assertWritten(Server.PLAYER_INFO);
+        if (protocol < 764) {
+          client.assertWritten(Server.NAMED_ENTITY_SPAWN);
+          client.assertWritten(Server.ENTITY_HEAD_ROTATION);
+        } else {
+          client.assertWritten(Server.SPAWN_ENTITY);
+        }
+        Entity bot = user.meta().connection().entities().iterator().next();
+        assertTrue(bot.isPlayer);
+        client.assertWritten(Server.ENTITY_EQUIPMENT);
+        client.acknowledge();
+        client.assertWritten(Server.ENTITY_METADATA);
+        client.acknowledge();
+        if (protocol < 761) client.assertWritten(Server.PLAYER_INFO);
+        assertEquals(PlayerHand.OFF_HAND, bot.blockingHand());
+
+        var inventory = user.meta().inventory().playerInventory();
+        inventory.updateHandEquipment(PlayerHand.MAIN_HAND,
+          new ItemStack(MinecraftKey.withDefaultNamespace("diamond_pickaxe"), 1, protocol)).getAsBoolean();
+        assertTrue(client.interact(bot.entityId(), true));
+        inventory.updateHandEquipment(PlayerHand.MAIN_HAND,
+          new ItemStack(MinecraftKey.withDefaultNamespace("diamond_axe"), 1, protocol)).getAsBoolean();
+        assertFalse(client.interact(42, true));
+        assertTrue(client.interact(bot.entityId(), false));
+        assertNull(client.channel.readOutbound());
+
+        assertTrue(client.interact(bot.entityId(), true));
+        client.assertWritten(Server.ENTITY_METADATA);
+        client.acknowledge();
+        assertFalse(bot.isShieldRaised());
+        assertTrue(bot.isHoldingShield());
+        client.advanceSeconds(4);
+        assertTrue(client.interact(bot.entityId(), true));
+        assertNull(client.channel.readOutbound());
+        client.advanceSeconds(1);
+        client.assertWritten(Server.ENTITY_METADATA);
+        client.acknowledge();
+        assertTrue(bot.isShieldRaised());
+
+        assertTrue(client.interact(bot.entityId(), true));
+        client.assertWritten(Server.ENTITY_METADATA);
+        client.acknowledge();
+        assertFalse(bot.isShieldRaised());
+        renderer.toggleShieldBot(user);
+        client.assertWritten(Server.ENTITY_DESTROY);
+        if (protocol >= 761) client.assertWritten(Server.PLAYER_INFO_REMOVE);
+        assertTrue(user.meta().connection().playerProfileNames.isEmpty());
+        assertFalse(client.interact(bot.entityId(), true));
+        client.advanceSeconds(5);
+        assertNull(client.channel.readOutbound());
+      }
+    }
+    renderer.disable();
+  }
+
+  @Test
   void shieldUseFollowsTheAcknowledgedHandAndEquipmentForEachSpawn() throws Exception {
     try (Client client = new Client(776)) {
       Entity player = client.spawn(10, "Player");
@@ -1308,6 +1378,25 @@ final class EntityDestroyFeedbackTest {
       } finally {
         forwarded.release();
       }
+    }
+
+    void advanceSeconds(int seconds) {
+      channel.advanceTimeBy(seconds, TimeUnit.SECONDS);
+      channel.runScheduledPendingTasks();
+    }
+
+    boolean interact(int target, boolean attack) {
+      int protocol = user.protocolVersion();
+      var type = attack && protocol >= 775 ? ATTACK_ENTITY : USE_ENTITY;
+      Packet packet = WirePackets.createPlayPacket(type, protocol);
+      var interaction = (MutableEntityInteraction) packet;
+      interaction.setEntityId(target);
+      if (attack) interaction.setAction(EntityUseAction.ATTACK);
+      binding.sendServerboundPacket(packet);
+      ByteBuf forwarded = channel.readInbound();
+      if (forwarded == null) return true;
+      forwarded.release();
+      return false;
     }
 
     int useEntity(PacketType.Client type, int target, byte[] actionData) {

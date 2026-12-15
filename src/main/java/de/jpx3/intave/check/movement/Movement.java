@@ -145,6 +145,15 @@ public final class Movement extends Check {
 
   @DispatchTarget
   public void receiveMovement(User user, boolean withMovement, boolean withRotation) {
+    try {
+      simulateMovement(user, withMovement, withRotation);
+    } catch (Exception failure) {
+      kickForMovementFailure(user, "Exception while simulating movement");
+      throw failure;
+    }
+  }
+
+  private void simulateMovement(User user, boolean withMovement, boolean withRotation) {
     MetadataBundle meta = user.meta();
     MovementMetadata movementData = meta.movement();
     Simulator simulator = Simulators.selectFor(movementData);
@@ -156,23 +165,12 @@ public final class Movement extends Check {
     movementData.treatThisFlyPacketAsMovePacket = false;
 
     Timings.CHECK_PHYSICS_PROC.start();
-    // simulation
-    TickSearch tickSearch;
     SimulationEnvironment simulationEnvironment = movementData.mutableView();
-
-    try {
-      tickSearch = simulationSearch.greedyFuzzyTickSearch(user, simulationEnvironment, simulator);
-    } catch (IllegalStateException exception) {
-      user.kick("Exception while simulating movement");
-      exception.printStackTrace();
-      return;
-    }
-
+    TickSearch tickSearch = simulationSearch.greedyFuzzyTickSearch(user, simulationEnvironment, simulator);
     Simulation simulation = tickSearch.simulation();
 
     if (simulation == Simulation.invalid()) {
-      user.kick("Invalid simulation result");
-      return;
+      throw new IllegalStateException("Invalid simulation result");
     }
 
     // since the simulation-search possibly modified its mutableView(),
@@ -239,7 +237,23 @@ public final class Movement extends Check {
 
   @DispatchTarget
   public void endMovement(User user, boolean hasMovement, boolean hasRotation) {
-	  MovementMetadata movementData = user.meta().movement();
+    try {
+      simulateAfterMovement(user, hasMovement, hasRotation);
+    } catch (Exception failure) {
+      kickForMovementFailure(user, "Exception while simulating after movement");
+      throw failure;
+    }
+  }
+
+  private void kickForMovementFailure(User user, String reason) {
+    // The kick is scheduled. Reject later moves and let PacketPerfect abort this frame
+    // by propagating the original exception, including during AFTER dispatch.
+    user.meta().movement().movementCheckFailed = true;
+    user.kick(reason);
+  }
+
+  private void simulateAfterMovement(User user, boolean hasMovement, boolean hasRotation) {
+    MovementMetadata movementData = user.meta().movement();
 
     Motion usedMotion = movementData.sentOffsetMotion();
 //    SimulationResult lastSimulationResult = movementData.simulationResult();
@@ -271,21 +285,11 @@ public final class Movement extends Check {
 //        usedMotion
 //      );
 
-      Motion afterBaseMotion;
-
-      try {
-        List<PostTickSimulation> candidates = simulationSearch.afterTickMotionCandidates(
-          user, movementData, simulator,
-          movementData.position(), SENT_OFFSET_MOTION
-        );
-//        ActionBar.sendActionBar(user.player(), ChatColor.YELLOW + "Candidates: " + candidates);
-        movementData.setPostTickMotionCandidates(candidates);
-        afterBaseMotion = movementData.mutableBaseMotionCopy();
-      } catch (Exception exception) {
-        user.kick("Exception while simulating after movement");
-        exception.printStackTrace();
-        return;
-      }
+      List<PostTickSimulation> candidates = simulationSearch.afterTickMotionCandidates(
+        user, movementData, simulator, movementData.position(), SENT_OFFSET_MOTION
+      );
+      movementData.setPostTickMotionCandidates(candidates);
+      Motion afterBaseMotion = movementData.mutableBaseMotionCopy();
 
       PacketLogging logging = Modules.tracker().packetLogging();
       logging.logSystemMessage(user, () -> "MOTION LOGIC: Base afterTickMotion override: " + afterBaseMotion.motionX + " " + afterBaseMotion.motionY + " " + afterBaseMotion.motionZ);
@@ -313,16 +317,10 @@ public final class Movement extends Check {
 //      );
 //      movementData.setBaseMotion(motion);
 
-      try {
-        List<PostTickSimulation> candidates = simulationSearch.afterTickMotionCandidates(
-          user, movementData, simulator, newPosition, SENT_OFFSET_MOTION
-        );
-        movementData.setPostTickMotionCandidates(candidates);
-      } catch (Exception exception) {
-        user.kick("Exception while simulating after movement");
-        exception.printStackTrace();
-        return;
-      }
+      List<PostTickSimulation> candidates = simulationSearch.afterTickMotionCandidates(
+        user, movementData, simulator, newPosition, SENT_OFFSET_MOTION
+      );
+      movementData.setPostTickMotionCandidates(candidates);
     }
     movementData.endMotionXOverride = Double.NaN;
     movementData.endMotionYOverride = Double.NaN;

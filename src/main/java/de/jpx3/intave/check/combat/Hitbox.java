@@ -99,11 +99,12 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       int entityId = packet.entityId();
       Entity entity = EntityTracker.entityByIdentifier(user, entityId);
       boolean debugReach = user.receives(MessageChannel.DEBUG_REACH);
+      boolean playerDead = user.isDeadOnServer();
       // Allow attacks on invalid entity states
       if (entity == null
         || entity instanceof Entity.Destroyed
         || entity.isInVehicle() || !entity.isEntityAlive()
-        || abilities.unsynchronizedHealth <= 0
+        || playerDead
         || abilities.inGameModeIncludePending(GameMode.SPECTATOR)
       ) {
         if (debugReach) {
@@ -111,7 +112,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
             : entity instanceof Entity.Destroyed ? "target destroyed"
             : entity.isInVehicle() ? "target in vehicle"
             : !entity.isEntityAlive() ? "target not alive"
-            : abilities.unsynchronizedHealth <= 0 ? "player not alive"
+            : playerDead ? "player not alive"
             : "spectator mode";
           Attack snapshot = new Attack(entityId, entity, entity == null ? 0 : entity.pendingFeedbackPackets(), movement.pose(), user);
           user.sendMessage(skippedReach(entityId, reason) + reachSnapshotDetails(user, snapshot));
@@ -246,7 +247,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   private void processQueuedAttacks(User user, boolean flyingWithoutPosition) {
 
     HitboxMeta meta = metaOf(user);
-    AbilityMetadata abilities = user.meta().abilities();
     MovementMetadata movement = user.meta().movement();
     ProtocolMetadata protocol = user.meta().protocol();
     List<Action> pendingAttacks = meta.queuedActions;
@@ -268,7 +268,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     for (Action pendingAction : pendingAttacks) {
       if (pendingAction instanceof Attack) {
         Attack pendingAttack = (Attack) pendingAction;
-        float entityHealth = abilities.unsynchronizedHealth;
+        boolean playerDead = user.isDeadOnServer();
         Entity attackedEntity = EntityTracker.entityByIdentifier(user, pendingAttack.entityId);
 
         if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
@@ -278,13 +278,13 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         }
 
         // Once again ignore invalid entity states to make sure nothing is processed wrongly
-        if (entityHealth <= 0
+        if (playerDead
           || attackedEntity == null
           || attackedEntity instanceof Entity.Destroyed
           || attackedEntity != pendingAttack.target
           || (attackedEntity.hasTypeData() && attackedEntity.typeData().isFireball())
         ) {
-          String reason = entityHealth <= 0 ? "player no longer alive"
+          String reason = playerDead ? "player no longer alive"
             : attackedEntity == null ? "target no longer tracked"
             : attackedEntity instanceof Entity.Destroyed ? "target destroyed"
             : attackedEntity != pendingAttack.target ? "target replaced"

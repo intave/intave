@@ -17,7 +17,6 @@ import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.WindowClickType;
 
-/** The possible vanilla paths between two observed client tick ends. */
 public final class ClientTickOrder {
   private int phases;
   private Action previous;

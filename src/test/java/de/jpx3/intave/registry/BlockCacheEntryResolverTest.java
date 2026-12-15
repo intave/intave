@@ -13,6 +13,7 @@ package de.jpx3.intave.registry;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.share.BlockPosition;
@@ -64,6 +65,15 @@ final class BlockCacheEntryResolverTest {
 		assertEquals(OptionalInt.of(81923), legacy.variantId(47));
 		assertEquals(Optional.of(Material.GRANITE), new BlockUpdate(BlockPosition.ORIGIN, 17).material(47));
 		assertEquals(OptionalInt.of(65209), new BlockUpdate(BlockPosition.ORIGIN, 17).variantId(47));
+	}
+
+	@Test
+	void whiteConcretePowderHasNoServerMaterialOnOneEight() {
+		MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+		BlockUpdate powder = new BlockUpdate(BlockPosition.ORIGIN, 14844);
+		assertEquals("minecraft:white_concrete_powder", BlockStates.stateOf(774, powder.stateId()).name());
+		assertThrows(UnsupportedOperationException.class, () -> BlockStates.translate(774, powder.stateId(), 47));
+		assertTrue(powder.resolveFor(774).isEmpty());
 	}
 
 	@Test

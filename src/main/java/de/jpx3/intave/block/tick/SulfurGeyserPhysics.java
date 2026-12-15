@@ -42,7 +42,7 @@ public final class SulfurGeyserPhysics {
 		ProtocolMetadata protocol = meta.protocol();
 		AbilityMetadata abilities = meta.abilities();
 		if (!protocol.supportsSulfurGeysers() || POTENT_SULFUR == null
-			|| abilities.inGameMode(GameMode.SPECTATOR) || user.player().isDead()) {
+			|| abilities.inGameMode(GameMode.SPECTATOR) || user.isDead()) {
 			return motion;
 		}
 		return applyAfterPlayerTick(

@@ -20,6 +20,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
+import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.WindowClickType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -49,6 +50,13 @@ public final class OnMoveCheck extends CheckPart<Inventory> {
     // Be more lenient when a flying packet was sent
     if (movementData.inWeb || movementData.receivedFlyingPacketIn(2)) {
       return;
+    }
+
+    // A key release can arrive without another movement packet. The simulated keys and
+    // displacement still describe the last step until the client reports movement again.
+    if (user.meta().protocol().sendsInputs()) {
+      Input input = movementData.input;
+      if (input.forward() == 0 && input.strafe() == 0) return;
     }
 
     double distanceMoved = Hypot.fast(movementData.offsetMotionX(), movementData.offsetMotionZ());

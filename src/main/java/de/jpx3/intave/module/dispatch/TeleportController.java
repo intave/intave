@@ -27,11 +27,11 @@ import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.immutable.PlayerTeleportPacket;
-import de.jpx3.intave.packet.contract.immutable.TeleportAcceptPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableTeleportAcceptPacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
@@ -135,14 +135,14 @@ public class TeleportController implements PacketEventSubscriber {
 	}
 
 	@OnReceive
-	public void receiveTeleportAccept(User user, Cancellable cancellable, TeleportAcceptPacket packet, PacketReceiveEvent event) {
+	public void receiveTeleportAccept(User user, Cancellable cancellable, MutableTeleportAcceptPacket packet, PacketReceiveEvent event) {
 		if (cancellable.isCancelled()) {
 			return;
 		}
 		if (!packet.hasPositionAndRotation() && user.meta().protocol().sendsClientTickEnd()) {
 			recordSplitAcknowledgement(user, packet.teleportId(), event.incomingPacketNumber());
 		}
-		if (!receiveTeleportAccept(user, packet.teleportId(), packet.positionAndRotation())) {
+		if (!receiveTeleportAccept(user, packet)) {
 			cancellable.setCancelled(true);
 		}
 	}
@@ -178,23 +178,50 @@ public class TeleportController implements PacketEventSubscriber {
 		movement.expectedTeleportPositionReplies.values().removeIf(reply -> reply == transmission || reply.uniqueId() < transmission.uniqueId());
 	}
 
-	boolean receiveTeleportAccept(User user, int teleportId, PositionAndRotation acceptedState) {
+	boolean receiveTeleportAccept(User user, MutableTeleportAcceptPacket packet) {
+		int teleportId = packet.teleportId();
+		PositionAndRotation acceptedState = packet.positionAndRotation();
 		// Combined acknowledgements bypass the movement packet's finite-value check.
 		if (acceptedState != null && !acceptedState.isFinite()) {
 			return false;
 		}
 		MovementMetadata movementData = user.meta().movement();
-		boolean forwardToServer = movementData.acknowledgeServerTeleport(teleportId);
-		movementData.lastTeleportAcceptId = teleportId;
-		movementData.sentTeleportIdBefore = true;
+		if (acceptedState == null || !user.meta().protocol().teleportAcceptIncludesPositionAndRotation()) {
+			movementData.lastTeleportAcceptId = teleportId;
+			movementData.sentTeleportIdBefore = true;
+			return movementData.acknowledgeServerTeleport(teleportId);
+		}
+
+		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
+		TeleportEvent event;
+		boolean forwardToServer;
+		lock.lock();
+		try {
+			Teleport first = movementData.pendingTeleports.get().peekFirst();
+			if (first == null || !first.id().isPresent() || !first.canConfirm(teleportId)) {
+				return movementData.acknowledgeLateServerTeleport(teleportId, acceptedState.position());
+			}
+			PositionMoveRotation expected = expectedDestination(movementData, first);
+			forwardToServer = movementData.acknowledgeServerTeleport(teleportId);
+			if (!expected.position().isWithin(acceptedState.position(), Teleport.CONFIRMATION_TOLERANCE)) {
+				// Passengers can report their previous position. The server processes the
+				// coordinates as movement, so acknowledge only the server's destination.
+				// Keep the original teleport pending until the client actually arrives.
+				if (forwardToServer) {
+					packet.setPositionAndRotation(acceptedState.withPosition(expected.position()));
+				}
+				return forwardToServer;
+			}
+			event = acceptTeleport(user, first, expected, acceptedState.rotation());
+		} finally {
+			lock.unlock();
+		}
+		emitTeleport(user, event);
 		// A retry still confirms Intave's recovery even when the native server has
 		// consumed this ID already. Forwarding it twice would disconnect the player.
-		if (acceptedState != null && user.meta().protocol().teleportAcceptIncludesPositionAndRotation()) {
-			boolean confirmed = confirmTeleport(user, acceptedState.position(), acceptedState.rotation());
-			if (confirmed && !forwardToServer && !movementData.serverReceivedPositionThisTick) {
-				movementData.serverReceivedPositionThisTick = true;
-				forwardTeleportMovement(user, acceptedState);
-			}
+		if (!forwardToServer && !movementData.serverReceivedPositionThisTick) {
+			movementData.serverReceivedPositionThisTick = true;
+			forwardTeleportMovement(user, acceptedState);
 		}
 		return forwardToServer;
 	}
@@ -353,30 +380,13 @@ public class TeleportController implements PacketEventSubscriber {
 			}
 
 			int teleportId = movementData.lastTeleportAcceptId;
-			Position lastPosition = movementData.verifiedLastPosition();
-			Rotation currentRotation = movementData.interactionFacing();
-
-			PositionMoveRotation expected = first.expectedPositionMoveRotation(
-				lastPosition, currentRotation, movementData.mutableBaseMotionCopy()
-			);
+			PositionMoveRotation expected = expectedDestination(movementData, first);
 
 			double positionOffset = expected.position().distanceTo(sentPosition);
 			float rotationOffset = expected.rotation().distanceTo(sentRotation);
 
 			if (first.matchesConfirmation(teleportId, expected.position(), sentPosition)) {
-				// Rotation is not validated, so trust the client's view: relative rotations are
-				// resolved against its current view, which we may not know exactly. The teleport
-				// also starts a new rotation baseline, as it is not a turn made by the player.
-				applyPendingTeleport(movementData, first, expected, sentRotation);
-				if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-					user.sendMessage(IntavePlugin.prefix() + "Movement matched the teleport request to " + expected);
-				}
-				Integer acceptedTeleportId = first.id().isPresent() ? first.id().getAsInt() : null;
-				event = new TeleportEvent(
-					SampleTypes.position(expected.position()),
-					SampleTypes.rotation(expected.rotation()),
-					acceptedTeleportId
-				);
+				event = acceptTeleport(user, first, expected, sentRotation);
 			} else {
 				if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
 					user.sendMessage(IntavePlugin.prefix() + "Movement did not match the teleport request (delta-position: " + positionOffset + ", delta-rotation: " + rotationOffset + ") to " + expected);
@@ -390,6 +400,23 @@ public class TeleportController implements PacketEventSubscriber {
 		}
 		emitTeleport(user, event);
 		return true;
+	}
+
+	private PositionMoveRotation expectedDestination(MovementMetadata movement, Teleport teleport) {
+		return teleport.expectedPositionMoveRotation(
+			movement.verifiedLastPosition(), movement.interactionFacing(), movement.mutableBaseMotionCopy());
+	}
+
+	private TeleportEvent acceptTeleport(User user, Teleport teleport, PositionMoveRotation expected, Rotation sentRotation) {
+		// Relative rotations use the client's current view, which we may not know exactly.
+		applyPendingTeleport(user.meta().movement(), teleport, expected, sentRotation);
+		if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
+			user.sendMessage(IntavePlugin.prefix() + "Movement matched the teleport request to " + expected);
+		}
+		return new TeleportEvent(
+			SampleTypes.position(expected.position()), SampleTypes.rotation(expected.rotation()),
+			teleport.id().isPresent() ? teleport.id().getAsInt() : null
+		);
 	}
 
 	void emitTeleport(User user, TeleportEvent event) {
@@ -423,8 +450,8 @@ public class TeleportController implements PacketEventSubscriber {
 	private void applyServerDestination(MovementMetadata movement, Teleport teleport) {
 		// Retain the latest split reply in case the client acknowledges after the fallback.
 		movement.expectedTeleportPositionReplies.values().removeIf(reply -> reply.uniqueId() < teleport.uniqueId());
-		PositionMoveRotation destination = teleport.expectedPositionMoveRotation(
-			movement.verifiedLastPosition(), movement.interactionFacing(), movement.mutableBaseMotionCopy());
+		PositionMoveRotation destination = expectedDestination(movement, teleport);
+		movement.rememberLateServerTeleport(teleport, destination.position());
 		applyPendingTeleport(movement, teleport, destination, destination.rotation());
 	}
 

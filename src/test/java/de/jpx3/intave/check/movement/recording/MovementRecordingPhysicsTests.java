@@ -18,6 +18,7 @@ import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.physics.BlockPhysics;
+import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.shape.resolve.DenyShapeResolverPipeline;
 import de.jpx3.intave.block.shape.resolve.DrillResolver;
@@ -25,6 +26,7 @@ import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator;
 import de.jpx3.intave.check.movement.search.SimulationSearch;
 import de.jpx3.intave.check.movement.search.ThreeTickSimulationSearch;
 import de.jpx3.intave.check.movement.simulator.Simulation;
@@ -36,6 +38,7 @@ import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.test.record.MaterialVariantStore;
 import de.jpx3.intave.module.test.record.MoveFrame;
 import de.jpx3.intave.module.test.record.MovementFrameState;
 import de.jpx3.intave.module.test.record.MovementRecording;
@@ -392,6 +395,51 @@ final class MovementRecordingPhysicsTests {
 		assertTrue(second.lastActiveInTick());
 		assertTrue(first.mandatory());
 		assertFalse(second.mandatory());
+		assertFalse(first.canRunInSameTickWith(second));
+
+		user.meta().completeClientTick();
+		assertEquals(List.of(first), metadata.possibleTickAmbiguousUpdates());
+	}
+
+	@Test
+	void stationaryAttacksOnSeparateClientTicksDoNotSlowSubsequentWalking() {
+		var recording = MovementRecording.create(ProtocolMetadata.VER_26_3, MinecraftVersions.VER26_3);
+		preparePhysicsTestRuntime(recording);
+		recording.collisionShapes().put(Material.STONE, Map.of(0, BlockShapes.originCube()));
+		var floor = Map.of(new BlockPosition(0, 63, 0), MaterialVariantStore.of(Material.STONE, 0));
+		Position position = Position.of(0.5, 64, 0.5);
+		recording.frames().add(new MoveFrame(
+			position, Rotation.zero(), floor, Input.none(), false, Pose.STANDING, null, true
+		));
+
+		for (int tick = 0; tick < 16; tick++) {
+			if (tick == 6 || tick == 14) recording.recordAttackReduction(true, true);
+			recording.insertAction(new ClientTickEndAction(recording.ticks()));
+		}
+
+		// Forward displacements from a walk on stone without attacks.
+		Input forward = new Input(true, false, false, false, false, false, false);
+		for (double dz : new double[]{0.098000004888, 0.151508013771, 0.180723390015}) {
+			position = position.add(0, 0, dz);
+			recording.frames().add(new MoveFrame(
+				position, null, Map.of(), forward, false, Pose.STANDING, null, true
+			));
+			recording.insertAction(new ClientTickEndAction(recording.ticks()));
+		}
+
+		var evaluator = new DefaultSimulationEvaluator();
+		List<Integer> checked = new ArrayList<>();
+		processRecording("walking after stationary attacks", recording, (frame, simulation, actual) -> {
+			var predicted = simulation.offsetMotion();
+			var environment = simulation.environment();
+			assertEquals(0, evaluator.calculateHorizontalViolationIncrease(
+				environment.user(), environment, predicted.motionX(), predicted.motionZ(),
+				actual.motionX(), actual.motionZ(), false, false, new HashSet<>()
+			), "Horizontal violation at frame " + frame);
+			assertEquals(actual.motionZ(), predicted.motionZ(), 1.0E-9, "Walking speed at frame " + frame);
+			checked.add(frame);
+		});
+		assertEquals(List.of(1, 2, 3), checked);
 	}
 
 	@Test

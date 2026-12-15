@@ -70,7 +70,9 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Turtle;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -107,13 +109,18 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   private final IntavePlugin plugin;
 
   private final Set<UUID> cancelBlockYPlayers = GarbageCollector.watch(ConcurrentHashMap.newKeySet());
+  private final Set<UUID> cancelBlockBreakPlayers = GarbageCollector.watch(ConcurrentHashMap.newKeySet());
 
   //  private final Set<UUID> damageDebug = GarbageCollector.watch(new HashSet<>());
 
   private DiagnosticsStage() {
-    super(BaseStage.singletonInstance(), "diagnostics");
-    plugin = IntavePlugin.singletonInstance();
+    this(BaseStage.singletonInstance(), IntavePlugin.singletonInstance());
     Modules.linker().bukkitEvents().registerEventsIn(this);
+  }
+
+  DiagnosticsStage(CommandStage parent, IntavePlugin plugin) {
+    super(parent, "diagnostics");
+    this.plugin = plugin;
   }
 
   private static String threadDumpFileName() {
@@ -243,6 +250,16 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   }
 
   @SubCommand(
+    selectors = "shieldbot",
+    usage = "",
+    description = "Toggle a shield practice player visible only to you",
+    permission = COMMAND_DIAGNOSTICS_MODIFY
+  )
+  public void shieldBotCommand(User user) {
+    Modules.debugBoxes().toggleShieldBot(user);
+  }
+
+  @SubCommand(
     selectors = "turtle",
     usage = "",
     description = "Spawn a turtle",
@@ -344,6 +361,29 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   public void etxTraceCommand(User user) {
     user.sendMessage(ChatColor.DARK_PURPLE + "Toggled tracing entity trackings");
     user.meta().connection().debugEntityTracing = !user.meta().connection().debugEntityTracing;
+  }
+
+  @SubCommand(
+    selectors = "cancelblockbreak",
+    usage = "",
+    description = "Toggle cancellation of your block breaks",
+    permission = COMMAND_DIAGNOSTICS_MODIFY
+  )
+  public void cancelBlockBreakCommand(User user) {
+    UUID playerId = user.id();
+    if (cancelBlockBreakPlayers.remove(playerId)) {
+      user.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Block break cancellation disabled for you.");
+    } else {
+      cancelBlockBreakPlayers.add(playerId);
+      user.sendMessage(IntavePlugin.prefix() + ChatColor.GREEN + "Cancelling your block breaks. Run /intave diagnostics cancelblockbreak again or log out to disable.");
+    }
+  }
+
+  @BukkitEventSubscription(priority = EventPriority.HIGHEST)
+  public void onBlockBreak(BlockBreakEvent event) {
+    if (cancelBlockBreakPlayers.contains(event.getPlayer().getUniqueId())) {
+      event.setCancelled(true);
+    }
   }
 
   @SubCommand(

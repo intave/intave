@@ -35,10 +35,14 @@ import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.EntityDestroyPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityEquipmentPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityPositionUpdate;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.packet.contract.immutable.MountEntityPacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerInfoPacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerInfoRemovePacket;
+import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.contract.immutable.SetActionBarTextPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
@@ -49,7 +53,9 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.AttackEntityWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataEntries;
+import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -74,6 +80,7 @@ import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -91,6 +98,156 @@ import static de.jpx3.intave.user.MessageChannel.DEBUG_WATER;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DebugBoxRendererTest {
+  @Test
+  void shieldBotIsPrivateAndPendingRecoveryEndsWithTheViewerSession() throws Exception {
+    var linker = new PacketPerfectSubscriptionLinker();
+    var renderer = new DebugBoxRenderer();
+    renderer.enable();
+    linker.linkSubscriptionsIn(renderer);
+    try (var viewer = new Viewer(); var other = new Viewer()) {
+      var user = debugUser(viewer, null, null);
+      viewer.wire.freezeTime();
+      var axe = new ItemStack(MinecraftKey.withDefaultNamespace("iron_axe"), 1, 777);
+      viewer.meta.inventory().playerInventory().updateHandEquipment(PlayerHand.MAIN_HAND, axe).getAsBoolean();
+      Runnable respawn = () -> PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(RESPAWN, 777)));
+      Runnable reconfigure = () -> PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CONFIGURATION_ACK, 777)));
+      for (Runnable end : List.of(respawn, reconfigure, renderer::disable)) {
+        viewer.meta.movement().setPosition(0, 64, 0);
+        renderer.toggleShieldBot(user);
+        assertInstanceOf(PlayerInfoPacket.class, read(viewer.wire));
+        int id = assertInstanceOf(EntitySpawnData.class, read(viewer.wire)).entityId();
+        assertInstanceOf(EntityEquipmentPacket.class, read(viewer.wire));
+        assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire));
+        var otherAttack = new PacketReceiveEvent(other.user, new AttackEntityWirePacket(id));
+        PacketEventBus.dispatch(otherAttack);
+        assertFalse(otherAttack.isCancelled());
+        assertNull(other.wire.readOutbound());
+        assertNull(viewer.wire.readOutbound());
+
+        var attack = new PacketReceiveEvent(user, new AttackEntityWirePacket(id));
+        PacketEventBus.dispatch(attack);
+        assertTrue(attack.isCancelled());
+        assertEquals((byte) 0, assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).livingFlags());
+        viewer.meta.movement().setPosition(-2, 64, 2.5);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777)));
+        assertShieldBotLook(viewer.wire, 777, id, 64, 0, true);
+        end.run();
+        if (end != reconfigure) {
+          assertEquals(id, assertInstanceOf(EntityDestroyPacket.class, read(viewer.wire)).entityId(0));
+          assertInstanceOf(PlayerInfoRemovePacket.class, read(viewer.wire));
+        }
+        viewer.wire.advanceTimeBy(5, TimeUnit.SECONDS);
+        viewer.wire.runScheduledPendingTasks();
+        assertNull(viewer.wire.readOutbound());
+      }
+    } finally {
+      linker.disable();
+    }
+  }
+
+  @Test
+  void shieldBotSpawnsFacingItsViewerWithTheShieldEquippedBeforeBlocking() throws Exception {
+    var renderer = new DebugBoxRenderer();
+    renderer.enable();
+    for (int protocol : PacketTypeRegistries.clientbound().supportedProtocolVersions()) {
+      try (var viewer = new Viewer(protocol)) {
+        var chat = new ArrayList<String>();
+        User user = debugUser(viewer.user, null, null, chat::add);
+        viewer.meta.movement().setPosition(10, 64, 15);
+        viewer.meta.movement().setRotation(90, -70);
+        renderer.toggleShieldBot(user);
+        if (protocol < 107) {
+          assertTrue(chat.get(0).contains("1.9"));
+          assertNull(viewer.wire.readOutbound());
+          continue;
+        }
+
+        var profile = assertInstanceOf(PlayerInfoPacket.class, read(viewer.wire, protocol));
+        var spawn = assertInstanceOf(EntitySpawnData.class, read(viewer.wire, protocol));
+        assertEquals(List.of(spawn.entityUuid()), profile.playerIds());
+        assertEquals("player", spawn.entityType().path());
+        assertTrue(spawn.typeData().isLivingEntity(), "protocol " + protocol);
+        assertEquals(7.5, spawn.position().getX(), 1e-4);
+        assertEquals(64, spawn.position().getY());
+        assertEquals(15, spawn.position().getZ(), 1e-4);
+        if (protocol < 764) {
+          assertEquals(Server.ENTITY_HEAD_ROTATION, ((Packet) read(viewer.wire, protocol)).type());
+        } else if (spawn instanceof Rotated rotated) {
+          assertEquals(-90, rotated.rotation().yaw());
+        }
+        var equipment = assertInstanceOf(EntityEquipmentPacket.class, read(viewer.wire, protocol));
+        assertEquals(spawn.entityId(), equipment.entityId());
+        assertEquals(EntityEquipmentPacket.Slot.OFF_HAND, equipment.equipment().get(0).slot());
+        assertEquals("shield", equipment.equipment().get(0).item().type().path());
+        var raised = assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire, protocol));
+        assertEquals(spawn.entityId(), raised.entityId());
+        assertEquals((byte) 3, raised.livingFlags());
+        if (protocol < 761) {
+          var removal = assertInstanceOf(PlayerInfoPacket.class, read(viewer.wire, protocol));
+          assertTrue(removal.hasAction(PlayerInfoAction.REMOVE_PLAYER));
+          assertEquals(profile.playerIds(), removal.playerIds());
+        }
+        Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(
+          protocol >= 768 ? CLIENT_TICK_END : POSITION, protocol));
+        viewer.meta.movement().setRotation(-90, 0);
+        tick.run();
+        assertNull(viewer.wire.readOutbound(), "Looking around without moving must not turn the bot");
+
+        Position origin = spawn.position();
+        viewer.meta.movement().setPosition(origin.getX() - 2, 66, origin.getZ());
+        tick.run();
+        assertShieldBotLook(viewer.wire, protocol, spawn.entityId(), 64, -32, true);
+        viewer.meta.movement().setPosition(origin.getX() - 2, 62, origin.getZ());
+        tick.run();
+        assertShieldBotLook(viewer.wire, protocol, spawn.entityId(), 64, 32, false);
+        viewer.meta.movement().setPosition(origin.getX(), 66, origin.getZ());
+        tick.run();
+        assertShieldBotLook(viewer.wire, protocol, spawn.entityId(), 64, -64, false);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        renderer.toggleShieldBot(user);
+        var destroy = assertInstanceOf(EntityDestroyPacket.class, read(viewer.wire, protocol));
+        assertEquals(spawn.entityId(), destroy.entityId(0));
+        if (protocol >= 761) {
+          var removal = assertInstanceOf(PlayerInfoRemovePacket.class, read(viewer.wire, protocol));
+          assertEquals(profile.playerIds(), removal.playerIds());
+        }
+        assertNull(viewer.wire.readOutbound());
+      }
+    }
+    renderer.disable();
+  }
+
+  private static void assertShieldBotLook(EmbeddedChannel wire, int protocol, int id, int yaw, int pitch, boolean headTurns) {
+    var registry = PacketTypeRegistries.clientbound();
+    ByteBuf look = wire.readOutbound();
+    assertNotNull(look, "Missing body rotation on protocol " + protocol);
+    try {
+      assertEquals(registry.idOf(PLAY, Server.ENTITY_LOOK, protocol), VARINT.decode(look));
+      assertEquals(id, VARINT.decode(look));
+      if (protocol >= 777) assertTrue(look.readBoolean());
+      assertEquals(yaw, look.readByte());
+      assertEquals(pitch, look.readByte());
+      if (protocol < 777) assertTrue(look.readBoolean());
+      assertFalse(look.isReadable());
+    } finally {
+      look.release();
+    }
+    if (headTurns) {
+      ByteBuf head = wire.readOutbound();
+      assertNotNull(head, "Missing head rotation on protocol " + protocol);
+      try {
+        assertEquals(registry.idOf(PLAY, Server.ENTITY_HEAD_ROTATION, protocol), VARINT.decode(head));
+        assertEquals(id, VARINT.decode(head));
+        assertEquals(yaw, head.readByte());
+        assertFalse(head.isReadable());
+      } finally {
+        head.release();
+      }
+    }
+    assertNull(wire.readOutbound());
+  }
+
   @Test
   void actionsCommandShowsTrackedStateAndTheSixNewestRequests() throws Exception {
     try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {

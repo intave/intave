@@ -236,6 +236,14 @@ public interface User {
     doubleTracedTickFeedback(event, callback, callback2, tracker);
   }
 
+  default boolean isDead() {
+    return meta().abilities().health <= 0.0F;
+  }
+
+  default boolean isDeadOnServer() {
+    return meta().abilities().unsynchronizedHealth <= 0.0F;
+  }
+
   /**
    * Generate-if-absent and retrieve custom check metadata
    *

@@ -46,6 +46,7 @@ import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 
 import java.util.Map;
+import java.util.function.LongSupplier;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
@@ -56,20 +57,27 @@ import static de.jpx3.intave.packet.ListenerStage.AFTER;
 public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> {
   private static final long DEFAULT_DELAY = 500;
   private static final long DEFAULT_THRESHOLD = 10;
+  private static final long TICK_NANOS = 50_000_000L;
+  private static final long MAX_CATCH_UP_NANOS = 10 * TICK_NANOS;
+  private static final long CATCH_UP_WINDOW_NANOS = 1_000_000_000L;
   private final CheckViolationLevelDecrementer decrementer;
+  private final LongSupplier nanoTime;
 
   public PlayerTime(Timer parentCheck) {
-    super(parentCheck, PlayerTimeMeta.class);
-    decrementer = parentCheck.decrementer();
-
+    this(parentCheck, System::nanoTime);
     Tasks.periodicNamed("PlayerTime.transactionQueue", () ->
-      UserRepository.applyOnOnlineUsers(user ->
-        sendHeartbeat(user, metaOf(user), System.nanoTime()
-      )
-    ), 0, 1).startAsync();
+      UserRepository.applyOnOnlineUsers(user -> sendHeartbeat(user, metaOf(user), nanoTime.getAsLong())),
+      0, 1
+    ).startAsync();
   }
 
-  static void sendHeartbeat(User user, PlayerTimeMeta timer, long tickTime) {
+  PlayerTime(Timer parentCheck, LongSupplier nanoTime) {
+    super(parentCheck, PlayerTimeMeta.class);
+    this.decrementer = parentCheck.decrementer();
+    this.nanoTime = nanoTime;
+  }
+
+  void sendHeartbeat(User user, PlayerTimeMeta timer, long tickTime) {
     Binding binding = user.binding();
     binding.eventLoop().execute(() -> {
       // Bukkit can report a join while ViaVersion is still configuring the client.
@@ -78,17 +86,54 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       }
       ConnectionMetadata connection = user.meta().connection();
       Modules.feedback().synchronize(user, () -> connection.queueToNextTransaction(() -> {
-        timer.time = Math.max(timer.time, timer.limitToBeApplied);
+        applyHeartbeatLimit(user, timer);
         timer.queuedLimit = tickTime;
       }));
     });
+  }
+
+  private void applyHeartbeatLimit(User user, PlayerTimeMeta timer) {
+    long limit = timer.limitToBeApplied;
+    if (limit <= timer.time) {
+      return;
+    }
+
+    // A stalled client can answer pings before sending the tick ends it already owes.
+    // Only the part of this clock advance after the last excluded tick can be counted twice.
+    long start = Math.max(timer.time, timer.lastExcludedTick);
+    if (timer.time != -1 && timer.gameJoinReceived && limit > start && user.meta().protocol().sendsClientTickEnd()) {
+      long now = nanoTime.getAsLong();
+      if (timer.catchUpNanos == 0 || now - timer.catchUpUntil >= 0) {
+        timer.catchUpNanos = 0;
+        timer.catchUpUntil = now + CATCH_UP_WINDOW_NANOS;
+      }
+      // Multiple replies can advance the clock during one stall. Keep the original deadline.
+      timer.catchUpNanos = Math.min(MAX_CATCH_UP_NANOS, timer.catchUpNanos + (limit - start));
+    }
+    timer.time = limit;
+  }
+
+  private void resetCatchUp(PlayerTimeMeta timer) {
+    timer.catchUpNanos = 0;
+    timer.lastExcludedTick = nanoTime.getAsLong();
+  }
+
+  private void applyCatchUp(PlayerTimeMeta timer, long now) {
+    if (now - timer.catchUpUntil >= 0) {
+      timer.catchUpNanos = 0;
+    } else if (timer.time > now) {
+      // Undo only the double-counted lead, preserving the normal clock tolerance.
+      long caughtUp = Math.min(timer.time - now, timer.catchUpNanos);
+      timer.time -= caughtUp;
+      timer.catchUpNanos -= caughtUp;
+    }
   }
 
   @OnSend(priority = LAST)
   public void receiveLogin(User user, JoinGamePacket packet, PacketSendEvent event) {
     PlayerTimeMeta timer = metaOf(user);
     if (timer.time == -1) {
-      timer.time = System.nanoTime();
+      timer.time = nanoTime.getAsLong();
     }
     timer.preTickPosition = null;
     Modules.feedback().synchronize(user, event, awaitJoinAcknowledgement(timer));
@@ -97,6 +142,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
   private EmptyFeedbackCallback awaitJoinAcknowledgement(PlayerTimeMeta timer) {
     int sequence = ++timer.joinSequence;
     timer.gameJoinReceived = false;
+    resetCatchUp(timer);
     return () -> {
       if (sequence == timer.joinSequence) {
         timer.gameJoinReceived = true;
@@ -106,7 +152,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
 
   @BukkitEventSubscription
   public void on(PlayerJoinEvent join) {
-    metaOf(join.getPlayer()).bukkitJoinTime = System.nanoTime();
+    metaOf(join.getPlayer()).bukkitJoinTime = nanoTime.getAsLong();
   }
 
   @DispatchTarget
@@ -141,7 +187,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
   private void ensureJoinInitialized(User user, PlayerTimeMeta checkMeta) {
     if (checkMeta.time == -1) {
       long joined = checkMeta.bukkitJoinTime;
-      checkMeta.time = joined == -1 ? System.nanoTime() : joined;
+      checkMeta.time = joined == -1 ? nanoTime.getAsLong() : joined;
     }
     if (checkMeta.joinSequence == 0 && checkMeta.bukkitJoinTime != -1) {
       // If the wire login was missed, inbound play traffic confirms the client has entered PLAY.
@@ -150,7 +196,6 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
   }
 
   private void receiveTick(User user, PlayerTimeMeta checkMeta, boolean fromClientTickEnd, Position setbackPosition) {
-    Player player = user.player();
     MetadataBundle bundle = user.meta();
     MovementMetadata movementData = bundle.movement();
     AbilityMetadata abilityData = bundle.abilities();
@@ -163,15 +208,22 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     boolean excluded = movementData.ticksPast(TELEPORT) == 0
       || abilityData.inGameModeIncludePending(GameMode.CREATIVE)
       || abilityData.ignoringMovementPackets()
-      || (fromClientTickEnd ? player.isDead() : movementData.isInVehicle());
+      || (fromClientTickEnd ? user.isDead() : movementData.isInVehicle());
     if (excluded) {
       checkMeta.limitToBeApplied = checkMeta.queuedLimit;
+      if (fromClientTickEnd) {
+        resetCatchUp(checkMeta);
+      }
       return;
     }
 
-    checkMeta.time += 50_000_000; // allow constant 0.05ms clock error = give 1s every 2000s (33min)
+    long now = nanoTime.getAsLong();
+    checkMeta.time += TICK_NANOS;
     checkMeta.limitToBeApplied = checkMeta.queuedLimit;
-    long diff = checkMeta.time - System.nanoTime();
+    if (fromClientTickEnd && checkMeta.catchUpNanos > 0) {
+      applyCatchUp(checkMeta, now);
+    }
+    long diff = checkMeta.time - now;
     statisticApply(user, CheckStatistics::increaseTotal);
 
     int limit = 40_000_000;
@@ -181,7 +233,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
         displayValue = 0.01;
       }
       String balanceAsString = formatDouble(displayValue, 2);
-      Violation violation = Violation.builderFor(Timer.class).forPlayer(player)
+      Violation violation = Violation.builderFor(Timer.class).forUser(user)
         .withMessage("moved too frequently")
         .withDetails(balanceAsString + " ticks ahead")
         .withVL(Math.min(Math.max(displayValue * 3f, 1), 5))
@@ -211,7 +263,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       Modules.feedback().synchronize(user, () -> checkMeta.inTeleport = false, FeedbackOptions.SELF_SYNCHRONIZATION);
       double displayValue = -diff / (50 * 1_000_000f);
       String balanceAsString = formatDouble(displayValue, 2);
-      Violation violation = Violation.builderFor(Timer.class).forPlayer(player)
+      Violation violation = Violation.builderFor(Timer.class).forUser(user)
         .withMessage("is halting game ticks")
         .withDetails(balanceAsString + " ticks behind")
         .withVL(0)
@@ -291,6 +343,9 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     private volatile long bukkitJoinTime = -1;
     private int joinSequence;
     private Position preTickPosition;
+    private long lastExcludedTick = Long.MIN_VALUE;
+    private long catchUpNanos;
+    private long catchUpUntil;
     public long time = -1;
     public long queuedLimit = System.nanoTime();
     public long limitToBeApplied = System.nanoTime();

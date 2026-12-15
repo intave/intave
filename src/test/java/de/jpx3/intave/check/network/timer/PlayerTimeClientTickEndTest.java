@@ -14,28 +14,35 @@ package de.jpx3.intave.check.network.timer;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.Check;
-import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
-import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.player.MetadataTracker;
+import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutableAttackEntityPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.PositionMoveRotation;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -48,9 +55,11 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Server;
+import org.bukkit.event.Cancellable;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
@@ -60,6 +69,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SplittableRandom;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -73,6 +83,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerTimeClientTickEndTest {
   private static final long TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
+  private static final int PASSENGER_TICKS = 101;
 
   private NativeFeedbackTestSupport feedback;
   private Timer timerCheck;
@@ -81,6 +92,7 @@ final class PlayerTimeClientTickEndTest {
   private Map<Class<?>, Object> modules;
   private Object savedProcessor;
   private int reports;
+  private long now = TimeUnit.SECONDS.toNanos(10);
 
   @BeforeEach
   @SuppressWarnings("unchecked")
@@ -96,10 +108,7 @@ final class PlayerTimeClientTickEndTest {
     var decrementer = new CheckViolationLevelDecrementer(timerCheck, 0.2);
     setField(Timer.class, timerCheck, "decrementer", decrementer);
 
-    check = (PlayerTime) factory.newConstructorForSerialization(PlayerTime.class, Object.class.getConstructor()).newInstance();
-    setField(CheckPart.class, check, "parentCheck", timerCheck);
-    setField(MetaCheckPart.class, check, "metaClass", PlayerTime.PlayerTimeMeta.class);
-    setField(PlayerTime.class, check, "decrementer", decrementer);
+    check = new PlayerTime(timerCheck, () -> now);
     feedback.linker.linkSubscriptionsIn(check);
 
     var pool = field(Modules.class, "pool").get(null);
@@ -136,7 +145,7 @@ final class PlayerTimeClientTickEndTest {
         Position home = new Position(5, 64, -3);
         movement.setVerifiedLastPosition(home, "test");
         timer.gameJoinReceived = true;
-        long startTime = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+        long startTime = now + TimeUnit.MILLISECONDS.toNanos(500);
         timer.time = startTime;
         timer.queuedLimit = startTime - TICK_NANOS;
 
@@ -167,7 +176,7 @@ final class PlayerTimeClientTickEndTest {
       Position afterMove = new Position(2, 64, 2);
       movement.setVerifiedLastPosition(beforeMove, "before");
       timer.gameJoinReceived = true;
-      timer.time = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+      timer.time = now + TimeUnit.MILLISECONDS.toNanos(500);
 
       // MovementDispatcher invokes receiveMovement before physics commits the new verified position.
       check.receiveMovement(client.user);
@@ -177,7 +186,7 @@ final class PlayerTimeClientTickEndTest {
       assertEquals(List.of(beforeMove), client.teleports);
 
       // A later stationary tick_end flag must fall back to the current verified position, not the old pre-tick one.
-      timer.time = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+      timer.time = now + TimeUnit.MILLISECONDS.toNanos(500);
       client.receiveClientTickEnd();
       assertEquals(2, reports);
       assertEquals(List.of(beforeMove, afterMove), client.teleports);
@@ -194,7 +203,7 @@ final class PlayerTimeClientTickEndTest {
         Position pos = new Position(3, 70, 4);
         movement.setVerifiedLastPosition(pos, "test");
         timer.gameJoinReceived = true;
-        long startTime = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+        long startTime = now + TimeUnit.MILLISECONDS.toNanos(500);
         timer.time = startTime;
         timer.queuedLimit = startTime - TICK_NANOS;
 
@@ -207,7 +216,7 @@ final class PlayerTimeClientTickEndTest {
         // Mounted legacy players remain excluded while still propagating queuedLimit.
         movement.invalidMovement = false;
         movement.restoreRecordedVehicle(new Entity(99, null, false));
-        long mountedTime = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+        long mountedTime = now + TimeUnit.MILLISECONDS.toNanos(500);
         long queued = mountedTime - TICK_NANOS;
         timer.time = mountedTime;
         timer.queuedLimit = queued;
@@ -217,6 +226,139 @@ final class PlayerTimeClientTickEndTest {
         assertEquals(queued, timer.limitToBeApplied);
       }
     }
+  }
+
+  @Test
+  void steadyTickEndsAtAWallDoNotLookLikeCombatLag() throws Exception {
+    replayWallStops(5, 0);
+    assertEquals(0, reports);
+  }
+
+  @Test
+  void tickEndsArrivingTogetherAfterAStallStillReportCombatLag() throws Exception {
+    replayWallStops(5, 5);
+    assertTrue(reports > 0);
+  }
+
+  @Test
+  void aDelayedBatchDuringALongerStopStaysOutsideTheCombatWindow() throws Exception {
+    // The same delayed batch inside a 400 ms stop was outside the original movement window.
+    replayWallStops(7, 5);
+    assertEquals(0, reports);
+  }
+
+  private void replayWallStops(int ticksAtWall, int batchedTicks) throws Exception {
+    var blink = new MicroBlink(timerCheck, () -> TimeUnit.NANOSECONDS.toMillis(now));
+    feedback.linker.linkSubscriptionsIn(blink);
+    try (var client = new Client(777)) {
+      client.user.meta().movement().setPast(TELEPORT, 100);
+      // TimerWallGameTest on 26.3 with Speed II. The first hit was on tick 148.
+      for (int tick = 0; tick < 148; tick++) combatStep(client, blink, 0.30);
+      for (int round = 0; round < 10; round++) {
+        MutableAttackEntityPacket attack = WirePackets.createPlayPacket(PacketType.Client.ATTACK_ENTITY, 777);
+        attack.setEntityId(42);
+        assertTrue(client.receive(new PacketReceiveEvent(client.user, attack)));
+
+        // The observed five stationary ticks give a 300 ms movement gap including the next step.
+        now += batchedTicks * TICK_NANOS;
+        for (int tick = 0; tick < ticksAtWall; tick++) {
+          if (tick >= batchedTicks) now += TICK_NANOS;
+          client.receiveClientTickEnd();
+        }
+        for (int tick = 0; tick < 16; tick++) combatStep(client, blink, tick == 0 ? -0.137 : -0.23);
+        for (int tick = 0; tick < 4; tick++) {
+          now += TICK_NANOS;
+          client.receiveClientTickEnd();
+        }
+        for (int tick = 0; tick < 16; tick++) combatStep(client, blink, tick == 0 ? 0.137 : 0.23);
+      }
+    }
+  }
+
+  private void combatStep(Client client, MicroBlink blink, double dz) {
+    now += TICK_NANOS;
+    var movement = client.user.meta().movement();
+    movement.setVerifiedLastPosition(movement.position(), "previous step");
+    movement.updateMovement(0, 64, movement.positionZ + dz, 0, 0, true, false);
+    blink.receiveMovement(client.user);
+    client.receiveClientTickEnd();
+  }
+
+  @Test
+  void passengerLooksKeepTheHeartbeatCurrentThroughDismount() throws Exception {
+    linkPassengerMovement();
+    assertAll(
+      () -> replayPassengerRide(47),
+      () -> replayPassengerRide(754),
+      () -> replayPassengerRide(767),
+      () -> replayPassengerRide(777)
+    );
+  }
+
+  private void replayPassengerRide(int protocol) throws Exception {
+    reports = 0;
+    try (var client = new Client(protocol)) {
+      var movement = client.user.meta().movement();
+      var timer = startRide(client);
+      // TimerRideGameTest saw one LOOK per tick through dismount, with no vehicle moves.
+      for (int tick = 0; tick < PASSENGER_TICKS; tick++) {
+        rideHeartbeat(client, timer);
+        MutablePlayerLookPacket look = WirePackets.createPlayPacket(PacketType.Client.LOOK, protocol);
+        look.setRotation(new Rotation(0, 0));
+        assertTrue(client.receive(new PacketReceiveEvent(client.user, look)));
+        if (client.user.meta().protocol().sendsClientTickEnd()) client.receiveClientTickEnd();
+      }
+      assertEquals(timer.queuedLimit, timer.limitToBeApplied);
+      assertTrue(movement.isInVehicle());
+      assertEquals(0, reports);
+      movement.restoreRecordedVehicle(null);
+      now += TICK_NANOS;
+      check.receiveMovement(client.user);
+      if (client.user.meta().protocol().sendsClientTickEnd()) client.receiveClientTickEnd();
+      assertEquals(0, reports, "unexpected halt after dismount on " + protocol);
+      assertTrue(client.teleports.isEmpty());
+      assertFalse(timer.inTeleport);
+    }
+  }
+
+  @Test
+  void heartbeatsAloneCannotCoverAMissingPassengerStream() throws Exception {
+    linkPassengerMovement();
+    try (var client = new Client(767)) {
+      var timer = startRide(client);
+      for (int tick = 0; tick < PASSENGER_TICKS; tick++) rideHeartbeat(client, timer);
+      client.user.meta().movement().restoreRecordedVehicle(null);
+      check.receiveMovement(client.user);
+      assertEquals(1, reports);
+      assertTrue(timer.inTeleport);
+      assertEquals(1, client.teleports.size());
+    }
+  }
+
+  private void linkPassengerMovement() throws Exception {
+    setField(Timer.class, timerCheck, "blinkLimit", 60);
+    setField(Timer.class, timerCheck, "playerTime", check);
+    feedback.register(new PacketLogging());
+    var dispatcher = new MovementDispatcher();
+    setField(MovementDispatcher.class, dispatcher, "timerCheck", timerCheck);
+    feedback.linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
+      "receiveMovement", User.class, PlayerMovement.class, Cancellable.class));
+  }
+
+  private PlayerTime.PlayerTimeMeta startRide(Client client) {
+    var movement = client.user.meta().movement();
+    movement.setVerifiedLastPosition(new Position(0, 64, 0), "minecart");
+    movement.restoreRecordedVehicle(new Entity(77, null, false));
+    var timer = metaOf(client);
+    timer.gameJoinReceived = true;
+    timer.time = timer.queuedLimit = timer.limitToBeApplied = now;
+    return timer;
+  }
+
+  private void rideHeartbeat(Client client, PlayerTime.PlayerTimeMeta timer) {
+    now += TICK_NANOS;
+    check.sendHeartbeat(client.user, timer, now - TimeUnit.MILLISECONDS.toNanos(20));
+    assertFalse(client.receive(client.readFeedback()));
   }
 
   @Test
@@ -231,7 +373,7 @@ final class PlayerTimeClientTickEndTest {
         movement.restoreRecordedVehicle(new Entity(77, null, false));
         timer.gameJoinReceived = true;
 
-        long ahead = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+        long ahead = now + TimeUnit.MILLISECONDS.toNanos(500);
         timer.time = ahead;
         client.receiveClientTickEnd();
         assertEquals(1, reports);
@@ -241,7 +383,7 @@ final class PlayerTimeClientTickEndTest {
         assertFalse(movement.invalidMovement);
 
         // Blink detection also flags while mounted without attempting a passenger teleport.
-        timer.time = System.nanoTime() - TimeUnit.SECONDS.toNanos(10);
+        timer.time = now - TimeUnit.SECONDS.toNanos(10);
         client.receiveClientTickEnd();
         assertEquals(2, reports);
         assertTrue(timer.inTeleport);
@@ -252,6 +394,7 @@ final class PlayerTimeClientTickEndTest {
 
   @Test
   void modernClientsExcludeDeadTeleportCreativeAndSpectatorAndAdvanceLimit() throws Exception {
+    feedback.linker.linkSubscriptionsIn(new MetadataTracker());
     var dispatcher = new MovementDispatcher();
     feedback.linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
       "receiveClientTickEnd", User.class, ClientTickEndPacket.class));
@@ -265,23 +408,38 @@ final class PlayerTimeClientTickEndTest {
       movement.setVerifiedLastPosition(before, "before");
       timer.gameJoinReceived = true;
 
-      // Dead player on DeathScreen still sends client_tick_end; exclude it and clear pre-tick position.
-      client.dead = true;
+      // The client keeps ticking until it receives the lethal health update.
+      var death = client.sendHealthMetadata(0);
+      long startTime = now - TimeUnit.SECONDS.toNanos(1);
+      timer.time = startTime;
+      long tick = movement.currentTick();
+      client.receiveClientTickEnd();
+      assertEquals(startTime + TICK_NANOS, timer.time);
+      assertEquals(tick + 1, movement.currentTick());
+      assertFalse(client.receive(death));
+
+      // The death screen still sends client_tick_end. Exclude it and clear the pre-tick position.
       check.receiveMovement(client.user);
       movement.setVerifiedLastPosition(after, "after");
-      long base = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+      long base = now + TimeUnit.MILLISECONDS.toNanos(500);
       timer.time = base;
       timer.queuedLimit = 1001L;
       client.receiveClientTickEnd();
       assertEquals(base, timer.time);
       assertEquals(1001L, timer.limitToBeApplied);
       assertEquals(0, reports);
-      client.dead = false;
+      assertEquals(tick + 1, movement.currentTick());
+      var revived = client.sendHealthMetadata(20);
+      client.receiveClientTickEnd();
+      assertEquals(base, timer.time);
+      assertEquals(tick + 1, movement.currentTick());
+      assertFalse(client.receive(revived));
 
       // Creative mode excluded.
       abilities.setGameMode(GameMode.CREATIVE);
       timer.queuedLimit = 1002L;
       client.receiveClientTickEnd();
+      assertEquals(tick + 2, movement.currentTick());
       assertEquals(base, timer.time);
       assertEquals(1002L, timer.limitToBeApplied);
       assertEquals(0, reports);
@@ -305,7 +463,7 @@ final class PlayerTimeClientTickEndTest {
       assertEquals(1, movement.ticksPast(TELEPORT));
 
       // The next tick_end runs normally and uses current verified position (old preTickPosition was cleared).
-      timer.time = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+      timer.time = now + TimeUnit.MILLISECONDS.toNanos(500);
       client.receiveClientTickEnd();
       assertEquals(1, reports);
       assertEquals(List.of(after), client.teleports);
@@ -339,12 +497,378 @@ final class PlayerTimeClientTickEndTest {
       Position pos = new Position(7, 65, -2);
       client.user.meta().movement().setVerifiedLastPosition(pos, "standing");
       timer.gameJoinReceived = true;
-      timer.time = System.nanoTime() - TimeUnit.SECONDS.toNanos(10);
+      timer.time = now - TimeUnit.SECONDS.toNanos(10);
 
       client.receiveClientTickEnd();
       assertEquals(1, reports);
       assertTrue(timer.inTeleport);
       assertEquals(List.of(pos), client.teleports);
+    }
+  }
+
+  @Nested
+  class CatchUp {
+    private CheckStatistics statistics;
+    private Client client;
+    private PlayerTime.PlayerTimeMeta timer;
+    private long nextHeartbeat;
+
+    @BeforeEach
+    void join() throws Exception {
+      statistics = timerCheck.baseStatistics();
+      client = new Client(776); // 26.2
+      timer = startTimer(client);
+      nextHeartbeat = now - TimeUnit.MILLISECONDS.toNanos(10);
+    }
+
+    @AfterEach
+    void disconnect() {
+      client.close();
+    }
+
+    @Test
+    void stationaryClientAtTwentyTicksPerSecondDoesNotFlag() {
+      runTicks(100, TICK_NANOS);
+      assertEquals(100, statistics.totalPasses());
+      assertEquals(0, statistics.totalFails());
+    }
+
+    @Test
+    void delayedTicksWithoutAHeartbeatUseElapsedTimeOnlyOnce() {
+      now += 9 * TICK_NANOS;
+      for (int tick = 0; tick < 9; tick++) {
+        client.receiveClientTickEnd();
+      }
+      assertEquals(9, statistics.totalPasses());
+      assertNextTickFlags();
+    }
+
+    @Test
+    void three450msStallsWhileHandlingPacketsDoNotFlagVanillaCatchUp() {
+      for (int stall = 0; stall < 3; stall++) {
+        stallWhileHandlingPackets(9);
+        runTicks(39, TICK_NANOS);
+      }
+      assertEquals(150, statistics.totalProcessed());
+      assertEquals(0, statistics.totalFails());
+      assertTrue(client.teleports.isEmpty());
+    }
+
+    @Test
+    void repeatedStallsFrom200To600msDoNotFlagVanillaOrHideSustainedSpeedup() {
+      for (int missed = 4; missed <= 12; missed++) {
+        stallWhileHandlingPackets(missed);
+        runTicks(4, TICK_NANOS);
+        assertEquals(0, statistics.totalFails(), "Missed ticks: " + missed);
+      }
+      assertTrue(client.teleports.isEmpty());
+      assertSustainedTimerFlags(Math.round(TICK_NANOS / 1.05));
+    }
+
+    private void stallWhileHandlingPackets(int missed) {
+      // This frame already owed one tick when packet processing stalled.
+      long frame = now + TICK_NANOS;
+      handleRepliesAt(frame + missed * TICK_NANOS);
+      client.receiveClientTickEnd();
+
+      // The next frame processes another reply before running at most ten missed ticks.
+      long beforeReply = timer.time;
+      handleRepliesAt(now + TimeUnit.MILLISECONDS.toNanos(10));
+      assertTrue(timer.time > beforeReply, "The acknowledgement must advance the timer");
+      for (int i = 0; i < Math.min(missed, 10); i++) {
+        client.receiveClientTickEnd();
+      }
+
+      // Resume on the original tick schedule.
+      handleRepliesAt(frame + (missed + 1) * TICK_NANOS);
+      client.receiveClientTickEnd();
+    }
+
+    @Test
+    void sustainedFortyFiveMillisecondTicksStillFlag() {
+      assertSustainedTimerFlags(TimeUnit.MILLISECONDS.toNanos(45));
+    }
+
+    @Test
+    void sustainedDoubleSpeedStillFlags() {
+      assertSustainedTimerFlags(TICK_NANOS / 2);
+    }
+
+    @Test
+    void sustainedFivePercentSpeedupStillFlags() {
+      assertSustainedTimerFlags(Math.round(TICK_NANOS / 1.05));
+    }
+
+    @Test
+    void sustainedTwentyPercentSpeedupStillFlags() {
+      assertSustainedTimerFlags(Math.round(TICK_NANOS / 1.2));
+    }
+
+    private void assertSustainedTimerFlags(long interval) {
+      long processed = statistics.totalProcessed();
+      long flags = statistics.totalFails();
+      runTicks(100, interval);
+      assertEquals(processed + 100, statistics.totalProcessed());
+      assertTrue(statistics.totalFails() > flags + 1, "Sustained extra ticks must cause repeated flags");
+      assertFalse(client.teleports.isEmpty());
+    }
+
+    private void runTicks(int ticks, long interval) {
+      for (int i = 0; i < ticks; i++) {
+        handleRepliesAt(now + interval);
+        client.receiveClientTickEnd();
+      }
+    }
+
+    private void handleRepliesAt(long frameTime) {
+      // Server heartbeats are 50 ms apart, sent 10 ms before a nominal tick with 20 ms RTT.
+      now = frameTime;
+      while (nextHeartbeat + TimeUnit.MILLISECONDS.toNanos(20) <= now) {
+        check.sendHeartbeat(client.user, timer, nextHeartbeat);
+        assertFalse(client.receive(client.readFeedback()));
+        nextHeartbeat += TICK_NANOS;
+      }
+    }
+
+    @Test
+    void aLongStallAllowsAtMostTenCatchUpTicks() {
+      applyHeartbeat(client, 15);
+      for (int i = 0; i < 10; i++) {
+        client.receiveClientTickEnd();
+      }
+      assertEquals(10, statistics.totalPasses());
+      assertNextTickFlags();
+    }
+
+    @Test
+    void aSingleSkippedTickCannotCoverTwoTicks() {
+      applyHeartbeat(client, 1);
+      client.receiveClientTickEnd();
+      assertEquals(1, statistics.totalPasses());
+      assertNextTickFlags();
+    }
+
+    @Test
+    void fractionalHeartbeatAdjustmentOnlyOffsetsTheTimeActuallySkipped() {
+      now += TimeUnit.MILLISECONDS.toNanos(45);
+      acknowledgeLimit(client, now);
+      client.receiveClientTickEnd();
+      assertEquals(1, statistics.totalPasses());
+      assertEquals(TimeUnit.MILLISECONDS.toNanos(5), timer.time - now);
+      assertNextTickFlags();
+    }
+
+    @Test
+    void splittingAClockAdvanceCannotIncreaseTheNumberOfAcceptedTicks() {
+      // Check both sides of every tick boundary with the normal 40 ms lead tolerance.
+      long tolerance = TimeUnit.MILLISECONDS.toNanos(40);
+      int cases = 0;
+      for (int ticks = 1; ticks <= 14; ticks++) {
+        for (long offset = -1; offset <= 1; offset++) {
+          long elapsed = ticks * TICK_NANOS - tolerance + offset;
+          int allowed = (int) Math.min(10, (elapsed + tolerance) / TICK_NANOS);
+          for (int split = 0; split <= 10; split++) {
+            now += TimeUnit.SECONDS.toNanos(2);
+            startTimer(client);
+            long start = now;
+            now += elapsed;
+            acknowledgeLimit(client, start + elapsed * split / 10);
+            acknowledgeLimit(client, now);
+
+            long passes = statistics.totalPasses();
+            for (int i = 0; i < allowed; i++) {
+              client.receiveClientTickEnd();
+            }
+            assertEquals(passes + allowed, statistics.totalPasses());
+            assertNextTickFlags();
+            cases++;
+          }
+        }
+      }
+      assertEquals(462, cases);
+    }
+
+    @Test
+    void everyAcceptedTickIsBackedByElapsedTimeAcrossIrregularFrames() {
+      SplittableRandom random = new SplittableRandom(303);
+      long start = now;
+      long tolerance = TimeUnit.MILLISECONDS.toNanos(40);
+      long accounted = 0;
+      for (int frame = 0; frame < 512; frame++) {
+        long elapsed = random.nextLong(1, 13 * TICK_NANOS);
+        handleRepliesAt(now + elapsed);
+        int ticks = (int) (elapsed / TICK_NANOS) + random.nextInt(3);
+        for (int i = 0; i < ticks; i++) {
+          long passes = statistics.totalPasses();
+          long flags = statistics.totalFails();
+          client.receiveClientTickEnd();
+          accounted += TICK_NANOS;
+          if (statistics.totalPasses() > passes) {
+            assertTrue(accounted <= now - start + tolerance, "Excess game time at frame " + frame);
+          } else {
+            assertEquals(flags + 1, statistics.totalFails());
+            // The existing violation path corrects the clock by 10 ms after a flag.
+            accounted -= TimeUnit.MILLISECONDS.toNanos(10);
+          }
+          assertTrue(timer.time >= start + accounted, "Lost accounted time at frame " + frame);
+        }
+      }
+      assertTrue(statistics.totalPasses() > 0);
+      assertTrue(statistics.totalFails() > 0);
+    }
+
+    @Test
+    void unusedCreditExpiresAfterOneSecond() {
+      applyHeartbeat(client, 8);
+      runTicks(20, TICK_NANOS);
+      assertEquals(20, statistics.totalPasses());
+      assertNextTickFlags();
+    }
+
+    @Test
+    void aLaterHeartbeatCannotReviveExpiredCredit() {
+      applyHeartbeat(client, 8);
+      runTicks(40, TICK_NANOS);
+      assertEquals(40, statistics.totalPasses());
+      applyHeartbeat(client, 1);
+      client.receiveClientTickEnd();
+      assertEquals(41, statistics.totalPasses());
+      assertNextTickFlags();
+    }
+
+    @Test
+    void aLateReplyMustCheckExpiryEvenWhenNoTicksArrivedInBetween() {
+      applyHeartbeat(client, 8);
+      long nextLimit = now + TICK_NANOS;
+      now += 40 * TICK_NANOS;
+      acknowledgeLimit(client, nextLimit);
+      for (int i = 0; i < 40; i++) {
+        client.receiveClientTickEnd();
+      }
+      assertEquals(40, statistics.totalPasses());
+      assertNextTickFlags();
+    }
+
+    @Test
+    void aSecondAdjustmentCannotExtendTheFirstOneIndefinitely() {
+      applyHeartbeat(client, 8);
+      runTicks(18, TICK_NANOS);
+      applyHeartbeat(client, 1);
+      runTicks(1, TICK_NANOS);
+      // The first adjustment is now one second old. At most the new tick could be covered.
+      client.receiveClientTickEnd();
+      assertNextTickFlags();
+    }
+
+    @Test
+    void heartbeatBeforeJoinConfirmationDoesNotGrantCatchUp() {
+      timer.gameJoinReceived = false;
+      applyHeartbeat(client, 8);
+      timer.gameJoinReceived = true;
+      assertNextTickFlags();
+    }
+
+    @Test
+    void firstHeartbeatDoesNotTreatTheUninitializedClockAsAStall() {
+      timer.time = -1;
+      acknowledgeLimit(client, now);
+      assertNextTickFlags();
+    }
+
+    @Test
+    void teleportClearsUnspentCatchUp() throws Exception {
+      var dispatcher = new MovementDispatcher();
+      feedback.linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
+        "receiveClientTickEnd", User.class, ClientTickEndPacket.class));
+      applyHeartbeat(client, 8);
+      client.user.meta().movement().activeTick(TELEPORT);
+      client.receiveClientTickEnd();
+      assertEquals(0, statistics.totalProcessed());
+      assertNextTickFlags();
+    }
+
+    @Test
+    void delayedHeartbeatCannotTurnTimeOnTheDeathScreenIntoCatchUp() throws Exception {
+      feedback.linker.linkSubscriptionsIn(new MetadataTracker());
+      assertFalse(client.receive(client.sendHealthMetadata(0)));
+      now += 8 * TICK_NANOS;
+      timer.queuedLimit = now;
+      client.receiveClientTickEnd();
+      assertEquals(0, statistics.totalProcessed());
+      assertFalse(client.receive(client.sendHealthMetadata(20)));
+      // A limit recorded while dead may be applied only after the client has respawned.
+      client.receiveClientTickEnd();
+      assertEquals(1, statistics.totalPasses());
+      acknowledgeLimit(client, timer.queuedLimit);
+      assertNextTickFlags();
+    }
+
+    @Test
+    void creativeTicksDoNotGrantCreditInSurvival() {
+      assertExcludedTicksDoNotGrantCredit(GameMode.CREATIVE);
+    }
+
+    @Test
+    void spectatorTicksDoNotGrantCreditInSurvival() {
+      assertExcludedTicksDoNotGrantCredit(GameMode.SPECTATOR);
+    }
+
+    private void assertExcludedTicksDoNotGrantCredit(GameMode mode) {
+      client.user.meta().abilities().setGameMode(mode);
+      runTicks(20, TICK_NANOS);
+      assertEquals(0, statistics.totalProcessed());
+      client.user.meta().abilities().setGameMode(GameMode.SURVIVAL);
+      // The applied heartbeat lags by 160 ms. Four ticks take us to the 40 ms threshold.
+      for (int tick = 0; tick < 4; tick++) {
+        client.receiveClientTickEnd();
+      }
+      assertEquals(TimeUnit.MILLISECONDS.toNanos(40), timer.time - now);
+      assertEquals(4, statistics.totalPasses());
+      assertNextTickFlags();
+    }
+
+    private void assertNextTickFlags() {
+      long flags = statistics.totalFails();
+      client.receiveClientTickEnd();
+      assertEquals(flags + 1, statistics.totalFails());
+    }
+
+    private void applyHeartbeat(Client target, int skippedTicks) {
+      assertEquals(now, metaOf(target).time);
+      now += skippedTicks * TICK_NANOS;
+      nextHeartbeat = now + TICK_NANOS;
+      acknowledgeLimit(target, now);
+    }
+
+    private void acknowledgeLimit(Client target, long limit) {
+      var clock = metaOf(target);
+      // Isolate the adjustment size. Only the acknowledgement after the heartbeat applies it.
+      clock.limitToBeApplied = limit;
+      check.sendHeartbeat(target.user, clock, now);
+      assertFalse(target.receive(target.readFeedback()));
+      Modules.feedback().synchronize(target.user, () -> {});
+      assertFalse(target.receive(target.readFeedback()));
+      assertEquals(limit, clock.time);
+    }
+
+    @Test
+    void legacyMovementRetainsItsExistingLimitAfterAHeartbeat() throws Exception {
+      try (var legacy = new Client(767)) {
+        startTimer(legacy);
+        applyHeartbeat(legacy, 1);
+        check.receiveMovement(legacy.user);
+        assertEquals(1, statistics.totalFails());
+      }
+    }
+
+    private PlayerTime.PlayerTimeMeta startTimer(Client target) {
+      target.user.meta().movement().setVerifiedLastPosition(new Position(0, 64, 0), "stationary");
+      var clock = metaOf(target);
+      clock.gameJoinReceived = true;
+      clock.time = now;
+      clock.limitToBeApplied = now;
+      clock.queuedLimit = now;
+      return clock;
     }
   }
 
@@ -358,20 +882,18 @@ final class PlayerTimeClientTickEndTest {
     final User user;
     final int protocol;
     final List<Position> teleports = new ArrayList<>();
-    boolean dead;
 
     Client(int protocol) throws Exception {
       this.protocol = protocol;
       channel.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
       channel.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
       binding = Binding.bind(channel);
-      var world = FakeWorldFactory.createWorld((method, args) -> null);
+      var world = FakeWorldFactory.createWorld((method, args) -> method.equals("isChunkLoaded") ? true : null);
       UUID id = UUID.randomUUID();
       var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
         case "getUniqueId" -> id;
         case "getWorld" -> world;
         case "getLocation" -> new Location(world, 0, 64, 0);
-        case "isDead" -> dead;
         default -> null;
       });
       var blocks = new MockFullBlockStaticPlane();
@@ -414,6 +936,14 @@ final class PlayerTimeClientTickEndTest {
       } finally {
         UserRepository.unregisterUser(player);
       }
+    }
+
+    PacketReceiveEvent sendHealthMetadata(float health) {
+      MutableEntityMetadataPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_METADATA, protocol);
+      packet.setEntityId(user.player().getEntityId());
+      packet.setHealth(health);
+      var sent = PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+      return NativeFeedbackTestSupport.acknowledgement(user, sent.get(1));
     }
 
     void receiveClientTickEnd() {

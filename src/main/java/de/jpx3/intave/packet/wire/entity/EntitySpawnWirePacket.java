@@ -20,6 +20,7 @@ import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnPacket;
 import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.payload.EntityHeadRotationWirePacket;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
@@ -37,6 +38,22 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 
 public final class EntitySpawnWirePacket {
   private EntitySpawnWirePacket() {}
+
+  /** Older player spawns carry body rotation only, so the head needs its own update. */
+  public static List<Packet> player(int protocol, int entityId, UUID uuid, Position position, byte yaw, byte pitch) {
+    Server type = protocol < 764 ? Server.NAMED_ENTITY_SPAWN : Server.SPAWN_ENTITY;
+    Base packet = WirePackets.createPlayPacket(type, protocol);
+    packet.entityId = entityId;
+    packet.uuid = uuid;
+    packet.position = position.immutable();
+    packet.yaw = yaw;
+    packet.pitch = pitch;
+    if (type == Server.NAMED_ENTITY_SPAWN) {
+      return Arrays.asList(packet, EntityHeadRotationWirePacket.of(entityId, packet.yaw));
+    }
+    packet.typeId = SpawnEntityTypes.forVersion(packet.typeTable).objectId(SpawnEntityTypes.PLAYER.key);
+    return Collections.singletonList(packet);
+  }
 
   public static Packet blockDisplay(int protocol, int entityId, UUID uuid, Position origin) {
     return display(protocol, entityId, uuid, origin, Base.BLOCK_DISPLAY);
@@ -90,6 +107,7 @@ public final class EntitySpawnWirePacket {
     private UUID uuid = ZERO_UUID;
     private int typeId;
     private Position position = new Position();
+    byte yaw, pitch;
     // Rotation, velocity, spawn data and inline metadata stay in their original wire format.
     private byte[] remaining;
     private volatile EntityMetadataWirePacket.Base inlineMetadata;
@@ -122,7 +140,8 @@ public final class EntitySpawnWirePacket {
       if (remaining != null) {
         output.writeBytes(remaining);
       } else if (type() == Server.NAMED_ENTITY_SPAWN) {
-        output.writeZero(firstProtocol == 47 ? 4 : 2);
+        output.writeByte(yaw).writeByte(pitch);
+        if (firstProtocol == 47) output.writeShort(0);
         if (firstProtocol < 573) output.writeByte(firstProtocol == 47 ? 127 : 255);
       } else if (type() == Server.SPAWN_ENTITY_LIVING) {
         output.writeZero(9);
@@ -132,7 +151,9 @@ public final class EntitySpawnWirePacket {
       } else if (firstProtocol < 759) {
         output.writeZero(12);
       } else {
-        output.writeZero(firstProtocol < 773 ? 10 : 5);
+        if (firstProtocol >= 773) output.writeByte(0); // Zero low-precision velocity
+        output.writeByte(pitch).writeByte(yaw).writeByte(yaw).writeByte(0); // Pitch, yaw, head yaw, data
+        if (firstProtocol < 773) output.writeZero(6);
       }
     }
 
@@ -426,16 +447,14 @@ public final class EntitySpawnWirePacket {
   }
 
   abstract static class RotatedSpawn extends Base implements EntitySpawnPacket, Rotated {
-    private Rotation rotation = Rotation.zero();
-
     @Override void readSpawnRotation(ByteBuf input) {
       ByteBuf tail = input.duplicate();
       RawVector3d.LOW_PRECISION_STREAM_CODEC.decode(tail);
-      byte pitch = tail.readByte();
-      rotation = EntityPositionPath.unpackRotation(tail.readByte(), pitch);
+      pitch = tail.readByte();
+      yaw = tail.readByte();
     }
 
-    @Override public Rotation rotation() { return rotation.copy(); }
+    @Override public Rotation rotation() { return EntityPositionPath.unpackRotation(yaw, pitch); }
 
     RotatedSpawn(String version, int protocol) { super(version, VARINT, protocol); }
   }

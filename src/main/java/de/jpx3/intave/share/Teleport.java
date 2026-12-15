@@ -16,6 +16,8 @@ import java.util.OptionalInt;
 import java.util.Set;
 
 public final class Teleport {
+	public static final double CONFIRMATION_TOLERANCE = 0.001;
+
 	public enum LegacyMotionPacket { NONE, ENTITY_VELOCITY, EXPLOSION }
 
 	private final long uniqueId;
@@ -50,9 +52,12 @@ public final class Teleport {
 		return !this.id.isPresent() || this.id.getAsInt() == id;
 	}
 
+	public boolean canConfirm(int acceptedId) {
+		return isAllowed() && !wasAccepted() && matchesId(acceptedId);
+	}
+
 	public boolean matchesConfirmation(int acceptedId, Position expectedPosition, Position reportedPosition) {
-		return isAllowed() && !wasAccepted() && matchesId(acceptedId)
-			&& expectedPosition.isWithin(reportedPosition, 0.001);
+		return canConfirm(acceptedId) && expectedPosition.isWithin(reportedPosition, CONFIRMATION_TOLERANCE);
 	}
 
 	public PositionMoveRotation change() {

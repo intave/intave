@@ -136,7 +136,7 @@ public final class PacketDelayer extends Module {
 
     int blinkCount = buffer.isBlinking() ? buffer.size() : 0;
     long afterBlink = blinkCount > 500 ? 750 : 250;
-    if (reverseBlink && !player.isDead() && blinkCount <= 8000 && now - connection.lastRespawn > 3000
+    if (reverseBlink && !user.isDeadOnServer() && blinkCount <= 8000 && now - connection.lastRespawn > 3000
       && (requestBuffer || now - connection.blinkDeactivated < afterBlink)) {
       if (!buffer.isBlinking()) {
         connection.firstEnqueue = now;

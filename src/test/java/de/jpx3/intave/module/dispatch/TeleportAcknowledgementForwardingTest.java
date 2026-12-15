@@ -128,6 +128,29 @@ class TeleportAcknowledgementForwardingTest {
   }
 
   @Test
+  void combinedAcknowledgementRequiresTheActiveTransmissionBeforeConsumingTheNativeId() {
+    Fixture f = new Fixture(ProtocolMetadata.VER_26_3);
+    PositionAndRotation target = new PositionAndRotation(0, 70, 0, 0, 0);
+    assertFalse(f.controller.receiveTeleportAccept(f.user, 42, target));
+    Teleport original = f.serverTeleport(42, 70);
+    assertFalse(f.controller.receiveTeleportAccept(f.user, 43, target));
+    f.controller.onResendTimeout(f.user);
+    Teleport retry = f.sent.get(0);
+    assertFalse(f.respond(retry, 70));
+    assertFalse(f.movement.sentTeleportIdBefore);
+    assertFalse(original.wasAccepted());
+    assertFalse(retry.wasAccepted());
+    assertEquals(0, f.serverAccepts);
+
+    f.controller.beforeTeleportTransactionReceive(f.user, retry);
+    assertTrue(f.respond(retry, 70));
+    assertTrue(retry.wasAccepted());
+    assertFalse(f.respond(retry, 70));
+    assertEquals(1, f.serverAccepts);
+    assertTrue(f.forwardedMovements.isEmpty());
+  }
+
+  @Test
   void invalidCombinedAcknowledgementDoesNotConsumeTheFirstValidResponse() {
     Fixture f = new Fixture(ProtocolMetadata.VER_26_3);
     Teleport original = f.serverTeleport(42, 70);
@@ -164,7 +187,7 @@ class TeleportAcknowledgementForwardingTest {
     final MovementMetadata movement;
     final List<Teleport> sent = new ArrayList<>();
     final List<PositionAndRotation> forwardedMovements = new ArrayList<>();
-    final TeleportController controller = new TestTeleportController(Runnable::run, sent::add, event -> {}, forwardedMovements::add);
+    final TestTeleportController controller = new TestTeleportController(Runnable::run, sent::add, event -> {}, forwardedMovements::add);
     final boolean combined;
     int serverId;
     boolean serverAwaitingPosition;

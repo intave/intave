@@ -19,35 +19,32 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
 final class CompressionRescue {
-	private static final int MAX_PACKET_BYTES = 8 * 1024 * 1024;
+	static final int MAX_PACKET_BYTES = 8 * 1024 * 1024;
 	private static final int MAX_COMPRESSED_BYTES = MAX_PACKET_BYTES + 64 * 1024;
 
 	private CompressionRescue() {
 	}
 
 	static ByteBuf copyPacket(ByteBuf envelope) {
+		return Unpooled.wrappedBuffer(packetBytes(envelope, MAX_PACKET_BYTES));
+	}
+
+	static byte[] packetBytes(ByteBuf envelope, int maxBytes) {
 		ByteBuf input = envelope.duplicate();
 		int uncompressedLength = ByteBufStreamCodecs.VARINT.decode(input);
-		if (uncompressedLength < 0 || uncompressedLength > MAX_PACKET_BYTES) {
-			throw new IllegalArgumentException("Invalid uncompressed packet length: " + uncompressedLength);
-		}
-		return uncompressedLength == 0
-			? copyUncompressedPacket(input)
-			: inflatePacket(input, uncompressedLength);
-	}
-
-	private static ByteBuf copyUncompressedPacket(ByteBuf input) {
-		int packetLength = input.readableBytes();
-		if (packetLength == 0 || packetLength > MAX_PACKET_BYTES) {
+		int packetLength = uncompressedLength == 0 ? input.readableBytes() : uncompressedLength;
+		if (packetLength <= 0 || packetLength > maxBytes) {
 			throw new IllegalArgumentException("Invalid packet length: " + packetLength);
 		}
-
+		if (uncompressedLength != 0) {
+			return inflatePacket(input, packetLength);
+		}
 		byte[] packet = new byte[packetLength];
 		input.readBytes(packet);
-		return Unpooled.wrappedBuffer(packet);
+		return packet;
 	}
 
-	private static ByteBuf inflatePacket(ByteBuf input, int uncompressedLength) {
+	private static byte[] inflatePacket(ByteBuf input, int uncompressedLength) {
 		int compressedLength = input.readableBytes();
 		if (compressedLength == 0 || compressedLength > MAX_COMPRESSED_BYTES) {
 			throw new IllegalArgumentException("Invalid compressed packet length: " + compressedLength);
@@ -82,7 +79,7 @@ final class CompressionRescue {
 			if (inflater.getRemaining() != 0) {
 				throw new IllegalArgumentException("Compressed packet has trailing bytes");
 			}
-			return Unpooled.wrappedBuffer(packet);
+			return packet;
 		} catch (DataFormatException failure) {
 			throw new IllegalArgumentException("Invalid compressed packet data", failure);
 		} finally {

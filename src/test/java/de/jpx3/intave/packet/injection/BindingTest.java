@@ -1718,6 +1718,95 @@ final class BindingTest {
   }
 
   @Test
+  void tracksViaBackwardsFramedLoginBeforePaperEnablesCompression() {
+    for (int threshold : new int[]{256, 16, 0}) {
+      EmbeddedChannel channel = channelWithViaCodecs();
+      AtomicInteger cookies = new AtomicInteger();
+      PacketSubscription listener = PacketEventBus.addListener(event -> cookies.incrementAndGet(), PacketType.Server.COOKIE_REQUEST);
+      try (Binding binding = bindAndHandshake(channel, 777)) {
+        sendFramedLoginSuccess(channel, binding, threshold);
+        assertEquals(ConnectionState.LOGIN, binding.connectionState());
+        ByteBuf incoming = compressionEnvelope(packet(binding, PacketType.Client.LOGIN_ACK), threshold == 0);
+        byte[] expected = ByteBufUtil.getBytes(incoming);
+        assertTrue(channel.writeInbound(incoming));
+        assertPacketBytes(expected, channel.readInbound());
+        assertEquals(ConnectionState.CONFIGURATION, binding.connectionState());
+        assertTraffic(binding, PacketType.Client.LOGIN_ACK, 1, 1);
+
+        // ID 0 changes from cookie request to bundle delimiter.
+        ByteBuf cookie = packet(binding, PacketType.Server.COOKIE_REQUEST);
+        ByteBufStreamCodecs.VARINT_STRING.encode(cookie, "test:cookie");
+        send(channel, cookie);
+        send(channel, packet(binding, PacketType.Server.FINISH_CONFIGURATION));
+        receive(channel, packet(binding, PacketType.Client.FINISH_CONFIGURATION));
+        assertEquals(ConnectionState.PLAY, binding.connectionState());
+        send(channel, packet(binding, PacketType.Server.BUNDLE_DELIMITER));
+        assertEquals(1, cookies.get());
+        assertTraffic(binding, PacketType.Server.BUNDLE_DELIMITER, 1, 1);
+      } finally {
+        PacketEventBus.removeListener(listener);
+        channel.finishAndReleaseAll();
+      }
+    }
+  }
+
+  @Test
+  void framedLoginSuccessEntersPlayDirectlyOnLegacyClients() {
+    EmbeddedChannel channel = channelWithViaCodecs();
+    try (Binding binding = bindAndHandshake(channel, 763)) {
+      sendFramedLoginSuccess(channel, binding, 256);
+      assertEquals(ConnectionState.PLAY, binding.connectionState());
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  void onlyAcceptsAnExactFramedLoginAcknowledgement() {
+    for (byte[] frame : new byte[][]{{0, 3, 0}, {0, 2}, {1, 3}}) {
+      EmbeddedChannel channel = channelWithViaCodecs();
+      try (Binding binding = bindAndHandshake(channel, 777)) {
+        sendFramedLoginSuccess(channel, binding, 256);
+        assertTrue(channel.writeInbound(Unpooled.wrappedBuffer(frame.clone())));
+        assertPacketBytes(frame, channel.readInbound());
+        assertEquals(ConnectionState.LOGIN, binding.connectionState());
+      } finally {
+        channel.finishAndReleaseAll();
+      }
+    }
+  }
+
+  @Test
+  void plainLoginSuccessDoesNotEnableFramedAcknowledgements() {
+    EmbeddedChannel channel = channelWithViaCodecs();
+    try (Binding binding = bindAndHandshake(channel, 777)) {
+      send(channel, packet(binding, PacketType.Server.SET_COMPRESSION).writeByte(16));
+      send(channel, packet(binding, PacketType.Server.SUCCESS));
+      receive(channel, compressionEnvelope(packet(binding, PacketType.Client.LOGIN_ACK)));
+      assertEquals(ConnectionState.LOGIN, binding.connectionState());
+      receive(channel, packet(binding, PacketType.Client.LOGIN_ACK));
+      assertEquals(ConnectionState.CONFIGURATION, binding.connectionState());
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  private static void sendFramedLoginSuccess(EmbeddedChannel channel, Binding binding, int threshold) {
+    ByteBuf setup = packet(binding, PacketType.Server.SET_COMPRESSION);
+    ByteBufStreamCodecs.VARINT.encode(setup, threshold);
+    send(channel, setup);
+
+    // The payload is opaque to the binding. Pad it to exercise compression independently of the ACK.
+    ByteBuf success = packet(binding, PacketType.Server.SUCCESS).writeZero(32);
+    int size = success.readableBytes();
+    ByteBuf outgoing = compressionEnvelope(success, size >= threshold);
+    byte[] expected = ByteBufUtil.getBytes(outgoing);
+    assertTrue(channel.writeOutbound(outgoing));
+    assertPacketBytes(expected, channel.readOutbound());
+    assertTraffic(binding, PacketType.Server.SUCCESS, 1, size);
+  }
+
+  @Test
   void tracksFinishConfigurationWhileViaMovesForCompression() {
     int protocolVersion = 776;
     EmbeddedChannel channel = channelWithViaCodecs();
@@ -1912,6 +2001,11 @@ final class BindingTest {
     ByteBuf handshake = Unpooled.buffer();
     WirePackets.encodePacket(ConnectionState.HANDSHAKING, packet, 764, handshake);
     return handshake;
+  }
+
+  private static ByteBuf packet(Binding binding, PacketType type) {
+    var registry = type.direction() == PacketDirection.SERVERBOUND ? PacketTypeRegistries.serverbound() : PacketTypeRegistries.clientbound();
+    return packet(registry, binding.connectionState(), type, binding.protocolVersion());
   }
 
   private static ByteBuf packet(

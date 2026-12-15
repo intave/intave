@@ -13,9 +13,7 @@ package de.jpx3.intave.check.network.timer;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.MetaCheck;
-import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
 import de.jpx3.intave.check.interaction.raytrace.InteractionType;
@@ -102,12 +100,10 @@ final class PlayerTimeFeedbackTest {
   }
 
   private static PlayerTime linkPlayerTime(NativeFeedbackTestSupport feedback) throws Exception {
-    // The production constructors start Bukkit tasks and load plugin configuration.
+    // The Timer constructor loads plugin configuration.
     var factory = ReflectionFactory.getReflectionFactory();
     var timer = (Timer) factory.newConstructorForSerialization(Timer.class, Object.class.getConstructor()).newInstance();
-    var check = (PlayerTime) factory.newConstructorForSerialization(PlayerTime.class, Object.class.getConstructor()).newInstance();
-    setField(CheckPart.class, check, "parentCheck", timer);
-    setField(MetaCheckPart.class, check, "metaClass", PlayerTime.PlayerTimeMeta.class);
+    var check = new PlayerTime(timer, System::nanoTime);
     feedback.linker.linkSubscriptionsIn(check);
     return check;
   }
@@ -117,28 +113,29 @@ final class PlayerTimeFeedbackTest {
     int protocol = 776; // 26.2 client on a 1.8.8 server
     try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(protocol)) {
       MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+      var check = linkPlayerTime(feedback);
       setField(Binding.class, client.binding, "connectionState", ConnectionState.LOGIN);
       var timer = (PlayerTime.PlayerTimeMeta) client.user.checkMetadata(PlayerTime.PlayerTimeMeta.class);
       var requests = client.user.meta().connection().feedbackQueue();
-      assertHeartbeatSkipped(client, timer);
+      assertHeartbeatSkipped(check, client, timer);
 
       client.acknowledge(ConnectionState.LOGIN, LOGIN_ACK);
       assertEquals(ConnectionState.CONFIGURATION, client.binding.connectionState());
-      assertHeartbeatSkipped(client, timer);
+      assertHeartbeatSkipped(check, client, timer);
 
       client.acknowledge(ConnectionState.CONFIGURATION, FINISH_CONFIGURATION);
       assertEquals(PLAY, client.binding.connectionState());
-      PlayerTime.sendHeartbeat(client.user, timer, 100);
+      check.sendHeartbeat(client.user, timer, 100);
       assertFalse(client.receive(client.readFeedback()));
       assertEquals(0, requests.size());
 
       client.acknowledge(PLAY, CONFIGURATION_ACK);
-      assertHeartbeatSkipped(client, timer);
+      assertHeartbeatSkipped(check, client, timer);
     }
   }
 
-  private static void assertHeartbeatSkipped(Client client, PlayerTime.PlayerTimeMeta timer) {
-    PlayerTime.sendHeartbeat(client.user, timer, 100);
+  private static void assertHeartbeatSkipped(PlayerTime check, Client client, PlayerTime.PlayerTimeMeta timer) {
+    check.sendHeartbeat(client.user, timer, 100);
     client.channel.runPendingTasks();
     client.channel.checkException();
     assertNull(client.channel.readOutbound());
@@ -148,13 +145,14 @@ final class PlayerTimeFeedbackTest {
   @Test
   void heartbeatAppliesTheTickTimestampOnTheFollowingAcknowledgement() throws Exception {
     try (var feedback = new NativeFeedbackTestSupport()) {
+      var check = linkPlayerTime(feedback);
       for (int protocol : new int[]{47, 755}) {
         try (var client = new Client(protocol)) {
           var timer = (PlayerTime.PlayerTimeMeta) client.user.checkMetadata(PlayerTime.PlayerTimeMeta.class);
           timer.time = 10;
           timer.queuedLimit = 20;
           timer.limitToBeApplied = 30;
-          PlayerTime.sendHeartbeat(client.user, timer, 100);
+          check.sendHeartbeat(client.user, timer, 100);
           var heartbeat = client.readFeedback();
           // An unrelated request can be queued before the heartbeat reply and provide the next ACK.
           Modules.feedback().synchronize(client.user, () -> {});
@@ -174,7 +172,7 @@ final class PlayerTimeFeedbackTest {
           assertEquals(40, timer.time);
           assertEquals(100, timer.queuedLimit);
 
-          PlayerTime.sendHeartbeat(client.user, timer, 200);
+          check.sendHeartbeat(client.user, timer, 200);
           assertFalse(client.receive(client.readFeedback()));
           timer.time = 60;
           Modules.feedback().synchronize(client.user, () -> {});

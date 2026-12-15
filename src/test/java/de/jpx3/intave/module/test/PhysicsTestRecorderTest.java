@@ -219,7 +219,6 @@ final class PhysicsTestRecorderTest {
 			Player.class.getClassLoader(), new Class<?>[]{Player.class},
 			(proxy, method, args) -> switch (method.getName()) {
 				case "getUniqueId" -> id;
-				case "isDead" -> false;
 				default -> throw new AssertionError("Unexpected player access: " + method.getName());
 			}
 		);
@@ -228,6 +227,7 @@ final class PhysicsTestRecorderTest {
 			(proxy, method, args) -> switch (method.getName()) {
 				case "hasPlayer" -> true;
 				case "player" -> player;
+				case "isDead" -> false;
 				case "protocolVersion" -> protocol;
 				default -> throw new AssertionError("Unexpected user access: " + method.getName());
 			}

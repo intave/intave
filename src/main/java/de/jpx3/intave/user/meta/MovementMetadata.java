@@ -140,6 +140,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public AtomicInteger pendingVelocityPackets = new AtomicInteger();
   public int physicsPacketRelinkFlyVL; // In Air
   public boolean invalidMovement, suspiciousMovement;
+  public boolean movementCheckFailed;
   public boolean treatThisFlyPacketAsMovePacket;
   public double baseMotionX, baseMotionY, baseMotionZ; // base or last motion, exclusively for the physics check
   public double baseMotionXBeforeVelocity, baseMotionYBeforeVelocity, baseMotionZBeforeVelocity;
@@ -204,6 +205,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public volatile long teleportSequence = 0;
   private OptionalInt serverTeleportId = OptionalInt.empty();
   private boolean serverTeleportAcknowledged;
+  private @Nullable Position lateServerTeleportPosition;
   private long recoveryGeneration;
   private long recoveryFinalTeleportSequence = Long.MAX_VALUE;
 
@@ -1989,6 +1991,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     try {
       serverTeleportId = id;
       serverTeleportAcknowledged = false;
+      lateServerTeleportPosition = null;
     } finally {
       lock.unlock();
     }
@@ -2068,6 +2071,18 @@ public final class MovementMetadata implements SimulationEnvironment {
     return position.distance(verifiedLastPosition()) < 0.00001;
   }
 
+  public void rememberLateServerTeleport(Teleport teleport, Position destination) {
+    if (!serverTeleportAcknowledged && serverTeleportId.isPresent() && serverTeleportId.equals(teleport.id())) {
+      lateServerTeleportPosition = destination.immutable();
+    }
+  }
+
+  public boolean acknowledgeLateServerTeleport(int id, Position position) {
+    return lateServerTeleportPosition != null && serverTeleportId.isPresent() && serverTeleportId.getAsInt() == id
+      && lateServerTeleportPosition.isWithin(position, Teleport.CONFIRMATION_TOLERANCE)
+      && acknowledgeServerTeleport(id);
+  }
+
   /** Returns whether this acknowledgement may still be forwarded to the native server. */
   public boolean acknowledgeServerTeleport(int id) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
@@ -2076,6 +2091,7 @@ public final class MovementMetadata implements SimulationEnvironment {
       if (serverTeleportId.isPresent() && serverTeleportId.getAsInt() == id) {
         if (serverTeleportAcknowledged) return false;
         serverTeleportAcknowledged = true;
+        lateServerTeleportPosition = null;
         return true;
       }
       // Intave-initiated teleports use negative IDs and are hidden from the server.

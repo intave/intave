@@ -17,7 +17,6 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
@@ -34,8 +33,7 @@ import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.share.PlayerDigAction.*;
 
 public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.BreakSpeedStartMeta> {
-	private static final double CLOSE_ENOUGH_RESTART_DELAY_TICKS = 5.5D;
-	private static final double EXPECTED_RESTART_DELAY_TICKS = 6.0D;
+	private static final int EXPECTED_RESTART_DELAY_TICKS = 6;
 	private static final double MAX_STORED_RESTART_ADVANTAGE_TICKS = 20.0D;
 
 	private final CompletionDurationCheck completion;
@@ -47,7 +45,9 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 
 	@OnReceive(stage = AFTER, priority = NORMAL)
 	public void tickUpdate(User user, OncePerTick packet) {
-		if (!user.meta().movement().countsAsClientTick(packet)) return;
+		if (!user.meta().movement().countsAsClientTick(packet)) {
+			return;
+		}
 		ProtocolMetadata clientData = user.meta().protocol();
 		if (clientData.emptyFlyingPacketsAreExplicitlySent() || clientData.sendsClientTickEnd()) {
 			metaOf(user).ticks++;
@@ -56,78 +56,70 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 
 	@OnReceive(priority = EARLY)
 	public void receiveBlockAction(User user, Cancellable cancellable, BlockDigPacket packet) {
-		if (cancellable.isCancelled()) return;
+		if (cancellable.isCancelled()) {
+			return;
+		}
 		PlayerDigAction action = packet.action();
-		if (action != START_DESTROY_BLOCK && action != ABORT_DESTROY_BLOCK && action != STOP_DESTROY_BLOCK) return;
+		if (action != START_DESTROY_BLOCK && action != ABORT_DESTROY_BLOCK && action != STOP_DESTROY_BLOCK) {
+			return;
+		}
 
 		BlockPosition position = packet.blockPosition();
-		checkRestart(user, cancellable, action, position);
-		// Finish the break before Civbreak handles the stop, even when the restart check cancels it.
-		completion.receiveBlockAction(user, cancellable, action, position);
-	}
-
-	private void checkRestart(User user, Cancellable cancellable, PlayerDigAction digType, BlockPosition blockPosition) {
+		// Both checks finish before Civbreak handles the stop, including when either check cancels it.
+		int damageTicks = completion.receiveBlockAction(user, cancellable, action, position);
 		BreakSpeedStartMeta meta = metaOf(user);
-		ProtocolMetadata clientData = user.meta().protocol();
 
-		switch (digType) {
+		switch (action) {
 			case START_DESTROY_BLOCK: {
-				if (blockPosition == null) return;
-				if (isRepeatedActiveStart(meta.breakProcess, meta.targetBlockPosition, blockPosition)) {
+				if (position == null || isRepeatedActiveStart(meta.breakProcess, meta.targetBlockPosition, position)) {
+					return;
+				}
+				meta.breakProcess = true;
+				meta.targetBlockPosition = position;
+				meta.pendingRestartDelay = 0;
+				ProtocolMetadata clientData = user.meta().protocol();
+				if (!clientData.emptyFlyingPacketsAreExplicitlySent() && !clientData.sendsClientTickEnd()) {
 					return;
 				}
 
-				if (!clientData.emptyFlyingPacketsAreExplicitlySent() && !clientData.sendsClientTickEnd()) {
-					meta.breakProcess = true;
-					meta.targetBlockPosition = blockPosition;
-					break;
-				}
-
 				int ticksBetween = meta.ticks - meta.blockBreakTick;
-				double restartDelay = resolveRestartDelayTicks(ticksBetween);
-				double balance = clampBalance(meta.blockBreakStartVL, user.latency() / 50D);
-				if (restartDelay >= CLOSE_ENOUGH_RESTART_DELAY_TICKS) {
-					balance *= 0.9D;
-				} else {
-					balance += EXPECTED_RESTART_DELAY_TICKS - restartDelay;
+				// A new click can send START while vanilla still delays damage in continueDestroyBlock.
+				if (ticksBetween > 0 && ticksBetween < EXPECTED_RESTART_DELAY_TICKS) {
+					meta.pendingRestartDelay = ticksBetween;
+				} else if (scoreRestart(user, meta, Math.max(0, ticksBetween))) {
+					cancellable.setCancelled(true);
+					meta.cancelNextStop = true;
 				}
-				meta.blockBreakStartVL = balance;
-
-				if (balance > MAX_STORED_RESTART_ADVANTAGE_TICKS
-					&& meta.restartFlagBreakSequence != meta.blockBreakSequence) {
-					String message = "started breaking too quickly";
-					String details = ((int) restartDelay) + " ticks between";
-					ViolationProcessor violationProcessor = Modules.violationProcessor();
-					Violation violation = Violation.builderFor(Interaction.class)
-						.withCustomThreshold("break-speed.thresholds")
-						.forUser(user).withMessage(message).withDetails(details).withVL(5)
-						.build();
-					ViolationContext violationContext = violationProcessor.processViolation(violation);
-					if (violationContext.shouldCounterThreat()) {
-						cancellable.setCancelled(true);
-						meta.cancelNextStop = true;
-					}
-					meta.restartFlagBreakSequence = meta.blockBreakSequence;
-				}
-				meta.breakProcess = true;
-				meta.targetBlockPosition = blockPosition;
 				break;
 			}
 			case STOP_DESTROY_BLOCK: {
+				if (meta.pendingRestartDelay > 0 && meta.targetBlockPosition.equals(position)) {
+					// The first damage tick counts toward the break. Ten damage ticks ending at 15
+					// imply progress began at tick 6, even if the click arrived at tick 1.
+					int delay = meta.pendingRestartDelay;
+					if (damageTicks > 0) {
+						delay = Math.max(delay, meta.ticks - meta.blockBreakTick - damageTicks + 1);
+					}
+					meta.cancelNextStop |= scoreRestart(user, meta, delay);
+				}
+				meta.pendingRestartDelay = 0;
 				meta.blockBreakTick = meta.ticks;
 				meta.blockBreakSequence++;
 				meta.breakProcess = false;
 				meta.targetBlockPosition = null;
 				if (meta.cancelNextStop) {
 					meta.cancelNextStop = false;
-					cancellable.setCancelled(true);
-					if (blockPosition != null) {
-						parentCheck().refreshAfterCancelledBreak(user, blockPosition);
+					if (!cancellable.isCancelled()) {
+						cancellable.setCancelled(true);
+						if (position != null) {
+							parentCheck().refreshAfterCancelledBreak(user, position);
+						}
 					}
 				}
 				break;
 			}
 			case ABORT_DESTROY_BLOCK:
+				meta.pendingRestartDelay = 0;
 				meta.breakProcess = false;
 				meta.targetBlockPosition = null;
 				meta.cancelNextStop = false;
@@ -142,8 +134,28 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 		return breakProcess && targetBlockPosition != null && targetBlockPosition.equals(blockPosition);
 	}
 
-	static double resolveRestartDelayTicks(int ticksBetween) {
-		return Math.max(0, ticksBetween);
+	private boolean scoreRestart(User user, BreakSpeedStartMeta meta, int restartDelay) {
+		double balance = clampBalance(meta.blockBreakStartVL, user.latency() / 50D);
+		if (restartDelay >= EXPECTED_RESTART_DELAY_TICKS) {
+			balance *= 0.9D;
+		} else {
+			balance += EXPECTED_RESTART_DELAY_TICKS - restartDelay;
+		}
+		meta.blockBreakStartVL = balance;
+
+		if (balance > MAX_STORED_RESTART_ADVANTAGE_TICKS
+			&& meta.restartFlagBreakSequence != meta.blockBreakSequence) {
+			String message = "started breaking too quickly";
+			String details = restartDelay + " ticks between";
+			ViolationProcessor violationProcessor = Modules.violationProcessor();
+			Violation violation = Violation.builderFor(Interaction.class)
+				.withCustomThreshold("break-speed.thresholds")
+				.forUser(user).withMessage(message).withDetails(details).withVL(5)
+				.build();
+			meta.restartFlagBreakSequence = meta.blockBreakSequence;
+			return violationProcessor.processViolation(violation).shouldCounterThreat();
+		}
+		return false;
 	}
 
 	private static double clampBalance(double balance, double balanceLimit) {
@@ -155,6 +167,7 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 		private BlockPosition targetBlockPosition;
 		private int ticks;
 		private int blockBreakTick;
+		private int pendingRestartDelay;
 		private long blockBreakSequence;
 		private boolean breakProcess;
 		private double blockBreakStartVL;

@@ -17,6 +17,7 @@ import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.EntityEquipmentPacket.Slot;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityEquipmentPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
+import de.jpx3.intave.packet.wire.WirePackets;
 import io.netty.buffer.ByteBuf;
 
 import java.util.ArrayList;
@@ -29,6 +30,13 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 
 public final class EntityEquipmentWirePacket {
 	private EntityEquipmentWirePacket() {}
+
+	public static MutableEntityEquipmentPacket singleSlot(int protocol, int entityId, Slot slot, ItemStack item) {
+		MutableEntityEquipmentPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_EQUIPMENT, protocol);
+		packet.setEntityId(entityId);
+		packet.setEquipment(Collections.singletonList(new EquipmentEntry(slot, item)));
+		return packet;
+	}
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(

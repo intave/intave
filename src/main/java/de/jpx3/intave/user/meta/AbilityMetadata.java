@@ -67,8 +67,8 @@ public final class AbilityMetadata {
   private volatile Map<AttributeType, AttributeInstance> attributes = Collections.emptyMap();
   private volatile int clientProtocol;
 
-  public float unsynchronizedHealth;
-  public float health;
+  public volatile float unsynchronizedHealth;
+  public volatile float health;
   public int foodLevel;
   public float saturation;
   public float experienceProgress;

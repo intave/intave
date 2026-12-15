@@ -22,9 +22,12 @@ import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableExperiencePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableRespawnPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUpdateHealthPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -47,6 +50,8 @@ import java.util.*;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Server.EXPERIENCE;
+import static de.jpx3.intave.packet.contract.PacketType.Server.LOGIN;
+import static de.jpx3.intave.packet.contract.PacketType.Server.RESPAWN;
 import static de.jpx3.intave.packet.contract.PacketType.Server.UPDATE_HEALTH;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.*;
@@ -152,7 +157,7 @@ final class PlayerVitalsTrackerTest {
     }
 
     @Test
-    void updatesAndEmitsSentValuesOnlyAfterEachAcknowledgement() {
+    void updatesAndEmitsAcknowledgedVitalsInPacketOrder() {
       for (int protocol : new int[]{47, 755, 777}) {
         User user = client(protocol);
         var abilities = user.meta().abilities();
@@ -167,6 +172,7 @@ final class PlayerVitalsTrackerTest {
         experience.setProgress(0);
         experience.setLevel(0);
         experience.setTotalExperience(0);
+        assertEquals(13.5F, abilities.unsynchronizedHealth);
         assertEquals(20, abilities.health);
         assertEquals(20, abilities.foodLevel);
         assertEquals(4, abilities.experienceLevel);
@@ -205,6 +211,90 @@ final class PlayerVitalsTrackerTest {
     }
 
     @Test
+    void deathAndRespawnAreImmediateOnTheServerAndAcknowledgedInOrderOnTheClient() {
+      for (int protocol : new int[]{47, 755, 777}) {
+        User user = client(protocol);
+        Packet death = send(user, UPDATE_HEALTH, health(user, 0, 20, 5), false).get(1);
+        assertTrue(user.isDeadOnServer());
+        assertFalse(user.isDead());
+        assertEquals(20, user.meta().abilities().health);
+        assertTrue(emitted.isEmpty());
+
+        Packet respawn = WirePackets.createPlayPacket(RESPAWN, protocol);
+        assertTrue(send(user, RESPAWN, respawn, true).isEmpty());
+        assertTrue(user.isDeadOnServer());
+        Packet respawnAck = send(user, RESPAWN, respawn, false).get(1);
+        assertFalse(user.isDeadOnServer());
+        assertFalse(user.isDead());
+
+        acknowledge(user, death);
+        assertEquals(0, emitted.getFirst().health());
+        assertTrue(user.isDead());
+        assertFalse(user.isDeadOnServer());
+        acknowledge(user, respawnAck);
+        assertFalse(user.isDead());
+        assertFalse(user.isDeadOnServer());
+        assertEquals(1, emitted.size());
+      }
+    }
+
+    @Test
+    void respawnHonorsTheClientKeepMaskAndJoinClearsDeath() {
+      for (int protocol : new int[]{767, 768, 777}) {
+        User user = client(protocol);
+        acknowledge(user, send(user, UPDATE_HEALTH, health(user, 0, 20, 5), false).get(1));
+        MutableRespawnPacket respawn = WirePackets.createPlayPacket(RESPAWN, protocol);
+        respawn.setKeepMask((byte) 2);
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
+        assertTrue(user.isDead());
+        assertEquals(protocol >= 768, user.isDeadOnServer());
+        if (protocol >= 768) {
+          assertEquals(1, sent.size());
+        } else {
+          acknowledge(user, sent.get(1));
+        }
+        assertEquals(protocol >= 768, user.isDead());
+
+        Packet login = WirePackets.createPlayPacket(LOGIN, protocol);
+        assertTrue(send(user, LOGIN, login, true).isEmpty());
+        assertEquals(protocol >= 768, user.isDeadOnServer());
+        Packet loginAck = send(user, LOGIN, login, false).get(1);
+        assertFalse(user.isDeadOnServer());
+        assertEquals(protocol >= 768, user.isDead());
+        acknowledge(user, loginAck);
+        assertFalse(user.isDead());
+      }
+    }
+
+    @Test
+    void onlyLegacyClientsApplyDeathStatusToTheirOwnHealth() {
+      for (int protocol : new int[]{47, 498, 573, 777}) {
+        User user = client(protocol);
+        int self = user.player().getEntityId();
+        PacketEventBus.dispatch(new PacketSendEvent(user, new EntityStatusWirePacket(self + 1, (byte) 3)));
+        PacketEventBus.dispatch(new PacketSendEvent(user, new EntityStatusWirePacket(self, (byte) 2)));
+        Packet death = new EntityStatusWirePacket(self, (byte) 3);
+        PacketEventBus.dispatch(new PacketSendEvent(user, death, true));
+        assertFalse(user.isDeadOnServer());
+        assertEquals(0, user.meta().connection().feedbackQueue().size());
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, death));
+        assertFalse(user.isDead());
+        assertEquals(protocol < 573, user.isDeadOnServer());
+        if (protocol >= 573) {
+          assertEquals(1, sent.size());
+          continue;
+        }
+        acknowledge(user, sent.get(1));
+        assertTrue(user.isDead());
+        Packet revived = send(user, UPDATE_HEALTH, health(user, 1, 20, 5), false).get(1);
+        assertFalse(user.isDeadOnServer());
+        assertTrue(user.isDead());
+        acknowledge(user, revived);
+        assertFalse(user.isDead());
+      }
+    }
+
+    @Test
     void lowFoodStopsSprintingAtAcknowledgementAndRefillingDoesNotRestartIt() {
       for (int protocol : new int[]{47, 755, 777}) {
         for (int food : new int[]{6, 0}) {
@@ -227,7 +317,9 @@ final class PlayerVitalsTrackerTest {
     void cancelledPacketsDoNotQueueFeedbackOrEmitVitals() {
       for (int protocol : new int[]{47, 755, 777}) {
         User user = client(protocol);
-        assertTrue(send(user, UPDATE_HEALTH, health(user, 1, 0, 0), true).isEmpty());
+        assertTrue(send(user, UPDATE_HEALTH, health(user, 0, 0, 0), true).isEmpty());
+        assertFalse(user.isDead());
+        assertFalse(user.isDeadOnServer());
         assertTrue(send(user, EXPERIENCE, experience(user, 0.75F, 12, 325), true).isEmpty());
         var abilities = user.meta().abilities();
         assertEquals(20, abilities.health);

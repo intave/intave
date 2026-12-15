@@ -96,7 +96,7 @@ public final class PhysicsTestRecorder extends Module {
 	@OnReceive(stage = AFTER, priority = NORMAL)
 	public void recordClientTickEnd(User user, ClientTickEndPacket packet) {
 		MovementRecording recording = recordingSessionOf(user);
-		if (recording != null && !user.player().isDead()) {
+		if (recording != null && !user.isDead()) {
 			recording.insertAction(new ClientTickEndAction(recording.ticks()));
 		}
 	}

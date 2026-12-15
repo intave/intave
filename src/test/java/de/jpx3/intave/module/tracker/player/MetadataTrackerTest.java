@@ -74,19 +74,25 @@ final class MetadataTrackerTest {
 			var first = send(user, packet, false);
 			assertEquals(2, first.size(), "Self health shares the metadata feedback request");
 			assertEquals(12.5F, abilities.unsynchronizedHealth);
+			assertFalse(user.isDead());
 			packet.setHealth(0F);
 			var second = send(user, packet, false);
 			assertEquals(0F, abilities.unsynchronizedHealth);
+			assertTrue(user.isDeadOnServer());
+			assertFalse(user.isDead());
 			assertEquals(20F, abilities.health);
 			assertEquals(7, abilities.ticksToLastHealthUpdate);
 
 			acknowledge(user, first.get(1));
 			assertEquals(12.5F, abilities.health);
+			assertTrue(user.isDeadOnServer());
+			assertFalse(user.isDead());
 			assertEquals(0F, abilities.unsynchronizedHealth);
 			assertEquals(0, abilities.ticksToLastHealthUpdate);
 			abilities.ticksToLastHealthUpdate = 3;
 			acknowledge(user, second.get(1));
 			assertEquals(0F, abilities.health);
+			assertTrue(user.isDead());
 			assertEquals(0, abilities.ticksToLastHealthUpdate);
 		}
 	}
@@ -99,7 +105,7 @@ final class MetadataTrackerTest {
 		abilities.unsynchronizedHealth = 15F;
 		abilities.ticksToLastHealthUpdate = 5;
 		var packet = packet(user);
-		packet.setHealth(1F);
+		packet.setHealth(0F);
 		assertTrue(send(user, packet, true).isEmpty());
 		packet.setEntityId(42);
 		assertEquals(1, send(user, packet, false).size());
@@ -109,6 +115,8 @@ final class MetadataTrackerTest {
 		acknowledge(user, send(user, flagsOnly, false).get(1));
 		assertEquals(18F, abilities.health);
 		assertEquals(15F, abilities.unsynchronizedHealth);
+		assertFalse(user.isDeadOnServer());
+		assertFalse(user.isDead());
 		assertEquals(5, abilities.ticksToLastHealthUpdate);
 	}
 

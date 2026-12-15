@@ -46,7 +46,11 @@ final class Resolution {
 	}
 
 	private static Optional<MaterialAndVariant> resolveUncached(int protocol, int stateId, Cache cache) {
-		BlockState target = BlockStates.translate(protocol, stateId, cache.serverProtocol);
+		BlockState source = BlockStates.stateOf(protocol, stateId);
+		BlockState target = BlockStates.findTranslation(protocol, source, cache.serverProtocol);
+		if (target == null) {
+			return Optional.empty();
+		}
 		Material material = target.legacy() ? Material.getMaterial(target.id() >>> 4)
 			: Material.getMaterial(target.nameKey().path().toUpperCase(Locale.ROOT));
 		if (material == null) {

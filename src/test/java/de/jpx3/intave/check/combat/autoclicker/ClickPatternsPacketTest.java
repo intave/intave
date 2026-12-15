@@ -17,7 +17,9 @@ import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
@@ -32,14 +34,19 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Server;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static de.jpx3.intave.check.combat.autoclicker.TickAlignedHistoryBlueprint.TickAction.*;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
@@ -173,6 +180,101 @@ final class ClickPatternsPacketTest {
     assertEquals(2, meta.tickCount);
     assertEquals(NOTHING, meta.tickActions.getLast());
     assertEquals(0, meta.tickIntensity.getLast());
+  }
+
+  @Test
+  void serverNoticeInterruptingHeldMiningDoesNotTurnPastSwingsIntoClicks() throws Exception {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    User user = user(777);
+    withReportCounter(reports -> {
+      // Keep the 22 idle ticks from MiningNoticeGameTest to align the 40-tick history windows.
+      for (int tick = 0; tick < 22; tick++) receive(user, CLIENT_TICK_END);
+      for (int hold = 0; hold < 2; hold++) {
+        for (int tick = 0; tick < 100; tick++) {
+          if (tick == 10) {
+            mining(user, PlayerDigAction.START_DESTROY_BLOCK);
+            receive(user, PUNCH);
+          }
+          if (tick >= 10 && tick <= 61) receive(user, PUNCH);
+          if (tick == 97) mining(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+          receive(user, CLIENT_TICK_END);
+        }
+      }
+      receive(user, CLIENT_TICK_END);
+      assertEquals(223, bursts.metaOf(user).tickCount);
+      assertEquals(0, reports.get());
+    });
+  }
+
+  @Test
+  void sameSwingBurstOutsideMiningStillReports() throws Exception {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    User user = user(777);
+    withReportCounter(reports -> {
+      // Same 26 swings followed by 14 idle ticks as the observed violation window.
+      for (int tick = 0; tick < 40; tick++) {
+        if (tick < 26) receive(user, PUNCH);
+        receive(user, CLIENT_TICK_END);
+      }
+      assertEquals(1, reports.get());
+    });
+  }
+
+  @Test
+  void miningHistoryExcludesOnlySwingsAndKeepsExplicitAttacks() throws Exception {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      for (int protocol : new int[]{47, 774}) {
+        Client tickEnd = protocol == 47 ? FLYING : CLIENT_TICK_END;
+        for (boolean attacking : new boolean[]{false, true}) {
+          User user = user(protocol);
+          int before = reports.get();
+          // Start in the previous window so the dig itself cannot mask the result.
+          for (int tick = 0; tick < 39; tick++) receive(user, tickEnd);
+          mining(user, PlayerDigAction.START_DESTROY_BLOCK);
+          receive(user, tickEnd);
+          MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, protocol);
+          attack.setAction(EntityUseAction.ATTACK);
+          for (int tick = 0; tick < 40; tick++) {
+            if (tick < 26) {
+              if (attacking) receive(user, USE_ENTITY, attack);
+              receive(user, ARM_ANIMATION);
+            }
+            receive(user, tickEnd);
+          }
+          assertEquals(before + (attacking ? 1 : 0), reports.get(), "protocol " + protocol);
+        }
+      }
+    });
+  }
+
+  private static void mining(User user, PlayerDigAction action) {
+    MutableBlockDigPacket dig = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
+    dig.setAction(action);
+    receive(user, BLOCK_DIG, dig);
+    // Interaction normally updates this downstream of the click history's BEFORE listener.
+    user.meta().attack().inBreakProcess = action == PlayerDigAction.START_DESTROY_BLOCK;
+  }
+
+  private void withReportCounter(Consumer<AtomicInteger> assertions) throws Exception {
+    var server = field(Bukkit.class, "server");
+    var previous = server.get(null);
+    var reports = new AtomicInteger();
+    try (var modules = new NativeFeedbackTestSupport()) {
+      modules.register(new ViolationProcessor());
+      // The violation processor looks up an offline player once per report.
+      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
+        (proxy, method, args) -> {
+          if (method.getName().equals("getPlayer")) reports.incrementAndGet();
+          return null;
+        }));
+      assertions.accept(reports);
+    } finally {
+      server.set(null, previous);
+    }
   }
 
   private User user(int protocol) {

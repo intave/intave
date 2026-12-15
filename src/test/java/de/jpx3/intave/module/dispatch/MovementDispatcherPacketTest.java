@@ -13,34 +13,43 @@ package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.RiptideSpin;
+import de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator;
+import de.jpx3.intave.check.movement.search.RedoSimulationSearch;
+import de.jpx3.intave.check.movement.search.ThreeTickSimulationSearch;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.player.MetadataTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableRespawnPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.AddEntityMotionWirePacket;
 import de.jpx3.intave.packet.wire.world.GameStateChangeWirePacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.effect.Effect;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.GameStateChangeType;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -54,12 +63,14 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayDeque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
+import static de.jpx3.intave.check.movement.search.PostTickMotionType.SENT_OFFSET_MOTION;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
@@ -69,6 +80,7 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.share.GameStateChangeType.*;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_1;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementDispatcherPacketTest {
@@ -85,6 +97,121 @@ final class MovementDispatcherPacketTest {
   @AfterEach
   void unlink() throws Exception {
     feedback.close();
+  }
+
+  @Test
+  void acknowledgedImpulsesCannotBeSavedForLaterPositionReports() {
+    for (int protocol : new int[]{47, 768, 777, 778}) {
+      for (boolean additive : new boolean[]{true, false}) {
+        User user = airborneClient(protocol);
+        var movement = user.meta().movement();
+        sendAndAcknowledgeMotion(user, impulse(protocol, 0.25));
+        double expectedY;
+        if (additive) {
+          sendAndAcknowledgeMotion(user, impulse(protocol, -0.125));
+          expectedY = 0.125;
+        } else {
+          MutableEntityVelocityPacket velocity = WirePackets.createPlayPacket(ENTITY_VELOCITY, protocol);
+          velocity.setEntityId(SELF);
+          velocity.setMotion(new Motion(0, -0.125, 0));
+          sendAndAcknowledgeMotion(user, velocity);
+          expectedY = velocity.motionSnapshot().motionY();
+        }
+
+        // A tick ended without a position. The next report matches only the first impulse.
+        movement.completeClientTick();
+        movement.updateMovement(movement.position().add(0, 0.25, 0), Rotation.zero());
+        var best = new ThreeTickSimulationSearch(false)
+          .greedyFuzzyTickSearch(user, movement.mutableView(), Simulators.PLAYER).simulation();
+        assertEquals(expectedY, best.offsetMotion().motionY(), 1.0E-9, "protocol " + protocol);
+        best.environment().commitTo(movement);
+        assertTrue(movement.possibleTickAmbiguousUpdates().isEmpty());
+      }
+    }
+  }
+
+  @Test
+  void delayedAndDuplicateAcknowledgementsCannotReplayOneExplosion() {
+    var evaluator = new DefaultSimulationEvaluator();
+    var search = RedoSimulationSearch.of(new ThreeTickSimulationSearch(false), evaluator);
+    for (int protocol : new int[]{47, 768, 777, 778}) {
+      User user = airborneClient(protocol);
+      var movement = user.meta().movement();
+      var sent = PacketEventBus.dispatch(new PacketSendEvent(user, impulse(protocol, 0.25)));
+      acknowledge(user, sent.getFirst());
+      movement.completeClientTick();
+
+      double expectedY = 0.25;
+      for (int tick = 0; tick <= 20; tick++) {
+        if (tick == 10) acknowledge(user, sent.getLast());
+        if (tick > 0) {
+          PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, sent.getFirst()));
+          assertTrue(movement.possibleTickAmbiguousUpdates().isEmpty());
+        }
+
+        // Keep simulating after a violation so each later report also tries to reuse the push.
+        double reportedY = tick == 0 ? expectedY : expectedY + 0.25;
+        movement.updateMovement(movement.position().add(0, reportedY, 0), Rotation.zero());
+        var best = search.greedyFuzzyTickSearch(user, movement.mutableView(), Simulators.PLAYER).simulation();
+        String context = "protocol " + protocol + ", tick " + tick;
+        assertEquals(expectedY, best.offsetMotion().motionY(), 1.0E-9, context);
+        best.environment().commitTo(movement);
+        movement.assumeOccurred(best);
+        double violation = evaluator.calculateVerticalViolationIncrease(
+          user, movement, best.offsetMotion().motionY(), false, false, new HashSet<>());
+        if (tick == 0) {
+          assertEquals(0, violation, context);
+          assertTrue(movement.possibleTickAmbiguousUpdates().isEmpty(), context);
+        } else {
+          assertTrue(violation > 0, context);
+        }
+
+        movement.setPostTickMotionCandidates(search.afterTickMotionCandidates(
+          user, movement, Simulators.PLAYER, movement.position(), SENT_OFFSET_MOTION));
+        movement.setVerifiedLastPosition(movement.position(), "after explosion");
+        movement.recordTickMovement(true, false);
+        movement.completeClientTick();
+        expectedY = (reportedY - 0.08) * 0.98F;
+      }
+      assertEquals(0, movement.pendingVelocityPackets.get());
+      assertTrue(movement.preserveVelocity(Motion.newEmpty(), -1).isZero());
+    }
+  }
+
+  @Test
+  void zeroKnockbackDoesNotQueueVelocity() {
+    for (int protocol : new int[]{47, 768, 777, 778}) {
+      User user = client(protocol);
+      Packet packet = impulse(protocol, 0);
+      assertEquals(List.of(packet), PacketEventBus.dispatch(new PacketSendEvent(user, packet)));
+      assertEquals(0, user.meta().movement().pendingVelocityPackets.get());
+      assertTrue(user.meta().movement().pendingVelocityUpdates.isEmpty());
+    }
+  }
+
+  private static User airborneClient(int protocol) {
+    User user = client(protocol);
+    var movement = user.meta().movement();
+    movement.setPosition(Position.of(0.5, 64, 0.5));
+    movement.setVerifiedLastPosition(movement.position(), "airborne before explosion");
+    movement.setLastOnGround(false);
+    return user;
+  }
+
+  private static void sendAndAcknowledgeMotion(User user, Packet packet) {
+    var sent = PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+    assertEquals(3, sent.size());
+    acknowledge(user, sent.getFirst());
+    acknowledge(user, sent.getLast());
+  }
+
+  private static Packet impulse(int protocol, double y) {
+    Motion motion = new Motion(0, y, 0);
+    if (protocol >= VER_26_4) return new AddEntityMotionWirePacket(SELF, motion);
+    MutableExplosionPacket explosion = WirePackets.createPlayPacket(EXPLOSION, protocol);
+    explosion.setDefaultEffects(protocol);
+    explosion.setMotion(motion);
+    return explosion;
   }
 
   @Test
@@ -293,6 +420,30 @@ final class MovementDispatcherPacketTest {
   }
 
   @Test
+  void forwardsMovementWithoutSimulatingAfterAcknowledgedLethalSelfMetadata() {
+    feedback.linker.linkSubscriptionsIn(new MetadataTracker());
+    for (int protocol : new int[]{47, 777}) {
+      User user = client(protocol);
+      var movement = user.meta().movement();
+      long tick = movement.currentTick();
+      Position before = movement.position();
+      MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(ENTITY_METADATA, protocol);
+      metadata.setEntityId(SELF);
+      metadata.setHealth(0);
+      var sent = PacketEventBus.dispatch(new PacketSendEvent(user, metadata));
+      assertFalse(user.isDead());
+      assertTrue(user.isDeadOnServer());
+      acknowledge(user, sent.get(1));
+      assertTrue(user.isDead());
+
+      var move = receive(user, Client.POSITION, b -> b.writeDouble(1).writeDouble(64).writeDouble(0).writeByte(0));
+      assertFalse(move.isCancelled());
+      assertEquals(before, movement.position());
+      assertEquals(tick, movement.currentTick());
+    }
+  }
+
+  @Test
   void respawnResetsViolationsOnSendAndMovementOnAcknowledgement() throws Exception {
     withQueuedSynchronization(scheduled -> {
       for (int protocol : new int[]{47, 776}) {
@@ -398,14 +549,11 @@ final class MovementDispatcherPacketTest {
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getUniqueId" -> id;
       case "getEntityId" -> SELF;
-      case "isDead" -> false;
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;
     });
-    BlockCacheEntry air = new BlockCacheEntry(null, null, Material.AIR, 0);
-    var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-      (proxy, method, args) -> method.getName().equals("peekStateAt") ? air : null);
+    var cache = BlockCaches.emptyCache();
     return UserFactory.createTestUserFor(player, (user, method) -> switch (method) {
       case "protocolVersion" -> protocol;
       case "blockCache" -> cache;

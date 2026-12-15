@@ -120,11 +120,11 @@ public final class BlockUpdate {
 
 	/**
 	 * Resolve using the protocol of the encoded packet, after Intave's block variants have been indexed.
-	 * The result belongs to the running server's material and variant register.
 	 *
+	 * @return the server's material and variant, or empty if the wire state has no equivalent on the server
 	 * @throws IllegalArgumentException      if the protocol or wire state ID is unknown
 	 * @throws IllegalStateException         if the server's block variants have not been indexed
-	 * @throws UnsupportedOperationException if the server cannot represent this block state
+	 * @throws UnsupportedOperationException if the indexed variants do not include the translated state
 	 */
 	public Optional<MaterialAndVariant> resolveFor(int protocolVersion) {
 		return BlockStates.materialAndVariantOf(protocolVersion, stateId);

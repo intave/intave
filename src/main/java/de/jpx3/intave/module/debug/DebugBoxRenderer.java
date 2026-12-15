@@ -22,6 +22,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.immutable.ConfigurationAckPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -37,6 +38,7 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.world.Particles;
 import io.netty.channel.EventLoop;
 import org.bukkit.ChatColor;
+import org.bukkit.event.Cancellable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentMap;
@@ -45,6 +47,7 @@ import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.user.MessageChannel.*;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_9;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
 
 public final class DebugBoxRenderer extends Module {
@@ -103,6 +106,7 @@ public final class DebugBoxRenderer extends Module {
   public void onOverlayTick(User user, OncePerTick packet) {
     if (!enabled || !user.meta().movement().countsAsClientTick(packet)) return;
     ViewerDisplays displays = viewers.get(user);
+    if (displays != null) displays.updateShieldBot(user);
     for (DebugOverlay.Kind kind : TICK_OVERLAYS) {
       if (user.receives(kind.channel) && kind.active(user, displays)) {
         if (displays == null) displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
@@ -234,6 +238,31 @@ public final class DebugBoxRenderer extends Module {
     });
   }
 
+  public void toggleShieldBot(User user) {
+    if (user.protocolVersion() < VER_1_9) {
+      user.sendMessage(ChatColor.RED + "Shields require Minecraft 1.9 or newer.");
+      return;
+    }
+    user.binding().executeOnEventLoop(() -> {
+      if (!enabled || !user.binding().isActivePlayConnection()) return;
+      ViewerDisplays displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
+      if (displays.toggleShieldBot(user)) {
+        user.sendMessage(ChatColor.GREEN + "ShieldBot spawned. Hit it with an axe to lower its shield for five seconds."
+          + " Run /intave diagnostics shieldbot again to remove it.");
+      } else {
+        user.sendMessage(ChatColor.GRAY + "ShieldBot removed.");
+        if (displays.isEmpty()) viewers.remove(user, displays);
+      }
+    });
+  }
+
+  @OnReceive(priority = LATER)
+  public void interactWithShieldBot(User user, Cancellable cancellation, EntityInteraction packet) {
+    if (!enabled) return;
+    ViewerDisplays displays = viewers.get(user);
+    if (displays != null) displays.interact(user, cancellation, packet);
+  }
+
   public void toggleInventory(User user) {
     if (!enabled || user.protocolVersion() < VER_1_19_4) return;
     ViewerDisplays displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
@@ -261,6 +290,7 @@ public final class DebugBoxRenderer extends Module {
 
   @OnReceive
   public void leavePlay(User user, ConfigurationAckPacket packet) {
-    viewers.remove(user);
+    ViewerDisplays displays = viewers.remove(user);
+    if (displays != null) displays.leavePlay();
   }
 }

@@ -123,7 +123,7 @@ public final class BlockStates {
 	 */
 	public static BlockState translate(int sourceProtocol, int stateId, int targetProtocol) {
 		BlockState source = stateOf(sourceProtocol, stateId);
-		BlockState result = translate(sourceProtocol, source, targetProtocol);
+		BlockState result = findTranslation(sourceProtocol, source, targetProtocol);
 		if (result == null)
 			throw new UnsupportedOperationException("Block state " + source + " from protocol " + sourceProtocol
 				+ " cannot be represented in protocol " + targetProtocol);
@@ -135,11 +135,11 @@ public final class BlockStates {
 		if (serverProtocol == clientProtocol) return OptionalInt.of(serverStateId);
 		BlockState source = registryFor(serverProtocol).stateOf(serverStateId);
 		if (source == null) return OptionalInt.empty();
-		BlockState target = translate(serverProtocol, source, clientProtocol);
+		BlockState target = findTranslation(serverProtocol, source, clientProtocol);
 		return target == null ? OptionalInt.empty() : OptionalInt.of(target.id());
 	}
 
-	private static BlockState translate(int sourceProtocol, BlockState source, int targetProtocol) {
+	static @Nullable BlockState findTranslation(int sourceProtocol, BlockState source, int targetProtocol) {
 		if (sourceProtocol == targetProtocol) {
 			return source;
 		}

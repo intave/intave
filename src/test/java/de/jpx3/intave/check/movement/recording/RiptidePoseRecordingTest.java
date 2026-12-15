@@ -29,8 +29,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class RiptidePoseRecordingTest {
-  // The capture omits server corrections at the lily pad and leaves, so only replay individual poses.
-  private static final String POSE_FIXTURE = "physics_fixtures/pose/riptide/lily_pad_and_oak_leaves_26.3.ptr";
+  // Missing server corrections limit this capture to individual poses. The underscore skips full replay.
+  private static final String POSE_FIXTURE = "physics_test_runs/pose/riptide/_lily_pad_and_oak_leaves_26.3.ptr";
 
   @Test
   void leavingWaterDuringSpinSlowsOnlyOneInputAndFreshUseStartsAtZero() throws IOException {

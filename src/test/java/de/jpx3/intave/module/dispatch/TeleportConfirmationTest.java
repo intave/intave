@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class TeleportConfirmationTest {
   private static final int[] ACKNOWLEDGEMENT_FORMATS = {47, 774, ProtocolMetadata.VER_26_3};
   private static final Position TARGET = new Position(100, 70, 0);
-  private final TeleportController controller = new TestTeleportController(Runnable::run, Teleport::allow);
+  private final TestTeleportController controller = new TestTeleportController(Runnable::run, Teleport::allow);
   private User user;
   private MovementMetadata movement;
 

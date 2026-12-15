@@ -12,10 +12,12 @@
 package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.EntityLookPacket;
 import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.contract.mutable.MutableSingleEntityAddressed;
 import de.jpx3.intave.packet.wire.AbstractMutable;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.EntityRelativeMoveStep;
 import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
@@ -30,14 +32,27 @@ public final class EntityLookWirePacket {
 	private EntityLookWirePacket() {
 	}
 
+	public static byte packRadians(double radians) {
+		return (byte) Math.round(radians * (128.0 / Math.PI));
+	}
+
+	public static EntityLookPacket of(int protocol, int entityId, byte yaw, byte pitch, boolean onGround) {
+		Base packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_LOOK, protocol);
+		packet.entityId = entityId;
+		packet.yaw = yaw;
+		packet.pitch = pitch;
+		packet.onGround = onGround;
+		return packet;
+	}
+
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.asList(Protocol47.class, Protocol777.class));
 	}
 
 	static abstract class Base extends AbstractMutable implements EntityLookPacket, MutableSingleEntityAddressed {
 		private int entityId;
-		final byte yaw, pitch;
-		final boolean onGround;
+		byte yaw, pitch;
+		boolean onGround;
 
 		Base(int entityId, byte yaw, byte pitch, boolean onGround) {
 			this.entityId = entityId;

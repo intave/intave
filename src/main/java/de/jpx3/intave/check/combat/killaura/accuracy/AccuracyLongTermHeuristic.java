@@ -36,7 +36,7 @@ public final class AccuracyLongTermHeuristic extends ClassicHeuristic<AccuracyLo
   public void evaluateFightAccuracy(User user, EntityInteraction packet) {
     if (packet.action() != ATTACK
       || !user.meta().protocol().sendsAttackSwingPackets()) return;
-    Entity target = user.player().isDead() ? null : user.meta().connection().entityBy(packet.entityId());
+    Entity target = user.isDead() ? null : user.meta().connection().entityBy(packet.entityId());
     if (!canSample(user.meta().attack(), target)) return;
 
     ClickAccuracyMeta meta = metaOf(user);

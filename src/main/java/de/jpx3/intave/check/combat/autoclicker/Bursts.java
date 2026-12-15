@@ -35,8 +35,13 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
 
     for (int i = 0; i < tickActions.size(); i++) {
       TickAction tickAction = tickActions.get(i);
-      if (tickAction == TickAction.CLICK || tickAction == TickAction.ATTACK) {
+      // An idle tick can clear breakingBlock before the client sends its abort.
+      // Use the state at the time of each swing and keep explicit attacks.
+      if (tickAction == TickAction.ATTACK || (tickAction == TickAction.CLICK && !meta.inBlockBreak.get(i))) {
         consecutiveClicks++;
+        if (meta.tickIntensity.get(i) > 1) {
+          doubleClickOccurred = true;
+        }
       } else {
         if (consecutiveClicks > 5) {
           streaks.add(consecutiveClicks);
@@ -44,10 +49,6 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
           doubleClickOccurred = false;
         }
         consecutiveClicks = 0;
-      }
-
-      if (meta.tickIntensity.get(i) > 1) {
-        doubleClickOccurred = true;
       }
 
       if (tickAction == TickAction.PLACE) {

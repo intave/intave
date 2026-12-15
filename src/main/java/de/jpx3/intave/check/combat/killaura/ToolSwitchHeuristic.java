@@ -11,12 +11,14 @@
 
 package de.jpx3.intave.check.combat.killaura;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.HeldItemSlot;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -45,10 +47,18 @@ public class ToolSwitchHeuristic extends ClassicHeuristic<ToolSwitchHeuristic.To
     if (digType == null) return;
     ToolSwitchHeuristicMeta meta = metaOf(user);
 
-    // Update breaking state ticks
     if (digType == PlayerDigAction.START_DESTROY_BLOCK) {
+      meta.breakingBlock = packet.blockPosition();
+      meta.suspiciousBreakStart = false;
       meta.ticksSinceLastBreak = 0;
+    } else if (digType == PlayerDigAction.ABORT_DESTROY_BLOCK) {
+      meta.breakingBlock = null;
+      meta.suspiciousBreakStart = false;
     } else if (digType == PlayerDigAction.STOP_DESTROY_BLOCK) {
+      if (meta.breakingBlock == null || !meta.breakingBlock.equals(packet.blockPosition())) {
+        meta.suspiciousBreakStart = false;
+      }
+      meta.breakingBlock = null;
       meta.ticksSinceLastStop = 0;
     }
   }
@@ -56,17 +66,19 @@ public class ToolSwitchHeuristic extends ClassicHeuristic<ToolSwitchHeuristic.To
   // PlayerHandTracker updates handSlot at FIRST in the same stage.
   @OnReceive(priority = LATER)
   public void receiveHeldItemSlotChange(User user, HeldItemSlot packet) {
-    int currentSlot = user.meta().inventory().handSlot();
-    int slot = packet.slot();
     ToolSwitchHeuristicMeta meta = metaOf(user);
 
-    // If a block break was recently started something is suspicious
-    if (meta.ticksSinceLastBreak <= 1) {
-      meta.suspiciousBreakStart = true;
-      meta.lastSlot = currentSlot;
+    // Vanilla can start the next block and send its tool selection one tick after the previous stop.
+    // That selection belongs only to the new break.
+    if (meta.breakingBlock != null) {
+      if (meta.ticksSinceLastBreak <= 1) {
+        meta.suspiciousBreakStart = true;
+        meta.lastSlot = user.meta().inventory().handSlot();
+      }
+      return;
     }
 
-    if (meta.suspiciousBreakStart && meta.ticksSinceLastStop <= 1 && meta.lastSlot == slot) {
+    if (meta.suspiciousBreakStart && meta.ticksSinceLastStop <= 1 && meta.lastSlot == packet.slot()) {
       meta.suspiciousBreakStart = false;
 
       // Violate if buffer is too high
@@ -88,6 +100,7 @@ public class ToolSwitchHeuristic extends ClassicHeuristic<ToolSwitchHeuristic.To
   }
 
   public static class ToolSwitchHeuristicMeta extends CheckCustomMetadata {
+    public @Nullable BlockPosition breakingBlock;
     public int ticksSinceLastBreak;
     public int ticksSinceLastStop;
     public int lastSlot;

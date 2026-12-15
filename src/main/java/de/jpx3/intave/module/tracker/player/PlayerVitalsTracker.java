@@ -15,13 +15,51 @@ import ac.intave.samples.event.PlayerVitalsEvent;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.packet.contract.immutable.EntityStatusPacket;
 import de.jpx3.intave.packet.contract.immutable.ExperiencePacket;
+import de.jpx3.intave.packet.contract.immutable.JoinGamePacket;
+import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
 import de.jpx3.intave.packet.contract.immutable.UpdateHealthPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_15;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
+
 public final class PlayerVitalsTracker extends Module {
+  private static final float INITIAL_HEALTH = (float) AttributeType.MAX_HEALTH.defaultValue();
+
+  @OnSend
+  public void sentJoinGame(User user, JoinGamePacket packet, PacketSendEvent event) {
+    trackHealth(user, event, INITIAL_HEALTH);
+  }
+
+  @OnSend
+  public void sentRespawn(User user, RespawnPacket packet, PacketSendEvent event) {
+    // Since 1.21.2 the client skips resetPos() when it keeps entity data.
+    if (user.protocolVersion() >= VER_1_21_2 && packet.isKeepMaskAvailable() && (packet.keepMask() & 2) != 0) {
+      return;
+    }
+    trackHealth(user, event, INITIAL_HEALTH);
+  }
+
+  @OnSend
+  public void sentDeathStatus(User user, EntityStatusPacket packet, PacketSendEvent event) {
+    // From 1.15 onward status 3 only plays the death sound for players.
+    Byte status = packet.status();
+    if (status != null && status == 3 && user.protocolVersion() < VER_1_15 && packet.entityId() == user.player().getEntityId()) {
+      trackHealth(user, event, 0.0F);
+    }
+  }
+
+  private void trackHealth(User user, PacketSendEvent event, float health) {
+    AbilityMetadata abilities = user.meta().abilities();
+    abilities.unsynchronizedHealth = health;
+    Modules.feedback().synchronize(user, event, () -> abilities.health = health);
+  }
+
   @OnSend
   public void sentHealth(User user, UpdateHealthPacket packet, PacketSendEvent event) {
     if (event.isCancelled()) {
@@ -30,12 +68,14 @@ public final class PlayerVitalsTracker extends Module {
     float health = packet.health();
     int foodLevel = packet.foodLevel();
     float saturation = packet.saturation();
+    AbilityMetadata abilities = user.meta().abilities();
+    abilities.unsynchronizedHealth = health;
 
     Modules.feedback().synchronize(user, event, () -> {
       if (foodLevel <= 6) {
         user.meta().movement().setSprinting(false);
       }
-      user.meta().abilities().synchronizeVitals(health, foodLevel, saturation);
+      abilities.synchronizeVitals(health, foodLevel, saturation);
       emit(user);
     });
   }

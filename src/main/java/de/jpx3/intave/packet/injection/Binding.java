@@ -67,6 +67,7 @@ public final class Binding implements AutoCloseable {
 	private final Registries registries = new Registries(this);
 	private final AtomicBoolean closed = new AtomicBoolean();
 	private volatile ConnectionState connectionState = HANDSHAKING;
+	private PacketType pendingFramedLogin;
 	private long incomingPacketCount;
 	private final Map<PacketType, PacketCounter> packetCounters = new HashMap<>();
 	private int playSession;
@@ -315,6 +316,10 @@ public final class Binding implements AutoCloseable {
 	List<ByteBuf> onPacketReceive(ByteBuf message) {
 		long packetNumber = nextIncomingPacketNumber();
 		try {
+			if (connectionState == LOGIN && consumeLoginFrame(message, PacketType.Client.LOGIN_ACK)) {
+				transitionTo(nextStateAfterReceiving(PacketType.Client.LOGIN_ACK));
+				return Collections.singletonList(message);
+			}
 			int packetId = connectionState == HANDSHAKING ? observedPacketId(message) : readPacketId(SERVERBOUND, message);
 			PacketType.Client type = PacketTypeRegistries.serverbound().typeOf(connectionState, packetId, trafficProtocol(connectionState));
 			recordPacket(type, message.readableBytes());
@@ -389,6 +394,13 @@ public final class Binding implements AutoCloseable {
 	List<ByteBuf> onPacketSend(ByteBuf message) {
 		ConnectionState state = connectionState;
 		try {
+			if (state == LOGIN && consumeLoginFrame(message, PacketType.Server.SUCCESS)) {
+				transitionTo(nextStateAfterSentPacket(PacketType.Server.SUCCESS));
+				if (connectionState == LOGIN) {
+					pendingFramedLogin = PacketType.Client.LOGIN_ACK;
+				}
+				return Collections.singletonList(message);
+			}
 			List<ByteBuf> outgoing = processPacketSend(message);
 			try {
 				registries.onPacketSend(outgoing);
@@ -415,6 +427,10 @@ public final class Binding implements AutoCloseable {
 	private List<ByteBuf> processPacketSend(ByteBuf message) {
 		int packetId = readPacketId(CLIENTBOUND, message);
 		PacketType.Server type = PacketTypeRegistries.clientbound().typeOf(connectionState, packetId, trafficProtocol(connectionState));
+		if (connectionState == LOGIN && type == PacketType.Server.SET_COMPRESSION && protocolVersion < 778
+			&& channel.pipeline().context("via-encoder") != null) {
+			pendingFramedLogin = PacketType.Server.SUCCESS;
+		}
 		Packet packet = PacketEventBus.hasListeners(type) ? decodePacket(CLIENTBOUND, message) : null;
 		ConnectionState nextState = nextStateAfterSentPacket(type);
 		try {
@@ -458,6 +474,32 @@ public final class Binding implements AutoCloseable {
 		} finally {
 			transitionTo(nextState);
 		}
+	}
+
+	// ViaBackwards frames login success and its acknowledgement before Paper 26.4
+	// installs compression. Leave both frames intact for Via.
+	private boolean consumeLoginFrame(ByteBuf frame, PacketType expected) {
+		if (pendingFramedLogin != expected) {
+			return false;
+		}
+		pendingFramedLogin = null;
+		boolean ack = expected == PacketType.Client.LOGIN_ACK;
+		if (channel.pipeline().context(ack ? "decompress" : "compress") != null) {
+			return false;
+		}
+		byte[] packet;
+		try {
+			// A login acknowledgement consists solely of its one-byte ID.
+			packet = CompressionRescue.packetBytes(frame, ack ? 1 : CompressionRescue.MAX_PACKET_BYTES);
+		} catch (RuntimeException invalidEnvelope) {
+			return false;
+		}
+		PacketTypeRegistry<?> registry = ack ? PacketTypeRegistries.serverbound() : PacketTypeRegistries.clientbound();
+		if (registry.typeOf(LOGIN, packet[0] & 0xFF, protocolVersion) != expected) {
+			return false;
+		}
+		recordPacket(expected, packet.length);
+		return true;
 	}
 
 	boolean isBundleDelimiter(ByteBuf packet) {

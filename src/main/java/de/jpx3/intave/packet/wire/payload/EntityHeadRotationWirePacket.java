@@ -11,15 +11,28 @@
 
 package de.jpx3.intave.packet.wire.payload;
 
+import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.PacketType;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 
 public final class EntityHeadRotationWirePacket extends PassthroughWirePacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, EntityHeadRotationWirePacket> STREAM_CODEC =
 		PAYLOAD.beforeAndAfter(EntityHeadRotationWirePacket::new, packet -> packet.payload);
 
 	public EntityHeadRotationWirePacket() {}
+
+	public static EntityHeadRotationWirePacket of(int entityId, byte yaw) {
+		ByteBuf buffer = Unpooled.buffer(6);
+		try {
+			ByteBufStreamCodecs.VARINT.encode(buffer, entityId);
+			buffer.writeByte(yaw);
+			return STREAM_CODEC.decode(buffer);
+		} finally {
+			buffer.release();
+		}
+	}
 
 	private EntityHeadRotationWirePacket(byte[] payload) {
 		super(payload);

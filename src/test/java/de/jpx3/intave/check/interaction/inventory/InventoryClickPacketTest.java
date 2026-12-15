@@ -13,12 +13,14 @@ package de.jpx3.intave.check.interaction.inventory;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.player.InventoryTracker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
@@ -26,7 +28,9 @@ import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.share.GameMode;
+import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.WindowClickType;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -45,10 +49,13 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
+import static de.jpx3.intave.packet.contract.PacketType.Client.CLIENT_TICK_END;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CLOSE_WINDOW;
+import static de.jpx3.intave.packet.contract.PacketType.Client.PLAYER_INPUT;
 import static de.jpx3.intave.packet.contract.PacketType.Client.WINDOW_CLICK;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.share.WindowClickType.*;
@@ -139,13 +146,91 @@ final class InventoryClickPacketTest {
   }
 
   @Test
-  @SuppressWarnings("unchecked")
   void checksWalkingOnClicksAndExcludesDragsAndStaleWindows() throws Exception {
     User user = user(777);
-    linker.linkSubscriptionsIn(new OnMoveCheck(check));
+    linker.linkSubscriptionsIn(new MovementDispatcher());
+    input(user, Input.none().withKeysSetTo(1, 0, false, false, false));
     var movement = user.meta().movement();
-    movement.keyForward = 1;
-    field(movement.getClass(), "motionX").setDouble(movement, 0.06);
+    movement.keyForward = movement.input.forward();
+    movement.updateMovement(0, 64, 0.06, 0, 0, true, false);
+    withWalkingCheck(closes -> {
+      assertFalse(click(user, 0, 5, PICKUP, null).isCancelled());
+      movement.setSneaking(true);
+      assertFalse(click(user, 0, 5, QUICK_CRAFT, null).isCancelled());
+      assertFalse(click(user, 2, 5, PICKUP, null).isCancelled());
+      assertFalse(click(user, 0, 60, PICKUP, null).isCancelled());
+      assertTrue(click(user, 0, 5, PICKUP, null).isCancelled());
+      assertEquals(1, closes.size());
+    });
+  }
+
+  @Test
+  void allowsChestShiftClickAfterReleasingMovementWithoutAnotherPositionPacket() throws Exception {
+    linker.linkSubscriptionsIn(new MovementDispatcher());
+    withWalkingCheck(closes -> {
+      for (int protocol : new int[]{768, 774, 777}) {
+        User user = user(protocol);
+        var movement = user.meta().movement();
+        // ChestAfterSprintGameTest measured a final 0.10192-block step through a berry bush.
+        input(user, Input.none().withKeysSetTo(1, 0, false, false, true));
+        assertTrue(movement.input.sprintKey());
+        movement.keyForward = movement.input.forward();
+        movement.setVerifiedLastPosition(new Position(0, 64, 0), "before last sprint step");
+        movement.updateMovement(new Position(0, 64, 0.10192), movement.rotation());
+        movement.recordTickMovement(true, false);
+        tickEnd(user);
+
+        var inventory = user.meta().inventory().playerInventory();
+        inventory.recordMenuOpen(1, MinecraftKey.withDefaultNamespace("generic_9x3")).acknowledgeOpen();
+        var contents = new HashMap<Integer, ItemStack>();
+        for (int slot = 0; slot < 63; slot++) contents.put(slot, null);
+        contents.put(27, new ItemStack(MinecraftKey.withDefaultNamespace("apple"), 1, protocol));
+        inventory.update(protocol, 1, true, contents, false, null).run();
+
+        // The client releases both keys as the chest opens and clicks before the next position update.
+        input(user, Input.none());
+        for (int tick = 0; tick < 10; tick++) tickEnd(user);
+
+        assertTrue(inventory.acceptsMenuClick(protocol, 1, 27));
+        assertEquals(Input.none(), movement.input);
+        assertEquals(1, movement.keyForward);
+        assertEquals(0.10192, movement.offsetMotionZ(), 1e-6);
+        assertFalse(click(user, 1, 27, QUICK_MOVE, null).isCancelled(), "protocol " + protocol);
+        assertTrue(closes.isEmpty());
+      }
+    });
+  }
+
+  @Test
+  void checksStrafingWithAndWithoutFullInputPackets() throws Exception {
+    linker.linkSubscriptionsIn(new MovementDispatcher());
+    withWalkingCheck(closes -> {
+      for (int protocol : new int[]{767, 774, 777}) {
+        User user = user(protocol);
+        if (protocol == 777) user.meta().protocol().setInputPacketsAvailable(false);
+        if (user.meta().protocol().sendsInputs()) input(user, Input.none().withKeysSetTo(0, 1, false, false, false));
+        var movement = user.meta().movement();
+        movement.keyStrafe = 1;
+        movement.updateMovement(0.2, 64, 0, 0, 0, true, false);
+        assertTrue(click(user, 0, 5, QUICK_MOVE, null).isCancelled(), "protocol " + protocol);
+      }
+      assertEquals(3, closes.size());
+    });
+  }
+
+  private static void input(User user, Input keys) {
+    var packet = roundTrip(SERVERBOUND, PLAYER_INPUT, user.protocolVersion(), out -> Input.STREAM_CODEC.encode(out, keys));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
+  }
+
+  private static void tickEnd(User user) {
+    var packet = roundTrip(SERVERBOUND, CLIENT_TICK_END, user.protocolVersion(), out -> {});
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
+  }
+
+  @SuppressWarnings("unchecked")
+  private void withWalkingCheck(Consumer<List<Runnable>> assertions) throws Exception {
+    linker.linkSubscriptionsIn(new OnMoveCheck(check));
     var closes = new ArrayList<Runnable>();
     var executor = field(Synchronizer.class, "synchronizationExecutor");
     var server = field(Bukkit.class, "server");
@@ -158,13 +243,7 @@ final class InventoryClickPacketTest {
       server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
         (proxy, method, args) -> null)); // The violation processor skips offline players.
       executor.set(null, (Executor) closes::add);
-      assertFalse(click(user, 0, 5, PICKUP, null).isCancelled());
-      movement.setSneaking(true);
-      assertFalse(click(user, 0, 5, QUICK_CRAFT, null).isCancelled());
-      assertFalse(click(user, 2, 5, PICKUP, null).isCancelled());
-      assertFalse(click(user, 0, 60, PICKUP, null).isCancelled());
-      assertTrue(click(user, 0, 5, PICKUP, null).isCancelled());
-      assertEquals(1, closes.size());
+      assertions.accept(closes);
     } finally {
       if (savedProcessor == null) modules.remove(ViolationProcessor.class);
       else modules.put(ViolationProcessor.class, savedProcessor);
@@ -296,7 +375,12 @@ final class InventoryClickPacketTest {
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;
     });
-    return UserFactory.createTestUserFor(player, protocol);
+    var cache = BlockCaches.emptyCache();
+    return UserFactory.createTestUserFor(player, (user, method) -> switch (method) {
+      case "protocolVersion" -> protocol;
+      case "blockCache" -> cache;
+      default -> null;
+    });
   }
 
   private static PacketReceiveEvent click(User user, int container, int slot, WindowClickType type, String itemName) {

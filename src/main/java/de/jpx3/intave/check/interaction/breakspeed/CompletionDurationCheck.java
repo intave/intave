@@ -20,6 +20,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.module.violation.ViolationProcessor;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.reflect.access.ReflectiveEntityAccess;
 import de.jpx3.intave.share.BlockPosition;
@@ -30,12 +31,23 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.function.LongSupplier;
+
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class CompletionDurationCheck extends MetaCheckPart<Interaction, CompletionDurationCheck.BreakSpeedFinishMeta> {
+  // Match the ten-tick catch-up limit used by PlayerTime.
+  private static final long MAX_START_DELAY_MILLIS = 10 * 50L;
+  private final LongSupplier millis;
+
   public CompletionDurationCheck(Interaction parentCheck) {
+    this(parentCheck, System::currentTimeMillis);
+  }
+
+  CompletionDurationCheck(Interaction parentCheck, LongSupplier millis) {
     super(parentCheck, BreakSpeedFinishMeta.class);
+    this.millis = millis;
   }
 
   @OnReceive(stage = AFTER, priority = NORMAL)
@@ -44,22 +56,33 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
       return;
     }
     BreakSpeedFinishMeta meta = metaOf(user);
+    if (packet instanceof ClientTickEndPacket) {
+      meta.lastTickEndMillis = millis.getAsLong();
+      if (meta.breakProcess) meta.breakTickEnds++;
+    }
     if (meta.balance > 0) {
       meta.balance -= 0.005;
     }
   }
 
-  void receiveBlockAction(User user, Cancellable cancellable, PlayerDigAction digType, BlockPosition blockPosition) {
-    if (blockPosition == null) return;
+  /** Returns the expected damage ticks for a completed break, or zero without a duration estimate. */
+  int receiveBlockAction(User user, Cancellable cancellable, PlayerDigAction digType, BlockPosition blockPosition) {
+    if (blockPosition == null) return 0;
     BreakSpeedFinishMeta meta = metaOf(user);
     Player player = user.player();
     ItemStack heldItem = user.meta().inventory().heldItem();
+    int requiredTicks = 0;
 
     switch (digType) {
       case START_DESTROY_BLOCK: {
         float blockDamage = BlockInteractionAccess.blockDamage(player, heldItem, blockPosition);
         meta.breakProcess = true;
-        meta.breakProcessStartTime = System.currentTimeMillis();
+        meta.breakProcessStartTime = millis.getAsLong();
+        meta.breakTickEnds = 0;
+        // A delayed START can arrive with several queued ticks. Only the gap beyond
+        // one normal interval since the preceding explicit tick can explain that delay.
+        meta.startDelayMillis = meta.lastTickEndMillis == 0 ? 0
+          : MathHelper.minmax(0L, meta.breakProcessStartTime - meta.lastTickEndMillis - 50L, MAX_START_DELAY_MILLIS);
         meta.curBlockDamageMP = blockDamage;
         meta.targetBlockPosition = blockPosition;
         meta.maximumBlockDamage = blockDamage;
@@ -67,10 +90,16 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
       }
       case STOP_DESTROY_BLOCK: {
         BlockPosition target = meta.targetBlockPosition;
-        if (target == null) return;
+        if (target == null) return 0;
 
-        long requiredDuration = resolveMillisecondsOf(resolveBlockDamageOnGround(player, heldItem, target));
-        long actualDuration = System.currentTimeMillis() - meta.breakProcessStartTime;
+        requiredTicks = resolveDamageTicks(resolveBlockDamageOnGround(player, heldItem, target));
+        long requiredDuration = requiredTicks * 50L;
+        long actualDuration = millis.getAsLong() - meta.breakProcessStartTime;
+        // STOP precedes the final tick end. The matching break must still have
+        // enough client ticks to deal all the damage, regardless of the delay.
+        if (meta.breakTickEnds + 1 >= requiredTicks && target.equals(blockPosition)) {
+          actualDuration += meta.startDelayMillis;
+        }
         long exceeded = Math.max(0, requiredDuration - actualDuration);
 
         if (exceeded > 100 && meta.balance++ >= 2) {
@@ -90,29 +119,26 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
         // A completed break clears the active target just like an abort.
       }
       case ABORT_DESTROY_BLOCK:
-        meta.breakProcessStartTime = System.currentTimeMillis();
+        meta.breakProcessStartTime = millis.getAsLong();
         meta.curBlockDamageMP = 0f;
         meta.targetBlockPosition = null;
         meta.breakProcess = false;
         meta.maximumBlockDamage = Float.MIN_VALUE;
     }
+    return requiredTicks;
   }
 
-  private long resolveMillisecondsOf(float blockDamage) {
+  private int resolveDamageTicks(float blockDamage) {
     if (blockDamage == 0) {
       return 0;
     }
-    long time = 0;
+    int ticks = 0;
     float curBlockDamageMP = 0f;
-    int iterationCountdown = 100;
-    while (curBlockDamageMP < 1f) {
+    while (curBlockDamageMP < 1f && ticks < 101) {
       curBlockDamageMP += blockDamage;
-      time += 50;
-      if (--iterationCountdown < 0) {
-        break;
-      }
+      ticks++;
     }
-    return time;
+    return ticks;
   }
 
   private float resolveBlockDamageOnGround(
@@ -120,6 +146,9 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     ItemStack itemInHand,
     BlockPosition blockPosition
   ) {
+    if (player.isOnGround()) {
+      return BlockInteractionAccess.blockDamage(player, itemInHand, blockPosition);
+    }
     boolean onGroundBefore = ReflectiveEntityAccess.onGround(player);
     ReflectiveEntityAccess.setOnGround(player, true);
     try {
@@ -139,6 +168,9 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
      */
     public boolean breakProcess;
     public long breakProcessStartTime;
+    private long lastTickEndMillis;
+    private long startDelayMillis;
+    private int breakTickEnds;
     public double balance;
   }
 }

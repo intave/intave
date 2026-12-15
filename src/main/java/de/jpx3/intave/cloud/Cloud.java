@@ -169,7 +169,7 @@ public final class Cloud {
 
 		long requestedMillis = target.reconnectDelayMillis();
 		long delayTicks = reconnectDelayTicks(requestedMillis);
-		String retry = "Retrying in " + (delayTicks / 20.0) + " seconds";
+		String retry = "Retrying in " + ConnectionDiagnostics.retryDelay(delayTicks);
 		if (requestedMillis > 0) {
 			retry += " as requested by the cloud";
 		}

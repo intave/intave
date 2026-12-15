@@ -63,6 +63,13 @@ public final class Timer extends Check {
     microBlink.receiveMovement(user);
   }
 
+  public void receiveRiderLook(User user) {
+    // On older clients a rider look can be the only movement each tick. Refresh the heartbeat limit.
+    if (!user.meta().protocol().sendsClientTickEnd()) {
+      playerTime.receiveMovement(user);
+    }
+  }
+
   @Override
   public boolean enabled() {
     return true;

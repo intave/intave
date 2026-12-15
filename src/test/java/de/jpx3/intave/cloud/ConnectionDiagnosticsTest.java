@@ -11,8 +11,15 @@
 
 package de.jpx3.intave.cloud;
 
+import ac.intave.cloud.protocol.Direction;
+import ac.intave.cloud.protocol.ProtocolSpecification;
 import ac.intave.cloud.protocol.packets.base.ClientboundDisconnect;
+import ac.intave.cloud.protocol.pipeline.Batching;
+import ac.intave.cloud.protocol.pipeline.Compression;
+import ac.intave.cloud.protocol.pipeline.PacketCodec;
 import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.timeout.ReadTimeoutException;
 import org.junit.jupiter.api.Test;
@@ -101,6 +108,60 @@ final class ConnectionDiagnosticsTest {
       assertTrue(report.contains("without a disconnect message or an exception"), report);
     } finally {
       channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  void silentClosureDistinguishesAQueuedHelloFromACompletedWrite() {
+    var token = token("cloud.test", 2024);
+    var diagnostics = new ConnectionDiagnostics(token, () -> MILLISECONDS.toNanos(millis));
+    var session = new Session(token);
+    var channel = new EmbeddedChannel(diagnostics, new Batching(128 * 1024, 500, MILLISECONDS));
+    try {
+      channel.freezeTime();
+      channel.writeOutbound(Unpooled.wrappedBuffer(new byte[]{1, 2, 3}));
+      millis = 75;
+      channel.advanceTimeBy(millis, MILLISECONDS);
+      channel.runScheduledPendingTasks();
+      String early = diagnostics.closed(session, null, null);
+      assertTrue(early.contains("before Intave finished sending the initial handshake"), early);
+      assertFalse(early.contains("rate limit"), early);
+
+      millis = 500;
+      channel.advanceTimeBy(425, MILLISECONDS);
+      channel.runScheduledPendingTasks();
+      String waiting = diagnostics.closed(session, null, null);
+      assertTrue(waiting.contains("sent the initial handshake but received no reply"), waiting);
+      assertFalse(waiting.contains("before Intave"), waiting);
+
+      session.markStarted();
+      String confirmed = diagnostics.closed(session, null, null);
+      assertTrue(confirmed.contains("received no encrypted data"), confirmed);
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  void longRetryDelaysUseHoursAndMinutes() {
+    assertEquals("18.0 seconds", ConnectionDiagnostics.retryDelay(360));
+    assertEquals("1 min 15 s", ConnectionDiagnostics.retryDelay(75 * 20));
+    assertEquals("24 h", ConnectionDiagnostics.retryDelay(24 * 3600 * 20));
+  }
+
+  @Test
+  void readsAnEarlyRateLimitReplyBeforeTheHelloFlushes() throws Exception {
+    var server = new EmbeddedChannel(new Compression(256), new PacketCodec(new ProtocolSpecification(), Direction.SERVERBOUND));
+    try {
+      long remaining = 86_400_000L;
+      server.writeOutbound(new ClientboundDisconnect("[RATE_LIMITED] Too many malformed handshakes", remaining));
+      ByteBuf reply = server.readOutbound();
+      Session session = connectLocallyAndClose(s -> s.pipeline().fireChannelRead(reply));
+      assertTrue(session.connectionReport().contains("[RATE_LIMITED]"), session::connectionReport);
+      assertEquals(remaining, session.reconnectDelayMillis());
+      assertFalse(session.connectionReport().contains("No disconnect reason"));
+    } finally {
+      server.finishAndReleaseAll();
     }
   }
 

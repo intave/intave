@@ -38,6 +38,7 @@ final class ConnectionDiagnostics extends ChannelDuplexHandler {
 	private long connectStart;
 	private long connectedAt;
 	private long lastRead = Long.MIN_VALUE;
+	private boolean initialWriteComplete;
 
 	ConnectionDiagnostics(CloudToken token, LongSupplier nanoTime) {
 		this.token = token;
@@ -67,6 +68,17 @@ final class ConnectionDiagnostics extends ChannelDuplexHandler {
 		context.fireChannelRead(message);
 	}
 
+	@Override
+	public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
+		// Observe the socket write after batching so a queued hello still counts as unsent.
+		if (!initialWriteComplete && promise != context.voidPromise()) {
+			promise.addListener(result -> {
+				if (result.isSuccess()) initialWriteComplete = true;
+			});
+		}
+		context.write(message, promise);
+	}
+
 	String failed(String event, Throwable cause) {
 		InetAddress address = resolvedAddress;
 		long now = nanoTime.getAsLong();
@@ -93,9 +105,25 @@ final class ConnectionDiagnostics extends ChannelDuplexHandler {
 			details.add("sent " + session.sentBytes() + " B");
 		}
 		if (reason == null) {
-			reason = cause == null ? "Channel closed without a disconnect message or an exception" : Session.describeFailure(cause);
+			reason = cause == null ? silentClose(session) : Session.describeFailure(cause);
 		}
 		return report("Connection closed during " + (started ? "active session" : "handshake"), details, reason);
+	}
+
+	private String silentClose(Session session) {
+		if (session.started()) {
+			if (session.receivedBytes() == 0) {
+				return "Intave sent the encryption confirmation but received no encrypted data or disconnect reason";
+			}
+			return "The connection ended without a disconnect message or an exception";
+		}
+		if (lastRead != Long.MIN_VALUE) {
+			return "Intave received handshake data, then the connection closed without a disconnect message or an exception";
+		}
+		if (initialWriteComplete) {
+			return "Intave sent the initial handshake but received no reply or disconnect reason";
+		}
+		return "The connection closed before Intave finished sending the initial handshake. No disconnect reason was received";
 	}
 
 	private StringJoiner endpoint(InetAddress address, Throwable cause) {
@@ -138,7 +166,17 @@ final class ConnectionDiagnostics extends ChannelDuplexHandler {
 		if (millis < 60_000) {
 			return millis / 1000.0 + " s";
 		}
-		long seconds = millis / 1000;
+		return longDuration(millis / 1000);
+	}
+
+	static String retryDelay(long ticks) {
+		if (ticks < 20 * 60) return ticks / 20.0 + " seconds";
+		if (ticks % (20 * 3600) == 0) return ticks / (20 * 3600) + " h";
+		if (ticks % (20 * 60) == 0) return ticks / (20 * 60) + " min";
+		return longDuration(ticks / 20);
+	}
+
+	private static String longDuration(long seconds) {
 		long minutes = seconds / 60;
 		long hours = minutes / 60;
 		String remainder = minutes % 60 + " min " + seconds % 60 + " s";
