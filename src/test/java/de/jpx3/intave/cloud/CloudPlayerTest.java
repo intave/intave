@@ -12,6 +12,8 @@
 package de.jpx3.intave.cloud;
 
 import ac.intave.cloud.protocol.PacketRegistry;
+import ac.intave.cloud.protocol.packets.ServerboundCommand;
+import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
 import ac.intave.cloud.protocol.packets.player.ClientboundRequestPermissions;
 import ac.intave.cloud.protocol.packets.player.ClientboundSetPlayerId;
@@ -22,6 +24,7 @@ import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerPermissions;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreGet;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreSet;
+import ac.intave.cloud.protocol.packets.sampling.ServerboundPassSample;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntavePlugin;
@@ -37,6 +40,9 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
 import de.jpx3.intave.user.storage.Storages;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
@@ -50,13 +56,17 @@ import sun.reflect.ReflectionFactory;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
@@ -333,6 +343,50 @@ final class CloudPlayerTest {
     assertEquals("warn Alice", report.command());
     assertEquals("physics", report.check());
     assertEquals("thresholds", report.threshold());
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void cloudWritesRunOnTheBackgroundExecutorInSubmissionOrderAcrossLogout() throws Exception {
+    List<Thread> writers = new ArrayList<>();
+    channel.pipeline().addLast(new ChannelOutboundHandlerAdapter() {
+      @Override
+      public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
+        writers.add(Thread.currentThread());
+        context.write(message, promise);
+      }
+    });
+    try (var worker = Executors.newSingleThreadExecutor()) {
+      executors.put(ExecutorType.IN_TIME, worker).shutdown();
+      CountDownLatch resume = new CountDownLatch(1);
+      worker.submit(() -> {
+        resume.await();
+        return null;
+      });
+      try {
+        assertTrue(cloud.sendCommand(user, "test"));
+        cloud.reportCommandExecution(user, "warn %player%", "warn Alice", "physics", "thresholds");
+        cloud.uploadSample(player, ByteBuffer.wrap(new byte[]{1}), UUID.randomUUID(), 0);
+        assertTrue(cloud.setPlayerStore(user, "settings", new JsonObject()));
+        session.sendUserLogout(user);
+        session.setUserId(uuid, PLAYER_ID + 1);
+        cloud.broadcastStaffAlert("alert");
+        session.keepAliveTick();
+        assertNull(channel.readOutbound());
+      } finally {
+        resume.countDown();
+      }
+      Thread sender = worker.submit(Thread::currentThread).get(5, TimeUnit.SECONDS);
+      assertEquals(java.util.Collections.nCopies(7, sender), writers);
+    }
+
+    assertEquals(PLAYER_ID, assertInstanceOf(ServerboundCommand.class, channel.readOutbound()).playerId());
+    assertEquals(PLAYER_ID, assertInstanceOf(ServerboundICER.class, channel.readOutbound()).playerId());
+    assertEquals(PLAYER_ID, assertInstanceOf(ServerboundPassSample.class, channel.readOutbound()).playerId());
+    assertEquals(PLAYER_ID, assertInstanceOf(ServerboundPlayerStoreSet.class, channel.readOutbound()).playerId());
+    assertEquals(PLAYER_ID, assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound()).playerId());
+    assertInstanceOf(ServerboundBroadcast.class, channel.readOutbound());
+    assertInstanceOf(ServerboundKeepAlive.class, channel.readOutbound());
     assertNull(channel.readOutbound());
   }
 

@@ -13,6 +13,7 @@ package de.jpx3.intave.world.raytrace;
 
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.shape.BlockClip;
 import de.jpx3.intave.block.shape.BlockRaytrace;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
@@ -73,6 +74,9 @@ public class UniversalRaytracer implements Raytracer {
         MovingObjectPosition hit;
         if (protocol.protocolVersion() >= ProtocolMetadata.VER_1_13) {
           hit = shape.clip(eyePosition, targetPosition, block, protocol.oppositeBlockVectorBehavior());
+          if (hit != null && !shape.isCubic() && protocol.protocolVersion() >= ProtocolMetadata.VER_1_14) {
+            applyInteractionFace(cache, eyePosition, targetPosition, hit);
+          }
         } else {
           BlockRaytrace legacyHit = shape.raytrace(contextPosition, targetPosition);
           hit = MovingObjectPosition.fromBlockRaytrace(legacyHit, contextPosition, targetPosition, block);
@@ -150,6 +154,29 @@ public class UniversalRaytracer implements Raytracer {
       contextX = floor(contextPosition.getX() - (direction == Direction.EAST ? 1 : 0));
       contextY = floor(contextPosition.getY() - (direction == Direction.UP ? 1 : 0));
       contextZ = floor(contextPosition.getZ() - (direction == Direction.SOUTH ? 1 : 0));
+    }
+  }
+
+  private void applyInteractionFace(BlockCache cache, Position eyes, Position target, MovingObjectPosition hit) {
+    BlockPosition block = hit.getBlockPos();
+    int x = block.getBlockX(), y = block.getBlockY(), z = block.getBlockZ();
+    String material = cache.typeAt(x, y, z).name();
+    // Vanilla's clipWithInteractionOverride keeps the outline hit point.
+    MovingObjectPosition entry;
+    if (material.equals("COMPOSTER") || material.equals("SCAFFOLDING")) {
+      entry = BlockShapes.cubeAt(x, y, z).clip(eyes, target, block, true);
+    } else if (material.equals("CAULDRON") || material.equals("WATER_CAULDRON")
+      || material.equals("LAVA_CAULDRON") || material.equals("POWDER_SNOW_CAULDRON")) {
+      // AbstractCauldronBlock uses only the cavity, leaving the space between the feet open.
+      entry = BlockClip.clipBox(eyes, target, block, true,
+        x + 0.125, y + 0.25, z + 0.125, x + 0.875, y + 1, z + 0.875);
+    } else {
+      return;
+    }
+    if (entry == null) return;
+    RawVector3d origin = eyes.toNativeVec();
+    if (entry.hitVec.squareDistanceTo(origin) < hit.hitVec.squareDistanceTo(origin)) {
+      hit.sideHit = entry.sideHit;
     }
   }
 

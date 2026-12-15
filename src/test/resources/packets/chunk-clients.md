@@ -11,7 +11,45 @@ codecs. The packet IDs come from the client's PLAY registration order.
 `ChunkPacketClientParityTest` lists which Intave protocols share each reference
 client's IDs and layouts. The tests run offline with no client jars.
 
-## Fixture contents
+## Reader inputs
+
+`chunk-client-inputs.zip` stores the original payloads passed to the reference
+clients. Entries use `<version>/<packet type>/<case>.bin` and omit the packet ID.
+This includes 1.7.10, whose two writer frames are built in the test. The tests
+require complete consumption and check decoded fields again after re-encoding.
+Palette header and counter cases also require byte equality. Other cases allow
+normalization of VarInts, booleans, bit sets, duplicate map keys and compression.
+
+- For each applicable packet, vary the first block or biome palette header
+  over all 256 bytes. Follow it with storage matching the client's effective
+  width and a second section to detect a wrong boundary. Direct palettes use
+  the block registry and a biome ID map sized for the vanilla registry width
+  (six bits through 1.21.3, seven from 1.21.4). A negotiated custom registry
+  can have a different width.
+- The test also sweeps the entire signed short range for section counts.
+  When there are two counters, the fluid value is the bitwise complement
+  of the block count. This covers each field independently.
+- Other cases sample legacy full, partial and bulk chunks with and without
+  sky light, optional tags, repeated heightmap keys, light lengths and masks,
+  empty and repeated biome columns, unload coordinates and batch primitives.
+  `rejectNullHeight` records a client rejection on protocols 755–769.
+
+To extend these inputs, run the matching client's packet reader on the raw
+payload and check that it consumes the buffer. For palette and counter cases,
+also pass the varied section to the client's section reader (the block state
+container before 1.14). Verify full consumption, write it back and record the
+resulting palette width and counter values. Keep the **original** input in the
+ZIP even if the client writes a different header. This tests packet and section
+decoding, without applying the chunk to a running world.
+
+For consecutive headers verified to differ only in that one byte and to have
+the same effective width, save the first payload and add one tab-separated row
+to `headers.tsv`. The columns are entry path, zero-based payload offset, first
+header, last header (inclusive) and effective bits per entry, all numbers in
+decimal. Use `block` or `biome` as the case prefix. The test expands each range
+and checks that every header occurs exactly once per applicable palette.
+
+## Writer fixture contents
 
 - The main chunk is at X = −17 and Z = 261. It contains two sections, using
   mask bits 0 and 15 on masked versions. The first section cycles through
@@ -33,7 +71,7 @@ client's IDs and layouts. The tests run offline with no client jars.
 - The 1.8 bulk packet adds an empty chunk at (15, −13) with biome ID 1.
   The batch size is 321 and the acknowledgement requests 5.75 chunks per tick.
 
-## Adding a reference client
+## Adding a reference client to the writer fixtures
 
 1. Read the client's PLAY registration order in `EnumConnectionState`,
    `ProtocolType`, `ConnectionProtocol` or `GameProtocols`. Count the bundle

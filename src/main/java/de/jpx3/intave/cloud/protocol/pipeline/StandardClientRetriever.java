@@ -115,7 +115,7 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 				return;
 			}
 		}
-		session.setUserId(userId, packet.id());
+		session.setUserId(userId, packet.playerId());
 	}
 
 	@Override
@@ -140,15 +140,15 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 
 	@Override
 	public void onSetTrustfactor(ClientboundSetTrustfactor packet) {
-		User user = session.userById(packet.id());
+		User user = session.userById(packet.playerId());
 		if (!user.hasPlayer()) {
-			IntaveLogger.logger().error("[Cloud] Cannot apply packet '" + packet.name() + "': player id " + packet.id() + " is not mapped in this cloud session");
+			IntaveLogger.logger().error("[Cloud] Cannot apply packet '" + packet.name() + "': player id " + packet.playerId() + " is not mapped in this cloud session");
 			return;
 		}
 		Synchronizer.synchronize(user, () -> {
 			Player player = user.player();
 			if (!player.isOnline()) {
-				IntaveLogger.logger().warn("[Cloud] Player id " + packet.id() + " went offline before packet '" + packet.name() + "' could be applied");
+				IntaveLogger.logger().warn("[Cloud] Player id " + packet.playerId() + " went offline before packet '" + packet.name() + "' could be applied");
 				return;
 			}
 			IntaveAccessor.unsafeAccess().player(player).setTrustFactor(de.jpx3.intave.access.player.trust.TrustFactor.valueOf(packet.trustFactor()));
@@ -193,7 +193,7 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 
 	@Override
 	public void onChangeSampling(ClientboundSetSamplingState packet) {
-		User user = session.userById(packet.id());
+		User user = session.userById(packet.playerId());
 		if (!user.hasPlayer()) {
 			return;
 		}

@@ -160,6 +160,12 @@ dependencies {
   testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+tasks.register<JavaExec>("generateBlockMaterials") {
+  description = "Refreshes the Material enum from the bundled block state registries."
+  classpath = sourceSets.test.get().runtimeClasspath
+  mainClass.set("de.jpx3.intave.block.state.MaterialGenerator")
+}
+
 val benchmarkSourceSet = sourceSets.create("bench") {
   java.srcDir("src/bench/java")
   compileClasspath += sourceSets.main.get().output + configurations.testRuntimeClasspath.get()

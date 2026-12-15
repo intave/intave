@@ -12,7 +12,7 @@
 package de.jpx3.intave.packet.wire.chunk;
 
 import com.viaversion.nbt.tag.CompoundTag;
-import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableMapChunkPacket;
@@ -22,12 +22,6 @@ import de.jpx3.intave.share.ChunkData;
 import de.jpx3.intave.share.ChunkLightData;
 import io.netty.buffer.ByteBuf;
 
-import java.io.IOException;
-import java.io.OutputStream;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.function.Supplier;
 
@@ -49,6 +43,7 @@ public final class MapChunkWirePacket {
 			Protocol757.class,
 			Protocol763.class,
 			Protocol764.class,
+			Protocol769.class,
 			Protocol770.class,
 			Protocol775.class,
 			Protocol777.class, Protocol778.class
@@ -157,8 +152,8 @@ public final class MapChunkWirePacket {
 		}
 
 		/** Returns a detached tag; apply edits with {@link #setHeightmapTag(CompoundTag)}. */
-		public CompoundTag heightmapTag() {
-			return heightmapTag.copy();
+		public @Nullable CompoundTag heightmapTag() {
+			return heightmapTag == null ? null : heightmapTag.copy();
 		}
 
 		public Map<Integer, long[]> heightmaps() {
@@ -247,7 +242,6 @@ public final class MapChunkWirePacket {
 		}
 
 		protected final void read(ByteBuf input) {
-			int payloadStart = input.readerIndex();
 			x = input.readInt();
 			z = input.readInt();
 			if (format.fullChunk) {
@@ -265,17 +259,21 @@ public final class MapChunkWirePacket {
 			}
 			StreamCodec<ByteBuf, ByteBuf, CompoundTag> tags = tagCodec();
 			if (format.heightmapTag) {
-				heightmapTag = Objects.requireNonNull(tags.decode(input), "heightmapTag");
+				heightmapTag = tags.decode(input);
+				if (heightmapTag == null && format.minimumProtocol >= 755) {
+					throw new IllegalArgumentException("Missing heightmap in chunk (" + x + ", " + z + ")");
+				}
 			}
 			if (format.minimumProtocol >= 770) {
 				int count = ByteBufStreamCodecs.count(input, input.readableBytes() / 2);
 				Map<Integer, long[]> maps = new LinkedHashMap<>();
 				for (int i = 0; i < count; i++) {
 					int type = ByteBufStreamCodecs.VARINT.decode(input);
-					if (type < 0 || maps.containsKey(type)) {
-						throw new IllegalArgumentException("Invalid or duplicate heightmap type " + type
+					if (type < 0) {
+						throw new IllegalArgumentException("Invalid heightmap type " + type
 							+ " at index " + i + " in chunk (" + x + ", " + z + ")");
 					}
+					// Vanilla decodes into a map, so the last entry for a type wins.
 					maps.put(type, ByteBufStreamCodecs.VARINT_LONG_ARRAY.decode(input));
 				}
 				heightmaps = Collections.unmodifiableMap(maps);
@@ -291,15 +289,7 @@ public final class MapChunkWirePacket {
 					biomeIds[i] = format.biomeFormat == 1024 ? input.readInt() : ByteBufStreamCodecs.VARINT.decode(input);
 				}
 			}
-			chunkData = ChunkData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk(), (detail, bytesToEnd) -> {
-				int payloadOffset = input.readerIndex() - payloadStart - bytesToEnd;
-				String location = detail + ", chunk=(" + x + ", " + z + "), payloadOffset=" + payloadOffset;
-				try {
-					return new IllegalArgumentException(location + ", " + capturePayload(input, payloadStart));
-				} catch (IOException | RuntimeException writeFailure) {
-					return new IllegalArgumentException(location + ", could not save payload (" + writeFailure + ")", writeFailure);
-				}
-			}).decode(input);
+			chunkData = ChunkData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).decode(input);
 			if (format.packedBlockEntities) {
 				blockEntities = readList(input, entityCodec(), 5);
 			} else if (format.blockEntities) {
@@ -311,32 +301,6 @@ public final class MapChunkWirePacket {
 			if (format.light) {
 				lightData = lightCodec().decode(input);
 			}
-		}
-
-		Path dumpDirectory() {
-			return IntavePlugin.singletonInstance().dataFolder().toPath().resolve("dumps");
-		}
-
-		private String capturePayload(ByteBuf input, int payloadStart) throws IOException {
-			Path directory = Files.createDirectories(dumpDirectory());
-			Path file = directory.resolve("chunk-section-count-" + format.minimumProtocol + ".bin");
-			OutputStream stream;
-			try {
-				stream = Files.newOutputStream(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-			} catch (FileAlreadyExistsException existing) {
-				return "earlier payload already at " + file;
-			}
-			try (OutputStream output = stream) {
-				input.getBytes(payloadStart, output, input.writerIndex() - payloadStart);
-			} catch (IOException | RuntimeException failure) {
-				try {
-					Files.deleteIfExists(file);
-				} catch (IOException cleanupFailure) {
-					failure.addSuppressed(cleanupFailure);
-				}
-				throw failure;
-			}
-			return "payload saved to " + file;
 		}
 
 		protected final void write(ByteBuf output) {
@@ -606,6 +570,14 @@ public final class MapChunkWirePacket {
 
 		public Protocol764() {
 			super(MapChunkFormat.UNNAMED_NBT);
+		}
+	}
+
+	static final class Protocol769 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol769> STREAM_CODEC = streamCodec(Protocol769::new);
+
+		Protocol769() {
+			super(MapChunkFormat.SEVEN_BIT_BIOMES);
 		}
 	}
 

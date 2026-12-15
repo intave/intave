@@ -85,6 +85,34 @@ final class ChunkControlWirePacketCodecsTest {
 	}
 
 	@Test
+	void directBiomeHeaderMustNotAbsorbLaterSections() {
+		// Header 9 selects the registry. Eight vanilla words plus eight single-value
+		// palettes take exactly as much space as ten words from a nine-bit registry.
+		MutableChunksBiomesPacket packet = roundTrip(CLIENTBOUND, PacketType.Server.CHUNKS_BIOMES, 774, output -> {
+			output.writeByte(1).writeLong(0).writeByte(81);
+			output.writeByte(9).writeLong(2L << 7).writeZero(56);
+			for (int i = 1; i <= 8; i++) output.writeByte(0).writeByte(i);
+		});
+		List<ChunkPalette> sections = packet.chunks().get(0).sections();
+		assertEquals(9, sections.size());
+		assertEquals(2, sections.get(0).value(1));
+		assertEquals(8, sections.get(8).value(0));
+	}
+
+	@Test
+	void widerBiomeRegistryMustDecodeTheWholeColumn() {
+		MutableChunksBiomesPacket packet = roundTrip(CLIENTBOUND, PacketType.Server.CHUNKS_BIOMES, 774, output -> {
+			output.writeByte(1).writeLong(0).writeByte(83);
+			output.writeByte(9).writeZero(72).writeLong(300);
+			output.writeByte(0).writeByte(4);
+		});
+		List<ChunkPalette> sections = packet.chunks().get(0).sections();
+		assertEquals(2, sections.size());
+		assertEquals(300, sections.get(0).value(63));
+		assertEquals(4, sections.get(1).value(0));
+	}
+
+	@Test
 	void biomeAndLightValuesDoNotLeakMutableStorage() {
 		byte[] bytes = {1, 2};
 		List<ChunkBiomeData> chunks = new ArrayList<>();

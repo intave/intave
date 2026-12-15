@@ -61,25 +61,46 @@ public final class ChunkPalette {
 			return size;
 		}
 
+		int registryBits(int protocol) {
+			// Vanilla sizes direct storage from the registry, independently of the header.
+			if (this == BLOCK_STATES) {
+				if (protocol < 393) return 13;
+				if (protocol < 735) return 14;
+				return protocol < 777 ? 15 : 16;
+			}
+			return protocol < 769 ? 6 : 7;
+		}
+
+		private int localBits(int header, int protocol) {
+			// Before single-value palettes, the client clamps a signed byte to at least four.
+			if (protocol < 757 && (byte) header <= 4) return 4;
+			if (header == 0) return 0;
+			return header <= maximumLocalBits ? Math.max(minimumBits, header) : -1;
+		}
+
 		public static Kind biomesForProtocol(int protocol) {
 			return protocol >= 778 ? BLOCK_RESOLUTION_BIOMES : BIOMES;
 		}
 	}
 
 	private final Kind kind;
-	private final int bits;
+	private final int bits, wireBits;
 	private final int[] palette;
 	private final long[] storage;
 	private final boolean padded;
 
 	private ChunkPalette(Kind kind, int bits, int[] palette, long[] storage, boolean padded) {
+		this(kind, bits, bits, palette, storage, padded);
+	}
+
+	private ChunkPalette(Kind kind, int wireBits, int bits, int[] palette, long[] storage, boolean padded) {
 		this.kind = Objects.requireNonNull(kind, "kind");
-		if (bits < 0 || bits > 31 || bits != 0 && bits < kind.minimumBits) {
+		if (bits < 0 || bits > 31) {
 			throw new IllegalArgumentException("Invalid palette bits: " + bits);
 		}
-		if (bits == 0 ? palette.length != 1
-			: bits <= kind.maximumLocalBits ? palette.length == 0 || palette.length > 1 << bits
-			: palette.length != 0) {
+		this.wireBits = wireBits;
+		this.bits = bits;
+		if (bits == 0 ? palette.length != 1 : palette.length != 0 && (bits > kind.maximumLocalBits || palette.length > 1 << bits)) {
 			throw new IllegalArgumentException("Palette size does not match its bits");
 		}
 		if (storage.length != storageLength(kind.size, bits, padded)) {
@@ -90,7 +111,6 @@ public final class ChunkPalette {
 				throw new IllegalArgumentException("Negative palette registry ID");
 			}
 		}
-		this.bits = bits;
 		this.palette = palette.clone();
 		this.storage = storage.clone();
 		this.padded = padded;
@@ -132,7 +152,7 @@ public final class ChunkPalette {
 	 * Indices use X first, then Z, then Y: y * side * side + z * side + x.
 	 */
 	public static ChunkPalette indirect(Kind kind, int bits, int[] palette, int[] indices) {
-		if (bits < kind.minimumBits || bits > kind.maximumLocalBits) {
+		if (bits < kind.minimumBits || bits > kind.maximumLocalBits || palette.length == 0) {
 			throw new IllegalArgumentException("Invalid indirect palette bits");
 		}
 		return new ChunkPalette(kind, bits, palette, pack(kind.size, bits, indices, true), true);
@@ -165,7 +185,12 @@ public final class ChunkPalette {
 	}
 
 	public boolean direct() {
-		return bits > kind.maximumLocalBits;
+		return palette.length == 0;
+	}
+
+	int widerBiomeRegistryBits() {
+		if (!direct() || kind == Kind.BLOCK_STATES || wireBits <= bits || wireBits > 31) return 0;
+		return storageLength(kind.size, wireBits, true) > storage.length ? wireBits : 0;
 	}
 
 	public int value(int index) {
@@ -207,7 +232,7 @@ public final class ChunkPalette {
 		if (direct()) {
 			int[] values = values();
 			values[index] = registryId;
-			return direct(kind, bits, values);
+			return new ChunkPalette(kind, wireBits, bits, palette, pack(kind.size, bits, values, true), true);
 		}
 		int entry = -1;
 		for (int i = 0; i < palette.length; i++) {
@@ -234,6 +259,11 @@ public final class ChunkPalette {
 	}
 
 	public static StreamCodec<ByteBuf, ByteBuf, ChunkPalette> streamCodec(Kind kind, int protocol) {
+		return streamCodec(kind, protocol, kind.registryBits(protocol));
+	}
+
+	static StreamCodec<ByteBuf, ByteBuf, ChunkPalette> streamCodec(Kind kind, int protocol, int registryBits) {
+		if (registryBits < 1 || registryBits > 31) throw new IllegalArgumentException("Invalid registry width");
 		if (protocol < 107 || kind != Kind.BLOCK_STATES && (protocol < 757 || kind != Kind.biomesForProtocol(protocol))) {
 			throw new IllegalArgumentException("Palettes are absent in this protocol");
 		}
@@ -248,7 +278,8 @@ public final class ChunkPalette {
 			if (value.bits == 0 && protocol < 757) {
 				encoded = indirect(kind, kind.minimumBits, value.palette, new int[kind.size]);
 			}
-			output.writeByte(encoded.bits);
+			int localBits = kind.localBits(encoded.wireBits, protocol);
+			output.writeByte(localBits == (encoded.direct() ? -1 : encoded.bits) ? encoded.wireBits : encoded.bits);
 			if (encoded.bits == 0) {
 				ByteBufStreamCodecs.VARINT.encode(output, encoded.palette[0]);
 			} else if (encoded.palette.length != 0) {
@@ -267,28 +298,39 @@ public final class ChunkPalette {
 				output.writeLong(word);
 			}
 		}, input -> {
-			int bits = input.readUnsignedByte();
-			if (bits > 31 || bits == 0 && protocol < 757 || bits != 0 && bits < kind.minimumBits) {
-				throw new IllegalArgumentException("Invalid palette bits: " + bits);
-			}
+			int wireBits = input.readUnsignedByte();
+			int bits = kind.localBits(wireBits, protocol);
 			int[] palette;
 			if (bits == 0) {
 				palette = new int[]{ByteBufStreamCodecs.VARINT.decode(input)};
-			} else if (bits <= kind.maximumLocalBits) {
+			} else if (bits > 0) {
 				int count = ByteBufStreamCodecs.count(input, Math.min(1 << bits, input.readableBytes()));
+				if (count == 0) throw new IllegalArgumentException("Empty local palette");
 				palette = new int[count];
 				for (int i = 0; i < count; i++) {
 					palette[i] = ByteBufStreamCodecs.VARINT.decode(input);
 				}
 			} else {
+				bits = registryBits;
 				palette = new int[0];
 				if (globalLength && ByteBufStreamCodecs.VARINT.decode(input) != 0) {
 					throw new IllegalArgumentException("Nonempty global palette");
 				}
 			}
+			if (lengthPrefixed && !input.isReadable()) {
+				throw new IllegalArgumentException("Missing packed storage length");
+			}
+			int declared = lengthPrefixed ? ByteBufStreamCodecs.VARINT.decode(input) : -1;
 			int length = storageLength(kind.size, bits, padded);
-			if (lengthPrefixed && ByteBufStreamCodecs.VARINT.decode(input) != length) {
-				throw new IllegalArgumentException("Invalid packed storage length");
+			if (lengthPrefixed && declared != length) {
+				// A negotiated biome registry can have a different size. Its width and
+				// the explicit word count must agree before reading any storage.
+				if (kind == Kind.BLOCK_STATES || palette.length != 0 || wireBits > 31
+						|| declared != storageLength(kind.size, wireBits, padded)) {
+					throw new IllegalArgumentException("Invalid packed storage length");
+				}
+				bits = wireBits;
+				length = declared;
 			}
 			if (length > input.readableBytes() / Long.BYTES) {
 				throw new IllegalArgumentException("Truncated packed storage");
@@ -297,7 +339,7 @@ public final class ChunkPalette {
 			for (int i = 0; i < length; i++) {
 				storage[i] = input.readLong();
 			}
-			return new ChunkPalette(kind, bits, palette, storage, padded);
+			return new ChunkPalette(kind, wireBits, bits, palette, storage, padded);
 		});
 	}
 

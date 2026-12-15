@@ -109,7 +109,7 @@ public final class Attestations {
 		} finally {
 			lock.unlock();
 		}
-		// sendUserPacket holds the session monitor when it calls add. Release our lock before taking it.
+		// A blocked channel write must never prevent another packet from registering.
 		retries.forEach(send);
 	}
 }

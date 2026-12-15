@@ -14,6 +14,7 @@ package de.jpx3.intave.packet.wire.chunk;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.ChunkData;
 import de.jpx3.intave.share.ChunkLightData;
 import de.jpx3.intave.share.ChunkPalette;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.TestFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -35,8 +37,7 @@ import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CHUNK_BATCH_RECEIVED;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
-import static de.jpx3.intave.packet.wire.WirePacketTestSupport.registry;
-import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
@@ -86,7 +87,7 @@ final class ChunkPacketClientParityTest {
 
 	@TestFactory
 	List<DynamicTest> matchesClientPackets() throws IOException {
-		Map<String, byte[]> frames = clientFrames();
+		Map<String, byte[]> frames = clientFrames("chunk-clients.zip");
 		Set<Integer> covered = new HashSet<>();
 		List<DynamicTest> tests = new ArrayList<>();
 		// The reference archive starts at 1.8. Build the two 1.7 frames independently from
@@ -110,6 +111,191 @@ final class ChunkPacketClientParityTest {
 		assertEquals(registry(CLIENTBOUND).supportedProtocolVersions(), covered);
 		assertEquals(registry(SERVERBOUND).supportedProtocolVersions(), covered);
 		return tests;
+	}
+
+	// Each row represents client inputs that differ in exactly one byte. The width is the
+	// storage width observed after reading the section, independent of the original header.
+	private record Headers(int offset, int first, int last, int width) {}
+
+	@TestFactory
+	List<DynamicTest> preservesEverySignedSectionCounter() {
+		List<DynamicTest> tests = new ArrayList<>();
+		for (int protocol : registry(CLIENTBOUND).supportedProtocolVersions()) {
+			if (protocol < 477) continue;
+			tests.add(dynamicTest("protocol " + protocol + " signed section counters", () -> {
+				var codec = ChunkSection.streamCodec(protocol, false);
+				ByteBuf input = Unpooled.buffer(), output = Unpooled.buffer();
+				try {
+					input.writeShort(0);
+					if (protocol >= 775) input.writeShort(0);
+					if (protocol < 757) {
+						input.writeByte(4).writeByte(16);
+						for (int id = 0; id < 16; id++) input.writeByte(id);
+						input.writeByte(0x80).writeByte(2).writeZero(2048); // 256 longs
+					} else {
+						input.writeZero(protocol < 770 ? 6 : 4); // two single-value palettes
+					}
+					for (int count = Short.MIN_VALUE; count <= Short.MAX_VALUE; count++) {
+						input.readerIndex(0).setShort(0, count);
+						if (protocol >= 775) input.setShort(2, ~count);
+						ChunkSection section = codec.decode(input);
+						assertFalse(input.isReadable());
+						assertEquals(count, section.nonAirCount());
+						assertEquals(protocol >= 775, section.hasFluidCount());
+						assertEquals(protocol >= 775 ? ~count : -1, section.fluidCount());
+						codec.encode(output.clear(), section);
+						assertEquals(input.readerIndex(0), output);
+					}
+				} finally {
+					output.release();
+					input.release();
+				}
+			}));
+		}
+		return tests;
+	}
+
+	@TestFactory
+	List<DynamicTest> acceptsClientInputs() throws IOException {
+		Map<String, byte[]> frames = clientFrames("chunk-client-inputs.zip");
+		Map<String, Headers> headers = new HashMap<>();
+		String index = new String(frames.remove("headers.tsv"), StandardCharsets.US_ASCII);
+		for (String row : index.lines().toList()) {
+			String[] fields = row.split("\t");
+			assertTrue(frames.containsKey(fields[0]), row);
+			assertNull(headers.put(fields[0], new Headers(Integer.parseInt(fields[1]), Integer.parseInt(fields[2]),
+				Integer.parseInt(fields[3]), Integer.parseInt(fields[4]))), row);
+		}
+		List<DynamicTest> tests = new ArrayList<>();
+		for (Client client : CLIENTS) {
+			for (int protocol : client.protocols()) {
+				for (PacketType type : TYPES) {
+					String prefix = client.version() + "/" + type.registryName() + "/";
+					List<String> paths = frames.keySet().stream().filter(path -> path.startsWith(prefix)).sorted().toList();
+					assertEquals(registry(type.direction()).idOf(PLAY, type, protocol) >= 0, !paths.isEmpty(), prefix);
+					if (paths.isEmpty()) continue;
+					String label = client.version() + " protocol " + protocol + " " + type;
+					tests.add(dynamicTest(label + " reader", () -> {
+						Class<? extends Packet> implementation = WirePackets.createPlayPacket(type, protocol).getClass();
+						BitSet blocks = new BitSet(), biomes = new BitSet();
+						for (String path : paths) {
+							String name = path.substring(prefix.length(), path.length() - 4);
+							byte[] bytes = frames.get(path);
+							Headers range = headers.get(path);
+							if (range == null) {
+								checkInput(implementation, protocol, name, bytes, null);
+								continue;
+							}
+							BitSet seen = name.startsWith("block") ? blocks : biomes;
+							byte[] variant = bytes.clone();
+							assertEquals(range.first(), variant[range.offset()] & 255, path);
+							for (int header = range.first(); header <= range.last(); header++) {
+								assertFalse(seen.get(header), path);
+								seen.set(header);
+								variant[range.offset()] = (byte) header;
+								checkInput(implementation, protocol, name, variant, range);
+							}
+						}
+						assertEquals(type == MAP_CHUNK && protocol >= 107 ? 256 : 0, blocks.cardinality());
+						assertEquals(type == CHUNKS_BIOMES || type == MAP_CHUNK && protocol >= 757 ? 256 : 0, biomes.cardinality());
+					}));
+				}
+			}
+		}
+		return tests;
+	}
+
+	private void checkInput(Class<? extends Packet> implementation, int protocol, String name, byte[] bytes, Headers range) {
+		ByteBuf input = Unpooled.wrappedBuffer(bytes);
+		ByteBuf output = Unpooled.buffer();
+		try {
+			if (name.equals("rejectNullHeight")) {
+				assertThrows(IllegalArgumentException.class, () -> decodePayload(implementation, input));
+				return;
+			}
+			Packet packet = decodePayload(implementation, input);
+			assertFalse(input.isReadable(), "Incomplete payload read");
+			checkFields(packet, protocol, name, range);
+			encodePayload(packet, output);
+			// A reader can accept noncanonical VarInts, booleans, bit sets or zlib streams.
+			// Verify the meaning again after encoding, even when the bytes change.
+			if (range != null || name.startsWith("count")) {
+				assertEquals(input.readerIndex(0), output);
+			} else {
+				checkFields(decodePayload(implementation, output), protocol, name, null);
+				assertFalse(output.isReadable());
+			}
+		} catch (RuntimeException | AssertionError failure) {
+			String header = range == null ? "" : " header " + (bytes[range.offset()] & 255);
+			throw new AssertionError(name + header, failure);
+		} finally {
+			output.release();
+			input.release();
+		}
+	}
+
+	private void checkFields(Packet packet, int protocol, String name, Headers range) {
+		if (range != null) {
+			ChunkPalette palette;
+			if (packet instanceof ChunksBiomesPacket update) {
+				assertEquals(2, update.chunks().get(0).sections().size());
+				palette = update.chunks().get(0).sections().get(0);
+			} else {
+				List<ChunkSection> sections = ((MapChunkPacket) packet).chunkData().sections();
+				assertEquals(2, sections.size());
+				ChunkSection first = sections.get(0);
+				assertEquals(-1, first.nonAirCount());
+				if (protocol >= 775) assertEquals(4097, first.fluidCount());
+				palette = name.startsWith("block") ? first.blockStates() : first.biomes();
+			}
+			assertEquals(range.width(), palette.bitsPerEntry());
+			boolean direct = range.first() > (palette.size() == 64 ? 3 : 8) && !(protocol < 757 && range.first() >= 128);
+			assertEquals(direct, palette.direct());
+			int scale = protocol < 393 ? 16 : 1;
+			assertEquals(direct || range.width() == 0 ? 1 : 2 * scale, palette.value(0));
+			assertEquals(direct ? 0 : scale, palette.value(1));
+			assertEquals(palette.value(0), palette.value(2));
+			assertEquals(palette.value(1), palette.value(palette.size() - 1));
+		} else if (protocol < 107) {
+			String[] parts = name.split("-");
+			ChunkData data = ((ChunkLoad) packet).chunkData(0);
+			assertEquals(parts[0].equals("1"), data.skyLight());
+			assertEquals(Integer.parseInt(parts[1]), data.sections().size());
+			assertEquals(parts.length == 2 || parts[2].equals("1") ? 256 : 0, data.biomeIds().length);
+			assertEquals(protocol == 5 ? 0x3001 : 1, data.sections().get(0).blockStates().value(0));
+			assertEquals(protocol == 5 ? 0x4002 : 1, data.sections().get(0).blockStates().value(1));
+		} else if (packet instanceof MapChunkWirePacket.Base chunk) {
+			assertEquals(2, chunk.chunkData().sections().size());
+			if (name.startsWith("count")) {
+				int count = Integer.parseInt(name.substring(5));
+				ChunkSection first = chunk.chunkData().sections().get(0);
+				assertEquals(count, first.nonAirCount());
+				assertEquals(protocol >= 775 ? ~count : -1, first.fluidCount());
+			} else if (name.equals("repeatedHeight")) {
+				assertArrayEquals(new long[] {0x1122334455667788L}, chunk.heightmaps().get(1));
+			} else if (name.equals("nullHeight")) {
+				assertNull(chunk.heightmapTag());
+			} else if (name.equals("nullEntity")) {
+				assertNull(protocol < 757 ? chunk.blockEntityTags().get(0) : chunk.blockEntities().get(0).tag());
+			} else {
+				assertTrue(chunk.fullChunk());
+			}
+		} else if (packet instanceof LightUpdatePacket light) {
+			List<byte[]> updates = light.lightData().skyUpdates();
+			if (name.equals("empty")) assertTrue(updates.isEmpty());
+			else assertEquals(name.equals("padding") ? 2048 : Integer.parseInt(name.substring(4)), updates.get(0).length);
+		} else if (packet instanceof ChunksBiomesPacket biomes) {
+			assertEquals(name.equals("empty") ? 0 : 2, biomes.chunkCount());
+		} else if (packet instanceof UnloadChunkPacket unload) {
+			assertEquals(protocol >= 764 ? Integer.MAX_VALUE : Integer.MIN_VALUE, unload.chunkX(0));
+			assertEquals(~unload.chunkX(0), unload.chunkZ(0));
+		} else if (packet instanceof ChunkBatchFinishedPacket finished) {
+			assertEquals(name.equals("overlong") ? 1 : Integer.parseInt(name), finished.batchSize());
+		} else if (packet instanceof ChunkBatchReceivedPacket received) {
+			assertEquals(Integer.parseUnsignedInt(name), Float.floatToRawIntBits(received.desiredChunksPerTick()));
+		} else {
+			assertInstanceOf(ChunkBatchStartPacket.class, packet);
+		}
 	}
 
 	private byte[] legacyFrame(PacketType type) throws IOException {
@@ -146,8 +332,8 @@ final class ChunkPacketClientParityTest {
 		return result;
 	}
 
-	private Map<String, byte[]> clientFrames() throws IOException {
-		InputStream resource = getClass().getResourceAsStream("/packets/chunk-clients.zip");
+	private Map<String, byte[]> clientFrames(String archive) throws IOException {
+		InputStream resource = getClass().getResourceAsStream("/packets/" + archive);
 		assertNotNull(resource);
 		Map<String, byte[]> frames = new HashMap<>();
 		try (ZipInputStream zip = new ZipInputStream(resource)) {

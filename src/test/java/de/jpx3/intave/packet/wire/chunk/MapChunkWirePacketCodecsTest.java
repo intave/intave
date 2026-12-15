@@ -18,14 +18,10 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
 import io.netty.buffer.ByteBuf;
-import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 
@@ -37,6 +33,42 @@ import static de.jpx3.intave.packet.wire.chunk.ChunkPacketFixtures.varInt;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MapChunkWirePacketCodecsTest {
+	@Test
+	void protocol774PreservesSignedNonAirCount() {
+		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 774, output -> {
+			output.writeInt(-12).writeInt(27).writeByte(0); // empty heightmap table
+			varInt(output, 12);
+			output.writeShort(-1).writeByte(0).writeByte(1).writeShort(0);
+			output.writeShort(4096).writeByte(0).writeByte(2).writeShort(0);
+			output.writeByte(0); // empty block entity list
+			ChunkPacketFixtures.light(output, 774);
+		});
+		assertEquals(-1, packet.chunkData().sections().get(0).nonAirCount());
+		assertEquals(4096, packet.chunkData().sections().get(1).nonAirCount());
+		assertFalse(packet.couldHaveBeenMutated());
+	}
+
+	@Test
+	void protocol774SmallBlockPaletteHeadersUseFourBitStorage() {
+		for (int header : new int[] {1, 2, 3}) {
+			MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 774, output -> {
+				output.writeInt(-12).writeInt(27).writeByte(0);
+				varInt(output, 2 + 1 + 1 + 3 + 2048 + 2);
+				output.writeShort(2).writeByte(header).writeByte(3).writeByte(0).writeByte(1).writeByte(2);
+				output.writeLong(0x21L).writeZero(2040);
+				output.writeByte(0).writeByte(7); // single biome
+				output.writeByte(0);
+				ChunkPacketFixtures.light(output, 774);
+			});
+			ChunkSection section = packet.chunkData().sections().get(0);
+			assertEquals(4, section.blockStates().bitsPerEntry());
+			assertEquals(1, section.blockStates().value(0));
+			assertEquals(2, section.blockStates().value(1));
+			assertEquals(7, section.biomes().value(0));
+			assertArrayEquals(new long[] {1, 2}, packet.lightData().skyMask());
+		}
+	}
+
 	@Test
 	void protocol774ChunkWith4097NonAirCountRoundTrips() throws IOException {
 		byte[] payload = Resources.resourceFromJarOrTestBuild("packets/chunk-section-count-770.bin").readAll();
@@ -80,73 +112,18 @@ final class MapChunkWirePacketCodecsTest {
 	}
 
 	@Test
-	void capturesOriginalPayloadAndLocatesInvalidCounts(@TempDir Path directory) throws IOException {
-		MapChunkWirePacket.Base packet = chunkWithDumpDirectory(directory);
-		ByteBuf input = Unpooled.directBuffer(), sections = Unpooled.buffer();
-		try {
-			// Start at a nonzero index, after bytes owned by the caller (including the packet ID).
-			input.writeInt(1234);
-			int payloadStart = input.writerIndex();
-			input.writeInt(-12).writeInt(27).writeByte(0); // empty heightmap table
-			sections.writeShort(4000).writeShort(12);
-			ChunkPacketFixtures.palette(sections, 777, false);
-			ChunkPacketFixtures.palette(sections, 777, true);
-			int sectionOffset = sections.writerIndex();
-			sections.writeShort(4096).writeShort(4097).writeInt(0); // two single-value palettes
-			varInt(input, sections.readableBytes());
-			int payloadOffset = input.writerIndex() - payloadStart + sectionOffset;
-			input.writeBytes(sections).writeByte(0); // empty block entity list
-			ChunkPacketFixtures.light(input, 777);
-			input.readerIndex(payloadStart);
-			byte[] expected = ByteBufUtil.getBytes(input);
-
-			IllegalArgumentException failure = assertThrowsExactly(IllegalArgumentException.class, () -> packet.read(input));
-			Path file = directory.resolve("chunk-section-count-777.bin");
-			String message = failure.getMessage();
-			assertTrue(message.contains("chunk=(-12, 27)"), message);
-			assertTrue(message.contains("sectionIndex=1"), message);
-			assertTrue(message.contains("sectionDataOffset=" + sectionOffset), message);
-			assertTrue(message.contains("payloadOffset=" + payloadOffset), message);
-			assertTrue(message.contains("nonAirCount=4096, fluidCount=4097"), message);
-			assertTrue(message.contains("payload saved to " + file), message);
-			assertArrayEquals(expected, Files.readAllBytes(file));
-
-			input.setShort(payloadStart + payloadOffset, 8193).setShort(payloadStart + payloadOffset + 2, 0);
-			input.readerIndex(payloadStart);
-			failure = assertThrows(IllegalArgumentException.class, () -> packet.read(input));
-			assertTrue(failure.getMessage().contains("nonAirCount=8193, fluidCount=0"));
-			assertTrue(failure.getMessage().contains("earlier payload already at " + file));
-			assertArrayEquals(expected, Files.readAllBytes(file));
-		} finally {
-			input.release();
-			sections.release();
-		}
-	}
-
-	@Test
-	void preservesCountDiagnosticsWhenTheCaptureCannotBeWritten(@TempDir Path directory) throws IOException {
-		Path regularFile = Files.createFile(directory.resolve("not-a-directory"));
-		MapChunkWirePacket.Base packet = chunkWithDumpDirectory(regularFile);
+	void unusualCountersDoNotExcuseTruncatedSectionData() {
 		ByteBuf input = Unpooled.buffer();
 		try {
-			input.writeInt(7).writeInt(-3).writeByte(0).writeByte(8);
-			input.writeShort(8193).writeShort(3).writeInt(0);
-			IllegalArgumentException failure = assertThrowsExactly(IllegalArgumentException.class, () -> packet.read(input));
-			assertTrue(failure.getMessage().contains("could not save payload"));
-			assertTrue(failure.getMessage().contains("payloadOffset=10"));
-			assertInstanceOf(IOException.class, failure.getCause());
+			input.writeInt(-12).writeInt(27).writeByte(0).writeByte(8);
+			input.writeShort(Short.MIN_VALUE).writeShort(Short.MAX_VALUE);
+			input.writeByte(4).writeByte(1).writeByte(0).writeByte(0); // missing packed block storage
+			input.writeByte(0);
+			ChunkPacketFixtures.light(input, 777);
+			assertThrows(IllegalArgumentException.class, () -> decodePayload(MapChunkWirePacket.Protocol777.class, input));
 		} finally {
 			input.release();
 		}
-	}
-
-	private MapChunkWirePacket.Base chunkWithDumpDirectory(Path directory) {
-		return new MapChunkWirePacket.Base(MapChunkFormat.BYTE_LIGHT_MASKS) {
-			@Override
-			Path dumpDirectory() {
-				return directory;
-			}
-		};
 	}
 
 	@Test

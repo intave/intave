@@ -13,13 +13,18 @@ package de.jpx3.intave.cloud;
 
 import ac.intave.cloud.protocol.ProtocolSpecification;
 import ac.intave.cloud.protocol.packets.ServerboundViolation;
+import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.Collections;
 
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class SessionTest {
@@ -39,8 +44,41 @@ final class SessionTest {
   }
 
   @Test
+  void handshakeFlushAndShutdownRunInOrderWithQueuedSends() throws ReflectiveOperationException {
+    var pending = new ArrayDeque<Runnable>();
+    Session session = new Session(null, new ObjectStore(), pending::add);
+    EmbeddedChannel channel = new EmbeddedChannel();
+    try {
+      Field connection = Session.class.getDeclaredField("channel");
+      connection.setAccessible(true);
+      connection.set(session, channel);
+      var first = violation();
+      var second = violation();
+      session.sendPacket(first);
+      pending.remove().run();
+      assertNull(channel.readOutbound());
+
+      session.markStarted();
+      session.sendPacket(second);
+      session.closeAfterPendingWrites();
+      assertTrue(channel.isActive());
+      assertNull(channel.readOutbound());
+
+      pending.remove().run();
+      assertSame(first, channel.readOutbound());
+      pending.remove().run();
+      assertSame(second, channel.readOutbound());
+      pending.remove().run();
+      assertFalse(channel.isActive());
+      assertTrue(pending.isEmpty());
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
   void doesNotPreparePacketRejectedByNegotiation() {
-    Session session = new Session(null);
+    Session session = new Session(null, new ObjectStore(), Runnable::run);
     negotiateServerboundPackets(session.protocol(), Collections.singletonList("HELLO"));
     ServerboundViolation violation = violation();
 
@@ -50,14 +88,18 @@ final class SessionTest {
   }
 
   @Test
-  void preparesPacketAcceptedByNegotiation() {
-    Session session = new Session(null);
+  void preparesAcceptedPacketOnTheSendExecutor() {
+    var pending = new ArrayDeque<Runnable>();
+    Session session = new Session(null, new ObjectStore(), pending::add);
     negotiateServerboundPackets(session.protocol(), Collections.singletonList("VIOLATION"));
     ServerboundViolation violation = violation();
 
     session.sendPacket(violation);
 
+    assertFalse(violation.hasIdempotencyToken());
+    pending.remove().run();
     assertTrue(violation.hasIdempotencyToken());
+    assertTrue(pending.isEmpty());
   }
 
   private static void negotiateServerboundPackets(

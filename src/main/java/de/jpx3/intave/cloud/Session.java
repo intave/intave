@@ -60,9 +60,11 @@ import java.security.PublicKey;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 import java.util.function.LongFunction;
 
 import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
@@ -103,7 +105,7 @@ public final class Session {
 	private final Set<UUID> requestedPlayerIds = new HashSet<>();
 	private final Set<UUID> pendingPlayerLogouts = new HashSet<>();
 	private final Set<UUID> locallyOnlineUsers = new HashSet<>();
-	private final Map<UUID, Queue<LongFunction<? extends Packet<Serverbound>>>> pendingPlayerPackets = new HashMap<>();
+	private final Map<UUID, Queue<LongConsumer>> pendingPlayerPackets = new HashMap<>();
 	private final Map<UUID, UUID> pendingKickRequests = new ConcurrentHashMap<>();
 	private final Map<UUID, PendingConsumer<List<ViolationHistorySession>>> violationHistoryCallbacks = new ConcurrentHashMap<>();
 	private final Map<UUID, PendingConsumer<PlaytimeOfDay[]>> playtimeCallbacks = new ConcurrentHashMap<>();
@@ -111,14 +113,20 @@ public final class Session {
 	private final Table<Long, String, PlayerStoreCallbacks> playerStoreCallbacks = HashBasedTable.create();
 	private final ObjectStore objectStore;
 	private final Attestations attestations = new Attestations();
+	private final Executor sendExecutor;
 
 	public Session(CloudToken cloudToken) {
 		this(cloudToken, new ObjectStore());
 	}
 
 	public Session(CloudToken cloudToken, ObjectStore objectStore) {
+		this(cloudToken, objectStore, BackgroundExecutors::execute);
+	}
+
+	public Session(CloudToken cloudToken, ObjectStore objectStore, Executor sendExecutor) {
 		this.cloudToken = cloudToken;
 		this.objectStore = objectStore;
+		this.sendExecutor = sendExecutor;
 	}
 
 	public ObjectStore objectStore() {
@@ -189,19 +197,19 @@ public final class Session {
 
 	public void keepAliveTick() {
 		if (canSend(ServerboundKeepAlive.class)) {
-			writePacket(new ServerboundKeepAlive());
+			sendPacket(new ServerboundKeepAlive());
 		}
 	}
 
 	public void retryMissedAttestations() {
-		BackgroundExecutors.execute(() -> {
+		sendExecutor.execute(() -> {
 			attestations.removeExpired();
 			attestations.forEachResendable(this::writePacket);
 		});
 	}
 
 	public void confirmAttestations(List<UUID> uuids) {
-		BackgroundExecutors.execute(() -> attestations.confirm(uuids));
+		sendExecutor.execute(() -> attestations.confirm(uuids));
 	}
 
 	public boolean active() {
@@ -228,19 +236,22 @@ public final class Session {
 		clearPendingRequests();
 	}
 
-	public synchronized void sendUserPacket(
+	public void sendUserPacket(
 		User user, LongFunction<? extends Packet<Serverbound>> packetGenerator
 	) {
+		withPlayerId(user, id -> sendExecutor.execute(() -> sendPacketNow(packetGenerator.apply(id))));
+	}
+
+	private synchronized void withPlayerId(User user, LongConsumer enqueue) {
 		if (!user.hasPlayer()) {
 			return;
 		}
 		UUID userId = user.id();
 		if (hasUserId(userId)) {
-			long playerId = playerIdByUser(userId);
-			sendPacket(packetGenerator.apply(playerId));
+			enqueue.accept(playerIdByUser(userId));
 		} else {
 			requestPlayerId(user, userId);
-			pendingPlayerPackets.computeIfAbsent(userId, key -> new ArrayDeque<>()).add(packetGenerator);
+			pendingPlayerPackets.computeIfAbsent(userId, key -> new ArrayDeque<>()).add(enqueue);
 		}
 	}
 
@@ -261,12 +272,12 @@ public final class Session {
 			&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundPlayerStoreGive.class));
 	}
 
-	synchronized void requestPlayerStore(User user, String key, Consumer<JsonObject> callback) {
+	void requestPlayerStore(User user, String key, Consumer<JsonObject> callback) {
 		Objects.requireNonNull(key, "key");
 		Objects.requireNonNull(callback, "callback");
-		sendUserPacket(user, id -> {
+		withPlayerId(user, id -> {
 			playerStoreCallbacks.row(id).computeIfAbsent(key, ignored -> new PlayerStoreCallbacks()).add(callback);
-			return new ServerboundPlayerStoreGet(id, key);
+			sendPacket(new ServerboundPlayerStoreGet(id, key));
 		});
 	}
 
@@ -345,6 +356,10 @@ public final class Session {
 	}
 
 	public void sendPacket(Packet<Serverbound> packet) {
+		sendExecutor.execute(() -> sendPacketNow(packet));
+	}
+
+	private void sendPacketNow(Packet<Serverbound> packet) {
 		if (!packetSupported(packet)) {
 			return;
 		}
@@ -358,14 +373,9 @@ public final class Session {
 		writePacket(packet);
 	}
 
-	// Just write the packet to wire, no attestation checks, nothing
-	public synchronized void writePacket(Packet<Serverbound> packet) {
-		if (!started || channel == null || !channel.isActive()) {
-			pendingOutgoing.add(packet);
-			return;
-		}
+	private void writePacket(Packet<Serverbound> packet) {
+		pendingOutgoing.add(packet);
 		flushPendingPackets();
-		writeToChannel(packet);
 	}
 
 	public long sentBytes() {
@@ -457,6 +467,10 @@ public final class Session {
 		close("Closed locally by Intave");
 	}
 
+	void closeAfterPendingWrites() {
+		sendExecutor.execute(this::close);
+	}
+
 	private void close(String reason) {
 		recordCloseReason(reason);
 		clearPendingRequests();
@@ -484,7 +498,7 @@ public final class Session {
 
 	public synchronized void markStarted() {
 		started = true;
-		flushPendingPackets();
+		sendExecutor.execute(this::flushPendingPackets);
 		startupSubscribers.forEach(subscriber -> subscriber.accept(null));
 		startupSubscribers.clear();
 	}
@@ -614,13 +628,13 @@ public final class Session {
 			return;
 		}
 
-		Queue<LongFunction<? extends Packet<Serverbound>>> pending = pendingPlayerPackets.remove(userId);
+		Queue<LongConsumer> pending = pendingPlayerPackets.remove(userId);
 		if (pending == null) {
 			return;
 		}
-		LongFunction<? extends Packet<Serverbound>> packetGenerator;
-		while ((packetGenerator = pending.poll()) != null) {
-			sendPacket(packetGenerator.apply(playerId));
+		LongConsumer enqueue;
+		while ((enqueue = pending.poll()) != null) {
+			enqueue.accept(playerId);
 		}
 	}
 
@@ -657,15 +671,17 @@ public final class Session {
 	}
 
 	public void clarifyUnknownPlayerId(User user, long id) {
-		BackgroundExecutors.execute(() -> {
-			sendPacket(playerLogin(user, id));
-		});
+		sendExecutor.execute(() -> sendPacketNow(playerLogin(user, id)));
 	}
 
 	private void flushPendingPackets() {
+		Channel currentChannel = channel;
+		if (!started || currentChannel == null || !currentChannel.isActive()) {
+			return;
+		}
 		Packet<Serverbound> pendingPacket;
 		while ((pendingPacket = pendingOutgoing.poll()) != null) {
-			writeToChannel(pendingPacket);
+			writeToChannel(currentChannel, pendingPacket);
 		}
 	}
 
@@ -680,11 +696,10 @@ public final class Session {
 		}
 	}
 
-	private void writeToChannel(Packet<Serverbound> packet) {
+	private void writeToChannel(Channel currentChannel, Packet<Serverbound> packet) {
 		if (!packetSupported(packet)) {
 			return;
 		}
-		Channel currentChannel = channel;
 		currentChannel.writeAndFlush(packet).addListener(future -> {
 			if (!future.isSuccess()) {
 				Throwable cause = future.cause();

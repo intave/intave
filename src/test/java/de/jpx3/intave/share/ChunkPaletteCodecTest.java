@@ -112,7 +112,8 @@ final class ChunkPaletteCodecTest {
 						for (int bit = 0; bit < bits; bit++) if ((values[i] & 1 << bit) != 0) storage[(start + bit) / 64] |= 1L << ((start + bit) % 64);
 					}
 					for (long word : storage) expected.writeLong(word);
-					StreamCodec<ByteBuf, ByteBuf, ChunkPalette> codec = ChunkPalette.streamCodec(kind, protocol);
+					// These synthetic registries deliberately use the same widths across versions.
+					StreamCodec<ByteBuf, ByteBuf, ChunkPalette> codec = ChunkPalette.streamCodec(kind, protocol, bits);
 					ChunkPalette decoded = codec.decode(expected.duplicate());
 					assertTrue(decoded.direct());
 					assertArrayEquals(values, decoded.values());
@@ -138,7 +139,7 @@ final class ChunkPaletteCodecTest {
 		for (int protocol : new int[] {757, 770}) {
 			ByteBuf output = Unpooled.buffer();
 			try {
-				StreamCodec<ByteBuf, ByteBuf, ChunkPalette> codec = ChunkPalette.streamCodec(BIOMES, protocol);
+				StreamCodec<ByteBuf, ByteBuf, ChunkPalette> codec = ChunkPalette.streamCodec(BIOMES, protocol, 8);
 				codec.encode(output, edited);
 				assertArrayEquals(edited.values(), codec.decode(output).values());
 				assertFalse(output.isReadable());
@@ -160,17 +161,39 @@ final class ChunkPaletteCodecTest {
 		assertThrows(IndexOutOfBoundsException.class, () -> palette.value(-1));
 		assertThrows(IndexOutOfBoundsException.class, () -> palette.value(16, 0, 0));
 		assertThrows(IllegalArgumentException.class, () -> palette.withValue(0, -1, 15));
+		assertThrows(IllegalArgumentException.class, () -> ChunkPalette.indirect(BLOCK_STATES, 3, new int[]{1}, new int[4096]));
+		assertThrows(IllegalArgumentException.class, () -> ChunkPalette.indirect(BLOCK_STATES, 4, new int[0], new int[4096]));
 		assertThrows(IllegalArgumentException.class, () -> ChunkPalette.direct(BIOMES, 4, new int[63]));
 	}
 
 	@Test
-	void malformedBitsCountsIndicesRegistryIdsAndTruncatedStorageAreRejected() {
+	void smallBlockPaletteHeadersStillRequireCompleteFourBitStorageAndValidIndices() {
+		StreamCodec<ByteBuf, ByteBuf, ChunkPalette> codec = ChunkPalette.streamCodec(BLOCK_STATES, 774);
+		ByteBuf input = Unpooled.buffer();
+		try {
+			input.writeByte(1).writeByte(2).writeByte(0).writeByte(1).writeZero(2047);
+			assertThrows(IllegalArgumentException.class, () -> codec.decode(input.duplicate()));
+			input.writeByte(2); // index 2 is outside this two-entry palette
+			assertThrows(IllegalArgumentException.class, () -> codec.decode(input.duplicate()));
+			input.setByte(input.writerIndex() - 1, 1);
+			ChunkPalette value = codec.decode(input);
+			assertEquals(1, value.value(4080));
+			assertEquals(4, value.withValue(0, 2, 15).bitsPerEntry());
+			input.clear();
+			ChunkPalette.streamCodec(BLOCK_STATES, 769).encode(input, value);
+			assertEquals(1, input.getUnsignedByte(0));
+			assertArrayEquals(value.values(), ChunkPalette.streamCodec(BLOCK_STATES, 769).decode(input).values());
+		} finally { input.release(); }
+	}
+
+	@Test
+	void malformedCountsIndicesRegistryIdsAndTruncatedStorageAreRejected() {
 		StreamCodec<ByteBuf, ByteBuf, ChunkPalette> codec = ChunkPalette.streamCodec(BLOCK_STATES, 769);
 		ByteBuf input = Unpooled.buffer();
 		try {
-			input.writeByte(32);
+			input.writeByte(32).writeByte(0); // direct palette with no storage
 			assertThrows(IllegalArgumentException.class, () -> codec.decode(input));
-			input.clear().writeByte(3);
+			input.clear().writeByte(3).writeByte(0); // empty four-bit local palette
 			assertThrows(IllegalArgumentException.class, () -> codec.decode(input));
 			input.clear().writeByte(0);
 			varInt(input, -1);

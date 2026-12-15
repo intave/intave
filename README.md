@@ -48,6 +48,21 @@ Cloud detection is optional and requires a paid plan; the other checks work with
 
 For more information, see a full list of checks [here](https://docs.intave.ac/mechanics/checks-01-overview.html).
 
+## Versions
+
+| Client ↓ / Server → | 1.8.8 | 1.9.4–1.21.1 | 1.21.2–1.21.11 | 26.1 | 26.2 | 26.3 | 26.4 |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **1.7.X** | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| **1.8.8–1.8.9** | 🟢 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| **1.9.4–1.21.1** | 🟢 | 🟢 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| **1.21.2–1.21.11** | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 |
+| **26.1** | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 |
+| **26.2** | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 |
+| **26.3** | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 |
+| **26.4** | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 |
+
+🟢 **SUPPORTED**  🟡 **LIMITED**
+
 ## Development
 
 ### Setup

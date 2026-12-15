@@ -19,7 +19,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.IntFunction;
 
 /**
  * Sections in ascending mask-bit order, or ascending Y from the dimension's minimum section for 1.18+.
@@ -70,11 +71,6 @@ public final class ChunkData {
 	 * sectionCount is -1 for modern packets without a section mask.
 	 */
 	public static StreamCodec<ByteBuf, ByteBuf, ChunkData> streamCodec(int protocol, int sectionCount, boolean fullChunk) {
-		return streamCodec(protocol, sectionCount, fullChunk, (detail, remaining) -> new IllegalArgumentException(detail));
-	}
-
-	public static StreamCodec<ByteBuf, ByteBuf, ChunkData> streamCodec(int protocol, int sectionCount, boolean fullChunk,
-			BiFunction<String, Integer, IllegalArgumentException> invalidCounts) {
 		checkCount(sectionCount);
 		if (protocol < 47 || protocol < 757 && sectionCount < 0) {
 			throw new IllegalArgumentException("This chunk format requires a section count");
@@ -83,18 +79,18 @@ public final class ChunkData {
 			writeBody(output, data, protocol, sectionCount, fullChunk, data.skyLight());
 		}, input -> {
 			if (protocol >= 477 || sectionCount == 0) {
-				return readBody(input, protocol, sectionCount, fullChunk, false, invalidCounts);
+				return readBody(input, protocol, sectionCount, fullChunk, false);
 			}
 			// Old packets omit the dimension's sky-light flag. Only accept a layout that consumes the entire bounded payload.
 			ChunkData withoutSky = null, withSky = null;
 			RuntimeException firstFailure = null;
 			try {
-				withoutSky = readBody(input.duplicate(), protocol, sectionCount, fullChunk, false, invalidCounts);
+				withoutSky = readBody(input.duplicate(), protocol, sectionCount, fullChunk, false);
 			} catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
 				firstFailure = failure;
 			}
 			try {
-				withSky = readBody(input.duplicate(), protocol, sectionCount, fullChunk, true, invalidCounts);
+				withSky = readBody(input.duplicate(), protocol, sectionCount, fullChunk, true);
 			} catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
 				if (firstFailure != null) {
 					failure.addSuppressed(firstFailure);
@@ -129,17 +125,17 @@ public final class ChunkData {
 			if (length > input.readableBytes()) {
 				throw new IllegalArgumentException("Truncated bulk chunk");
 			}
-			return readBody(input.readSlice(length), 47, sectionCount, true, skyLight, (detail, remaining) -> new IllegalArgumentException(detail));
+			return readBody(input.readSlice(length), 47, sectionCount, true, skyLight);
 		});
 	}
 
-	private static ChunkData readBody(ByteBuf input, int protocol, int count, boolean full, boolean sky,
-			BiFunction<String, Integer, IllegalArgumentException> invalidCounts) {
+	private static ChunkData readBody(ByteBuf input, int protocol, int count, boolean full, boolean sky) {
 		if (protocol < 107 && count == 0 && full && !input.isReadable()) {
 			return EMPTY; // 1.8 unload
 		}
-		List<ChunkSection> sections = new ArrayList<>();
+		List<ChunkSection> sections;
 		if (protocol < 107) {
+			sections = new ArrayList<>(count);
 			List<ChunkPalette> blocks = new ArrayList<>(count);
 			List<byte[]> light = new ArrayList<>(count);
 			for (int i = 0; i < count; i++) {
@@ -152,13 +148,12 @@ public final class ChunkData {
 				byte[] skyData = sky ? ByteBufStreamCodecs.bytes(input, 2048) : null;
 				sections.add(new ChunkSection(-1, -1, blocks.get(i), null, light.get(i), skyData));
 			}
+		} else if (count < 0) {
+			sections = readSections(input, protocol, ChunkSection::biomes, bits -> ChunkSection.streamCodec(protocol, sky, bits));
 		} else {
-			StreamCodec<ByteBuf, ByteBuf, ChunkSection> codec = ChunkSection.streamCodec(protocol, sky,
-				(detail, remaining) -> invalidCounts.apply(detail + ", sectionIndex=" + sections.size(), remaining));
-			while (count < 0 ? input.isReadable() : sections.size() < count) {
-				if (sections.size() >= MAX_SECTIONS) {
-					throw new IllegalArgumentException("Too many chunk sections");
-				}
+			sections = new ArrayList<>(count);
+			StreamCodec<ByteBuf, ByteBuf, ChunkSection> codec = ChunkSection.streamCodec(protocol, sky);
+			while (sections.size() < count) {
 				sections.add(codec.decode(input));
 			}
 		}
@@ -170,6 +165,45 @@ public final class ChunkData {
 			throw new IllegalArgumentException("Trailing chunk section bytes");
 		}
 		return new ChunkData(sections, biomes);
+	}
+
+	/** Both modern chunk packets and biome updates bound the entire column, not each palette. */
+	static <T> List<T> readSections(ByteBuf input, int protocol, Function<T, ChunkPalette> biomes,
+			IntFunction<StreamCodec<ByteBuf, ByteBuf, T>> codec) {
+		int start = input.readerIndex();
+		List<T> sections = new ArrayList<>();
+		try {
+			readSections(input, sections, codec.apply(ChunkPalette.Kind.biomesForProtocol(protocol).registryBits(protocol)));
+		} catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
+			// From 1.21.5 the word count is implicit. Prefer a complete vanilla decode:
+			// bytes after a direct palette can belong to subsequent sections. Only retry
+			// a wider custom registry if its header was actually present in this column.
+			if (protocol < 770 || sections.size() == MAX_SECTIONS) throw failure;
+			int width = 0;
+			for (T section : sections) {
+				ChunkPalette palette = biomes.apply(section);
+				if (palette.direct()) {
+					width = palette.widerBiomeRegistryBits();
+					break;
+				}
+			}
+			if (width == 0) throw failure;
+			sections.clear();
+			try {
+				readSections(input.readerIndex(start), sections, codec.apply(width));
+			} catch (IllegalArgumentException | IndexOutOfBoundsException retry) {
+				failure.addSuppressed(retry);
+				throw failure;
+			}
+		}
+		return sections;
+	}
+
+	private static <T> void readSections(ByteBuf input, List<T> sections, StreamCodec<ByteBuf, ByteBuf, T> codec) {
+		while (input.isReadable()) {
+			if (sections.size() >= MAX_SECTIONS) throw new IllegalArgumentException("Too many chunk sections");
+			sections.add(codec.decode(input));
+		}
 	}
 
 	private static void writeBody(ByteBuf output, ChunkData data, int protocol, int count, boolean full, boolean sky) {

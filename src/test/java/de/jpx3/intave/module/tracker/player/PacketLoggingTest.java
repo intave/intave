@@ -14,6 +14,7 @@ package de.jpx3.intave.module.tracker.player;
 import ac.intave.cloud.protocol.packets.player.ClientboundSetPacketLoggingState;
 import ac.intave.cloud.protocol.packets.player.ServerboundPacketLog;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
+import de.jpx3.intave.cloud.ObjectStore;
 import de.jpx3.intave.cloud.Session;
 import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
 import de.jpx3.intave.executor.Synchronizer;
@@ -113,7 +114,7 @@ class PacketLoggingTest {
     final PacketLogging logging = new PacketLogging() {
       @Override Path packetLogDirectory() { return directory; }
     };
-    final Session session = new Session(null);
+    final Session session = new Session(null, new ObjectStore(), Runnable::run);
     final EmbeddedChannel cloud = new EmbeddedChannel(new StandardClientRetriever(session));
     Map<Class<? extends Module>, Module> modules;
     Field executor;
