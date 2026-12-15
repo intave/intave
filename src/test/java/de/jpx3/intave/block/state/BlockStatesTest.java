@@ -29,6 +29,15 @@ final class BlockStatesTest {
 	}
 
 	@Test
+	void protocolFiveOnlyAcceptsBlockStatesPresentInTheLegacyClient() {
+		for (int id : new int[]{17, 305, 165 << 4, 166 << 4, 168 << 4, 176 << 4}) {
+			assertTrue(BlockStates.clientStateId(47, id, 5).isEmpty(), "Unexpected state " + id);
+			assertThrows(IllegalArgumentException.class, () -> BlockStates.stateOf(5, id));
+		}
+		assertEquals(171 << 4, BlockStates.clientStateId(47, 171 << 4, 5).orElseThrow());
+	}
+
+	@Test
 	void legacyLeavesPreserveSpeciesAndPersistenceInModernRegistries() {
 		// The low two bits select the species in leaves (18) and leaves2 (161).
 		for (int base : new int[]{288, 289, 290, 291, 2576, 2577}) {
@@ -150,7 +159,7 @@ final class BlockStatesTest {
 
 	@Test
 	void roundTripsBundledLegacyAndModernTables() {
-		for (String version : new String[]{"1.8.8", "1.13.2", "1.21.4"}) {
+		for (String version : new String[]{"1.7.10", "1.8.8", "1.13.2", "1.21.4"}) {
 			String json = Resources.resourceFromJarOrBuild("registry/block_states/" + version + ".json").readAsString();
 			BlockStates registry = decodeFromString(BlockStates.JSON_CODEC, json);
 			assertEquals(new JsonParser().parse(json), encodeToTree(BlockStates.JSON_CODEC, registry), version);

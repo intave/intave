@@ -27,13 +27,17 @@ abstract class AbstractPayloadWirePacket extends AbstractMutable implements Muta
 		this.payload = payload;
 	}
 
-	AbstractPayloadWirePacket(ByteBuf input) {
+	AbstractPayloadWirePacket(ByteBuf input, boolean legacy) {
 		this.tag = VARINT_STRING.decode(input);
-		this.payload = bytes(input, input.readableBytes());
+		this.payload = bytes(input, legacy ? input.readShort() : input.readableBytes());
 	}
 
-	final void encode(ByteBuf output) {
+	final void encode(ByteBuf output, boolean legacy) {
 		VARINT_STRING.encode(output, tag);
+		if (legacy) {
+			if (payload.length > Short.MAX_VALUE) throw new IllegalArgumentException("Legacy payload too large");
+			output.writeShort(payload.length);
+		}
 		output.writeBytes(payload);
 	}
 

@@ -90,7 +90,7 @@ final class TimeUpdateWirePacketCodecsTest {
 
 	@Test
 	void legacyTimeRetainsTheFrozenZeroSentinel() {
-		TimeUpdateWirePacket.Base packet = new TimeUpdateWirePacket.Protocol47();
+		TimeUpdateWirePacket.Base packet = new TimeUpdateWirePacket.Protocol5();
 		packet.setDayTime(0);
 		packet.setTicking(false);
 		ByteBuf output = Unpooled.buffer();

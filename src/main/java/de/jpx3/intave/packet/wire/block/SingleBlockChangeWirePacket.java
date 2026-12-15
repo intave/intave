@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.packet.wire.block;
 
+import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
@@ -29,7 +30,7 @@ public final class SingleBlockChangeWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol477.class
 		));
 	}
@@ -89,6 +90,27 @@ public final class SingleBlockChangeWirePacket {
 				throw new IllegalArgumentException("Block position is outside the packed wire range: " + position);
 			}
 			return update;
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(output, packet) -> {
+				BlockPosition.BYTE_Y_STREAM_CODEC.encode(output, packet.update.position());
+				ByteBufStreamCodecs.VARINT.encode(output, packet.update.stateId() >>> 4);
+				output.writeByte(packet.update.stateId() & 15);
+			}, input -> new Protocol5(BlockPosition.BYTE_Y_STREAM_CODEC.decode(input),
+				ByteBufStreamCodecs.VARINT.decode(input) << 4 | (input.readUnsignedByte() & 15)));
+
+		Protocol5() {}
+
+		private Protocol5(BlockPosition position, int state) {
+			super(position, state);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
 		}
 	}
 

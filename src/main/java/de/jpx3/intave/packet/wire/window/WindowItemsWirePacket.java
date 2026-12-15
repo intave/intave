@@ -28,7 +28,7 @@ public final class WindowItemsWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class,
+			Protocol5.class, Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class,
 			Protocol316.class, Protocol335.class, Protocol393.class, Protocol401.class,
 			Protocol404.class, Protocol477.class, Protocol573.class, Protocol735.class,
 			Protocol751.class, Protocol755.class, Protocol756.class, Protocol757.class,
@@ -134,6 +134,19 @@ public final class WindowItemsWirePacket {
 				}
 				return packet;
 			});
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = codec(5, Protocol5::new);
+
+		Protocol5() {
+			super(5);
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 5;
 		}
 	}
 

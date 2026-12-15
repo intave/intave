@@ -31,7 +31,7 @@ public final class ScoreboardObjectiveWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol393.class,
 			Protocol765.class
 		));
@@ -87,7 +87,30 @@ public final class ScoreboardObjectiveWirePacket {
 		public abstract void setDisplayNameJson(String value);
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol5 extends Protocol47 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(output, packet) -> {
+				ByteBufStreamCodecs.VARINT_STRING.encode(output, packet.objectiveName);
+				ByteBufStreamCodecs.VARINT_STRING.encode(output, packet.legacyName);
+				output.writeByte(packet.action.id());
+			}, input -> {
+				String name = ByteBufStreamCodecs.VARINT_STRING.decode(input);
+				String display = ByteBufStreamCodecs.VARINT_STRING.decode(input);
+				return new Protocol5(name, ScoreboardObjectiveAction.byId(input.readUnsignedByte()), display);
+			});
+
+		Protocol5() {}
+		private Protocol5(String name, ScoreboardObjectiveAction action, String display) {
+			super(name, action, display, "integer");
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.of(
 				(output, packet) -> {
@@ -113,7 +136,7 @@ public final class ScoreboardObjectiveWirePacket {
 						objectiveName, action, legacyName, legacyRenderType);
 				});
 
-		private String legacyName = "", legacyRenderType = "integer";
+		protected String legacyName = "", legacyRenderType = "integer";
 
 		public Protocol47() {
 			super();

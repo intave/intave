@@ -207,7 +207,8 @@ final class WindowItemsWirePacketTest {
 		if (amount != 0) {
 			out.writeByte(amount);
 			if (version < 393) out.writeShort(0);
-			out.writeByte(0);
+			if (version == 5) out.writeShort(-1);
+			else out.writeByte(0);
 		}
 	}
 }

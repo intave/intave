@@ -22,6 +22,7 @@ import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -194,6 +195,27 @@ final class AbilityMetadataMovementAttributesTest {
     assertEquals(2.5D, abilities.scale());
     abilities.replaceAttributeSnapshot(Map.of());
     assertEquals(1.0D, abilities.scale());
+  }
+
+  @Test
+  void protocolFiveUsesLegacySpeedForWalkingAndSprintingOnStone() {
+    User player = user(ProtocolMetadata.VER_1_7_10);
+    ((MockFullBlockStaticPlane) player.blockCache()).horizontalFill(63);
+    var movement = player.meta().movement();
+    movement.setVerifiedLastPosition(new Position(0, 64, 0), "grounded start");
+    movement.setLastOnGround(true);
+    movement.updateMovement(0, 64, 0.098, 0, 0, true, true);
+    assertEquals(0.098F, movement.friction(false) * 0.98F, 1e-6F);
+    assertEquals(0.1274F, movement.friction(true) * 0.98F, 1e-6F);
+
+    AbilityMetadata abilities = player.meta().abilities();
+    Attribute speed = abilities.findWireAttribute("generic.movementSpeed");
+    assertNotNull(speed);
+    abilities.updateAttribute(speed, 0.2D, List.of(MovementMetadata.SPRINTING_MODIFIER));
+    movement.updateMovement(0, 64, 0.196, 0, 0, true, false);
+    assertEquals(0.2F, movement.friction(false), 1e-6F);
+    assertEquals(0.26F, movement.friction(true), 1e-6F);
+    assertFalse(abilities.hasAttribute(AttributeType.ATTACK_SPEED));
   }
 
   @Test

@@ -20,6 +20,8 @@ import io.netty.util.ReferenceCountUtil;
 import java.nio.channels.ClosedChannelException;
 import java.util.List;
 
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_7_10;
+
 @ChannelHandler.Sharable
 final class Sender extends ChannelDuplexHandler {
 	private final HandlerPlacement placement;
@@ -133,7 +135,13 @@ final class Sender extends ChannelDuplexHandler {
 			}
 			return;
 		} else if (this.placement.isSeparatedFromAnchorBy(context.pipeline(), "compress")) {
-			inspectCompressionEnvelope(context, original, promise);
+			// ViaRewind replaces "compress" with a pass-through encoder for protocol 5.
+			// The first write after the pipeline moves already starts with the packet ID.
+			if (binding.protocolVersion() == VER_1_7_10 && context.pipeline().context("via-encoder") != null) {
+				writeAfterRepair(context, original, promise);
+			} else {
+				inspectCompressionEnvelope(context, original, promise);
+			}
 			return;
 		} else {
 			repairAfterCurrentMessage(context);
@@ -181,14 +189,18 @@ final class Sender extends ChannelDuplexHandler {
 			throw failure;
 		}
 		envelope.release();
+		writeAfterRepair(context, packet, promise);
+	}
+
+	private void writeAfterRepair(ChannelHandlerContext context, ByteBuf packet, ChannelPromise promise) {
 		try {
 			this.placement.repair(context, this);
 		} catch (RuntimeException | Error failure) {
 			packet.release();
 			throw failure;
 		}
-		// Outbound traversal already passed compress. Re-enter at the repaired sender so every
-		// returned packet goes through the server's compressor with its configured threshold.
+		// Re-enter before the encoder so subscriptions see the packet once and the
+		// current compression handler processes any replacements.
 		write(context.pipeline().context(this), packet, promise);
 	}
 }

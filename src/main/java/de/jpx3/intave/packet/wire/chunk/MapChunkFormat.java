@@ -13,6 +13,7 @@ package de.jpx3.intave.packet.wire.chunk;
 
 /** Packet and section format boundaries from the matching client sources. */
 enum MapChunkFormat {
+	COMPRESSED(5, 6),
 	LEGACY_MASK(47, 107),
 	VARINT_MASK(107, 110),
 	BLOCK_ENTITIES(110, 393),

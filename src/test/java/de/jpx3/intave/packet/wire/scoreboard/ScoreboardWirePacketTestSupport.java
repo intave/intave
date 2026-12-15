@@ -32,8 +32,9 @@ public final class ScoreboardWirePacketTestSupport {
 	public static MutableScoreboardObjectivePacket objective(int protocol, String name, int action, String title, int format) {
 		return roundTrip(CLIENTBOUND, SCOREBOARD_OBJECTIVE, protocol, out -> {
 			VARINT_STRING.encode(out, name);
+			if (protocol == 5) VARINT_STRING.encode(out, title);
 			out.writeByte(action);
-			if (action != 1) {
+			if (protocol != 5 && action != 1) {
 				component(out, protocol, title);
 				if (protocol < 393) VARINT_STRING.encode(out, "hearts");
 				else VARINT.encode(out, 1);
@@ -55,7 +56,8 @@ public final class ScoreboardWirePacketTestSupport {
 			VARINT_STRING.encode(out, owner);
 			if (protocol < 765) VARINT.encode(out, 0);
 			VARINT_STRING.encode(out, objective);
-			VARINT.encode(out, value);
+			if (protocol == 5) out.writeInt(value);
+			else VARINT.encode(out, value);
 			if (protocol >= 765) {
 				out.writeBoolean(display != null);
 				if (display != null) component(out, protocol, display);
@@ -69,7 +71,7 @@ public final class ScoreboardWirePacketTestSupport {
 			VARINT_STRING.encode(out, owner);
 			if (protocol < 765) {
 				VARINT.encode(out, 1);
-				VARINT_STRING.encode(out, objective == null ? "" : objective);
+				if (protocol != 5) VARINT_STRING.encode(out, objective == null ? "" : objective);
 			} else {
 				out.writeBoolean(objective != null);
 				if (objective != null) VARINT_STRING.encode(out, objective);
@@ -88,18 +90,20 @@ public final class ScoreboardWirePacketTestSupport {
 					component(out, protocol, suffix);
 				}
 				if (protocol < 776) out.writeByte(3);
-				if (protocol < 770) {
-					VARINT_STRING.encode(out, "hideForOtherTeams");
-					if (protocol >= 107) VARINT_STRING.encode(out, "pushOwnTeam");
-				} else {
-					VARINT.encode(out, 2);
-					VARINT.encode(out, 3);
-				}
-				if (protocol < 393) out.writeByte(color);
-				else if (protocol < 776) VARINT.encode(out, color < 0 ? 21 : color);
-				else {
-					out.writeBoolean(color >= 0);
-					if (color >= 0) VARINT.encode(out, color);
+				if (protocol != 5) {
+					if (protocol < 770) {
+						VARINT_STRING.encode(out, "hideForOtherTeams");
+						if (protocol >= 107) VARINT_STRING.encode(out, "pushOwnTeam");
+					} else {
+						VARINT.encode(out, 2);
+						VARINT.encode(out, 3);
+					}
+					if (protocol < 393) out.writeByte(color);
+					else if (protocol < 776) VARINT.encode(out, color < 0 ? 21 : color);
+					else {
+						out.writeBoolean(color >= 0);
+						if (color >= 0) VARINT.encode(out, color);
+					}
 				}
 				if (protocol >= 393 && protocol < 776) {
 					component(out, protocol, prefix);
@@ -108,7 +112,8 @@ public final class ScoreboardWirePacketTestSupport {
 				if (protocol >= 776) out.writeByte(3);
 			}
 			if (action == 0 || action == 3 || action == 4) {
-				VARINT.encode(out, entries.length);
+				if (protocol == 5) out.writeShort(entries.length);
+				else VARINT.encode(out, entries.length);
 				for (String entry : entries) VARINT_STRING.encode(out, entry);
 			}
 		});

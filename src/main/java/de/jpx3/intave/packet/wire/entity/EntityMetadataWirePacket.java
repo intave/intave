@@ -200,7 +200,7 @@ public final class EntityMetadataWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class,
+			Protocol5.class, Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class,
 			Protocol316.class, Protocol335.class, Protocol393.class, Protocol401.class,
 			Protocol404.class, Protocol477.class, Protocol573.class, Protocol735.class,
 			Protocol751.class, Protocol755.class, Protocol756.class, Protocol757.class,
@@ -354,6 +354,10 @@ public final class EntityMetadataWirePacket {
 		public Boolean baby(EntityTypeData entityType) {
 			int index = layout.babyIndex(entityType);
 			if (index < 0) return null;
+			if (layout.babyType(entityType) == ValueType.INT) {
+				Integer age = (Integer) value(index, ValueType.INT);
+				return age == null ? null : age < 0;
+			}
 			if (layout.babyType(entityType) == ValueType.BYTE) {
 				Byte flags = (Byte) value(index, ValueType.BYTE);
 				if (flags == null) return null;
@@ -429,6 +433,8 @@ public final class EntityMetadataWirePacket {
 				Byte previous = (Byte) value(index, ValueType.BYTE);
 				int flags = previous == null ? 0 : previous;
 				set(index, ValueType.BYTE, out -> out.writeByte(baby ? flags | 1 : flags & ~1));
+			} else if (layout.babyType(entityType) == ValueType.INT) {
+				set(index, ValueType.INT, out -> out.writeInt(baby ? -1 : 0));
 			} else if (layout.babyType(entityType) == ValueType.BYTE) {
 				int age = baby ? (isZombie(entityType) ? 1 : -1) : 0;
 				set(index, ValueType.BYTE, out -> out.writeByte(age));
@@ -475,7 +481,8 @@ public final class EntityMetadataWirePacket {
 		}
 
 		final void write(ByteBuf out) {
-			VARINT.encode(out, entityId);
+			if (layout == MetadataLayout.V1_7) out.writeInt(entityId);
+			else VARINT.encode(out, entityId);
 			for (Entry entry : entries) {
 				layout.writeHeader(out, entry.index, entry.serializer);
 				out.writeBytes(entry.bytes);
@@ -484,7 +491,7 @@ public final class EntityMetadataWirePacket {
 		}
 
 		final void read(ByteBuf in) {
-			entityId = VARINT.decode(in);
+			entityId = layout == MetadataLayout.V1_7 ? in.readInt() : VARINT.decode(in);
 			readEntries(in);
 		}
 
@@ -538,6 +545,14 @@ public final class EntityMetadataWirePacket {
 			byte[] bytes = new byte[in.readerIndex() - start];
 			in.getBytes(start, bytes);
 			return new Entry(index, serializer, value, bytes);
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = codec(Protocol5::new);
+
+		Protocol5() {
+			super(MetadataLayout.V1_7);
 		}
 	}
 

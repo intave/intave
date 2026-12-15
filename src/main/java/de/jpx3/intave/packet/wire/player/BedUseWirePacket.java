@@ -18,50 +18,86 @@ import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.BlockPosition;
 import io.netty.buffer.ByteBuf;
 
-public class BedUseWirePacket extends AbstractMutable implements MutableBedUsePacket {
-	public static final StreamCodec<ByteBuf, ByteBuf, BedUseWirePacket> STREAM_CODEC =
-		StreamCodec.compound(
-			ByteBufStreamCodecs.VARINT, BedUseWirePacket::entityId,
-			BlockPosition.LEGACY_STREAM_CODEC, BedUseWirePacket::blockPosition,
-			BedUseWirePacket::new
-		);
+public final class BedUseWirePacket {
+	private BedUseWirePacket() {}
 
-	protected int entityId;
-	protected BlockPosition blockPosition;
-
-	public BedUseWirePacket() {
-		this(0, BlockPosition.ORIGIN);
+	public static java.util.List<Class<?>> registeredClasses() {
+		return java.util.Arrays.asList(Protocol5.class, Protocol47.class);
 	}
 
-	public BedUseWirePacket(int entityId, BlockPosition blockPosition) {
-		this.entityId = entityId;
-		this.blockPosition = blockPosition;
+	static abstract class Base extends AbstractMutable implements MutableBedUsePacket {
+		protected int entityId;
+		protected BlockPosition blockPosition;
+
+		Base() {
+			this(0, BlockPosition.ORIGIN);
+		}
+
+		Base(int entityId, BlockPosition blockPosition) {
+			this.entityId = entityId;
+			this.blockPosition = blockPosition;
+		}
+
+		@Override
+		public int entityId() {
+			return this.entityId;
+		}
+
+		@Override
+		public void setEntityId(int value) {
+			markMutated();
+			this.entityId = value;
+		}
+
+		@Override
+		public BlockPosition blockPosition() {
+			return this.blockPosition;
+		}
+
+		@Override
+		public void setBlockPosition(BlockPosition value) {
+			markMutated();
+			this.blockPosition = value;
+		}
 	}
 
-	@Override
-	public int entityId() {
-		return this.entityId;
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.INTEGER, Protocol5::entityId,
+				BlockPosition.BYTE_Y_STREAM_CODEC, Protocol5::blockPosition,
+				Protocol5::new
+			);
+
+		Protocol5() {}
+
+		Protocol5(int entityId, BlockPosition blockPosition) {
+			super(entityId, blockPosition);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
 	}
 
-	@Override
-	public void setEntityId(int value) {
-		markMutated();
-		this.entityId = value;
-	}
+	static final class Protocol47 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.VARINT, Protocol47::entityId,
+				BlockPosition.LEGACY_STREAM_CODEC, Protocol47::blockPosition,
+				Protocol47::new
+			);
 
-	@Override
-	public BlockPosition blockPosition() {
-		return this.blockPosition;
-	}
+		Protocol47() {}
 
-	@Override
-	public void setBlockPosition(BlockPosition value) {
-		markMutated();
-		this.blockPosition = value;
-	}
+		Protocol47(int entityId, BlockPosition blockPosition) {
+			super(entityId, blockPosition);
+		}
 
-	@Override
-	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 47 && protocolVersion < 477;
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 47 && protocolVersion < 477;
+		}
 	}
 }

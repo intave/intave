@@ -37,7 +37,7 @@ public final class MapChunkWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol110.class,
 			Protocol393.class,
@@ -470,6 +470,46 @@ public final class MapChunkWirePacket {
 			if (index != 0) {
 				throw new IndexOutOfBoundsException("Chunk index: " + index);
 			}
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(output, packet) -> {
+				LegacyChunkColumn column = new LegacyChunkColumn(packet.x, packet.z, scalarMask(packet.sectionMask),
+					packet.fullChunk, packet.chunkData);
+				output.writeInt(column.x).writeInt(column.z).writeBoolean(packet.fullChunk);
+				output.writeShort(column.mask).writeShort(column.addMask);
+				ByteBuf raw = io.netty.buffer.Unpooled.buffer(column.length(packet.chunkData.skyLight()));
+				try {
+					column.write(raw, packet.chunkData, packet.chunkData.skyLight());
+					byte[] compressed = LegacyChunkColumn.deflate(raw);
+					output.writeInt(compressed.length).writeBytes(compressed);
+				} finally {
+					raw.release();
+				}
+			}, input -> {
+				Protocol5 packet = new Protocol5();
+				packet.x = input.readInt();
+				packet.z = input.readInt();
+				packet.fullChunk = input.readBoolean();
+				int mask = input.readUnsignedShort();
+				packet.sectionMask = mask == 0 ? new long[0] : new long[]{mask};
+				LegacyChunkColumn column = new LegacyChunkColumn(packet.x, packet.z, mask, input.readUnsignedShort(), packet.fullChunk);
+				byte[] compressed = ByteBufStreamCodecs.bytes(input, input.readInt());
+				ByteBuf raw = LegacyChunkColumn.inflate(compressed, column.length(true));
+				try {
+					boolean sky = raw.readableBytes() == column.length(true);
+					packet.chunkData = column.read(raw, sky);
+					if (raw.isReadable()) throw new IllegalArgumentException("Trailing legacy chunk bytes");
+					return packet;
+				} finally {
+					raw.release();
+				}
+			});
+
+		Protocol5() {
+			super(MapChunkFormat.COMPRESSED);
 		}
 	}
 

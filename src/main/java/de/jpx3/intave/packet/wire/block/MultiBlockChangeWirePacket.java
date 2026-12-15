@@ -26,7 +26,7 @@ public final class MultiBlockChangeWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol751.class,
 			Protocol763.class
 		));
@@ -84,7 +84,46 @@ public final class MultiBlockChangeWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends AbstractMutable implements MutableMultiBlockChangePacket {
+	static final class Protocol5 extends Protocol47 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(output, packet) -> {
+				output.writeInt(packet.chunkX()).writeInt(packet.chunkZ());
+				List<BlockUpdate> updates = packet.blockUpdates();
+				if (updates.size() > 65535) throw new IllegalArgumentException("Too many block changes");
+				output.writeShort(updates.size()).writeInt(4 * updates.size());
+				for (BlockUpdate update : updates) {
+					BlockPosition pos = update.position();
+					output.writeShort((pos.getX() & 15) << 12 | (pos.getZ() & 15) << 8 | pos.getY());
+					output.writeShort(update.stateId());
+				}
+			}, input -> {
+				int x = input.readInt(), z = input.readInt();
+				int count = input.readUnsignedShort();
+				if (input.readInt() != count * 4 || input.readableBytes() < count * 4) {
+					throw new IllegalArgumentException("Invalid legacy block change length");
+				}
+				List<BlockUpdate> updates = new ArrayList<>(count);
+				for (int i = 0; i < count; i++) {
+					int packed = input.readUnsignedShort();
+					BlockPosition pos = new BlockPosition((x << 4) | (packed >> 12), packed & 255, (z << 4) | (packed >> 8 & 15));
+					updates.add(new BlockUpdate(pos, input.readUnsignedShort()));
+				}
+				return new Protocol5(x, z, updates);
+			});
+
+		Protocol5() {}
+
+		private Protocol5(int x, int z, List<BlockUpdate> updates) {
+			super(x, z, updates);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends AbstractMutable implements MutableMultiBlockChangePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.of(
 				(output, packet) -> {

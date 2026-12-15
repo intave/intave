@@ -29,12 +29,33 @@ public final class PlayerInputWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol768.class
 		));
 	}
 
-	static final class Protocol47 extends AbstractMutable implements MutablePlayerInputPacket {
+	static final class Protocol5 extends Protocol47 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.FLOAT, Protocol5::strafe,
+			ByteBufStreamCodecs.FLOAT, Protocol5::forward,
+			ByteBufStreamCodecs.BOOLEAN, Protocol5::jumping,
+			ByteBufStreamCodecs.BOOLEAN, Protocol5::dismounting,
+			Protocol5::new
+		);
+
+		Protocol5() {}
+
+		private Protocol5(float strafe, float forward, boolean jump, boolean dismount) {
+			super(strafe, forward, (jump ? 1 : 0) | (dismount ? 2 : 0));
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends AbstractMutable implements MutablePlayerInputPacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.FLOAT, Protocol47::strafe,

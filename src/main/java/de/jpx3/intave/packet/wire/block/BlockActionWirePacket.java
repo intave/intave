@@ -32,7 +32,7 @@ public final class BlockActionWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class, Protocol335.class,
+			Protocol5.class, Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class, Protocol335.class,
 			Protocol393.class, Protocol401.class, Protocol477.class, Protocol573.class, Protocol735.class,
 			Protocol755.class, Protocol759.class, Protocol761.class, Protocol762.class, Protocol763.class,
 			Protocol765.class, Protocol766.class, Protocol768.class, Protocol769.class, Protocol770.class,
@@ -48,7 +48,8 @@ public final class BlockActionWirePacket {
 
 		Base(int registryProtocol) {
 			this.registryProtocol = registryProtocol;
-			positionCodec = registryProtocol < 477 ? BlockPosition.LEGACY_STREAM_CODEC : BlockPosition.WIRE_STREAM_CODEC;
+			positionCodec = registryProtocol == 5 ? BlockPosition.SHORT_Y_STREAM_CODEC
+				: registryProtocol < 477 ? BlockPosition.LEGACY_STREAM_CODEC : BlockPosition.WIRE_STREAM_CODEC;
 		}
 
 		final void read(ByteBuf input) {
@@ -108,6 +109,25 @@ public final class BlockActionWirePacket {
 			if ((data & ~255) != 0) throw new IllegalArgumentException("Invalid block action data byte: " + data);
 			this.data = data;
 			markMutated();
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			StreamCodec.ofMember(Base::write, Protocol5::new);
+
+		Protocol5() {
+			super(5);
+		}
+
+		private Protocol5(ByteBuf input) {
+			this();
+			read(input);
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 5;
 		}
 	}
 

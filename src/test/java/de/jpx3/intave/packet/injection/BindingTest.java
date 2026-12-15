@@ -721,8 +721,31 @@ final class BindingTest {
   }
 
   @Test
+  void protocol5EntersPlayAndDispatchesBeforeViaTranslation() {
+    EmbeddedChannel channel = channelWithViaCodecs();
+    List<Double> heights = new ArrayList<>();
+    PacketSubscription listener = PacketSubscription.of(event -> {
+      de.jpx3.intave.packet.contract.immutable.PlayerMovement movement =
+        (de.jpx3.intave.packet.contract.immutable.PlayerMovement) event.packet();
+      heights.add(movement.position().getY());
+    });
+    try (Binding binding = bindAndPlay(channel, 5)) {
+      assertEquals(5, binding.protocolVersion());
+      assertImmediatelyBefore(channel, RECEIVER, "via-decoder");
+      PacketEventBus.addListener(listener, PacketType.Client.POSITION);
+      receive(channel, Unpooled.buffer().writeByte(4).writeDouble(12).writeDouble(64)
+        .writeDouble(65.62).writeDouble(-9).writeBoolean(true));
+      assertEquals(List.of(64.0), heights);
+      assertTrue(channel.isOpen());
+    } finally {
+      PacketEventBus.removeListener(listener);
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
   void explainsUnsupportedProtocolsOnLogin() {
-    for (int protocol : new int[]{-1, 5, Integer.MAX_VALUE}) {
+    for (int protocol : new int[]{-1, 4, Integer.MAX_VALUE}) {
       EmbeddedChannel channel = channelWithViaCodecs();
       try (Binding binding = Binding.bind(channel)) {
         ByteBuf handshake = handshake(protocol);
@@ -740,7 +763,7 @@ final class BindingTest {
 
   @Test
   void forwardsStatusExchangesRegardlessOfAdvertisedProtocol() {
-    for (int protocol : new int[]{-1, 764, Integer.MAX_VALUE}) {
+    for (int protocol : new int[]{-1, 5, 764, Integer.MAX_VALUE}) {
       EmbeddedChannel channel = channelWithViaCodecs();
       try (Binding binding = Binding.bind(channel)) {
         ByteBuf handshake = handshake(protocol, ConnectionState.STATUS);
@@ -851,7 +874,7 @@ final class BindingTest {
 
   @Test
   void loginDecodeFailureSendsAJsonReasonOnEveryClientVersion() {
-    for (int protocol : new int[]{47, 764, 765, 777}) {
+    for (int protocol : new int[]{5, 47, 764, 765, 777}) {
       EmbeddedChannel channel = channelWithViaCodecs();
       try (Binding binding = bindAndHandshake(channel, protocol)) {
         ByteBuf packet = Unpooled.buffer(1);
@@ -869,7 +892,7 @@ final class BindingTest {
   @Test
   void closesThePlayerConnectionOnInboundPayloadDecodeFailure() {
     PacketEventBus.addListener(event -> fail("A malformed slot must not be dispatched"), PacketType.Client.HELD_ITEM_SLOT_IN);
-    for (int protocol : new int[]{47, 764, 765, 777}) {
+    for (int protocol : new int[]{5, 47, 764, 765, 777}) {
       EmbeddedChannel channel = channelWithViaCodecs();
       try (Binding binding = bindAndPlay(channel, protocol)) {
         ByteBuf packet = packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, PacketType.Client.HELD_ITEM_SLOT_IN, protocol);
@@ -1830,6 +1853,32 @@ final class BindingTest {
 
     binding.close();
     assertFalse(channel.finishAndReleaseAll());
+  }
+
+  @Test
+  void protocol5LoginRemainsUncompressedWhenViaRewindReplacesTheCompressor() {
+    EmbeddedChannel channel = channelWithViaCodecs();
+    try (Binding binding = bindAndHandshake(channel, 5)) {
+      channel.pipeline().addBefore("via-encoder", "compress", compressor(true));
+      channel.pipeline().replace("compress", "compress", new MessageToByteEncoder<ByteBuf>() {
+        @Override
+        protected void encode(ChannelHandlerContext context, ByteBuf packet, ByteBuf output) {
+          output.writeBytes(packet);
+        }
+      });
+      ByteBuf success = packet(binding, PacketType.Server.SUCCESS);
+      ByteBufStreamCodecs.VARINT_STRING.encode(success, "12345678-1234-1234-1234-123456789abc");
+      ByteBufStreamCodecs.VARINT_STRING.encode(success, "Alex");
+      byte[] expected = ByteBufUtil.getBytes(success);
+      assertTrue(channel.writeOutbound(success));
+      assertPacketBytes(expected, channel.readOutbound());
+      assertEquals(ConnectionState.PLAY, binding.connectionState());
+      assertTraffic(binding, PacketType.Server.SUCCESS, 1, expected.length);
+      assertImmediatelyBefore(channel, SENDER, "via-encoder");
+      assertTrue(channel.isOpen());
+    } finally {
+      channel.finishAndReleaseAll();
+    }
   }
 
   @Test

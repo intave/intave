@@ -28,7 +28,7 @@ public final class ExplosionWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class,
 			Protocol755.class,
 			Protocol761.class,
 			Protocol765.class,
@@ -202,8 +202,8 @@ public final class ExplosionWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.FLOAT_AS_DOUBLE, Base::x,
 				ByteBufStreamCodecs.FLOAT_AS_DOUBLE, Base::y,
@@ -211,14 +211,14 @@ public final class ExplosionWirePacket {
 				ByteBufStreamCodecs.FLOAT, Base::power,
 				INT_BLOCK_OFFSETS, Base::affectedBlockOffsets,
 				Motion.FLOAT_STREAM_CODEC, Base::motion,
-				Protocol47::new
+				Protocol5::new
 			);
 
-		public Protocol47() {
+		public Protocol5() {
 			super();
 		}
 
-		public Protocol47(
+		public Protocol5(
 			double x,
 			double y,
 			double z,
@@ -230,7 +230,7 @@ public final class ExplosionWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 47 && protocolVersion < 755;
+			return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 755;
 		}
 	}
 

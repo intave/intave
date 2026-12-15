@@ -36,6 +36,7 @@ public final class CooldownSubtitle {
   public void tick(User user, String range) {
     boolean sendsTickEnd = user.meta().protocol().sendsClientTickEnd();
     int protocol = user.protocolVersion();
+    if (protocol < 47) return;
     boolean changed = !range.equals(previousRange);
     if (changed) {
       if (subtitle == null) {

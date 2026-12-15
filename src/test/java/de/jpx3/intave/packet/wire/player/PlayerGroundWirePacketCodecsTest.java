@@ -32,6 +32,6 @@ final class PlayerGroundWirePacketCodecsTest {
 	void olderVariantsRejectFieldsTheirFormatCannotEncode() {
 		assertThrows(
 				IllegalStateException.class,
-				() -> new PlayerGroundWirePacket.Protocol47().setHorizontalCollision(true));
+				() -> new PlayerGroundWirePacket.Protocol5().setHorizontalCollision(true));
 	}
 }

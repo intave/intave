@@ -22,6 +22,16 @@ import de.jpx3.intave.user.User;
 import static de.jpx3.intave.share.Direction.Axis.*;
 
 public final class v8Collider implements Collider {
+  private final boolean tryExpandedStep;
+
+  public v8Collider() {
+    this(true);
+  }
+
+  public v8Collider(boolean tryExpandedStep) {
+    this.tryExpandedStep = tryExpandedStep;
+  }
+
   @Override
   public SimulationResult collide(
     User user, SimulationEnvironment environment, Motion offsetMotion,
@@ -106,40 +116,29 @@ public final class v8Collider implements Collider {
       Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER_SHAPE_LOOKUP.start();
       BlockShape shape = Collision.shape(user, environment, entityBoundingBox.expand(edgeSneakMotionX, offsetMotion.motionY, edgeSneakMotionZ));
       Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER_SHAPE_LOOKUP.stop();
-      BoundingBox axisalignedbb4 = entityBoundingBox;
-      BoundingBox axisalignedbb5 = axisalignedbb4.expand(edgeSneakMotionX, 0.0D, edgeSneakMotionZ);
-      double d9 = offsetMotion.motionY;
-      d9 = shape.allowedOffset(Y_AXIS, axisalignedbb5, d9);
-      axisalignedbb4 = axisalignedbb4.offset(0.0D, d9, 0.0D);
-      double d15 = edgeSneakMotionX;
-      d15 = shape.allowedOffset(X_AXIS, axisalignedbb4, d15);
-      axisalignedbb4 = axisalignedbb4.offset(d15, 0.0D, 0.0D);
-      double d16 = edgeSneakMotionZ;
-      d16 = shape.allowedOffset(Z_AXIS, axisalignedbb4, d16);
-      axisalignedbb4 = axisalignedbb4.offset(0.0D, 0.0D, d16);
-      BoundingBox axisalignedbb14 = entityBoundingBox;
-      double d17 = offsetMotion.motionY;
-      d17 = shape.allowedOffset(Y_AXIS, axisalignedbb14, d17);
-      axisalignedbb14 = axisalignedbb14.offset(0.0D, d17, 0.0D);
-      double d18 = edgeSneakMotionX;
-      d18 = shape.allowedOffset(X_AXIS, axisalignedbb14, d18);
-      axisalignedbb14 = axisalignedbb14.offset(d18, 0.0D, 0.0D);
-      double d19 = edgeSneakMotionZ;
-      d19 = shape.allowedOffset(Z_AXIS, axisalignedbb14, d19);
-      axisalignedbb14 = axisalignedbb14.offset(0.0D, 0.0D, d19);
-      double d20 = d15 * d15 + d16 * d16;
-      double d10 = d18 * d18 + d19 * d19;
-      if (d20 > d10) {
-        offsetMotion.motionX = d15;
-        offsetMotion.motionZ = d16;
-        offsetMotion.motionY = -d9;
-        entityBoundingBox = axisalignedbb4;
-      } else {
-        offsetMotion.motionX = d18;
-        offsetMotion.motionZ = d19;
-        offsetMotion.motionY = -d17;
-        entityBoundingBox = axisalignedbb14;
+      double rise = shape.allowedOffset(Y_AXIS, startBoundingBox, offsetMotion.motionY);
+      entityBoundingBox = startBoundingBox.offset(0.0D, rise, 0.0D);
+      offsetMotion.motionX = shape.allowedOffset(X_AXIS, entityBoundingBox, edgeSneakMotionX);
+      entityBoundingBox = entityBoundingBox.offset(offsetMotion.motionX, 0.0D, 0.0D);
+      offsetMotion.motionZ = shape.allowedOffset(Z_AXIS, entityBoundingBox, edgeSneakMotionZ);
+      entityBoundingBox = entityBoundingBox.offset(0.0D, 0.0D, offsetMotion.motionZ);
+
+      // From 1.8, a second attempt checks headroom along the entire horizontal path.
+      if (tryExpandedStep) {
+        BoundingBox swept = startBoundingBox.expand(edgeSneakMotionX, 0.0D, edgeSneakMotionZ);
+        double expandedRise = shape.allowedOffset(Y_AXIS, swept, offsetMotion.motionY);
+        BoundingBox expanded = startBoundingBox.offset(0.0D, expandedRise, 0.0D);
+        double dx = shape.allowedOffset(X_AXIS, expanded, edgeSneakMotionX);
+        expanded = expanded.offset(dx, 0.0D, 0.0D);
+        double dz = shape.allowedOffset(Z_AXIS, expanded, edgeSneakMotionZ);
+        if (dx * dx + dz * dz > offsetMotion.motionX * offsetMotion.motionX + offsetMotion.motionZ * offsetMotion.motionZ) {
+          offsetMotion.motionX = dx;
+          offsetMotion.motionZ = dz;
+          rise = expandedRise;
+          entityBoundingBox = expanded.offset(0.0D, 0.0D, dz);
+        }
       }
+      offsetMotion.motionY = -rise;
       offsetMotion.motionY = shape.allowedOffset(Y_AXIS, entityBoundingBox, offsetMotion.motionY);
       entityBoundingBox = entityBoundingBox.offset(0.0, offsetMotion.motionY, 0.0);
       if (copyX * copyX + copyZ * copyZ >= offsetMotion.motionX * offsetMotion.motionX + offsetMotion.motionZ * offsetMotion.motionZ) {

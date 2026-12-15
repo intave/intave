@@ -32,7 +32,7 @@ public final class EntityAttributesWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class, Protocol735.class, Protocol755.class, Protocol766.class,
+			Protocol5.class, Protocol47.class, Protocol735.class, Protocol755.class, Protocol766.class,
 			Protocol767.class, Protocol768.class, Protocol771.class, Protocol776.class
 		));
 	}
@@ -72,7 +72,8 @@ public final class EntityAttributesWirePacket {
 			StreamCodec<ByteBuf, ByteBuf, String> keyCodec = attributeKeyCodec(protocol);
 			int maxAttributes = protocol >= 776 ? 128 : Integer.MAX_VALUE;
 			return StreamCodec.of((out, packet) -> {
-				VARINT.encode(out, packet.entityId());
+				if (protocol == 5) out.writeInt(packet.entityId());
+				else VARINT.encode(out, packet.entityId());
 				List<Attribute> attributes = packet.attributes();
 				if (attributes.size() > maxAttributes) {
 					throw new IllegalArgumentException("Too many attributes");
@@ -81,14 +82,15 @@ public final class EntityAttributesWirePacket {
 				for (Attribute attribute : attributes) {
 					keyCodec.encode(out, attribute.attributeKey());
 					out.writeDouble(attribute.baseValue());
-					VARINT.encode(out, attribute.modifiers().size());
+					if (protocol == 5) out.writeShort(attribute.modifiers().size());
+					else VARINT.encode(out, attribute.modifiers().size());
 					for (AttributeModifier modifier : attribute.modifiers()) {
 						writeModifier(out, protocol, modifier);
 					}
 				}
 			}, in -> {
 				P packet = factory.get();
-				packet.entityId = VARINT.decode(in);
+				packet.entityId = protocol == 5 ? in.readInt() : VARINT.decode(in);
 				int size = sizeCodec.decode(in);
 				// Every entry has at least a one-byte key, a double and a modifier count.
 				if (size < 0 || size > maxAttributes || size > in.readableBytes() / 10) {
@@ -98,7 +100,8 @@ public final class EntityAttributesWirePacket {
 				for (int i = 0; i < size; i++) {
 					String key = keyCodec.decode(in);
 					double value = in.readDouble();
-					int modifierCount = count(in, in.readableBytes() / (protocol < 767 ? 25 : 10));
+					int modifierCount = protocol == 5 ? in.readUnsignedShort() : count(in, in.readableBytes() / (protocol < 767 ? 25 : 10));
+					if (protocol == 5 && modifierCount > in.readableBytes() / 25) throw new IllegalArgumentException("Truncated modifiers");
 					Set<AttributeModifier> modifiers = new LinkedHashSet<>();
 					for (int j = 0; j < modifierCount; j++) {
 						modifiers.add(readModifier(in, protocol));
@@ -156,6 +159,15 @@ public final class EntityAttributesWirePacket {
 			} else {
 				VARINT.encode(out, operation);
 			}
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = codec(5, Protocol5::new);
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 5;
 		}
 	}
 

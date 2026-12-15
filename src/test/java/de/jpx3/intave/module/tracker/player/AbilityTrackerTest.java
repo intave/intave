@@ -109,8 +109,12 @@ final class AbilityTrackerTest {
   }
 
   @Test
-  void cameraUsesOneVarIntInEveryRegisteredProtocol() {
+  void cameraUsesOneVarIntWhereAvailable() {
     for (int protocol : PacketTypeRegistries.clientbound().supportedProtocolVersions()) {
+      if (protocol == 5) {
+        assertEquals(-1, PacketTypeRegistries.clientbound().idOf(de.jpx3.intave.packet.ConnectionState.PLAY, CAMERA, protocol));
+        continue;
+      }
       CameraPacket camera = roundTrip(CLIENTBOUND, CAMERA, protocol, b -> b.writeByte(0xac).writeByte(0x02));
       assertEquals(300, camera.entityId());
     }

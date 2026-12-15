@@ -74,6 +74,10 @@ final class ActionBarDisplayerTest {
   void onlyGameInfoChatIsSuppressedOnLegacyClients() {
     for (int protocol : PacketTypeRegistries.clientbound().supportedProtocolVersions()) {
       if (protocol >= 759) continue;
+      if (protocol == 5) {
+        assertDelivery(protocol, CHAT_OUT, false, out -> VARINT_STRING.encode(out, JSON));
+        continue;
+      }
       for (int position : new int[]{0, 1, 2}) {
         assertDelivery(protocol, CHAT_OUT, position == 2, out -> {
           VARINT_STRING.encode(out, JSON);
@@ -164,6 +168,10 @@ final class ActionBarDisplayerTest {
         binding = connection;
         setBindingField("user", receiver);
         setBindingField("connectionState", PLAY);
+        setBindingField("protocolVersion", 5);
+        target = TARGET;
+        displayer.sendDisplay(receiver, TARGET, text);
+        loop.submit(() -> assertTrue(writes.isEmpty())).sync();
         for (int protocol : new int[]{47, 754, 755, 764, 765, 776}) {
           setBindingField("protocolVersion", protocol);
           target = TARGET;

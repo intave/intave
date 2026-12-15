@@ -23,10 +23,11 @@ public final class EntityHeadRotationWirePacket extends PassthroughWirePacket {
 
 	public EntityHeadRotationWirePacket() {}
 
-	public static EntityHeadRotationWirePacket of(int entityId, byte yaw) {
+	public static EntityHeadRotationWirePacket of(int protocol, int entityId, byte yaw) {
 		ByteBuf buffer = Unpooled.buffer(6);
 		try {
-			ByteBufStreamCodecs.VARINT.encode(buffer, entityId);
+			if (protocol == 5) buffer.writeInt(entityId);
+			else ByteBufStreamCodecs.VARINT.encode(buffer, entityId);
 			buffer.writeByte(yaw);
 			return STREAM_CODEC.decode(buffer);
 		} finally {
@@ -45,6 +46,6 @@ public final class EntityHeadRotationWirePacket extends PassthroughWirePacket {
 
 	@Override
 	public boolean appliesTo(int protocol) {
-		return protocol >= 47;
+		return protocol == 5 || protocol >= 47;
 	}
 }

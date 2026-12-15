@@ -195,6 +195,7 @@ final class LegacyWindowClickWirePacketTest {
 		else { input.writeBoolean(true); VARINT.encode(input, id); }
 		input.writeByte(amount);
 		if (protocol < 393) input.writeShort(0);
-		input.writeByte(0);
+		if (protocol == 5) input.writeShort(-1);
+		else input.writeByte(0);
 	}
 }

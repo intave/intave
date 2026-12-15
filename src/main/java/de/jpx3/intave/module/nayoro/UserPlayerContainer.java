@@ -192,7 +192,7 @@ public final class UserPlayerContainer implements PlayerContainer {
     double blockReachDistance = reachDistance(inGameMode(org.bukkit.GameMode.CREATIVE));
     float lastRotationYaw = movementData.lastRotationYaw % 360;
     float rotationYaw = movementData.rotationYaw % 360;
-    boolean alternativePositionY = clientData.protocolVersion() == VER_1_8;
+    boolean alternativePositionY = clientData.protocolVersion() <= VER_1_8;
     boolean hasAlwaysMouseDelayFix = clientData.protocolVersion() >= 314;
     // mouse delay fix
     Raytrace distanceOfResult = Raytracing.blockConstraintEntityRaytrace(

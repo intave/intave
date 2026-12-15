@@ -116,6 +116,16 @@ class TeleportConfirmationTest {
 
   @Test
   void aConfirmationAtTheCurrentPositionWinsOverItemUseSync() throws Exception {
+    verifyConfirmation(766, false);
+  }
+
+  @Test
+  void legacyClientEchoesTheTeleportGroundFlag() throws Exception {
+    verifyConfirmation(5, true);
+    verifyConfirmation(5, false);
+  }
+
+  private void verifyConfirmation(int protocol, boolean grounded) throws Exception {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
     var world = FakeWorldFactory.createWorld((method, args) -> null);
     var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
@@ -124,17 +134,22 @@ class TeleportConfirmationTest {
       case "isDead" -> false;
       default -> null;
     });
-    User user = UserFactory.createTestUserFor(player, 766);
+    User user = UserFactory.createTestUserFor(player, protocol);
     var movement = user.meta().movement();
     var target = new Position(0, 64, 0);
     movement.setVerifiedLastPosition(target, "test");
-    var teleport = new Teleport(1, OptionalInt.of(7),
+    var teleport = new Teleport(1, protocol == 5 ? OptionalInt.empty() : OptionalInt.of(7),
       PositionMoveRotation.withoutMotion(target, Rotation.zero()), EnumSet.noneOf(Relative.class));
+    if (protocol == 5) teleport.setSimulatedOnGround(grounded);
     teleport.allow();
     movement.pendingTeleports.get().add(teleport);
-    movement.sentTeleportIdBefore = true;
+    movement.sentTeleportIdBefore = protocol != 5;
     movement.lastTeleportAcceptId = 7;
 
+    if (protocol == 5) {
+      assertFalse(controller.confirmTeleport(user, target, Rotation.zero(), !grounded));
+      assertFalse(controller.confirmTeleport(user, target.add(1, 0, 0), Rotation.zero(), grounded));
+    }
     var dispatcher = new MovementDispatcher();
     var field = MovementDispatcher.class.getDeclaredField("teleportController");
     field.setAccessible(true);
@@ -144,7 +159,8 @@ class TeleportConfirmationTest {
       var provider = new OneForAll<MovementDispatcher, PacketEventSubscriber, User>(dispatcher);
       linker.linkSubscription(provider, MovementDispatcher.class.getMethod("filterMovement", User.class, MutablePlayerMovement.class, Cancellable.class));
       linker.linkSubscription(provider, MovementDispatcher.class.getMethod("classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
-      MutablePlayerPositionLookPacket packet = WirePackets.createPlayPacket(POSITION_LOOK, 766);
+      MutablePlayerPositionLookPacket packet = WirePackets.createPlayPacket(POSITION_LOOK, protocol);
+      packet.setOnGround(grounded);
       packet.setPosition(target);
       packet.setRotation(new Rotation(20, 10));
       var event = new PacketReceiveEvent(user, packet);

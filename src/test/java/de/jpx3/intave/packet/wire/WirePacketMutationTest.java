@@ -25,7 +25,8 @@ import de.jpx3.intave.packet.wire.block.BlockBreakAckWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
 import de.jpx3.intave.packet.wire.payload.PayloadInWirePacket;
-import de.jpx3.intave.packet.wire.payload.PayloadOutWirePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePayloadInPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePayloadOutPacket;
 import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
 import de.jpx3.intave.packet.wire.world.WorldBorderSetCenterWirePacket;
 import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket;
@@ -45,6 +46,11 @@ import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class WirePacketMutationTest {
+	private static final Class<? extends MutablePayloadOutPacket> PAYLOAD_OUT =
+		WirePackets.<MutablePayloadOutPacket>createPlayPacket(PacketType.Server.CUSTOM_PAYLOAD_OUT, 47).getClass();
+	private static final Class<? extends MutablePayloadInPacket> PAYLOAD_IN =
+		WirePackets.<MutablePayloadInPacket>createPlayPacket(PacketType.Client.CUSTOM_PAYLOAD_IN, 47).getClass();
+
 	@Test
 	void scalarPacketsStayCleanUntilASetterIsCalled() {
 		TransactionWirePacket packet = new TransactionWirePacket(3, (short) 7, true);
@@ -184,10 +190,10 @@ final class WirePacketMutationTest {
 	void copiedPayloadBytesAreDetachedInBothDirections() {
 		ByteBuf input = Unpooled.buffer();
 		try {
-			encodePayload(new PayloadInWirePacket("test", new byte[]{1, 2}), input);
+			encodePayload(PayloadInWirePacket.of("test", new byte[]{1, 2}), input);
 			List<MutableCustomPayload> payloads = List.of(
-				decodePayload(PayloadInWirePacket.class, input.duplicate()),
-				decodePayload(PayloadOutWirePacket.class, input));
+				decodePayload(PAYLOAD_IN, input.duplicate()),
+				decodePayload(PAYLOAD_OUT, input));
 			for (MutableCustomPayload payload : payloads) {
 				byte[] copy = payload.copyPayload();
 				copy[0] = 9;
@@ -207,8 +213,8 @@ final class WirePacketMutationTest {
 	void decodedPayloadStartsCleanUntilItsArrayIsExposed() {
 		ByteBuf input = Unpooled.buffer(), output = Unpooled.buffer();
 		try {
-			encodePayload(new PayloadInWirePacket("test", new byte[]{1, 2}), input);
-			PayloadInWirePacket packet = decodePayload(PayloadInWirePacket.class, input);
+			encodePayload(PayloadInWirePacket.of("test", new byte[]{1, 2}), input);
+			var packet = decodePayload(PAYLOAD_IN, input);
 			PacketEvent event = new PacketReceiveEvent(null, packet);
 			assertEquals("test", packet.tag());
 			assertFalse(packet.couldHaveBeenMutated());
@@ -220,7 +226,7 @@ final class WirePacketMutationTest {
 			exposed[0] = 9;
 			output.clear();
 			encodePayload(packet, output);
-			assertArrayEquals(new byte[]{9, 2}, decodePayload(PayloadInWirePacket.class, output).payload());
+			assertArrayEquals(new byte[]{9, 2}, decodePayload(PAYLOAD_IN, output).payload());
 		} finally {
 			input.release();
 			output.release();

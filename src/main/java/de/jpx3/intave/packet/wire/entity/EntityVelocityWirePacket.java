@@ -29,7 +29,7 @@ public final class EntityVelocityWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol773.class
 		));
 	}
@@ -76,7 +76,28 @@ public final class EntityVelocityWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol5 extends Protocol47 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.INTEGER, Base::entityId,
+			ByteBufStreamCodecs.SHORT, Protocol5::velocityX,
+			ByteBufStreamCodecs.SHORT, Protocol5::velocityY,
+			ByteBufStreamCodecs.SHORT, Protocol5::velocityZ,
+			Protocol5::new
+		);
+
+		Protocol5() {}
+
+		private Protocol5(int id, short x, short y, short z) {
+			super(id, x, y, z);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Base::entityId,

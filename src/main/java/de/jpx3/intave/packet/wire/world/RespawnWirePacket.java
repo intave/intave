@@ -34,7 +34,7 @@ public final class RespawnWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class,
 			Protocol477.class,
 			Protocol573.class,
 			Protocol735.class,
@@ -387,12 +387,12 @@ public final class RespawnWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
-		private static final Layout LAYOUT = new Layout(47, 477,
+	static final class Protocol5 extends Base {
+		private static final Layout LAYOUT = new Layout(5, 477,
 			DIMENSION_INT, DIFFICULTY, GAME_MODE, LEVEL_TYPE);
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC = LAYOUT.codec(Protocol47::new);
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = LAYOUT.codec(Protocol5::new);
 
-		public Protocol47() {
+		public Protocol5() {
 			super(LAYOUT);
 		}
 	}

@@ -350,9 +350,14 @@ public class TeleportController implements PacketEventSubscriber {
 	}
 
 	boolean confirmTeleport(User user, Position sentPosition, Rotation sentRotation) {
+		return confirmTeleport(user, sentPosition, sentRotation, false);
+	}
+
+	boolean confirmTeleport(User user, Position sentPosition, Rotation sentRotation, boolean onGround) {
 		MovementMetadata movementData = user.meta().movement();
 		ProtocolMetadata protocol = user.meta().protocol();
 
+		if (onGround && !protocol.isPreMinecraft8()) return false;
 		if (protocol.supportsTeleportAccepts() && !movementData.sentTeleportIdBefore) {
 			return false;
 		}
@@ -366,6 +371,8 @@ public class TeleportController implements PacketEventSubscriber {
 			if (first == null) {
 				return false;
 			}
+			// Protocol 5 echoes the ground flag from the server's absolute position packet.
+			if (protocol.isPreMinecraft8() && onGround != Boolean.TRUE.equals(first.simulatedOnGround())) return false;
 
 			if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
 //			user.sendMessage(IntavePlugin.prefix() + "Received movement packet " + reader.position() + " " + reader.rotation());
@@ -522,6 +529,13 @@ public class TeleportController implements PacketEventSubscriber {
 			}
 			if (preserveServerMotion) {
 				change = new PositionMoveRotation(change.position(), movement.preserveVelocity(change.motion(), -1), change.rotation());
+			}
+			// A 1.7 correction is absolute, including its rotation. Resolve it once for both the
+			// packet and the pending destination used to match the client's movement reply.
+			if (user.meta().protocol().isPreMinecraft8() && !relativeSet.isEmpty()) {
+				change = new PositionMoveRotation(movement.verifiedLastPosition(), movement.mutableBaseMotionCopy(),
+					movement.interactionFacing()).merge(change, relativeSet);
+				relativeSet = EnumSet.noneOf(Relative.class);
 			}
 			OptionalInt id = user.meta().protocol().supportsTeleportAccepts()
 				? OptionalInt.of(-ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE))

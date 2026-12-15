@@ -29,7 +29,7 @@ public final class ScoreboardScoreWirePacket {
 	}
 
 	public static List<Class<?>> registeredClasses() {
-		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol47.class, Protocol765.class));
+		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol5.class, Protocol47.class, Protocol765.class));
 	}
 
 	static abstract class Base extends AbstractMutable implements MutableScoreboardScorePacket {
@@ -42,6 +42,39 @@ public final class ScoreboardScoreWirePacket {
 		@Override public void setOwner(String value) { markMutated(); owner = Objects.requireNonNull(value); }
 		@Override public void setObjectiveName(String value) { markMutated(); objective = value; }
 		@Override public void setValue(int value) { markMutated(); this.value = value; }
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(output, packet) -> {
+				ByteBufStreamCodecs.VARINT_STRING.encode(output, packet.owner);
+				output.writeBoolean(packet.removed);
+				if (!packet.removed) ByteBufStreamCodecs.VARINT_STRING.encode(output, packet.objective);
+				if (!packet.removed) output.writeInt(packet.value);
+			}, input -> {
+				Protocol5 packet = new Protocol5();
+				packet.owner = ByteBufStreamCodecs.VARINT_STRING.decode(input);
+				int action = input.readUnsignedByte();
+				if (action != 0 && action != 1) throw new IllegalArgumentException("Unknown score action " + action);
+				packet.removed = action == 1;
+				packet.objective = packet.removed ? null : ByteBufStreamCodecs.VARINT_STRING.decode(input);
+				if (!packet.removed) packet.value = input.readInt();
+				return packet;
+			});
+
+		private boolean removed;
+
+		Protocol5() {
+		}
+
+		@Override public boolean removed() { return removed; }
+		@Override public void setRemoved(boolean value) { markMutated(); removed = value; }
+		@Override public String displayNameJson() { return null; }
+		@Override public void setDisplayNameJson(String value) {
+			if (value != null) throw new UnsupportedOperationException("Legacy scores have no display name");
+			markMutated();
+		}
+		@Override public boolean appliesTo(int protocol) { return protocol == 5; }
 	}
 
 	static final class Protocol47 extends Base {

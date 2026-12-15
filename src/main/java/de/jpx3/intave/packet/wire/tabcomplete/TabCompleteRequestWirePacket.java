@@ -28,7 +28,7 @@ public final class TabCompleteRequestWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol393.class
 		));
@@ -60,6 +60,22 @@ public final class TabCompleteRequestWirePacket {
 
 		public int transactionId() {
 			return transactionId;
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			ByteBufStreamCodecs.VARINT_STRING.beforeAndAfter(Protocol5::new, Base::text);
+
+		Protocol5() {}
+
+		private Protocol5(String text) {
+			super(0, text);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
 		}
 	}
 

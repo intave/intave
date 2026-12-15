@@ -31,7 +31,7 @@ public final class ClientCommandWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol335.class,
 			Protocol775.class
 		));
@@ -73,7 +73,20 @@ public final class ClientCommandWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol5 extends Protocol47 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(out, packet) -> out.writeByte(packet.format.idOf(packet.command)),
+			in -> new Protocol5(Format.LEGACY.byId(in.readUnsignedByte()))
+		);
+
+		Protocol5() {}
+		private Protocol5(ClientCommand command) { super(command); }
+
+		@Override
+		public boolean appliesTo(int protocolVersion) { return protocolVersion == 5; }
+	}
+
+	static class Protocol47 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			Format.LEGACY.codec(Protocol47::new);
 

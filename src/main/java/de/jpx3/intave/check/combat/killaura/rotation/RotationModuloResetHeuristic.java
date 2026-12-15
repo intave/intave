@@ -82,7 +82,7 @@ public final class RotationModuloResetHeuristic extends ClassicHeuristic<Rotatio
     AttackMetadata attackData = meta.attack();
     MovementMetadata movementData = meta.movement();
     ProtocolMetadata clientData = meta.protocol();
-    boolean alternativePositionY = clientData.protocolVersion() == ProtocolMetadata.VER_1_8;
+    boolean alternativePositionY = clientData.protocolVersion() <= ProtocolMetadata.VER_1_8;
     Raytrace raytraceTraceResult = Raytracing.blockIgnoringEntityRaytrace(
       user.player(),
       attackData.lastAttackedEntity(),

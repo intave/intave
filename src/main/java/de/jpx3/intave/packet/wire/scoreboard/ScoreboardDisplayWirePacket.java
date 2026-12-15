@@ -27,7 +27,7 @@ public final class ScoreboardDisplayWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class,
 			Protocol764.class
 		));
 	}
@@ -96,8 +96,8 @@ public final class ScoreboardDisplayWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
 			StreamCodec.of(
 				(output, packet) -> {
 					output.writeByte(packet.slot);
@@ -107,20 +107,20 @@ public final class ScoreboardDisplayWirePacket {
 					int slot = input.readUnsignedByte();
 					String name = ByteBufStreamCodecs.VARINT_STRING.decode(input);
 					String objectiveName = name.isEmpty() ? null : name;
-					return new Protocol47(slot, objectiveName);
+					return new Protocol5(slot, objectiveName);
 				});
 
-		public Protocol47() {
+		public Protocol5() {
 			super();
 		}
 
-		public Protocol47(int slot, String objectiveName) {
+		public Protocol5(int slot, String objectiveName) {
 			super(slot, objectiveName);
 		}
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 47 && protocolVersion < 764;
+			return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 764;
 		}
 	}
 

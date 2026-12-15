@@ -33,6 +33,7 @@ public final class LegacyTitleWirePacket {
 	enum Action { TITLE, SUBTITLE, ACTION_BAR, TIMES, CLEAR, RESET }
 
 	static Packet create(int protocol, Action action, ChatComponent text, TitleAnimationWirePacket times) {
+		if (protocol < 47) throw new IllegalArgumentException("Titles require 1.8 or later");
 		Base packet;
 		if (protocol < 315) packet = new Protocol47(action, text, times);
 		else if (protocol < 393) packet = new Protocol315(action, text, times);

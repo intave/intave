@@ -40,6 +40,11 @@ final class TitleWirePacketTest {
     tag.put("color", new StringTag("gold"));
 
     for (int protocol : PacketTypeRegistries.clientbound().supportedProtocolVersions()) {
+      if (protocol == 5) {
+        assertEquals(-1, PacketTypeRegistries.clientbound().idOf(PLAY, TITLE, protocol));
+        assertThrows(IllegalArgumentException.class, () -> TitleWirePacket.title(protocol, text));
+        continue;
+      }
       Consumer<ByteBuf> component = out -> {
         if (protocol < 765) VARINT_STRING.encode(out, json);
         else TRUSTED_TAG.encode(out, tag);

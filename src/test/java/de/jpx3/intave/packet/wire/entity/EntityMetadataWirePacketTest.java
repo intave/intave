@@ -571,7 +571,8 @@ final class EntityMetadataWirePacketTest {
 	}
 
 	private static void healthUpdates(ByteBuf out, int protocol, float... values) {
-		VARINT.encode(out, 12);
+		if (protocol == 5) out.writeInt(12);
+		else VARINT.encode(out, 12);
 		int healthIndex = protocol < 210 ? 6 : protocol < 477 ? 7 : protocol < 755 ? 8 : 9;
 		int floatSerializer = protocol < 107 || protocol >= 761 ? 3 : 2;
 		// Include a different serializer at the health index and a float at a different index.

@@ -29,7 +29,7 @@ public final class EntityDestroyWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol755.class,
 			Protocol756.class
 		));
@@ -66,6 +66,30 @@ public final class EntityDestroyWirePacket {
 		public void setEntityIds(int[] value) {
 			markMutated();
 			this.entityIds = value;
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(output, packet) -> {
+				if (packet.entityIds.length > 127) throw new IllegalArgumentException("Too many legacy entity IDs");
+				output.writeByte(packet.entityIds.length);
+				for (int id : packet.entityIds) output.writeInt(id);
+			}, input -> {
+				int[] ids = new int[input.readUnsignedByte()];
+				for (int i = 0; i < ids.length; i++) ids[i] = input.readInt();
+				return new Protocol5(ids);
+			});
+
+		Protocol5() {}
+
+		private Protocol5(int[] ids) {
+			super(ids);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
 		}
 	}
 

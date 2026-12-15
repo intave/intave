@@ -95,6 +95,7 @@ repositories {
       includeModule("com.viaversion", "nbt")
       includeModule("com.viaversion", "viaversion")
       includeModule("com.viaversion", "viabackwards")
+      includeModule("com.viaversion", "viarewind")
     }
   }
   maven { url = uri("https://repo.papermc.io/repository/maven-public/") }
@@ -114,6 +115,7 @@ val viaRunPlugins = configurations.create("viaRunPlugins") {
 dependencies {
   viaRunPlugins("com.viaversion:viaversion:latest.release")
   viaRunPlugins("com.viaversion:viabackwards:latest.release")
+  viaRunPlugins("com.viaversion:viarewind:latest.release")
 
   // Spigot
   compileOnly("org.spigotmc:spigot-api:1.12.2-R0.1-SNAPSHOT")

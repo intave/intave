@@ -195,7 +195,8 @@ final class WirePacketCodecsTest {
 	void entityEquipmentRoundTripsOnEverySupportedProtocol() {
 		for (int protocol : registry(CLIENTBOUND).supportedProtocolVersions()) {
 			EntityEquipmentPacket packet = roundTrip(CLIENTBOUND, PacketType.Server.ENTITY_EQUIPMENT, protocol, output -> {
-				ByteBufStreamCodecs.VARINT.encode(output, 300);
+				if (protocol == 5) output.writeInt(300);
+				else ByteBufStreamCodecs.VARINT.encode(output, 300);
 				if (protocol < 107) output.writeShort(4);
 				else if (protocol < 735) ByteBufStreamCodecs.VARINT.encode(output, 5);
 				else output.writeByte(0x80 | 5);

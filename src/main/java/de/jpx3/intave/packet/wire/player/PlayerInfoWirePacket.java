@@ -37,7 +37,7 @@ public final class PlayerInfoWirePacket {
 	}
 
 	public static List<Class<?>> registeredClasses() {
-		return Arrays.asList(Protocol47.class, Protocol759.class, Protocol761.class,
+		return Arrays.asList(Protocol5.class, Protocol47.class, Protocol759.class, Protocol761.class,
 			Protocol765.class, Protocol768.class, Protocol769.class);
 	}
 
@@ -114,8 +114,8 @@ public final class PlayerInfoWirePacket {
 		private final int actionCount;
 		private final boolean profileKey;
 		private final StreamCodec<ByteBuf, ByteBuf, ChatComponent> displayNameCodec;
-		private EnumSet<PlayerInfoAction> actions;
-		private final List<Entry> entries = new ArrayList<>();
+		protected EnumSet<PlayerInfoAction> actions;
+		protected final List<Entry> entries = new ArrayList<>();
 
 		Base(PlayerInfoAction[] wireActions, int actionCount, boolean profileKey, StreamCodec<ByteBuf, ByteBuf, ChatComponent> display) {
 			this.wireActions = wireActions;
@@ -319,6 +319,29 @@ public final class PlayerInfoWirePacket {
 			setPlayerIds(ids);
 			setActions(EnumSet.of(REMOVE_PLAYER));
 		}
+	}
+
+	static final class Protocol5 extends Legacy {
+		// 1.7 lists a single name. Use the same name-derived identity for a later removal.
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(output, packet) -> {
+				if (packet.entries.size() != 1) throw new IllegalArgumentException("Expected one player list entry");
+				Entry entry = packet.entries.get(0);
+				VARINT_STRING.encode(output, entry.name);
+				output.writeBoolean(!packet.actions.contains(REMOVE_PLAYER)).writeShort(entry.latency);
+			}, input -> {
+				Protocol5 packet = new Protocol5();
+				String name = VARINT_STRING.decode(input);
+				Entry entry = new Entry(UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+				entry.name = name;
+				packet.actions = EnumSet.of(input.readBoolean() ? ADD_PLAYER : REMOVE_PLAYER);
+				entry.latency = input.readShort();
+				packet.entries.add(entry);
+				return packet;
+			});
+
+		Protocol5() { super(false); }
+		@Override public boolean appliesTo(int protocol) { return protocol == 5; }
 	}
 
 	static final class Protocol47 extends Legacy {

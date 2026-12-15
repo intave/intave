@@ -410,6 +410,29 @@ final class FilterSubscriptionTest {
   }
 
   @Test
+  void legacyTabCompletionMatchesNamesFromThePlayerListWithoutOnlineUuids() {
+    protocol = 5;
+    user.meta().protocol().setProtocolVersion(protocol);
+    user.meta().connection().playerProfileNames.clear();
+    modules.linker.linkSubscriptionsIn(new EntityTracker());
+    linkFilter();
+    for (boolean add : new boolean[]{true, false}) {
+      MutablePlayerInfoPacket entry = roundTrip(CLIENTBOUND, PLAYER_INFO, 5, out -> {
+        VARINT_STRING.encode(out, "Alice");
+        out.writeBoolean(add).writeShort(20);
+      });
+      PacketEventBus.dispatch(new PacketSendEvent(user, entry));
+      MutableTabCompleteResponsePacket packet = roundTrip(CLIENTBOUND, TAB_COMPLETE_OUT, 5, out -> {
+        VARINT.encode(out, 2);
+        VARINT_STRING.encode(out, "Alice");
+        VARINT_STRING.encode(out, "Bob");
+      });
+      PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+      assertEquals(add ? List.of("Alice") : List.of(), packet.suggestions());
+    }
+  }
+
+  @Test
   void tracksOnlyDeliveredPlayersAndPrunesUnknownUpdates() {
     modules.linker.linkSubscriptionsIn(new EntityTracker());
     linkFilter();

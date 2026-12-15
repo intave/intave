@@ -80,7 +80,7 @@ class NativeFeedbackTest {
 	void simulatedLossAppliesToOneConnectionForStandaloneAndBundledFeedback() throws Exception {
 		try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
 			feedback.linker.linkSubscriptionsIn(feedback.sender);
-			for (int protocol : new int[]{47, 762, 766}) {
+			for (int protocol : new int[]{5, 47, 762, 766}) {
 				EmbeddedChannel channel = new EmbeddedChannel();
 				channel.pipeline().addLast("via-decoder", new ChannelInboundHandlerAdapter());
 				channel.pipeline().addLast("via-encoder", new ChannelOutboundHandlerAdapter());
@@ -116,7 +116,7 @@ class NativeFeedbackTest {
 					assertEquals(PacketType.Server.KEEP_ALIVE_OUT, sent.get(0).type());
 					Packet request = parent.sendBefore().get(0);
 					assertFeedbackType(protocol, request.type(), true);
-					Packet unrelated = protocol == 47 ? TransactionWirePacket.responsePrompting(Short.MAX_VALUE)
+					Packet unrelated = protocol <= 47 ? TransactionWirePacket.responsePrompting(Short.MAX_VALUE)
 						: WirePackets.createPlayPacket((PacketType.Server) request.type(), protocol);
 					assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(user, unrelated)).size());
 					User otherFallback = UserFactory.createFallback();
@@ -149,7 +149,7 @@ class NativeFeedbackTest {
 			feedback.register(new DebugBoxRenderer());
 			PacketPerfectSubscriptionLinker linker = feedback.linker;
 			FeedbackSender sender = feedback.sender;
-			for (int protocol : new int[]{47, 755, 761, 762, 764, 765, 766, 767, 768, 773, 776, 777}) {
+			for (int protocol : new int[]{5, 47, 755, 761, 762, 764, 765, 766, 767, 768, 773, 776, 777}) {
 				UUID uuid = UUID.randomUUID();
 				Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class}, (proxy, method, args) -> {
 					if (method.getName().equals("getUniqueId")) return uuid;
@@ -384,7 +384,11 @@ class NativeFeedbackTest {
 		int protocol = user.protocolVersion();
 		OpenScreenPacket ordinary = WirePackets.createPlayPacket(PacketType.Server.OPEN_WINDOW, protocol);
 		OpenScreenPacket beacon = roundTrip(PacketDirection.CLIENTBOUND, PacketType.Server.OPEN_WINDOW, protocol, output -> {
-			if (protocol < 477) {
+			if (protocol == 5) {
+				output.writeByte(1).writeByte(7);
+				ByteBufStreamCodecs.VARINT_STRING.encode(output, "Custom");
+				output.writeByte(1).writeBoolean(true);
+			} else if (protocol < 477) {
 				output.writeByte(1);
 				ByteBufStreamCodecs.VARINT_STRING.encode(output, "minecraft:beacon");
 				ByteBufStreamCodecs.VARINT_STRING.encode(output, "\"Custom\"");

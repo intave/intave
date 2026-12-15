@@ -40,7 +40,11 @@ final class OpenScreenWirePacketCodecsTest {
 				String title = beacon ? "\"Custom\"" : JSON_TITLE;
 				int containerId = protocol < 477 ? 250 : 300;
 				OpenScreenPacket packet = roundTrip(CLIENTBOUND, OPEN_WINDOW, protocol, buf -> {
-					if (protocol < 477) {
+					if (protocol == 5) {
+						buf.writeByte(containerId).writeByte(beacon ? 7 : 0);
+						ByteBufStreamCodecs.VARINT_STRING.encode(buf, beacon ? "Custom" : "container.beacon");
+						buf.writeByte(54).writeBoolean(true);
+					} else if (protocol < 477) {
 						buf.writeByte(containerId);
 						ByteBufStreamCodecs.VARINT_STRING.encode(buf, beacon ? "minecraft:beacon" : "minecraft:chest");
 						ByteBufStreamCodecs.VARINT_STRING.encode(buf, title);
@@ -59,7 +63,7 @@ final class OpenScreenWirePacketCodecsTest {
 				});
 				assertEquals(containerId, packet.containerId());
 				assertEquals(beacon, packet.isBeaconMenu(), "protocol " + protocol);
-				assertEquals(beacon ? "minecraft:beacon" : protocol < 477 ? "minecraft:chest"
+				assertEquals(beacon ? "minecraft:beacon" : protocol == 5 ? "minecraft:container" : protocol < 477 ? "minecraft:chest"
 					: protocol < 765 ? "minecraft:blast_furnace" : "minecraft:anvil", packet.menuType());
 			}
 		}

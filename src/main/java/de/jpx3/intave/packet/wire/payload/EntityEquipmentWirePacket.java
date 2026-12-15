@@ -40,7 +40,7 @@ public final class EntityEquipmentWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class, Protocol316.class,
+			Protocol5.class, Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class, Protocol316.class,
 			Protocol335.class, Protocol393.class, Protocol401.class, Protocol404.class, Protocol477.class,
 			Protocol573.class, Protocol735.class, Protocol751.class, Protocol755.class, Protocol756.class,
 			Protocol757.class, Protocol759.class, Protocol761.class, Protocol762.class, Protocol763.class,
@@ -135,7 +135,8 @@ public final class EntityEquipmentWirePacket {
 		static <P extends Base> StreamCodec<ByteBuf, ByteBuf, P> codec(int protocol, Supplier<P> factory) {
 			StreamCodec<ByteBuf, ByteBuf, ItemStack> items = ItemStack.codecFor(protocol);
 			return StreamCodec.of((output, packet) -> {
-				VARINT.encode(output, packet.entityId);
+				if (protocol == 5) output.writeInt(packet.entityId);
+				else VARINT.encode(output, packet.entityId);
 				for (int i = 0; i < packet.equipment.size(); i++) {
 					Entry entry = packet.equipment.get(i);
 					int id = slotId(protocol, entry.slot());
@@ -146,7 +147,7 @@ public final class EntityEquipmentWirePacket {
 				}
 			}, input -> {
 				P packet = factory.get();
-				packet.entityId = VARINT.decode(input);
+				packet.entityId = protocol == 5 ? input.readInt() : VARINT.decode(input);
 				List<Entry> entries = new ArrayList<>();
 				boolean more;
 				do {
@@ -166,6 +167,14 @@ public final class EntityEquipmentWirePacket {
 				packet.equipment = Collections.unmodifiableList(entries);
 				return packet;
 			});
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = codec(5, Protocol5::new);
+
+		Protocol5() {
+			super(5, 6);
 		}
 	}
 

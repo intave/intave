@@ -27,7 +27,7 @@ public final class AbilityInWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class,
 			Protocol735.class
 		));
 	}
@@ -71,22 +71,22 @@ public final class AbilityInWirePacket {
 		public abstract void setWalkingSpeed(float walkingSpeed);
 	}
 
-	static final class Protocol47 extends Base {
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.UNSIGNED_BYTE, Base::flags,
-				ByteBufStreamCodecs.FLOAT, Protocol47::flyingSpeed,
-				ByteBufStreamCodecs.FLOAT, Protocol47::walkingSpeed,
-				Protocol47::new
+				ByteBufStreamCodecs.FLOAT, Protocol5::flyingSpeed,
+				ByteBufStreamCodecs.FLOAT, Protocol5::walkingSpeed,
+				Protocol5::new
 			);
 
 		private float flyingSpeed = 0.05f, walkingSpeed = 0.1f;
 
-		public Protocol47() {
+		public Protocol5() {
 			super();
 		}
 
-		public Protocol47(int flags, float flyingSpeed, float walkingSpeed) {
+		public Protocol5(int flags, float flyingSpeed, float walkingSpeed) {
 			super(flags);
 			this.flyingSpeed = flyingSpeed;
 			this.walkingSpeed = walkingSpeed;
@@ -94,7 +94,7 @@ public final class AbilityInWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 47 && protocolVersion < 735;
+			return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 735;
 		}
 
 		public float flyingSpeed() {

@@ -29,7 +29,7 @@ public final class PlayerGroundWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class,
 			Protocol768.class
 		));
 	}
@@ -94,18 +94,18 @@ public final class PlayerGroundWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.UNSIGNED_BYTE, Base::flags,
-				Protocol47::new
+				Protocol5::new
 			);
 
-		public Protocol47() {
+		public Protocol5() {
 			super();
 		}
 
-		public Protocol47(int flags) {
+		public Protocol5(int flags) {
 			super(flags);
 		}
 
@@ -122,7 +122,7 @@ public final class PlayerGroundWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 47 && protocolVersion < 768;
+			return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 768;
 		}
 	}
 

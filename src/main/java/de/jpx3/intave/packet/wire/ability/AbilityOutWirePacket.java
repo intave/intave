@@ -65,7 +65,7 @@ public class AbilityOutWirePacket extends AbstractMutable implements MutableAbil
 
 	@Override
 	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 47;
+		return (protocolVersion == 5 || protocolVersion >= 47);
 	}
 
 	@Override

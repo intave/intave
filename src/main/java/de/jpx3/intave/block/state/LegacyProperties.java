@@ -116,8 +116,8 @@ final class LegacyProperties {
 			properties.remove("powered");
 			properties.put("nodrop", "false");
 		}
-		if (targetProtocol == 47 && name.equals("minecraft:command_block") && !state.legacy()) {
-			// 1.8 has TRIGGERED, not directional/conditional command blocks. The
+		if (targetProtocol <= 47 && name.equals("minecraft:command_block") && !state.legacy()) {
+			// 1.7 and 1.8 have TRIGGERED, not directional/conditional command blocks. The
 			// flattening table labels its untriggered metadata zero as facing=down.
 			properties.put("facing", "down");
 		}

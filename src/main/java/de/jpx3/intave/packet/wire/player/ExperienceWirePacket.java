@@ -17,66 +17,103 @@ import de.jpx3.intave.packet.contract.mutable.MutableExperiencePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
 
-public class ExperienceWirePacket extends AbstractMutable implements MutableExperiencePacket {
-	public static final StreamCodec<ByteBuf, ByteBuf, ExperienceWirePacket> STREAM_CODEC =
-		StreamCodec.compound(
-			ByteBufStreamCodecs.FLOAT, ExperienceWirePacket::progress,
-			ByteBufStreamCodecs.VARINT, ExperienceWirePacket::level,
-			ByteBufStreamCodecs.VARINT, ExperienceWirePacket::totalExperience,
-			ExperienceWirePacket::new
-		);
+public final class ExperienceWirePacket {
+	private ExperienceWirePacket() {}
 
-	protected float progress = 0;
-
-	protected int level = 0;
-
-	protected int totalExperience = 0;
-
-	public ExperienceWirePacket() {
-		this(0, 0, 0);
+	public static java.util.List<Class<?>> registeredClasses() {
+		return java.util.Arrays.asList(Protocol5.class, Protocol47.class);
 	}
 
-	public ExperienceWirePacket(float progress, int level, int totalExperience) {
-		this.progress = progress;
-		this.level = level;
-		this.totalExperience = totalExperience;
+	static abstract class Base extends AbstractMutable implements MutableExperiencePacket {
+		protected float progress = 0;
+
+		protected int level = 0;
+
+		protected int totalExperience = 0;
+
+		Base() {
+			this(0, 0, 0);
+		}
+
+		Base(float progress, int level, int totalExperience) {
+			this.progress = progress;
+			this.level = level;
+			this.totalExperience = totalExperience;
+		}
+
+		@Override
+		public float progress() {
+			return this.progress;
+		}
+
+		@Override
+		public void setProgress(float value) {
+			markMutated();
+			this.progress = value;
+		}
+
+		@Override
+		public int level() {
+			return this.level;
+		}
+
+		@Override
+		public void setLevel(int value) {
+			markMutated();
+			this.level = value;
+		}
+
+		@Override
+		public int totalExperience() {
+			return this.totalExperience;
+		}
+
+		@Override
+		public void setTotalExperience(int value) {
+			markMutated();
+			this.totalExperience = value;
+		}
 	}
 
-	@Override
-	public float progress() {
-		return this.progress;
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.FLOAT, Protocol5::progress,
+				ByteBufStreamCodecs.SIGNED_SHORT, Protocol5::level,
+				ByteBufStreamCodecs.SIGNED_SHORT, Protocol5::totalExperience,
+				Protocol5::new
+			);
+
+		Protocol5() {}
+
+		Protocol5(float progress, int level, int totalExperience) {
+			super(progress, level, totalExperience);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
 	}
 
-	@Override
-	public void setProgress(float value) {
-		markMutated();
-		this.progress = value;
-	}
+	static final class Protocol47 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.FLOAT, Protocol47::progress,
+				ByteBufStreamCodecs.VARINT, Protocol47::level,
+				ByteBufStreamCodecs.VARINT, Protocol47::totalExperience,
+				Protocol47::new
+			);
 
-	@Override
-	public int level() {
-		return this.level;
-	}
+		Protocol47() {}
 
-	@Override
-	public void setLevel(int value) {
-		markMutated();
-		this.level = value;
-	}
+		Protocol47(float progress, int level, int totalExperience) {
+			super(progress, level, totalExperience);
+		}
 
-	@Override
-	public int totalExperience() {
-		return this.totalExperience;
-	}
-
-	@Override
-	public void setTotalExperience(int value) {
-		markMutated();
-		this.totalExperience = value;
-	}
-
-	@Override
-	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 47;
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 47;
+		}
 	}
 }

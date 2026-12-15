@@ -41,7 +41,7 @@ public final class EntityPositionWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol768.class
 		));
@@ -111,6 +111,29 @@ public final class EntityPositionWirePacket {
 			onGround = value;
 		}
 
+	}
+
+	static final class Protocol5 extends Base implements MutableEntityTeleportPacket {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.INTEGER, Base::entityId,
+				Position.FIXED_POINT_STREAM_CODEC, Base::position,
+				Rotation.BYTE_STREAM_CODEC, Base::rotation,
+				(id, position, rotation) -> new Protocol5(id, position, rotation, false)
+			);
+
+		public Protocol5() {
+			super();
+		}
+
+		public Protocol5(int entityId, Position position, Rotation rotation, boolean onGround) {
+			super(entityId, position, rotation, onGround);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
 	}
 
 	static final class Protocol47 extends Base implements MutableEntityTeleportPacket {

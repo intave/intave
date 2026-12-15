@@ -29,7 +29,7 @@ public final class ChatInWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class,
 			Protocol315.class,
 			Protocol759.class,
 			Protocol760.class,
@@ -61,24 +61,24 @@ public final class ChatInWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.stringCodec(100), Base::text,
-				Protocol47::new
+				Protocol5::new
 			);
 
-		public Protocol47() {
+		public Protocol5() {
 			super();
 		}
 
-		public Protocol47(String text) {
+		public Protocol5(String text) {
 			super(text);
 		}
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 47 && protocolVersion < 315;
+			return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 315;
 		}
 	}
 

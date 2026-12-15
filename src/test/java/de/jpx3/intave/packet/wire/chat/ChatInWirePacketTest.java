@@ -40,7 +40,7 @@ final class ChatInWirePacketTest {
 		for (int protocol : new int[] {47, 210, 315, 758}) {
 			int limit = protocol < 315 ? 100 : 256;
 			MutableChatInPacket packet = roundTrip(protocol, buffer -> text(buffer, "a".repeat(limit)));
-			assertEquals(protocol < 315 ? ChatInWirePacket.Protocol47.class : ChatInWirePacket.Protocol315.class, packet.getClass());
+			assertEquals(protocol < 315 ? ChatInWirePacket.Protocol5.class : ChatInWirePacket.Protocol315.class, packet.getClass());
 			assertEquals(limit, packet.text().length());
 			packet.setText("a".repeat(limit + 1));
 			ByteBuf output = Unpooled.buffer();

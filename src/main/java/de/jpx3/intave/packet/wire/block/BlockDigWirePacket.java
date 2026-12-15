@@ -31,7 +31,7 @@ public final class BlockDigWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol477.class,
 			Protocol759.class,
 			Protocol777.class, Protocol778.class
@@ -94,7 +94,40 @@ public final class BlockDigWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol5 extends Protocol47 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.UNSIGNED_BYTE, Base::actionId,
+			BlockPosition.BYTE_Y_STREAM_CODEC, Base::blockPosition,
+			ByteBufStreamCodecs.UNSIGNED_BYTE, Protocol5::faceId,
+			Protocol5::new
+		);
+
+		private static final Direction[] DIRECTIONS = Direction.values();
+		private boolean noFace;
+
+		Protocol5() {}
+
+		private Protocol5(int action, BlockPosition position, int face) {
+			// ViaRewind maps the legacy no-face sentinel to DOWN on the server.
+			super(action, position, face == 255 ? Direction.DOWN : ByteBufStreamCodecs.enumValue(DIRECTIONS, face));
+			noFace = face == 255;
+		}
+
+		private int faceId() { return noFace ? 255 : direction.ordinal(); }
+
+		@Override
+		public void setDirection(Direction value) {
+			super.setDirection(value);
+			noFace = false;
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Base::actionId,

@@ -30,7 +30,7 @@ public final class PlayerActionWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol771.class
 		));
@@ -82,6 +82,16 @@ public final class PlayerActionWirePacket {
 			this.data = data;
 		}
 
+		final int actionId(PlayerAction[] actions) {
+			PlayerAction action = playerAction;
+			if (action.isStartSneak()) action = PlayerAction.PRESS_SHIFT_KEY;
+			else if (action.isStopSneak()) action = PlayerAction.RELEASE_SHIFT_KEY;
+			else if (action == PlayerAction.RIDING_JUMP) action = PlayerAction.START_RIDING_JUMP;
+			int id = Arrays.asList(actions).indexOf(action);
+			if (id < 0) throw new IllegalArgumentException("Unsupported player action: " + playerAction);
+			return id;
+		}
+
 		@Override
 		public PlayerAction playerAction() {
 			return this.playerAction;
@@ -94,26 +104,46 @@ public final class PlayerActionWirePacket {
 		}
 	}
 
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5>
+			STREAM_CODEC =
+			StreamCodec.of(
+				(output, packet) -> {
+					output.writeInt(packet.entityId);
+					int actionId = packet.actionId(PRE_1_9);
+					output.writeByte(actionId + 1);
+					output.writeInt(packet.data);
+				},
+				input -> {
+					int entityId = input.readInt();
+					int actionId = input.readUnsignedByte() - 1;
+					PlayerAction playerAction = enumValue(PRE_1_9, actionId);
+					int data = input.readInt();
+					return new Protocol5(
+						entityId, playerAction, data);
+				});
+
+		public Protocol5() {
+			super();
+		}
+
+		public Protocol5(int entityId, PlayerAction playerAction, int data) {
+			super(entityId, playerAction, data);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
 	static final class Protocol47 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47>
 			STREAM_CODEC =
 			StreamCodec.of(
 				(output, packet) -> {
 					ByteBufStreamCodecs.VARINT.encode(output, packet.entityId);
-					PlayerAction[] actions = PRE_1_9;
-					PlayerAction value =
-						packet.playerAction.isStartSneak()
-							? PlayerAction.PRESS_SHIFT_KEY
-							: packet.playerAction.isStopSneak()
-							? PlayerAction.RELEASE_SHIFT_KEY
-							: packet.playerAction
-							== PlayerAction.RIDING_JUMP
-							? PlayerAction.START_RIDING_JUMP
-							: packet.playerAction;
-					int actionId = Arrays.asList(actions).indexOf(value);
-					if (actionId < 0)
-						throw new IllegalArgumentException(
-							"Unsupported player action: " + packet.playerAction);
+					int actionId = packet.actionId(PRE_1_9);
 					ByteBufStreamCodecs.VARINT.encode(output, actionId);
 					ByteBufStreamCodecs.VARINT.encode(output, packet.data);
 				},
@@ -146,20 +176,7 @@ public final class PlayerActionWirePacket {
 			StreamCodec.of(
 				(output, packet) -> {
 					ByteBufStreamCodecs.VARINT.encode(output, packet.entityId);
-					PlayerAction[] actions = LEGACY;
-					PlayerAction value =
-						packet.playerAction.isStartSneak()
-							? PlayerAction.PRESS_SHIFT_KEY
-							: packet.playerAction.isStopSneak()
-							? PlayerAction.RELEASE_SHIFT_KEY
-							: packet.playerAction
-							== PlayerAction.RIDING_JUMP
-							? PlayerAction.START_RIDING_JUMP
-							: packet.playerAction;
-					int actionId = Arrays.asList(actions).indexOf(value);
-					if (actionId < 0)
-						throw new IllegalArgumentException(
-							"Unsupported player action: " + packet.playerAction);
+					int actionId = packet.actionId(LEGACY);
 					ByteBufStreamCodecs.VARINT.encode(output, actionId);
 					ByteBufStreamCodecs.VARINT.encode(output, packet.data);
 				},
@@ -191,19 +208,7 @@ public final class PlayerActionWirePacket {
 			StreamCodec.of(
 				(output, packet) -> {
 					ByteBufStreamCodecs.VARINT.encode(output, packet.entityId);
-					PlayerAction[] actions = Protocol771.MODERN;
-					PlayerAction value =
-						packet.playerAction.isStartSneak()
-							? PlayerAction.PRESS_SHIFT_KEY
-							: packet.playerAction.isStopSneak()
-							? PlayerAction.RELEASE_SHIFT_KEY
-							: packet.playerAction == PlayerAction.RIDING_JUMP
-							? PlayerAction.START_RIDING_JUMP
-							: packet.playerAction;
-					int actionId = Arrays.asList(actions).indexOf(value);
-					if (actionId < 0)
-						throw new IllegalArgumentException(
-							"Unsupported player action: " + packet.playerAction);
+					int actionId = packet.actionId(MODERN);
 					ByteBufStreamCodecs.VARINT.encode(output, actionId);
 					ByteBufStreamCodecs.VARINT.encode(output, packet.data);
 				},

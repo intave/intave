@@ -26,7 +26,7 @@ public final class PlayerTeleportWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol755.class,
 			Protocol762.class,
@@ -132,7 +132,46 @@ public final class PlayerTeleportWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol5 extends Protocol47 {
+		// 1.7 server corrections carry eye Y and a ground flag, with no relative axes.
+		private static final double EYE_HEIGHT = 1.62F;
+		private boolean onGround;
+
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(output, packet) -> {
+				if (!packet.flags.isEmpty()) throw new IllegalArgumentException("1.7 requires an absolute teleport");
+				Position position = packet.position;
+				output.writeDouble(position.getX()).writeDouble(position.getY() + EYE_HEIGHT).writeDouble(position.getZ());
+				Rotation.STREAM_CODEC.encode(output, packet.rotation);
+				output.writeBoolean(packet.onGround);
+			}, input -> {
+				Protocol5 packet = new Protocol5();
+				packet.position = new Position(input.readDouble(), input.readDouble() - EYE_HEIGHT, input.readDouble());
+				packet.rotation = Rotation.STREAM_CODEC.decode(input);
+				packet.onGround = input.readBoolean();
+				return packet;
+			});
+
+		@Override
+		public Teleport snapshotTeleport(long sequence) {
+			Teleport teleport = super.snapshotTeleport(sequence);
+			teleport.setSimulatedOnGround(onGround);
+			return teleport;
+		}
+
+		@Override
+		public void setTeleport(Teleport teleport) {
+			super.setTeleport(teleport);
+			onGround = Boolean.TRUE.equals(teleport.simulatedOnGround());
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				Position.STREAM_CODEC, Protocol47::position,

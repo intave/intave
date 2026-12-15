@@ -29,7 +29,7 @@ public final class ChatOutWirePacket {
 	private ChatOutWirePacket() {}
 
 	public static List<Class<?>> registeredClasses() {
-		return Arrays.asList(Protocol47.class, Protocol735.class, Protocol759.class);
+		return Arrays.asList(Protocol5.class, Protocol47.class, Protocol735.class, Protocol759.class);
 	}
 
 	abstract static class LegacyChat extends AbstractOutboundChat implements MutableChatOutPacket {
@@ -53,6 +53,15 @@ public final class ChatOutWirePacket {
 			}
 			markMutated();
 		}
+	}
+
+	static final class Protocol5 extends LegacyChat {
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			ChatComponent.JSON_CODEC.beforeAndAfter(Protocol5::new, AbstractOutboundChat::message);
+
+		Protocol5() { this(ChatComponent.legacy("")); }
+		Protocol5(ChatComponent message) { super(message, 0); }
+		@Override public boolean appliesTo(int protocol) { return protocol == 5; }
 	}
 
 	static final class Protocol47 extends LegacyChat {

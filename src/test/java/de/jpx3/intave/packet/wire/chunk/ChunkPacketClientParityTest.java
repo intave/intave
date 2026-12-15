@@ -48,6 +48,7 @@ final class ChunkPacketClientParityTest {
 	private record Client(String version, int... protocols) {}
 
 	private static final List<Client> CLIENTS = List.of(
+		new Client("1.7.10", 5),
 		new Client("1.8.9", 47),
 		new Client("1.9", 107, 108, 109),
 		new Client("1.9.4", 110),
@@ -88,6 +89,10 @@ final class ChunkPacketClientParityTest {
 		Map<String, byte[]> frames = clientFrames();
 		Set<Integer> covered = new HashSet<>();
 		List<DynamicTest> tests = new ArrayList<>();
+		// The reference archive starts at 1.8. Build the two 1.7 frames independently from
+		// the pre-palette layout, including the bulk packet's trailing column headers.
+		frames.put("1.7.10/MAP_CHUNK.bin", legacyFrame(MAP_CHUNK));
+		frames.put("1.7.10/MAP_CHUNK_BULK.bin", legacyFrame(MAP_CHUNK_BULK));
 		for (Client client : CLIENTS) {
 			for (int protocol : client.protocols()) {
 				assertTrue(covered.add(protocol), "Duplicate protocol " + protocol);
@@ -105,6 +110,40 @@ final class ChunkPacketClientParityTest {
 		assertEquals(registry(CLIENTBOUND).supportedProtocolVersions(), covered);
 		assertEquals(registry(SERVERBOUND).supportedProtocolVersions(), covered);
 		return tests;
+	}
+
+	private byte[] legacyFrame(PacketType type) throws IOException {
+		boolean bulk = type == MAP_CHUNK_BULK;
+		var compressed = new java.io.ByteArrayOutputStream();
+		try (var zlib = new java.util.zip.DeflaterOutputStream(compressed)) {
+			for (int i = 0; i < 4096; i++) zlib.write(i % 17 + 1);
+			zlib.write(repeated(4096, 1));
+			zlib.write(new byte[4096]);
+			zlib.write(repeated(4096, 0x12));
+			zlib.write(repeated(4096, 0x35));
+			zlib.write(repeated(256, 255));
+			if (bulk) zlib.write(repeated(256, 1));
+		}
+		ByteBuf frame = Unpooled.buffer();
+		try {
+			if (bulk) {
+				frame.writeByte(0x26).writeShort(2).writeInt(compressed.size()).writeBoolean(true).writeBytes(compressed.toByteArray());
+				frame.writeInt(-17).writeInt(261).writeShort(0x8001).writeShort(0);
+				frame.writeInt(15).writeInt(-13).writeShort(0).writeShort(0);
+			} else {
+				frame.writeByte(0x21).writeInt(-17).writeInt(261).writeBoolean(true).writeShort(0x8001).writeShort(0);
+				frame.writeInt(compressed.size()).writeBytes(compressed.toByteArray());
+			}
+			return io.netty.buffer.ByteBufUtil.getBytes(frame);
+		} finally {
+			frame.release();
+		}
+	}
+
+	private byte[] repeated(int length, int value) {
+		byte[] result = new byte[length];
+		java.util.Arrays.fill(result, (byte) value);
+		return result;
 	}
 
 	private Map<String, byte[]> clientFrames() throws IOException {

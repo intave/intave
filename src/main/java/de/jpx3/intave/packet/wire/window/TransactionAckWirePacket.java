@@ -34,6 +34,6 @@ public final class TransactionAckWirePacket extends AbstractTransactionWirePacke
 
 	@Override
 	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 47 && protocolVersion < 755;
+		return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 755;
 	}
 }

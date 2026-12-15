@@ -33,7 +33,7 @@ public final class TransactionWirePacket extends AbstractTransactionWirePacket i
 
 	@Override
 	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 47 && protocolVersion < 755;
+		return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 755;
 	}
 
 	public static TransactionWirePacket responsePrompting(short actionNumber) {

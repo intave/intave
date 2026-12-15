@@ -26,7 +26,7 @@ public final class TimeUpdateWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class,
 			Protocol768.class,
 			Protocol775.class
 		));
@@ -78,8 +78,8 @@ public final class TimeUpdateWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
 			StreamCodec.of((output, packet) -> {
 			output.writeLong(packet.gameTime);
 			// Legacy clients observe frozen zero as tick 1, encoded using the
@@ -94,14 +94,14 @@ public final class TimeUpdateWirePacket {
 			}
 			long dayTime = Math.abs(wireTime);
 			boolean ticking = wireTime >= 0;
-			return new Protocol47(gameTime, dayTime, ticking);
+			return new Protocol5(gameTime, dayTime, ticking);
 		});
 
-		public Protocol47() {
+		public Protocol5() {
 			super();
 		}
 
-		public Protocol47(long gameTime, long dayTime, boolean ticking) {
+		public Protocol5(long gameTime, long dayTime, boolean ticking) {
 			super(gameTime, dayTime, ticking);
 		}
 
@@ -116,7 +116,7 @@ public final class TimeUpdateWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 47 && protocolVersion < 768;
+			return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 768;
 		}
 	}
 

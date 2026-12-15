@@ -34,7 +34,7 @@ public final class BlockInteractionWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol315.class,
 			Protocol477.class,
@@ -130,7 +130,28 @@ public final class BlockInteractionWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base implements CarriedItem {
+	static final class Protocol5 extends Protocol47 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			BlockPosition.BYTE_Y_STREAM_CODEC, Base::blockPosition,
+			ByteBufStreamCodecs.UNSIGNED_BYTE, Base::directionId,
+			ItemStack.codecFor(5), Protocol5::carriedItem,
+			RawVector3d.BYTE_HIT_POSITION_STREAM_CODEC, Base::hitPosition,
+			Protocol5::new
+		);
+
+		Protocol5() {}
+
+		private Protocol5(BlockPosition position, int direction, ItemStack item, RawVector3d hit) {
+			super(position, direction, item, hit);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends Base implements CarriedItem {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC = StreamCodec.compound(
 			BlockPosition.LEGACY_STREAM_CODEC, Base::blockPosition,
 			ByteBufStreamCodecs.UNSIGNED_BYTE, Base::directionId,

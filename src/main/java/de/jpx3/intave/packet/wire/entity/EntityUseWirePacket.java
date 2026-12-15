@@ -31,7 +31,7 @@ public final class EntityUseWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol735.class
 		));
@@ -101,7 +101,29 @@ public final class EntityUseWirePacket {
 
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol5 extends Protocol47 {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(out, packet) -> {
+				if (packet.action == EntityUseAction.INTERACT_AT) throw new IllegalArgumentException("1.7 has no hit position");
+				out.writeInt(packet.entityId).writeByte(packet.action.wireId());
+			},
+			in -> {
+				int id = in.readInt();
+				int action = in.readUnsignedByte();
+				if (action > 1) throw new IllegalArgumentException("Invalid 1.7 interaction " + action);
+				return new Protocol5(id, action == 1 ? EntityUseAction.ATTACK : EntityUseAction.INTERACT);
+			});
+
+		Protocol5() {}
+		private Protocol5(int entityId, EntityUseAction action) { super(entityId, action, null); }
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol47::entityId,

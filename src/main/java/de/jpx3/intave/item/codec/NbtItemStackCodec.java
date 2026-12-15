@@ -18,6 +18,12 @@ import de.jpx3.intave.item.ItemRegistry;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.share.MinecraftKey;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufInputStream;
+import io.netty.buffer.ByteBufOutputStream;
+
+import java.io.IOException;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.COMPOUND_TAG;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.NAMED_COMPOUND_TAG;
@@ -26,9 +32,51 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.NAMED_COMPOUND_TAG;
  * Optional item stacks in inventory packets through 1.20.4. Null represents an empty stack.
  * Before 1.13 the short ID is followed by count and damage; 1.13 removes damage;
  * 1.13.2 replaces the short ID/sentinel with a presence flag and VarInt ID.
- * NBT is uncompressed; 1.20.2 removes the root name from the network format.
+ * 1.7 uses short-prefixed gzip NBT, 1.8 switches to uncompressed NBT and 1.20.2 removes the root name from the network format.
  */
 abstract class NbtItemStackCodec implements StreamCodec<ByteBuf, ByteBuf, ItemStack> {
+	private static final int MAX_TAG_BYTES = 2 * 1024 * 1024;
+	private static final StreamCodec<ByteBuf, ByteBuf, CompoundTag> COMPRESSED_TAG = StreamCodec.of(
+		(output, tag) -> {
+			if (tag == null) {
+				output.writeShort(-1);
+				return;
+			}
+			int start = output.writerIndex();
+			output.writeShort(0);
+			ByteBuf raw = output.alloc().buffer(256, MAX_TAG_BYTES);
+			try (GZIPOutputStream gzip = new GZIPOutputStream(new ByteBufOutputStream(output))) {
+				NAMED_COMPOUND_TAG.encode(raw, tag);
+				raw.readBytes(gzip, raw.readableBytes());
+			} catch (IOException failure) {
+				throw new IllegalArgumentException("Cannot compress legacy item tag", failure);
+			} finally {
+				raw.release();
+			}
+			int length = output.writerIndex() - start - 2;
+			if (length > Short.MAX_VALUE) throw new IllegalArgumentException("Compressed item tag too large");
+			output.setShort(start, length);
+		}, input -> {
+			int length = input.readShort();
+			if (length == -1) return null;
+			if (length <= 0 || length > input.readableBytes()) throw new IllegalArgumentException("Invalid compressed item tag length");
+			ByteBuf raw = input.alloc().buffer(256, MAX_TAG_BYTES);
+			try (GZIPInputStream gzip = new GZIPInputStream(new ByteBufInputStream(input.readSlice(length)))) {
+				byte[] bytes = new byte[4096];
+				for (int n; (n = gzip.read(bytes)) != -1;) {
+					if (n > raw.maxWritableBytes()) throw new IllegalArgumentException("Legacy item tag too large");
+					raw.writeBytes(bytes, 0, n);
+				}
+				CompoundTag tag = NAMED_COMPOUND_TAG.decode(raw);
+				if (raw.isReadable()) throw new IllegalArgumentException("Trailing legacy item tag data");
+				return tag;
+			} catch (IOException failure) {
+				throw new IllegalArgumentException("Invalid compressed item tag", failure);
+			} finally {
+				raw.release();
+			}
+		});
+
 	private final int protocol;
 	private final ItemRegistry items;
 	private final StreamCodec<ByteBuf, ByteBuf, CompoundTag> tags;
@@ -36,12 +84,12 @@ abstract class NbtItemStackCodec implements StreamCodec<ByteBuf, ByteBuf, ItemSt
 	private final static MinecraftKey AIR = MinecraftKey.withDefaultNamespace("air");
 
 	NbtItemStackCodec(int protocol) {
-		if (protocol < 47 || protocol >= 766) {
+		if (protocol != 5 && protocol < 47 || protocol >= 766) {
 			throw new IllegalArgumentException("Unsupported NBT item protocol " + protocol);
 		}
 		this.protocol = protocol;
 		this.items = ItemRegistry.forProtocol(protocol);
-		this.tags = protocol < 764 ? NAMED_COMPOUND_TAG : COMPOUND_TAG;
+		this.tags = protocol == 5 ? COMPRESSED_TAG : protocol < 764 ? NAMED_COMPOUND_TAG : COMPOUND_TAG;
 	}
 
 	@Override

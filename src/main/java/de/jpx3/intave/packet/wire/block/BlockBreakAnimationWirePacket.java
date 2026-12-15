@@ -30,7 +30,7 @@ public final class BlockBreakAnimationWirePacket {
 	}
 
 	public static List<Class<?>> registeredClasses() {
-		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol47.class, Protocol477.class));
+		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol5.class, Protocol47.class, Protocol477.class));
 	}
 
 	abstract static class Base extends AbstractMutable implements MutableBlockBreakAnimationPacket {
@@ -76,6 +76,26 @@ public final class BlockBreakAnimationWirePacket {
 			if ((value & ~255) != 0) throw new IllegalArgumentException("Invalid block break progress: " + value);
 			markMutated();
 			progress = value;
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			VARINT, Base::entityId, BlockPosition.STREAM_CODEC, Base::blockPosition,
+			UNSIGNED_BYTE, Base::progress, Protocol5::new
+		);
+
+		Protocol5() {
+			this(0, BlockPosition.ORIGIN, 0);
+		}
+
+		private Protocol5(int entityId, BlockPosition position, int progress) {
+			super(entityId, position, progress);
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 5;
 		}
 	}
 

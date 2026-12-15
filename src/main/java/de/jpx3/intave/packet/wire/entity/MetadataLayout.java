@@ -29,6 +29,7 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.*;
 
 /** The metadata fields and serializer registry used by one client protocol range. */
 enum MetadataLayout {
+	V1_7(5, 5),
 	V1_8(47, 106),
 	V1_9(107, 209),
 	V1_10(210, 314),
@@ -164,6 +165,10 @@ enum MetadataLayout {
 	}
 
 	ValueType babyType(EntityTypeData type) {
+		if (protocol == 5) {
+			int serializer = fields().serializerId(type.name(), babyIndex(type));
+			if (serializer >= 0) return valueType(serializer);
+		}
 		return type.isArmorStand() || protocol < 107 ? ValueType.BYTE : ValueType.BOOLEAN;
 	}
 

@@ -28,7 +28,7 @@ public final class RemoveEntityEffectWirePacket {
 	}
 
 	public static List<Class<?>> registeredClasses() {
-		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol47.class, Protocol758.class, Protocol764.class, Protocol778.class));
+		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol5.class, Protocol47.class, Protocol758.class, Protocol764.class, Protocol778.class));
 	}
 
 	static abstract class Base extends AbstractMutable implements MutableRemoveEntityEffectPacket {
@@ -64,6 +64,26 @@ public final class RemoveEntityEffectWirePacket {
 		public void setEffectType(MinecraftKey effectType) {
 			markMutated();
 			this.effectType = Objects.requireNonNull(effectType);
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.INTEGER, Protocol5::entityId,
+			EffectTypeRegistry.LEGACY.codec(ByteBufStreamCodecs.UNSIGNED_BYTE), Protocol5::effectType,
+			Protocol5::new
+		);
+
+		public Protocol5() {
+		}
+
+		Protocol5(int entityId, MinecraftKey effectType) {
+			super(entityId, effectType);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
 		}
 	}
 

@@ -59,6 +59,7 @@ final class KeyGeneratorTest {
 
 	@Test
 	void supportedProtocolsMatchTheWirePackets() {
+		assertTrue(transaction.supportedOn(5));
 		assertFalse(transaction.supportedOn(46));
 		assertTrue(transaction.supportedOn(47));
 		assertTrue(transaction.supportedOn(754));

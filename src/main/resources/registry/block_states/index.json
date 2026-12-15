@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "protocols": {
+    "5": "1.7.10",
     "47": "1.8.8",
     "107": "1.9.4",
     "108": "1.9.4",
@@ -54,6 +55,11 @@
     "778": "26.4"
   },
   "sources": {
+    "1.7.10": {
+      "derivedFrom": "1.8.8",
+      "registrySha256": "5d3877917c4f0ba2b50ef647e96e9165a51fc57bb786530b22012880655b636d",
+      "states": 1169
+    },
     "1.8.8": {
       "jar": "libs/spigot-1.8.8.jar",
       "sha256": "d9b8e7ed157dbb4bc638b96763b0ad955719acbbdf7ff4378e119ad7010595ca",

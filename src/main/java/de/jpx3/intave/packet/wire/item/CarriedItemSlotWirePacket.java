@@ -26,7 +26,7 @@ public final class CarriedItemSlotWirePacket {
 	}
 
 	public static List<Class<?>> registeredClasses() {
-		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol47.class, Protocol769.class));
+		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol5.class, Protocol769.class));
 	}
 
 	abstract static class Base extends AbstractMutable implements MutableHeldItemSlotOutPacket {
@@ -48,21 +48,21 @@ public final class CarriedItemSlotWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
-		static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
-			ByteBufStreamCodecs.SIGNED_BYTE.beforeAndAfter(Protocol47::new, Protocol47::slot);
+	static final class Protocol5 extends Base {
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			ByteBufStreamCodecs.SIGNED_BYTE.beforeAndAfter(Protocol5::new, Protocol5::slot);
 
-		Protocol47() {
+		Protocol5() {
 			this(0);
 		}
 
-		private Protocol47(int slot) {
+		private Protocol5(int slot) {
 			super(slot);
 		}
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 47 && protocolVersion < 769;
+			return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 769;
 		}
 	}
 

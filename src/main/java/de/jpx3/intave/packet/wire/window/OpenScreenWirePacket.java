@@ -30,7 +30,7 @@ public final class OpenScreenWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol393.class,
 			Protocol477.class,
 			Protocol573.class,
@@ -77,6 +77,45 @@ public final class OpenScreenWirePacket {
 		public final void setContainerId(int containerId) {
 			markMutated();
 			this.containerId = containerId;
+		}
+	}
+
+	static final class Protocol5 extends Protocol47 {
+		private static final String[] MENUS = {
+			"minecraft:container", "minecraft:crafting_table", "minecraft:furnace", "minecraft:dispenser",
+			"minecraft:enchanting_table", "minecraft:brewing_stand", "minecraft:villager", "minecraft:beacon",
+			"minecraft:anvil", "minecraft:hopper", "minecraft:dropper", "EntityHorse"
+		};
+		private int menu;
+		private String title = "";
+		private boolean customTitle;
+
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(out, packet) -> {
+				out.writeByte(packet.containerId()).writeByte(packet.menu);
+				ByteBufStreamCodecs.VARINT_STRING.encode(out, packet.title);
+				out.writeByte(packet.slots()).writeBoolean(packet.customTitle);
+				packet.horseEntityId().ifPresent(out::writeInt);
+			}, in -> {
+				int id = in.readUnsignedByte(), menu = in.readUnsignedByte();
+				if (menu >= MENUS.length) throw new IllegalArgumentException("Invalid legacy menu " + menu);
+				String title = ByteBufStreamCodecs.VARINT_STRING.decode(in);
+				int slots = in.readUnsignedByte();
+				boolean custom = in.readBoolean();
+				return new Protocol5(id, menu, title, slots, custom, menu == 11 ? OptionalInt.of(in.readInt()) : OptionalInt.empty());
+			});
+
+		Protocol5() {}
+		private Protocol5(int id, int menu, String title, int slots, boolean custom, OptionalInt horse) {
+			super(id, MENUS[menu], new com.google.gson.JsonPrimitive(title).toString(), slots, horse);
+			this.menu = menu;
+			this.title = title;
+			this.customTitle = custom;
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
 		}
 	}
 

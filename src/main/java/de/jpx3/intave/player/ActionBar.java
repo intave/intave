@@ -25,6 +25,7 @@ import org.bukkit.entity.Player;
 import static de.jpx3.intave.packet.contract.PacketType.Server.CHAT_OUT;
 import static de.jpx3.intave.packet.contract.PacketType.Server.SET_ACTION_BAR_TEXT;
 import static de.jpx3.intave.packet.contract.immutable.OutboundChat.Channel.ACTION_BAR;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
 
 public final class ActionBar {
@@ -38,7 +39,7 @@ public final class ActionBar {
   }
 
   public static void sendActionBar(User receiver, String text) {
-    if (receiver.hasPlayer()) {
+    if (receiver.hasPlayer() && receiver.binding().protocolVersion() >= VER_1_8) {
       PacketSender.sendSilently(receiver, () -> displayPacket(receiver.binding().protocolVersion(), text));
     }
   }

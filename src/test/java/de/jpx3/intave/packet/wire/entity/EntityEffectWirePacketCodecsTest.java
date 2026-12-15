@@ -49,7 +49,8 @@ final class EntityEffectWirePacketCodecsTest {
 				assertEquals(protocol >= 107, effect.ambient(protocol));
 				assertFalse(effect.infinite());
 				RemoveEntityEffectPacket removal = roundTrip(CLIENTBOUND, REMOVE_ENTITY_EFFECT, protocol, b -> {
-					VARINT.encode(b, 300);
+					if (protocol == 5) b.writeInt(300);
+					else VARINT.encode(b, 300);
 					writeEffectId(b, protocol, id);
 				});
 				assertEquals(300, removal.entityId());
@@ -117,6 +118,10 @@ final class EntityEffectWirePacketCodecsTest {
 	}
 
 	private static void writeEffect(ByteBuf b, int protocol, int entityId, int id, int amplifier, int duration, boolean factor) {
+		if (protocol == 5) {
+			b.writeInt(entityId).writeByte(id).writeByte(amplifier).writeShort(duration);
+			return;
+		}
 		VARINT.encode(b, entityId);
 		writeEffectId(b, protocol, id);
 		if (protocol < 766) b.writeByte(amplifier);

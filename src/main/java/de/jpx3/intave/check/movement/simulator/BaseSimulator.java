@@ -1151,6 +1151,7 @@ class BaseSimulator extends Simulator {
 
   @Override
   public float stepHeight(User user) {
+    if (user.meta().protocol().isPreMinecraft8()) return 0.5f;
     if (!user.meta().protocol().supportsStepHeightAttribute()) {
       return super.stepHeight(user);
     }

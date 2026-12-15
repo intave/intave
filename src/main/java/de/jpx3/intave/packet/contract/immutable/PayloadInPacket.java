@@ -15,6 +15,8 @@ import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
@@ -26,6 +28,21 @@ public interface PayloadInPacket extends Packet, CustomPayload {
 	byte[] payload();
 
 	Optional<String> clientBrand();
+
+	Optional<ChannelRegistration> channelRegistration();
+
+	final class ChannelRegistration {
+		private final boolean register;
+		private final List<String> names;
+
+		public ChannelRegistration(boolean register, List<String> names) {
+			this.register = register;
+			this.names = Collections.unmodifiableList(names);
+		}
+
+		public boolean register() { return register; }
+		public List<String> names() { return names; }
+	}
 
 	@Override
 	default PacketType type() {

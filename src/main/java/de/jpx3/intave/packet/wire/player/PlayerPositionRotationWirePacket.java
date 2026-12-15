@@ -29,7 +29,7 @@ public final class PlayerPositionRotationWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol768.class
 		));
 	}
@@ -110,7 +110,33 @@ public final class PlayerPositionRotationWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol5 extends Protocol47 {
+		private double stanceOffset = 1.62F;
+
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(output, packet) -> {
+				Position position = packet.position;
+				output.writeDouble(position.getX()).writeDouble(position.getY());
+				output.writeDouble(position.getY() + packet.stanceOffset).writeDouble(position.getZ());
+				Rotation.STREAM_CODEC.encode(output, packet.rotation);
+				output.writeByte(packet.flags);
+			}, input -> {
+				Protocol5 packet = new Protocol5();
+				double x = input.readDouble(), y = input.readDouble();
+				packet.stanceOffset = input.readDouble() - y;
+				packet.position = new Position(x, y, input.readDouble());
+				packet.rotation = Rotation.STREAM_CODEC.decode(input);
+				packet.flags = input.readUnsignedByte();
+				return packet;
+			});
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				Position.STREAM_CODEC, Base::position,

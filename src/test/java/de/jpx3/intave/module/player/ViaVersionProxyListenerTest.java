@@ -128,7 +128,7 @@ final class ViaVersionProxyListenerTest {
   }
 
   private void receive(User user, String channel, String json) {
-    PayloadInWirePacket packet = new PayloadInWirePacket(channel, json.getBytes(StandardCharsets.UTF_8));
+    var packet = PayloadInWirePacket.of(channel, json.getBytes(StandardCharsets.UTF_8));
     PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
     assertFalse(packet.couldHaveBeenMutated());
   }

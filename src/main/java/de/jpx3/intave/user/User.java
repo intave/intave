@@ -45,7 +45,7 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.packet.wire.player.ExperienceWirePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableExperiencePacket;
 import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
 import de.jpx3.intave.report.Report;
@@ -597,7 +597,9 @@ public interface User {
 
   default void sendExperienceLevel(int level) {
     if (hasPlayer()) {
-      PacketSender.send(this, new ExperienceWirePacket(0, level, 0));
+      MutableExperiencePacket packet = WirePackets.createPlayPacket(PacketType.Server.EXPERIENCE, protocolVersion());
+      packet.setLevel(level);
+      PacketSender.send(this, packet);
     }
   }
 

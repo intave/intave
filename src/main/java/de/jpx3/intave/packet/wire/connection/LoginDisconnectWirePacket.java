@@ -33,6 +33,6 @@ public final class LoginDisconnectWirePacket extends DisconnectWirePacket.Base {
 
 	@Override
 	public boolean appliesTo(int protocol) {
-		return protocol >= 47;
+		return (protocol == 5 || protocol >= 47);
 	}
 }

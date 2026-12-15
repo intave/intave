@@ -262,7 +262,10 @@ final class NbtItemStackCodecTest {
 	private static ByteBuf fixture(int protocol, boolean book, String rootName) throws IOException {
 		ByteBuf input = Unpooled.buffer();
 		writeItemHeader(input, protocol, book ? "enchanted_book" : "diamond_sword", 3);
-		DataOutputStream data = new DataOutputStream(new ByteBufOutputStream(input));
+		int tagStart = input.writerIndex();
+		if (protocol == 5) input.writeShort(0);
+		ByteBufOutputStream bytes = new ByteBufOutputStream(input);
+		DataOutputStream data = new DataOutputStream(protocol == 5 ? new java.util.zip.GZIPOutputStream(bytes) : bytes);
 		data.writeByte(10);
 		data.writeUTF(rootName);
 		data.writeByte(8); data.writeUTF("Uninterpreted"); data.writeUTF("custom-data");
@@ -277,6 +280,8 @@ final class NbtItemStackCodecTest {
 		data.writeByte(8); data.writeUTF("Properties"); data.writeUTF("texture");
 		data.writeByte(0);
 		data.writeByte(0);
+		data.close();
+		if (protocol == 5) input.setShort(tagStart, input.writerIndex() - tagStart - 2);
 		return input;
 	}
 }

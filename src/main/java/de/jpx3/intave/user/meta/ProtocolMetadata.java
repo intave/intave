@@ -64,6 +64,8 @@ public final class ProtocolMetadata {
   public static int MARKED_FOR_PLAYER_REPORT = 78; // secret integer for security - DO NOT MODIFY
   public static int VER_1_8 = 47; // 1.8
 
+  public static final int VER_1_7_10 = 5;
+
   public static int VER_INVALID = 1000;
 
   private MinecraftVersion minecraftVersion;
@@ -416,7 +418,7 @@ public final class ProtocolMetadata {
 
   public boolean sendsAttackSwingPackets() {
     // Every supported client sends a separate swing for a normal attack. From 26.3 it sends Punch.
-    return protocolVersion >= VER_1_8;
+    return protocolVersion == VER_1_7_10 || protocolVersion >= VER_1_8;
   }
 
   public boolean sendsPlacementSwingPackets() {

@@ -30,7 +30,7 @@ public final class EntityEffectWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class, Protocol758.class, Protocol759.class, Protocol764.class, Protocol766.class, Protocol778.class
+			Protocol5.class, Protocol47.class, Protocol758.class, Protocol759.class, Protocol764.class, Protocol766.class, Protocol778.class
 		));
 	}
 
@@ -105,6 +105,28 @@ public final class EntityEffectWirePacket {
 		public boolean ambient(int protocolVersion) {
 			// In 1.8 this byte only describes particle visibility.
 			return protocolVersion >= 107 && (flags & 1) != 0;
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.INTEGER, Protocol5::entityId,
+			EffectTypeRegistry.LEGACY.codec(ByteBufStreamCodecs.UNSIGNED_BYTE), Protocol5::effectType,
+			ByteBufStreamCodecs.SIGNED_BYTE, Protocol5::effectAmplifier,
+			ByteBufStreamCodecs.SIGNED_SHORT, Protocol5::effectDuration,
+			(id, effect, amplifier, duration) -> new Protocol5(id, effect, amplifier, duration, (byte) 0)
+		);
+
+		public Protocol5() {
+		}
+
+		Protocol5(int entityId, MinecraftKey effectType, int amplifier, int duration, byte flags) {
+			super(entityId, effectType, amplifier, duration, flags);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
 		}
 	}
 

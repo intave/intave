@@ -105,7 +105,8 @@ final class WindowSetSlotWirePacketTest {
 		if (amount != 0) {
 			out.writeByte(amount);
 			if (protocol < 393) out.writeShort(0);
-			out.writeByte(0);
+			if (protocol == 5) out.writeShort(-1);
+			else out.writeByte(0);
 		}
 	}
 }

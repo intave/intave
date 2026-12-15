@@ -30,7 +30,7 @@ public final class EntityRelativeMoveWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol777.class,
 			Protocol778.class
@@ -87,6 +87,50 @@ public final class EntityRelativeMoveWirePacket {
 
 		@Override
 		public abstract void setSteps(List<? extends EntityRelativeMoveStep> value);
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5>
+			STREAM_CODEC =
+			StreamCodec.of(
+				(output, packet) -> {
+					output.writeInt(packet.entityId);
+					EntityRelativeMoveStep step = packet.steps.get(0);
+					RawVector3d.BYTE_DELTA_STREAM_CODEC.encode(output, step.delta());
+				},
+				input -> {
+					int entityId = input.readInt();
+					RawVector3d delta = RawVector3d.BYTE_DELTA_STREAM_CODEC.decode(input);
+					List<EntityRelativeMoveStep> steps = new ArrayList<>();
+					steps.add(new Step(delta, 0));
+
+					boolean onGround = false;
+					return new Protocol5(
+						entityId, steps, onGround);
+				});
+
+		public Protocol5() {
+			super();
+		}
+
+		public Protocol5(
+			int entityId, List<EntityRelativeMoveStep> steps, boolean onGround) {
+			super(entityId, onGround, false, steps);
+		}
+
+		@Override
+		public void setSteps(List<? extends EntityRelativeMoveStep> value) {
+			markMutated();
+			if (value.size() != 1 || value.get(0).delayTicks() != 0) {
+				throw new IllegalArgumentException("Linear movement requires one step without a delay");
+			}
+			steps = new ArrayList<>(value);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
 	}
 
 	static final class Protocol47 extends Base {

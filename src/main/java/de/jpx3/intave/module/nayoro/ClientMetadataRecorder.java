@@ -18,9 +18,8 @@ import com.google.common.collect.MapMaker;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.immutable.PayloadInPacket;
+import de.jpx3.intave.packet.contract.immutable.PayloadInPacket.ChannelRegistration;
 import de.jpx3.intave.packet.wire.client.ClientSettingsWirePacket.Preferences;
-import de.jpx3.intave.packet.wire.payload.PayloadInWirePacket;
-import de.jpx3.intave.packet.wire.payload.PayloadInWirePacket.ChannelRegistration;
 import de.jpx3.intave.user.User;
 
 import java.util.Iterator;
@@ -67,8 +66,8 @@ public final class ClientMetadataRecorder implements PacketEventSubscriber {
         state.brand = brand;
         return true;
       });
-    } else if (packet instanceof PayloadInWirePacket) {
-      ((PayloadInWirePacket) packet).channelRegistration()
+    } else {
+      packet.channelRegistration()
         .ifPresent(change -> update(user, state -> state.apply(change)));
     }
   }

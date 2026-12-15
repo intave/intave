@@ -26,9 +26,30 @@ public final class KeepAliveResponseWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol340.class
 		));
+	}
+
+	static final class Protocol5 extends KeepAliveWirePacket.Base implements MutableKeepAliveInPacket {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.INTEGER.beforeAndAfter(Integer::longValue, Math::toIntExact), KeepAliveWirePacket.Base::id,
+				Protocol5::new
+			);
+
+		public Protocol5() {
+			this(0);
+		}
+
+		public Protocol5(long id) {
+			super(id);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
 	}
 
 	static final class Protocol47 extends KeepAliveWirePacket.Base implements MutableKeepAliveInPacket {

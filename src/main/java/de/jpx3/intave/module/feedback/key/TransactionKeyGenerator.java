@@ -18,6 +18,7 @@ import de.jpx3.intave.packet.contract.immutable.TransactionOutPacket;
 import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
 import de.jpx3.intave.user.User;
 
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_7_10;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
 
@@ -42,7 +43,7 @@ public final class TransactionKeyGenerator extends ShortKeyGenerator {
 
 	@Override
 	public boolean supportedOn(int protocolVersion) {
-		return protocolVersion >= VER_1_8 && protocolVersion < VER_1_17;
+		return protocolVersion == VER_1_7_10 || protocolVersion >= VER_1_8 && protocolVersion < VER_1_17;
 	}
 
 	@Override

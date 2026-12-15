@@ -29,7 +29,7 @@ public final class ClientSettingsWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol755.class,
 			Protocol757.class,
@@ -110,7 +110,33 @@ public final class ClientSettingsWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol5 extends Protocol47 {
+		private int difficulty;
+
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.stringCodec(16), Protocol5::locale,
+			ByteBufStreamCodecs.SIGNED_BYTE, Protocol5::viewDistance,
+			ByteBufStreamCodecs.UNSIGNED_BYTE, Protocol5::chatVisibility,
+			ByteBufStreamCodecs.BOOLEAN, Protocol5::chatColors,
+			ByteBufStreamCodecs.UNSIGNED_BYTE, packet -> packet.difficulty,
+			ByteBufStreamCodecs.BOOLEAN, packet -> (packet.skinParts() & 1) != 0,
+			Protocol5::new
+		);
+
+		Protocol5() {}
+
+		private Protocol5(String locale, int distance, int chat, boolean colors, int difficulty, boolean cape) {
+			super(locale, distance, chat, colors, cape ? 1 : 0);
+			this.difficulty = difficulty;
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.stringCodec(16), Protocol47::locale,

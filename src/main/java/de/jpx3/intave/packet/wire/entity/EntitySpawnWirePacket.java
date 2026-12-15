@@ -49,7 +49,7 @@ public final class EntitySpawnWirePacket {
     packet.yaw = yaw;
     packet.pitch = pitch;
     if (type == Server.NAMED_ENTITY_SPAWN) {
-      return Arrays.asList(packet, EntityHeadRotationWirePacket.of(entityId, packet.yaw));
+      return Arrays.asList(packet, EntityHeadRotationWirePacket.of(protocol, entityId, packet.yaw));
     }
     packet.typeId = SpawnEntityTypes.forVersion(packet.typeTable).objectId(SpawnEntityTypes.PLAYER.key);
     return Collections.singletonList(packet);
@@ -85,7 +85,7 @@ public final class EntitySpawnWirePacket {
 
   public static List<Class<?>> registeredClasses() {
     return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-      Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class, Protocol335.class, Protocol393.class,
+      Protocol5.class, Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class, Protocol335.class, Protocol393.class,
       Protocol477.class, Protocol573.class, Protocol735.class, Protocol751.class, Protocol755.class,
       Protocol757.class, Protocol759.class, Protocol761.class, Protocol762.class, Protocol763.class,
       Protocol765.class, Protocol766.class, Protocol768.class, Protocol769.class, Protocol770.class,
@@ -114,7 +114,7 @@ public final class EntitySpawnWirePacket {
 
     Base(String typeTable, StreamCodec<ByteBuf, ByteBuf, Integer> typeCodec, int firstProtocol) {
       this.firstProtocol = firstProtocol;
-      boolean fixedPoint = firstProtocol == 47;
+      boolean fixedPoint = firstProtocol <= 47;
       this.typeTable = typeTable;
       this.typeCodec = typeCodec;
       positionCodec = fixedPoint ? Position.FIXED_POINT_STREAM_CODEC : Position.STREAM_CODEC;
@@ -123,30 +123,34 @@ public final class EntitySpawnWirePacket {
 
     final void read(ByteBuf input) {
       entityId = VARINT.decode(input);
-      if (hasUuid) uuid = ByteBufStreamCodecs.UUID.decode(input);
+      if (hasUuid) uuid = readUuid(input);
       if (typeCodec != null) typeId = typeCodec.decode(input);
       position = positionCodec.decode(input);
       readSpawnRotation(input);
       remaining = ByteBufStreamCodecs.bytes(input, input.readableBytes());
     }
 
+    UUID readUuid(ByteBuf input) { return ByteBufStreamCodecs.UUID.decode(input); }
+
+    void writeUuid(ByteBuf output, UUID uuid) { ByteBufStreamCodecs.UUID.encode(output, uuid); }
+
     void readSpawnRotation(ByteBuf input) {}
 
     final void write(ByteBuf output) {
       VARINT.encode(output, entityId);
-      if (hasUuid) ByteBufStreamCodecs.UUID.encode(output, uuid);
+      if (hasUuid) writeUuid(output, uuid);
       if (typeCodec != null) typeCodec.encode(output, typeId);
       positionCodec.encode(output, position);
       if (remaining != null) {
         output.writeBytes(remaining);
       } else if (type() == Server.NAMED_ENTITY_SPAWN) {
         output.writeByte(yaw).writeByte(pitch);
-        if (firstProtocol == 47) output.writeShort(0);
-        if (firstProtocol < 573) output.writeByte(firstProtocol == 47 ? 127 : 255);
+        if (firstProtocol <= 47) output.writeShort(0);
+        if (firstProtocol < 573) output.writeByte(firstProtocol <= 47 ? 127 : 255);
       } else if (type() == Server.SPAWN_ENTITY_LIVING) {
         output.writeZero(9);
-        if (firstProtocol < 573) output.writeByte(firstProtocol == 47 ? 127 : 255);
-      } else if (firstProtocol == 47) {
+        if (firstProtocol < 573) output.writeByte(firstProtocol <= 47 ? 127 : 255);
+      } else if (firstProtocol <= 47) {
         output.writeZero(6);
       } else if (firstProtocol < 759) {
         output.writeZero(12);
@@ -199,8 +203,8 @@ public final class EntitySpawnWirePacket {
       if (cached != null && cached.appliesTo(protocol)) return cached;
       ByteBuf input = Unpooled.wrappedBuffer(remaining);
       try {
-        // Mobs have three angles and velocity. Players have two angles and, on 1.8, a held item ID.
-        input.skipBytes(type() == Server.SPAWN_ENTITY_LIVING ? 9 : protocol == 47 ? 4 : 2);
+        // Mobs have three angles and velocity. Players have two angles and, through 1.8, a held item ID.
+        input.skipBytes(type() == Server.SPAWN_ENTITY_LIVING ? 9 : protocol <= 47 ? 4 : 2);
         EntityMetadataWirePacket.Base metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
         metadata.readEntries(input);
         inlineMetadata = metadata;
@@ -210,6 +214,15 @@ public final class EntitySpawnWirePacket {
       }
     }
 
+  }
+
+  static final class Protocol5 extends Base implements EntitySpawnPacket {
+    static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+      StreamCodec.of((out, packet) -> packet.write(out), Protocol5::new);
+
+    Protocol5() { super("1.7.10", UNSIGNED_BYTE, 5); }
+    private Protocol5(ByteBuf input) { this(); read(input); }
+    @Override public boolean appliesTo(int protocol) { return protocol == 5; }
   }
 
   static final class Protocol47 extends Base implements EntitySpawnPacket {

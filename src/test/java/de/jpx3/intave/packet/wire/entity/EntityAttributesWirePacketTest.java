@@ -41,13 +41,15 @@ final class EntityAttributesWirePacketTest {
 			String key = protocol < 735 ? "generic.movementSpeed"
 				: protocol < 768 ? "minecraft:generic.movement_speed" : "minecraft:movement_speed";
 			EntityAttributesPacket packet = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, protocol, out -> {
-				VARINT.encode(out, 300);
+				if (protocol == 5) out.writeInt(300);
+				else VARINT.encode(out, 300);
 				if (protocol < 755) out.writeInt(1);
 				else VARINT.encode(out, 1);
 				if (protocol < 766) VARINT_STRING.encode(out, key);
 				else VARINT.encode(out, movementSpeedId(protocol));
 				out.writeDouble(0.25);
-				VARINT.encode(out, 2);
+				if (protocol == 5) out.writeShort(2);
+				else VARINT.encode(out, 2);
 				if (protocol < 767) out.writeLong(SPRINT.getMostSignificantBits()).writeLong(SPRINT.getLeastSignificantBits());
 				else VARINT_STRING.encode(out, "minecraft:sprinting");
 				out.writeDouble(0.3).writeByte(2);
@@ -86,7 +88,8 @@ final class EntityAttributesWirePacketTest {
 			assertTrue(empty.couldHaveBeenMutated());
 
 			MutableEntityAttributesPacket decoded = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, protocol, out -> {
-				VARINT.encode(out, 3);
+				if (protocol == 5) out.writeInt(3);
+				else VARINT.encode(out, 3);
 				if (protocol < 755) out.writeInt(0);
 				else VARINT.encode(out, 0);
 			});

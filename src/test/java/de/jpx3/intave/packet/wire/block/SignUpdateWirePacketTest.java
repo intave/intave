@@ -36,7 +36,7 @@ final class SignUpdateWirePacketTest {
 	void preservesPositionsTextAndSidesAcrossEverySupportedProtocol() {
 		for (int protocol : registry(SERVERBOUND).supportedProtocolVersions()) {
 			for (boolean front : new boolean[]{true, false}) {
-				List<String> lines = protocol < 107
+				List<String> lines = protocol == 47
 					? Arrays.asList("{\"text\":\"hello\"}", "\"\"", "{\"text\":\"ä\"}", "{\"text\":\"\\\\\"}")
 					: Arrays.asList("hello", "", "ä", "\\");
 				int x = -12345, y = protocol < 477 ? 200 : -48, z = 23456;
@@ -44,7 +44,8 @@ final class SignUpdateWirePacketTest {
 					long position = protocol < 477
 						? ((x & 0x3ffffffL) << 38) | ((y & 0xfffL) << 26) | (z & 0x3ffffffL)
 						: ((x & 0x3ffffffL) << 38) | ((z & 0x3ffffffL) << 12) | (y & 0xfffL);
-					out.writeLong(position);
+					if (protocol == 5) out.writeInt(x).writeShort(y).writeInt(z);
+					else out.writeLong(position);
 					if (protocol >= 763 && protocol < 777) out.writeBoolean(front);
 					for (String line : lines) VARINT_STRING.encode(out, line);
 					if (protocol >= 777) VARINT.encode(out, front ? 1 : 0);

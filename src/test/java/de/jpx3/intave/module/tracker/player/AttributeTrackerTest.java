@@ -47,7 +47,7 @@ final class AttributeTrackerTest {
       feedback.linker.linkSubscriptionsIn(new AttributeTracker());
       for (MinecraftVersion server : List.of(MinecraftVersions.VER1_8_0, MinecraftVersions.VER1_16_0, MinecraftVersions.VER26_3)) {
         MinecraftVersion.setCurrent(server);
-        for (int protocol : new int[]{47, 107, 108, 735, 755, 765, 766, 767, 776, 777}) {
+        for (int protocol : new int[]{5, 47, 107, 108, 735, 755, 765, 766, 767, 776, 777}) {
           var world = FakeWorldFactory.createWorld((name, args) -> null);
           UUID id = UUID.randomUUID();
           var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
@@ -72,6 +72,9 @@ final class AttributeTrackerTest {
   private static void verifyUpdates(User user, int protocol) {
     var abilities = user.meta().abilities();
     var movement = user.meta().movement();
+    for (AttributeType type : List.of(MOVEMENT_SPEED, MAX_HEALTH, KNOCKBACK_RESISTANCE, ATTACK_DAMAGE)) {
+      assertTrue(abilities.hasAttribute(type), type.name());
+    }
     assertEquals(protocol >= 107, abilities.hasAttribute(ATTACK_SPEED));
     assertEquals(protocol >= 107, abilities.hasAttribute(ARMOR));
     assertEquals(protocol >= 108, abilities.hasAttribute(ARMOR_TOUGHNESS));
@@ -150,14 +153,16 @@ final class AttributeTrackerTest {
 
   private static MutableEntityAttributesPacket movementSpeed(int protocol, boolean sprint, double base) {
     return roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, protocol, out -> {
-      VARINT.encode(out, 12);
+      if (protocol == 5) out.writeInt(12);
+      else VARINT.encode(out, 12);
       if (protocol < 755) out.writeInt(1);
       else VARINT.encode(out, 1);
       if (protocol < 735) VARINT_STRING.encode(out, "generic.movementSpeed");
       else if (protocol < 766) VARINT_STRING.encode(out, "minecraft:generic.movement_speed");
       else VARINT.encode(out, protocol == 766 ? 17 : protocol == 767 ? 21 : 26);
       out.writeDouble(base);
-      VARINT.encode(out, sprint ? 1 : 0);
+      if (protocol == 5) out.writeShort(sprint ? 1 : 0);
+      else VARINT.encode(out, sprint ? 1 : 0);
       if (sprint) {
         if (protocol < 767) out.writeLong(0x662a6b8dda3e4c1cL).writeLong(0x881396ea6097278dL);
         else VARINT_STRING.encode(out, "minecraft:sprinting");

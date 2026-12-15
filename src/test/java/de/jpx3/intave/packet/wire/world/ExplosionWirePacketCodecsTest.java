@@ -47,7 +47,7 @@ final class ExplosionWirePacketCodecsTest {
 								b.writeByte(3).writeByte(-1).writeByte(-4);
 								b.writeFloat(0.125f).writeFloat(-0.25f).writeFloat(0.5f);
 							});
-			assertInstanceOf(ExplosionWirePacket.Protocol47.class, packet);
+			assertInstanceOf(ExplosionWirePacket.Protocol5.class, packet);
 			assertEquals(-10.25, packet.x());
 			assertEquals(64.5, packet.y());
 			assertEquals(2.75, packet.z());

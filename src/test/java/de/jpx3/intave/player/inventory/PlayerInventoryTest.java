@@ -188,7 +188,7 @@ final class PlayerInventoryTest {
         assertFalse(inv.isKnown(42));
         assertNull(inv.update(protocol, -2, false, Map.of(size, contents.get(0)), false, null));
         Runnable last = inv.update(protocol, -2, false, Map.of(size - 1, contents.get(0)), false, null);
-        if (protocol == 47) assertNull(last);
+        if (protocol <= 47) assertNull(last);
         else {
           assertNotNull(last);
           last.run();

@@ -11,10 +11,14 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 public interface NamedEntitySpawnPacket extends Packet, EntitySpawnData {
+	/** Protocol 5 embeds the profile directly in the spawn packet. */
+	default @Nullable String profileName() { return null; }
+
 	@Override
 	default PacketType type() {
 		return PacketType.Server.NAMED_ENTITY_SPAWN;

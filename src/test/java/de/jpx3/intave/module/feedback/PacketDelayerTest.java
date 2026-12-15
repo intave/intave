@@ -30,7 +30,7 @@ import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.WirePacketTestSupport;
-import de.jpx3.intave.packet.wire.player.UpdateHealthWirePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUpdateHealthPacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.share.Position;
@@ -205,7 +205,9 @@ final class PacketDelayerTest {
       assertFalse(write(ENTITY_EQUIPMENT, emptyMainHand(1)));
       assertTrue(connection.outboundPacketBuffer().isBlinking());
 
-      PacketEventBus.dispatch(new PacketSendEvent(user, new UpdateHealthWirePacket(0, 20, 5)));
+      MutableUpdateHealthPacket health = WirePackets.createPlayPacket(PacketType.Server.UPDATE_HEALTH, user.protocolVersion());
+      health.setHealth(0);
+      PacketEventBus.dispatch(new PacketSendEvent(user, health));
       assertFalse(user.isDead());
       assertTrue(user.isDeadOnServer());
       assertTrue(write(ENTITY_EQUIPMENT, emptyMainHand(2)));

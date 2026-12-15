@@ -47,7 +47,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.packet.wire.player.UpdateHealthWirePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUpdateHealthPacket;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.Collider;
@@ -661,7 +661,11 @@ final class PlayerUser implements User {
 
   private void sendStatsUpdate(Player player, int foodLevel, float saturationLevel) {
     float healthScale = (float) (player.isHealthScaled() ? player.getHealth() * player.getHealthScale() / player.getMaxHealth() : player.getHealth());
-    PacketSender.send(this, new UpdateHealthWirePacket(healthScale, foodLevel, saturationLevel));
+    MutableUpdateHealthPacket packet = WirePackets.createPlayPacket(PacketType.Server.UPDATE_HEALTH, protocolVersion());
+    packet.setHealth(healthScale);
+    packet.setFoodLevel(foodLevel);
+    packet.setSaturation(saturationLevel);
+    PacketSender.send(this, packet);
   }
 
   @Override

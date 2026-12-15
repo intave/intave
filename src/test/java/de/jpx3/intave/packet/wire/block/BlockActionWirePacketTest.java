@@ -69,7 +69,9 @@ final class BlockActionWirePacketTest {
 
   private static MutableBlockActionPacket decode(int protocol, int id) {
     return roundTrip(CLIENTBOUND, BLOCK_ACTION, protocol, out -> {
-      out.writeLong(packedPosition(protocol)).writeByte(255).writeByte(192);
+      if (protocol == 5) out.writeInt(-21).writeShort(74).writeInt(-316);
+      else out.writeLong(packedPosition(protocol));
+      out.writeByte(255).writeByte(192);
       VARINT.encode(out, id);
     });
   }

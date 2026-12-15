@@ -102,7 +102,7 @@ final class ClientMetadataRecorderTest {
 
       receive(user, channels(register, "mod:a"), false);
       receive(user, channels(unregister, "mod:b"), true);
-      receive(user, new PayloadInWirePacket(register, new byte[]{(byte) 0xff}), false);
+      receive(user, PayloadInWirePacket.of(register, new byte[]{(byte) 0xff}), false);
       assertEquals(1, live.events.size());
       receive(user, channels(unregister, "mod:b"), false);
       assertEquals(List.of("mod:a"), live.events.get(1).registeredChannels());
@@ -116,8 +116,8 @@ final class ClientMetadataRecorderTest {
     }
   }
 
-  private static PayloadInWirePacket channels(String tag, String names) {
-    return new PayloadInWirePacket(tag, names.getBytes(StandardCharsets.UTF_8));
+  private static Packet channels(String tag, String names) {
+    return PayloadInWirePacket.of(tag, names.getBytes(StandardCharsets.UTF_8));
   }
 
   private static void receive(User user, Packet packet, boolean cancelled) {

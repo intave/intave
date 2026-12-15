@@ -23,6 +23,7 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.MotionUpdate;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.immutable.PlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerTeleportPacket;
 import de.jpx3.intave.packet.contract.immutable.TeleportAcceptPacket;
@@ -32,6 +33,7 @@ import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableTeleportAcceptPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -62,6 +64,39 @@ import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeTeleportFeedbackTest {
+	@Test
+	void protocolFiveGroundedReplyReleasesMovementBeforeTrailingFeedback() throws Exception {
+		try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(5)) {
+			feedback.linker.linkSubscriptionsIn(client.controller);
+			var dispatcher = new MovementDispatcher();
+			var field = MovementDispatcher.class.getDeclaredField("teleportController");
+			field.setAccessible(true);
+			field.set(dispatcher, client.controller);
+			var provider = new OneForAll<MovementDispatcher, PacketEventSubscriber, User>(dispatcher);
+			feedback.linker.linkSubscription(provider, MovementDispatcher.class.getMethod(
+				"classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
+			feedback.linker.linkSubscription(provider, MovementDispatcher.class.getMethod(
+				"filterMovement", User.class, MutablePlayerMovement.class, Cancellable.class));
+
+			double eyeY = 79.0D + 1.62F;
+			assertTrue(client.channel.writeOutbound(client.channel.alloc().buffer().writeByte(8)
+				.writeDouble(-31.75).writeDouble(eyeY).writeDouble(-86.5).writeFloat(30).writeFloat(10).writeBoolean(true)));
+			var before = client.readFeedback(true);
+			client.read(Server.POSITION);
+			var after = client.readFeedback(true);
+			assertFalse(client.controller.forwardMovementPackets(client.user));
+			client.ack(before);
+			assertTrue(client.channel.writeInbound(client.channel.alloc().buffer().writeByte(6)
+				.writeDouble(-31.75).writeDouble(79).writeDouble(eyeY).writeDouble(-86.5)
+				.writeFloat(30).writeFloat(10).writeBoolean(true)));
+			client.readInbound(PacketType.Client.POSITION_LOOK);
+			client.ack(after);
+			assertTrue(client.controller.forwardMovementPackets(client.user));
+			assertEquals(new Position(-31.75, 79, -86.5), client.user.meta().movement().verifiedLastPosition());
+			assertNull(client.channel.readOutbound());
+		}
+	}
+
 	@Test
 	void serverTeleportIsBracketedOnceAndKeepsItsIdOnRetry() throws Exception {
 		for (int protocol : new int[]{47, 107, 765, 768, 777}) verifyServerTeleport(protocol);

@@ -27,10 +27,19 @@ public final class LivingEntitySpawnWirePacket {
 
   public static List<Class<?>> registeredClasses() {
     return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-      Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class, Protocol335.class, Protocol393.class,
+      Protocol5.class, Protocol47.class, Protocol107.class, Protocol210.class, Protocol315.class, Protocol335.class, Protocol393.class,
       Protocol477.class, Protocol573.class, Protocol735.class, Protocol751.class, Protocol755.class,
       Protocol757.class
     ));
+  }
+
+  static final class Protocol5 extends EntitySpawnWirePacket.Base implements LivingEntitySpawnPacket {
+    static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+      StreamCodec.of((out, packet) -> packet.write(out), Protocol5::new);
+
+    Protocol5() { super("1.7.10", UNSIGNED_BYTE, 5); }
+    private Protocol5(ByteBuf input) { this(); read(input); }
+    @Override public boolean appliesTo(int protocol) { return protocol == 5; }
   }
 
   static final class Protocol47 extends EntitySpawnWirePacket.Base implements LivingEntitySpawnPacket {

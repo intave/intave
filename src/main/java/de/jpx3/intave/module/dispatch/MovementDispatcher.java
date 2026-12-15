@@ -273,8 +273,8 @@ public final class MovementDispatcher extends Module {
 
     movement.recoverPendingTeleport();
     boolean positionLook = !packet.isVehicleMove() && position != null && rotation != null;
-    if (positionLook && !Boolean.TRUE.equals(packet.onGround()) && !Boolean.TRUE.equals(packet.horizontalCollision())
-      && teleportController.confirmTeleport(user, position, rotation)) {
+    if (positionLook && !Boolean.TRUE.equals(packet.horizontalCollision())
+      && teleportController.confirmTeleport(user, position, rotation, Boolean.TRUE.equals(packet.onGround()))) {
       movement.finishMovementPacket();
       movement.ignoreMovement(packet, IgnoredMovement.FORWARD);
       return;

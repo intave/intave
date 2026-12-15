@@ -63,7 +63,7 @@ final class ScoreboardWirePacketCodecsTest {
 				assertTrue(reset.removed());
 				assertNull(reset.value());
 				assertNull(reset.displayNameJson());
-				assertEquals(objective, reset.objectiveName());
+				assertEquals(protocol == 5 ? null : objective, reset.objectiveName());
 				assertEquals("owner", reset.owner());
 				assertFalse(reset.couldHaveBeenMutated());
 			}
@@ -79,7 +79,7 @@ final class ScoreboardWirePacketCodecsTest {
 					assertEquals(action, team.action().id());
 					assertFalse(team.couldHaveBeenMutated());
 					if (action == 0 || action == 2) {
-						assertEquals(color == -1 ? "reset" : color == 0 ? "black" : color == 12 ? "red" : "white", team.color());
+						assertEquals(protocol == 5 || color == -1 ? "reset" : color == 0 ? "black" : color == 12 ? "red" : "white", team.color());
 						assertEquals(protocol < 393 ? "[" : "\u00a7f[", team.prefixText());
 						assertEquals(protocol < 393 ? "]" : "\u00a7f]", team.suffixText());
 						team.setColor("blue");

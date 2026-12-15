@@ -22,8 +22,8 @@ final class AttachEntityWirePacketCodecsTest {
 		assertThrows(
 				UnsupportedOperationException.class,
 				() -> new AttachEntityWirePacket.Protocol107().setMount(true));
-		AttachEntityWirePacket.Protocol47 legacyAttach =
-				new AttachEntityWirePacket.Protocol47(1, 2, true);
+		AttachEntityWirePacket.Protocol5 legacyAttach =
+				new AttachEntityWirePacket.Protocol5(1, 2, true);
 		assertTrue(legacyAttach.isMount());
 	}
 }

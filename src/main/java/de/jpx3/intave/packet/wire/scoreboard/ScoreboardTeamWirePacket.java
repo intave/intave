@@ -29,7 +29,7 @@ public final class ScoreboardTeamWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class, Protocol107.class, Protocol393.class, Protocol765.class, Protocol770.class, Protocol776.class
+			Protocol5.class, Protocol47.class, Protocol107.class, Protocol393.class, Protocol765.class, Protocol770.class, Protocol776.class
 		));
 	}
 
@@ -47,12 +47,17 @@ public final class ScoreboardTeamWirePacket {
 		protected List<String> entries = Collections.emptyList();
 
 		static <T extends Base> StreamCodec<ByteBuf, ByteBuf, T> codec(Supplier<T> constructor) {
+			return codec(constructor, ByteBufStreamCodecs.VARINT);
+		}
+
+		static <T extends Base> StreamCodec<ByteBuf, ByteBuf, T> codec(Supplier<T> constructor,
+			StreamCodec<ByteBuf, ByteBuf, Integer> entryCount) {
 			return StreamCodec.of((output, packet) -> {
 				ByteBufStreamCodecs.VARINT_STRING.encode(output, packet.name);
 				output.writeByte(packet.action.id());
 				if (packet.hasParameters()) packet.writeParameters(output);
 				if (packet.hasEntries()) {
-					ByteBufStreamCodecs.VARINT.encode(output, packet.entries.size());
+					entryCount.encode(output, packet.entries.size());
 					for (String entry : packet.entries) ByteBufStreamCodecs.VARINT_STRING.encode(output, entry);
 				}
 			}, input -> {
@@ -61,7 +66,7 @@ public final class ScoreboardTeamWirePacket {
 				packet.action = ScoreboardTeamAction.byId(input.readUnsignedByte());
 				if (packet.hasParameters()) packet.readParameters(input);
 				if (packet.hasEntries()) {
-					int count = ByteBufStreamCodecs.VARINT.decode(input);
+					int count = entryCount.decode(input);
 					if (count < 0 || count > input.readableBytes()) throw new IllegalArgumentException("Invalid team entry count " + count);
 					List<String> entries = new ArrayList<>(count);
 					for (int i = 0; i < count; i++) entries.add(ByteBufStreamCodecs.VARINT_STRING.decode(input));
@@ -107,6 +112,27 @@ public final class ScoreboardTeamWirePacket {
 		@Override public void setEntries(List<String> value) {
 			markMutated(); entries = Collections.unmodifiableList(new ArrayList<>(value));
 		}
+	}
+
+	static class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = codec(Protocol5::new, ByteBufStreamCodecs.SIGNED_SHORT);
+
+		Protocol5() { color = -1; }
+
+		@Override void readParameters(ByteBuf input) {
+			display = ChatComponent.LEGACY_CODEC.decode(input);
+			prefix = ChatComponent.LEGACY_CODEC.decode(input);
+			suffix = ChatComponent.LEGACY_CODEC.decode(input);
+			flags = input.readByte();
+		}
+		@Override void writeParameters(ByteBuf output) {
+			ChatComponent.LEGACY_CODEC.encode(output, display);
+			ChatComponent.LEGACY_CODEC.encode(output, prefix);
+			ChatComponent.LEGACY_CODEC.encode(output, suffix);
+			output.writeByte(flags);
+		}
+		@Override int resetColor() { return -1; }
+		@Override public boolean appliesTo(int protocol) { return protocol == 5; }
 	}
 
 	static class Protocol47 extends Base {

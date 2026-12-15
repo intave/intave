@@ -29,7 +29,7 @@ public final class LegacyWindowClickWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol210.class,
 			Protocol315.class,
@@ -174,6 +174,20 @@ public final class LegacyWindowClickWirePacket {
 
 		protected static void requireRange(int value, int minimum, int maximum) {
 			if (value < minimum || value > maximum) throw new IllegalArgumentException("Value out of wire range: " + value);
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			codec(ItemStack.codecFor(5), SIGNED_BYTE, Protocol5::new);
+
+		public Protocol5() {
+			super();
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
 		}
 	}
 

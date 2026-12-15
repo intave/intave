@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.packet.wire.entity;
 
+import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.packet.contract.immutable.NamedEntitySpawnPacket;
@@ -19,6 +20,7 @@ import io.netty.buffer.ByteBuf;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 
 public final class NamedEntitySpawnWirePacket {
   private NamedEntitySpawnWirePacket() {}
@@ -29,8 +31,53 @@ public final class NamedEntitySpawnWirePacket {
 
   public static List<Class<?>> registeredClasses() {
     return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-      Protocol47.class, Protocol107.class, Protocol573.class
+      Protocol5.class, Protocol47.class, Protocol107.class, Protocol573.class
     ));
+  }
+
+  static final class Protocol5 extends EntitySpawnWirePacket.Base implements NamedEntitySpawnPacket {
+    static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+      StreamCodec.of((out, packet) -> packet.write(out), Protocol5::new);
+
+    private String name;
+    private byte[] profile;
+
+    Protocol5() { super(null, null, 5); }
+    private Protocol5(ByteBuf input) { this(); read(input); }
+    @Override public boolean appliesTo(int protocol) { return protocol == 5; }
+    @Override public String profileName() { return name; }
+
+    @Override
+    UUID readUuid(ByteBuf input) {
+      int start = input.readerIndex();
+      String id = ByteBufStreamCodecs.stringCodec(36).decode(input);
+      if (id.length() == 32) {
+        id = id.substring(0, 8) + "-" + id.substring(8, 12) + "-" + id.substring(12, 16)
+          + "-" + id.substring(16, 20) + "-" + id.substring(20);
+      }
+      name = ByteBufStreamCodecs.stringCodec(16).decode(input);
+      int properties = ByteBufStreamCodecs.count(input, input.readableBytes() / 3);
+      for (int i = 0; i < properties; i++) {
+        // Name, value and signature are always present in this layout.
+        for (int part = 0; part < 3; part++) {
+          input.skipBytes(ByteBufStreamCodecs.count(input, input.readableBytes()));
+        }
+      }
+      profile = new byte[input.readerIndex() - start];
+      input.getBytes(start, profile);
+      return id.isEmpty() ? new UUID(0, 0) : UUID.fromString(id);
+    }
+
+    @Override
+    void writeUuid(ByteBuf output, UUID uuid) {
+      if (profile != null) {
+        output.writeBytes(profile);
+        return;
+      }
+      ByteBufStreamCodecs.VARINT_STRING.encode(output, uuid.toString());
+      ByteBufStreamCodecs.VARINT_STRING.encode(output, uuid.toString().substring(0, 16));
+      ByteBufStreamCodecs.VARINT.encode(output, 0);
+    }
   }
 
   static final class Protocol47 extends EntitySpawnWirePacket.Base implements NamedEntitySpawnPacket {

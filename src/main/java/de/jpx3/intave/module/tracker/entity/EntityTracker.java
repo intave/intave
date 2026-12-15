@@ -154,6 +154,10 @@ public final class EntityTracker extends Module {
     boolean player = "Player".equals(type.name());
     UUID uuid = packet.entityUuid();
     String entry = player ? user.meta().connection().playerProfileNames.get(uuid) : Objects.toString(uuid, null);
+    if (packet instanceof NamedEntitySpawnPacket) {
+      String name = ((NamedEntitySpawnPacket) packet).profileName();
+      if (name != null) entry = name;
+    }
     Entity entity = processEntitySpawn(user, packet.entityId(), type, packet.position(), player, entry);
     if (packet instanceof NamedEntitySpawnWirePacket.WithLivingFlags) {
       entity.setLivingFlags(((NamedEntitySpawnWirePacket.WithLivingFlags) packet).initialLivingFlags(user.protocolVersion()));

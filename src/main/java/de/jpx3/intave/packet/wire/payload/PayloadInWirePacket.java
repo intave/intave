@@ -21,78 +21,87 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
-public class PayloadInWirePacket extends AbstractPayloadWirePacket implements MutablePayloadInPacket {
-	public static final StreamCodec<ByteBuf, ByteBuf, PayloadInWirePacket> STREAM_CODEC =
-		StreamCodec.ofMember(PayloadInWirePacket::encode, PayloadInWirePacket::new);
+public final class PayloadInWirePacket {
+	private PayloadInWirePacket() {}
 
-	public PayloadInWirePacket() {
-		this("", new byte[0]);
+	public static MutablePayloadInPacket of(String tag, byte[] payload) {
+		return new Protocol47(tag, payload);
 	}
 
-	public PayloadInWirePacket(String tag, byte[] payload) {
-		super(tag, payload);
+	public static List<Class<?>> registeredClasses() {
+		return Arrays.asList(Protocol5.class, Protocol47.class);
 	}
 
-	private PayloadInWirePacket(ByteBuf input) {
-		super(input);
-	}
+	static abstract class Base extends AbstractPayloadWirePacket implements MutablePayloadInPacket {
+		Base(String tag, byte[] payload) { super(tag, payload); }
+		Base(ByteBuf input, boolean legacy) { super(input, legacy); }
 
-	@Override
-	public byte[] payload() {
-		markMutated();
-		return this.payload;
-	}
-
-	@Override
-	public Optional<String> clientBrand() {
-		if (!"MC|Brand".equalsIgnoreCase(tag) && !"minecraft:brand".equalsIgnoreCase(tag)) {
-			return Optional.empty();
+		@Override
+		public byte[] payload() {
+			markMutated();
+			return this.payload;
 		}
-		ByteBuf input = Unpooled.wrappedBuffer(payload);
-		try {
-			return Optional.of(ByteBufStreamCodecs.VARINT_STRING.decode(input));
-		} catch (RuntimeException malformedPayload) {
-			return Optional.empty();
-		} finally {
-			input.release();
-		}
-	}
 
-	@Override
-	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 47;
-	}
-
-	/** REGISTER and UNREGISTER use the same NUL-delimited UTF-8 body across protocol versions. */
-	public Optional<ChannelRegistration> channelRegistration() {
-		boolean register = "REGISTER".equals(tag) || "minecraft:register".equals(tag);
-		if (!register && !"UNREGISTER".equals(tag) && !"minecraft:unregister".equals(tag)) {
-			return Optional.empty();
+		@Override
+		public Optional<String> clientBrand() {
+			if (!"MC|Brand".equalsIgnoreCase(tag) && !"minecraft:brand".equalsIgnoreCase(tag)) {
+				return Optional.empty();
+			}
+			ByteBuf input = Unpooled.wrappedBuffer(payload);
+			try {
+				return Optional.of(ByteBufStreamCodecs.VARINT_STRING.decode(input));
+			} catch (RuntimeException malformedPayload) {
+				return Optional.empty();
+			} finally {
+				input.release();
+			}
 		}
-		try {
-			String body = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
-			List<String> names = Arrays.asList(body.split("\0"));
-			if (names.isEmpty() || names.contains("")) return Optional.empty();
-			return Optional.of(new ChannelRegistration(register, names));
-		} catch (CharacterCodingException malformed) {
-			return Optional.empty();
+
+		/** REGISTER and UNREGISTER use the same NUL-delimited UTF-8 body across protocol versions. */
+		@Override
+		public Optional<ChannelRegistration> channelRegistration() {
+			boolean register = "REGISTER".equals(tag) || "minecraft:register".equals(tag);
+			if (!register && !"UNREGISTER".equals(tag) && !"minecraft:unregister".equals(tag)) {
+				return Optional.empty();
+			}
+			try {
+				String body = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
+				List<String> names = Arrays.asList(body.split("\0"));
+				if (names.isEmpty() || names.contains("")) return Optional.empty();
+				return Optional.of(new ChannelRegistration(register, names));
+			} catch (CharacterCodingException malformed) {
+				return Optional.empty();
+			}
 		}
 	}
 
-	public static final class ChannelRegistration {
-		private final boolean register;
-		private final List<String> names;
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			StreamCodec.of((out, packet) -> packet.encode(out, true), Protocol5::new);
 
-		private ChannelRegistration(boolean register, List<String> names) {
-			this.register = register;
-			this.names = Collections.unmodifiableList(names);
+		Protocol5() { super("", new byte[0]); }
+		private Protocol5(ByteBuf input) { super(input, true); }
+
+		@Override public boolean appliesTo(int protocol) { return protocol == 5; }
+
+		@Override
+		public Optional<String> clientBrand() {
+			if (!"MC|Brand".equalsIgnoreCase(tag)) return Optional.empty();
+			return Optional.of(new String(payload, StandardCharsets.UTF_8));
 		}
+	}
 
-		public boolean register() { return register; }
-		public List<String> names() { return names; }
+	static final class Protocol47 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+			StreamCodec.of((out, packet) -> packet.encode(out, false), Protocol47::new);
+
+		Protocol47() { super("", new byte[0]); }
+		private Protocol47(String tag, byte[] payload) { super(tag, payload); }
+		private Protocol47(ByteBuf input) { super(input, false); }
+
+		@Override public boolean appliesTo(int protocol) { return protocol >= 47; }
 	}
 }

@@ -93,7 +93,7 @@ public final class AttackRequiredHeuristic extends ClassicHeuristic<AttackRequir
     AttackRequiredMeta meta = metaOf(user);
     try {
       boolean tickEnd = packet instanceof ClientTickEndPacket;
-      if (user.protocolVersion() == VER_1_8 || tickEnd) {
+      if (user.protocolVersion() <= VER_1_8 || tickEnd) {
         evaluateTick(user, meta, tickEnd);
       }
     } finally {

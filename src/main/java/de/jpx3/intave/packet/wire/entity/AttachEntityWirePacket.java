@@ -27,7 +27,7 @@ public final class AttachEntityWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class,
 			Protocol107.class
 		));
 	}
@@ -74,29 +74,29 @@ public final class AttachEntityWirePacket {
 		public abstract void setMount(boolean value);
 	}
 
-	static final class Protocol47 extends Base {
-		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.INTEGER, Base::entityId,
 				ByteBufStreamCodecs.INTEGER, Base::vehicleId,
-				ByteBufStreamCodecs.UNSIGNED_BYTE.beforeAndAfter(value -> value == 0, value -> value ? 0 : 1), Protocol47::isMount,
-				Protocol47::new
+				ByteBufStreamCodecs.UNSIGNED_BYTE.beforeAndAfter(value -> value == 0, value -> value ? 0 : 1), Protocol5::isMount,
+				Protocol5::new
 			);
 
 		private boolean mount;
 
-		public Protocol47() {
+		public Protocol5() {
 			super();
 		}
 
-		public Protocol47(int entityId, int vehicleId, boolean mount) {
+		public Protocol5(int entityId, int vehicleId, boolean mount) {
 			super(entityId, vehicleId);
 			this.mount = mount;
 		}
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 47 && protocolVersion < 107;
+			return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 107;
 		}
 
 		@Override

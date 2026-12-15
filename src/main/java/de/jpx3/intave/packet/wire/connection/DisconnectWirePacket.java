@@ -26,7 +26,7 @@ public final class DisconnectWirePacket {
 	private DisconnectWirePacket() {}
 
 	public static List<Class<?>> registeredClasses() {
-		return Arrays.asList(Protocol47.class, Protocol765.class);
+		return Arrays.asList(Protocol5.class, Protocol765.class);
 	}
 
 	static abstract class Base extends AbstractMutable implements MutableDisconnectPacket {
@@ -62,19 +62,19 @@ public final class DisconnectWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
-		static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
-			ChatComponent.JSON_CODEC.beforeAndAfter(Protocol47::new, Base::reason);
+	static final class Protocol5 extends Base {
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
+			ChatComponent.JSON_CODEC.beforeAndAfter(Protocol5::new, Base::reason);
 
-		Protocol47() {}
+		Protocol5() {}
 
-		private Protocol47(ChatComponent reason) {
+		private Protocol5(ChatComponent reason) {
 			super(reason);
 		}
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 47 && protocol < 765;
+			return (protocol == 5 || protocol >= 47) && protocol < 765;
 		}
 	}
 

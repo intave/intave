@@ -58,10 +58,12 @@ public final class VanishFilter extends CheckPart<Filter> {
 
   @OnSend(priority = LAST, cancellationPolicy = RECEIVE_CANCELLED)
   public void sendCompletions(User user, MutableTabCompleteResponsePacket packet) {
-    Set<UUID> visible = user.meta().connection().playerProfileNames.keySet();
+    Map<UUID, String> visible = user.meta().connection().playerProfileNames;
+    boolean namesOnly = user.meta().protocol().isPreMinecraft8();
     Set<String> hidden = new HashSet<>();
     for (Player player : Bukkit.getOnlinePlayers()) {
-      if (!visible.contains(player.getUniqueId())) hidden.add(player.getName());
+      boolean listed = namesOnly ? visible.containsValue(player.getName()) : visible.containsKey(player.getUniqueId());
+      if (!listed) hidden.add(player.getName());
     }
     packet.removeSuggestionsIf(hidden::contains);
   }

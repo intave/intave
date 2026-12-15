@@ -29,7 +29,7 @@ public final class ArmAnimationWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class,
+			Protocol5.class, Protocol47.class,
 			Protocol107.class,
 			Protocol777.class
 		));
@@ -56,7 +56,26 @@ public final class ArmAnimationWirePacket {
 		public abstract void setHand(PlayerHand value);
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol5 extends Protocol47 {
+		private int entityId;
+		private int animation = 1;
+
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
+			(out, packet) -> out.writeInt(packet.entityId).writeByte(packet.animation),
+			in -> {
+				Protocol5 packet = new Protocol5();
+				packet.entityId = in.readInt();
+				packet.animation = in.readUnsignedByte();
+				return packet;
+			});
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
+	}
+
+	static class Protocol47 extends Base {
 		private final static Protocol47 INSTANCE = new Protocol47();
 
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =

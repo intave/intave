@@ -80,7 +80,7 @@ final class ShieldBot {
     updateRotation(user.meta().movement());
     if (yaw == previousYaw && pitch == previousPitch) return;
     PacketSender.send(user, EntityLookWirePacket.of(user.protocolVersion(), entityId, yaw, pitch, true));
-    if (yaw != previousYaw) PacketSender.send(user, EntityHeadRotationWirePacket.of(entityId, yaw));
+    if (yaw != previousYaw) PacketSender.send(user, EntityHeadRotationWirePacket.of(user.protocolVersion(), entityId, yaw));
   }
 
   private void updateRotation(MovementMetadata viewer) {

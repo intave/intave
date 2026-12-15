@@ -13,6 +13,7 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
+import de.jpx3.intave.packet.contract.immutable.NamedEntitySpawnPacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import io.netty.buffer.ByteBuf;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
@@ -37,7 +39,10 @@ final class EntitySpawnWirePacketTest {
         int typeId = protocol < 393 ? (kind == SPAWN_ENTITY_LIVING ? 54 : 1) : 1;
         EntitySpawnData packet = spawn(protocol, kind, typeId, false);
         assertEquals(300, packet.entityId());
-        assertEquals(protocol == 47 && kind != NAMED_ENTITY_SPAWN ? null : new UUID(91, -16), packet.entityUuid());
+        if (packet instanceof NamedEntitySpawnPacket named) {
+          assertEquals(protocol == 5 ? "Alex" : null, named.profileName());
+        }
+        assertEquals(protocol <= 47 && kind != NAMED_ENTITY_SPAWN ? null : new UUID(91, -16), packet.entityUuid());
         assertEquals(-0.5, packet.position().getX());
         assertEquals(64.25, packet.position().getY());
         assertEquals(-3, packet.position().getZ());
@@ -90,12 +95,21 @@ final class EntitySpawnWirePacketTest {
   private EntitySpawnData spawn(int protocol, Server kind, int typeId, boolean baby) {
     return roundTrip(CLIENTBOUND, kind, protocol, out -> {
       VARINT.encode(out, 300);
-      if (protocol != 47 || kind == NAMED_ENTITY_SPAWN) out.writeLong(91).writeLong(-16);
+      if (protocol == 5 && kind == NAMED_ENTITY_SPAWN) {
+        VARINT_STRING.encode(out, new UUID(91, -16).toString());
+        VARINT_STRING.encode(out, "Alex");
+        VARINT.encode(out, 1);
+        VARINT_STRING.encode(out, "textures");
+        VARINT_STRING.encode(out, "value");
+        VARINT_STRING.encode(out, "signature");
+      } else if (protocol >= 107 || protocol == 47 && kind == NAMED_ENTITY_SPAWN) {
+        out.writeLong(91).writeLong(-16);
+      }
       if (kind != NAMED_ENTITY_SPAWN) {
         if (protocol < (kind == SPAWN_ENTITY ? 477 : 315)) out.writeByte(typeId);
         else VARINT.encode(out, typeId);
       }
-      if (protocol == 47) out.writeInt(-16).writeInt(2056).writeInt(-96);
+      if (protocol <= 47) out.writeInt(-16).writeInt(2056).writeInt(-96);
       else out.writeDouble(-0.5).writeDouble(64.25).writeDouble(-3);
       writeRemaining(out, protocol, kind, baby);
     });
@@ -105,9 +119,9 @@ final class EntitySpawnWirePacketTest {
     if (kind == NAMED_ENTITY_SPAWN || kind == SPAWN_ENTITY_LIVING) {
       out.writeShort(0x8112);
       if (kind == SPAWN_ENTITY_LIVING) out.writeByte(7).writeInt(100).writeShort(-12);
-      else if (protocol == 47) out.writeShort(3);
+      else if (protocol <= 47) out.writeShort(3);
       if (baby) out.writeByte(12).writeByte(1);
-      if (protocol < 573) out.writeByte(protocol == 47 ? 127 : 255);
+      if (protocol < 573) out.writeByte(protocol <= 47 ? 127 : 255);
     } else if (protocol < 759) {
       out.writeShort(0x8112).writeInt(1).writeShort(-9).writeShort(7).writeShort(3);
     } else {

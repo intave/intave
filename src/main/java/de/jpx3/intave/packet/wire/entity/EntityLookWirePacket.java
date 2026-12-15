@@ -46,7 +46,7 @@ public final class EntityLookWirePacket {
 	}
 
 	public static List<Class<?>> registeredClasses() {
-		return Collections.unmodifiableList(Arrays.asList(Protocol47.class, Protocol777.class));
+		return Collections.unmodifiableList(Arrays.asList(Protocol5.class, Protocol47.class, Protocol777.class));
 	}
 
 	static abstract class Base extends AbstractMutable implements EntityLookPacket, MutableSingleEntityAddressed {
@@ -77,6 +77,26 @@ public final class EntityLookWirePacket {
 			return Collections.emptyList();
 		}
 
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			INTEGER, Protocol5::entityId, BYTE, p -> p.yaw, BYTE, p -> p.pitch,
+			(id, yaw, pitch) -> new Protocol5(id, yaw, pitch, false)
+		);
+
+		Protocol5() {
+			this(0, (byte) 0, (byte) 0, false);
+		}
+
+		Protocol5(int entityId, byte yaw, byte pitch, boolean onGround) {
+			super(entityId, yaw, pitch, onGround);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 5;
+		}
 	}
 
 	static final class Protocol47 extends Base {

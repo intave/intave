@@ -53,6 +53,7 @@ up to 778 is 26.4
 
 # Exact released versions for native packet decoding; the display ranges above can group releases.
 # Format: release <protocol> is <comma-separated versions>. No nearest-version guessing.
+release 5 is 1.7.10
 release 47 is 1.8,1.8.1,1.8.2,1.8.3,1.8.4,1.8.5,1.8.6,1.8.7,1.8.8,1.8.9
 release 107 is 1.9
 release 108 is 1.9.1

@@ -142,7 +142,8 @@ final class LegacyTranslationAuditTest {
 		String name = state.nameKey().path();
 		if (!blockIds.containsKey(name)) return "block absent in target";
 		if (flag(state, "waterlogged")) return "waterlogged";
-		if (protocol == 47 && name.equals("command_block") && flag(state, "conditional")) return "conditional command block";
+		if (protocol == 5 && name.equals("daylight_detector") && flag(state, "inverted")) return "inverted daylight detector";
+		if (protocol <= 47 && name.equals("command_block") && flag(state, "conditional")) return "conditional command block";
 		if (name.equals("brown_mushroom_block") || name.equals("red_mushroom_block") || name.equals("mushroom_stem")) {
 			// BlockHugeMushroom has 13 fixed texture variants, not six independent faces.
 			boolean supported = legacyStates.stream().anyMatch(old -> old.name().equals(state.name()) && old.properties().equals(state.properties()));
@@ -177,7 +178,7 @@ final class LegacyTranslationAuditTest {
 		if (name.equals("podzol")) return 2;
 		if (name.equals("note_block")) return 0;
 		if (name.equals("command_block") || name.endsWith("_command_block"))
-			return protocol == 47 ? 0 : FACING.get(p.get("facing")) | (flag(state, "conditional") ? 8 : 0);
+			return protocol <= 47 ? 0 : FACING.get(p.get("facing")) | (flag(state, "conditional") ? 8 : 0);
 		if (name.endsWith("_leaves")) return WOODS.indexOf(name.substring(0, name.length() - 7)) % 4 | (flag(state, "persistent") ? 4 : 0);
 		if (name.endsWith("_wood")) return 12 | WOODS.indexOf(name.substring(0, name.length() - 5)) % 4;
 		if (name.endsWith("_bed")) return HORIZONTAL.get(p.get("facing")) | (p.get("part").equals("head") ? 8 | (flag(state, "occupied") ? 4 : 0) : 0);
@@ -235,6 +236,12 @@ final class LegacyTranslationAuditTest {
 
 	private static Map<String, Set<Integer>> blockIds(int protocol) {
 		Map<String, Set<Integer>> result = new TreeMap<>(BLOCK_IDS);
+		if (protocol == 5) {
+			result.values().removeIf(ids -> ids.stream().allMatch(id -> id > 175 || id >= 165 && id <= 169));
+			result.keySet().removeAll(Set.of("granite", "polished_granite", "diorite", "polished_diorite",
+				"andesite", "polished_andesite", "wet_sponge"));
+			result.put("daylight_detector", Set.of(151));
+		}
 		ADDITIONAL_BLOCK_IDS.forEach((introduced, additions) -> {
 			if (protocol >= introduced) result.putAll(additions);
 		});

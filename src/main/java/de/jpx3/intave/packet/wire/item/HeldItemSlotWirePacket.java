@@ -47,6 +47,6 @@ public class HeldItemSlotWirePacket extends AbstractMutable implements MutableHe
 
 	@Override
 	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 47;
+		return (protocolVersion == 5 || protocolVersion >= 47);
 	}
 }

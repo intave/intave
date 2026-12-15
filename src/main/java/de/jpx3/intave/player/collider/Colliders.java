@@ -37,7 +37,7 @@ public final class Colliders {
   }
 
   static {
-    V7_COMPLEX_COLLIDER = new v8Collider();
+    V7_COMPLEX_COLLIDER = new v8Collider(false);
     V8_COMPLEX_COLLIDER = new v8Collider();
     V14_COMPLEX_COLLIDER = new v14Collider();
     V21_COMPLEX_COLLIDER = new v21Collider();

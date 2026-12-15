@@ -27,7 +27,7 @@ public final class EntityAnimationWirePacket {
 	}
 
 	public static List<Class<?>> registeredClasses() {
-		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol47.class, Protocol777.class));
+		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol5.class, Protocol777.class));
 	}
 
 	abstract static class Base extends AbstractMutable implements MutableEntityAnimationPacket {
@@ -70,25 +70,25 @@ public final class EntityAnimationWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
+	static final class Protocol5 extends Base {
 		private static final List<EntityAnimation> ANIMATIONS = Arrays.asList(EntityAnimation.values());
-		static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC = StreamCodec.compound(
-			ByteBufStreamCodecs.VARINT, Protocol47::entityId,
-			ByteBufStreamCodecs.UNSIGNED_BYTE, Protocol47::actionId,
-			Protocol47::new
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			ByteBufStreamCodecs.VARINT, Protocol5::entityId,
+			ByteBufStreamCodecs.UNSIGNED_BYTE, Protocol5::actionId,
+			Protocol5::new
 		);
 
-		Protocol47() {
+		Protocol5() {
 			this(0, 0);
 		}
 
-		Protocol47(int entityId, int actionId) {
+		Protocol5(int entityId, int actionId) {
 			super(ANIMATIONS, entityId, actionId);
 		}
 
 		@Override
 		public boolean appliesTo(int protocolVersion) {
-			return protocolVersion >= 47 && protocolVersion < 777;
+			return (protocolVersion == 5 || protocolVersion >= 47) && protocolVersion < 777;
 		}
 	}
 

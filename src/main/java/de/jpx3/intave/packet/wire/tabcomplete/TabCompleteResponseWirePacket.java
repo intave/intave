@@ -30,7 +30,7 @@ public final class TabCompleteResponseWirePacket {
 	private TabCompleteResponseWirePacket() {}
 
 	public static List<Class<?>> registeredClasses() {
-		return Arrays.asList(Protocol47.class, Protocol393.class, Protocol765.class);
+		return Arrays.asList(Protocol5.class, Protocol393.class, Protocol765.class);
 	}
 
 	private static final class Suggestion {
@@ -105,10 +105,10 @@ public final class TabCompleteResponseWirePacket {
 		}
 	}
 
-	static final class Protocol47 extends Base {
-		static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC = codec(Protocol47::new);
-		Protocol47() { super(null); }
-		@Override public boolean appliesTo(int protocol) { return protocol >= 47 && protocol < 393; }
+	static final class Protocol5 extends Base {
+		static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = codec(Protocol5::new);
+		Protocol5() { super(null); }
+		@Override public boolean appliesTo(int protocol) { return (protocol == 5 || protocol >= 47) && protocol < 393; }
 	}
 
 	static final class Protocol393 extends Base {

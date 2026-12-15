@@ -29,7 +29,7 @@ public final class SignUpdateWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol47.class, Protocol477.class, Protocol763.class, Protocol777.class
+			Protocol5.class, Protocol47.class, Protocol477.class, Protocol763.class, Protocol777.class
 		));
 	}
 
@@ -73,6 +73,27 @@ public final class SignUpdateWirePacket {
 		@Override
 		public boolean frontText() {
 			return frontText;
+		}
+	}
+
+	static final class Protocol5 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
+			BlockPosition.SHORT_Y_STREAM_CODEC, Base::blockPosition,
+			LINES, Base::lines,
+			Protocol5::new
+		);
+
+		Protocol5() {
+			this(BlockPosition.ORIGIN, Arrays.asList("", "", "", ""));
+		}
+
+		Protocol5(BlockPosition position, List<String> lines) {
+			super(position, true, lines);
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol == 5;
 		}
 	}
 
