@@ -11,6 +11,10 @@
 
 package de.jpx3.intave.cloud.protocol;
 
+import ac.intave.cloud.protocol.AttestedPacket;
+import ac.intave.cloud.protocol.listener.Serverbound;
+
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,8 +27,9 @@ public final class Attestations {
 	private final ReentrantLock lock = new ReentrantLock();
 
 	public void add(Attestation attestation) {
+		lock.lock();
 		try {
-			lock.lock();
+			attestation.prepareAttempt();
 			pendingAttestationsByIdempotencyKey.put(attestation.idempotencyKey(), attestation);
 		} finally {
 			lock.unlock();
@@ -92,14 +97,19 @@ public final class Attestations {
 		}
 	}
 
-	public void forEachResendable(Consumer<Attestation> action) {
+	public void forEachResendable(Consumer<AttestedPacket<Serverbound>> send) {
+		List<AttestedPacket<Serverbound>> retries = new ArrayList<>();
+		lock.lock();
 		try {
-			lock.lock();
-			pendingAttestationsByIdempotencyKey.values().stream()
-				.filter(Attestation::needsRetry)
-				.forEach(action);
+			for (Attestation attestation : pendingAttestationsByIdempotencyKey.values()) {
+				if (attestation.needsRetry()) {
+					retries.add(attestation.prepareAttempt());
+				}
+			}
 		} finally {
 			lock.unlock();
 		}
+		// sendUserPacket holds the session monitor when it calls add. Release our lock before taking it.
+		retries.forEach(send);
 	}
 }

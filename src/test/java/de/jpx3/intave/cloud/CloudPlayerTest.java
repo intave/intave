@@ -337,6 +337,19 @@ final class CloudPlayerTest {
   }
 
   @Test
+  void heartbeatRespectsCommandReportRetryDelay() {
+    cloud.reportCommandExecution(user, "warn %player%", "warn Alice", "physics", "thresholds");
+    var report = assertInstanceOf(ServerboundICER.class, channel.readOutbound());
+    UUID requestId = report.requestId();
+    assertNotNull(requestId);
+
+    session.retryMissedAttestations();
+
+    assertNull(channel.readOutbound());
+    assertEquals(requestId, report.requestId());
+  }
+
+  @Test
   void missingNegotiatedPacketsDisableOnlyTheAffectedOperations() {
     session.protocol().overrideAvailablePackets(CLIENTBOUND, Set.of("DISCONNECT"));
     assertFalse(cloud.requestPlayerStore(user, "key", ignored -> fail()));

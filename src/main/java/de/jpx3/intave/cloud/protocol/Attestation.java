@@ -45,16 +45,12 @@ public final class Attestation {
 		return idempotencyKey;
 	}
 
-	public UUID newRequestId() {
+	AttestedPacket<Serverbound> prepareAttempt() {
 		UUID requestId = UUID.randomUUID();
 		requests.add(requestId);
-		return requestId;
-	}
-
-	public AttestedPacket<Serverbound> packet() {
-		AttestedPacket<Serverbound> packet = this.packet;
 		packet.setIdempotencyToken(idempotencyKey);
-		packet.setRequestId(newRequestId());
+		packet.setRequestId(requestId);
+		lastAttemptTime = System.currentTimeMillis();
 		return packet;
 	}
 

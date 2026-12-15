@@ -196,11 +196,7 @@ public final class Session {
 	public void retryMissedAttestations() {
 		BackgroundExecutors.execute(() -> {
 			attestations.removeExpired();
-			attestations.forEachResendable(attestation -> {
-				if (attestation.needsRetry()) {
-					writePacket(attestation.packet());
-				}
-			});
+			attestations.forEachResendable(this::writePacket);
 		});
 	}
 
@@ -353,15 +349,11 @@ public final class Session {
 			return;
 		}
 		if (packet instanceof AttestedPacket) {
-			AttestedPacket<?> attestedPacket = (AttestedPacket<?>) packet;
+			AttestedPacket<Serverbound> attestedPacket = (AttestedPacket<Serverbound>) packet;
 			if (attestedPacket.hasIdempotencyToken()) {
 				throw new IllegalArgumentException("AttestedPacket already has an idempotency token");
 			}
-			//noinspection unchecked
-			Attestation attestation = new Attestation((AttestedPacket<Serverbound>) attestedPacket, 3, 60, SECONDS);
-			attestations.add(attestation);
-			attestedPacket.setIdempotencyToken(attestation.idempotencyKey());
-			attestedPacket.setRequestId(attestation.newRequestId());
+			attestations.add(new Attestation(attestedPacket, 3, 60, SECONDS));
 		}
 		writePacket(packet);
 	}
