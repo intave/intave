@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.state;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -23,39 +24,49 @@ import java.util.*;
 
 /** Development-only generator. The enum itself never loads block state registries. */
 final class MaterialGenerator {
-	final Set<String> keys = new TreeSet<>();
-	final Map<String, String> aliases = new TreeMap<>();
+	private final Map<String, String> namesByKey = new TreeMap<>();
+	private final Set<String> aggregates = new TreeSet<>();
+	private final Map<String, String> aliases = new TreeMap<>();
 
 	MaterialGenerator() {
-		Map<String, Integer> protocols = new TreeMap<>();
-		Index.get().protocols().forEach((id, version) -> protocols.merge(version, Integer.parseInt(id), Math::max));
-		int latest = Collections.max(protocols.values());
-		protocols.forEach((version, protocol) -> {
-			String json = Resources.resourceFromJarOrBuild("registry/block_states/" + version + ".json").readAsString();
-			JsonObject registry = JsonParser.parseString(json).getAsJsonObject();
+		// Read names directly so newly added materials need not exist in the compiled enum yet.
+		JsonObject names = table("legacy_block_names");
+		for (String version : new TreeSet<>(Index.get().protocols().values())) {
+			JsonObject registry = table(version);
 			boolean legacy = registry.get("legacy").getAsBoolean();
-			for (JsonElement row : registry.getAsJsonArray(legacy ? "states" : "blocks")) {
-				// Legacy metadata can select a different material. Modern rows have one default state per block.
-				int id = row.getAsJsonArray().get(legacy ? 0 : 3).getAsInt();
-				BlockState state = BlockStates.stateOf(protocol, id);
-				String key = LegacyProperties.nameForTarget(state, protocol, latest);
-				if ("minecraft:chain".equals(key)) key = "minecraft:iron_chain";
-				keys.add(key);
-				if (!key.equals(state.name())) {
-					aliases.put(state.name(), key);
+			Map<Integer, String> firstMaterial = new HashMap<>();
+			for (JsonElement element : registry.getAsJsonArray(legacy ? "states" : "blocks")) {
+				JsonArray row = element.getAsJsonArray();
+				String name = row.get(4).getAsString();
+				addMaterial(name);
+				aliases.put(row.get(1).getAsString(), name);
+				if (legacy) {
+					int block = row.get(0).getAsInt() >>> 4;
+					String previous = firstMaterial.putIfAbsent(block, name);
+					if (previous != null && !previous.equals(name)) {
+						String key = names.get(Integer.toString(block)).getAsString();
+						aggregates.add("LEGACY_" + key.substring("minecraft:".length()).toUpperCase(Locale.ROOT));
+					}
+				} else if (row.size() > 5) {
+					row.get(5).getAsJsonObject().entrySet().forEach(entry -> addMaterial(entry.getValue().getAsString()));
 				}
 			}
-		});
+		}
 		// A bare key cannot disambiguate old stone slabs or filled cauldrons.
-		aliases.keySet().removeAll(keys);
+		aliases.keySet().removeAll(namesByKey.keySet());
 	}
 
-	private static String constant(String key) {
-		if (!key.matches("minecraft:[a-z_][a-z0-9_]*")) {
-			throw new IllegalArgumentException("Unsupported block key " + key);
+	private static JsonObject table(String name) {
+		String json = Resources.resourceFromJarOrBuild("registry/block_states/" + name + ".json").readAsString();
+		return JsonParser.parseString(json).getAsJsonObject();
+	}
+
+	private void addMaterial(String name) {
+		if (!name.matches("[A-Z][A-Z0-9_]*")) {
+			throw new IllegalArgumentException("Unsupported material " + name);
 		}
-		if (key.equals("minecraft:skull")) return "LEGACY_SKULL";
-		return key.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
+		String path = name.equals("LEGACY_SKULL") ? "skull" : name.toLowerCase(Locale.ROOT);
+		namesByKey.put("minecraft:" + path, name);
 	}
 
 	public static void main(String[] args) throws IOException {
@@ -63,14 +74,20 @@ final class MaterialGenerator {
 		Path file = Path.of("src/main/java/de/jpx3/intave/block/Material.java");
 		List<String> lines = Files.readAllLines(file);
 		List<String> constants = new ArrayList<>();
-		for (String key : materials.keys) {
-			String declaration = constant(key);
-			if (key.equals("minecraft:skull")) declaration += "(\"skull\")";
-			constants.add("\t" + declaration + (constants.size() + 1 == materials.keys.size() ? ";" : ","));
+		for (String name : materials.namesByKey.values()) {
+			String declaration = name.equals("LEGACY_SKULL") ? "LEGACY_SKULL(\"skull\")" : name;
+			constants.add("\t" + declaration + ",");
 		}
+		constants.add("");
+		constants.add("\t// Registry identities without a unique material until metadata is known.");
+		for (String name : materials.aggregates) {
+			constants.add("\t" + name + "(\"intave:" + name.toLowerCase(Locale.ROOT) + "\"),");
+		}
+		int last = constants.size() - 1;
+		constants.set(last, constants.get(last).replace(',', ';'));
 		List<String> aliases = new ArrayList<>();
 		materials.aliases.forEach((key, target) ->
-			aliases.add("\t\tregister(MinecraftKey.from(\"" + key + "\"), " + constant(target) + ");"));
+			aliases.add("\t\tregister(MinecraftKey.from(\"" + key + "\"), " + target + ");"));
 		replace(lines, "\t// Generated by ./gradlew generateBlockMaterials", "\t// End generated materials", constants);
 		replace(lines, "\t\t// Generated historical keys", "\t\t// End historical keys", aliases);
 		Files.write(file, lines);

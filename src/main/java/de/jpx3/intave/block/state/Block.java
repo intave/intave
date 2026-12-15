@@ -13,37 +13,46 @@ package de.jpx3.intave.block.state;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
+import de.jpx3.intave.block.Material;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.share.MinecraftKey;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static de.jpx3.intave.codec.JsonStreamCodecs.listCodecOf;
-import static de.jpx3.intave.codec.JsonStreamCodecs.tuple;
+import static de.jpx3.intave.codec.JsonStreamCodecs.*;
 
 public final class Block {
 	private static final StreamCodec<JsonReader, JsonWriter, List<Property>> PROPERTIES = listCodecOf(Property.JSON_CODEC);
+	private static final StreamCodec<JsonReader, JsonWriter, Map<String, Material>> OVERRIDES = stringMapCodec(enumCodec(Material.class));
 	static final StreamCodec<JsonReader, JsonWriter, Block> JSON_CODEC = tuple(
 		(writer, block) -> {
 			writer.value(block.start).value(block.nameKey.fullKey());
 			PROPERTIES.encode(writer, block.properties);
-			writer.value(block.defaultId);
+			writer.value(block.defaultId).value(block.material.name());
+			if (!block.overrides.isEmpty()) OVERRIDES.encode(writer, block.overrides);
 		},
-		reader -> new Block(reader.nextInt(), reader.nextString(), PROPERTIES.decode(reader), reader.nextInt())
+		reader -> new Block(reader.nextInt(), reader.nextString(), PROPERTIES.decode(reader), reader.nextInt(),
+			Material.valueOf(reader.nextString()), reader.hasNext() ? OVERRIDES.decode(reader) : Collections.emptyMap())
 	);
 
 	final int start, end, defaultId;
 	private final MinecraftKey nameKey;
 	private final List<Property> properties;
+	private final Material material;
+	private final Map<String, Material> overrides;
 	private final Map<String, Map<String, Integer>> offsets = new HashMap<>();
 
-	private Block(int start, String nameKey, List<Property> properties, int defaultId) {
+	private Block(int start, String nameKey, List<Property> properties, int defaultId, Material material, Map<String, Material> overrides) {
 		this.start = start;
 		this.nameKey = MinecraftKey.from(nameKey);
 		this.properties = properties;
 		this.defaultId = defaultId;
+		this.material = material;
+		this.overrides = overrides;
 		int stride = 1;
 		for (int i = properties.size() - 1; i >= 0; i--) {
 			Property property = properties.get(i);
@@ -63,7 +72,23 @@ public final class Block {
 		return nameKey;
 	}
 
-	BlockState stateOf(int id) {
+	public Material material() {
+		return material;
+	}
+
+	/** Overrides use absolute wire state IDs, for example the filled levels of an old cauldron. */
+	void indexMaterials(Material[] table) {
+		Arrays.fill(table, start, end, material);
+		overrides.forEach((key, value) -> {
+			int id = Integer.parseInt(key);
+			if (id < start || id >= end || value == null) {
+				throw new IllegalStateException("Invalid material override for " + nameKey + " at " + id);
+			}
+			table[id] = value;
+		});
+	}
+
+	BlockState stateOf(int id, Material material) {
 		if (id < start || id >= end) {
 			throw new IllegalArgumentException("Invalid block state ID: " + id);
 		}
@@ -74,26 +99,26 @@ public final class Block {
 			stride /= properties.size();
 			values.put(property.name(), properties.get((id - start) / stride % properties.size()));
 		}
-		return new BlockState(id, nameKey, values, -1);
+		return new BlockState(id, nameKey, values, -1, material);
 	}
 
-	BlockState stateOf(BlockState def, Map<String, String> supplied) {
+	int stateIdOf(BlockState def, Map<String, String> supplied) {
 		int id = def.id();
 		for (Map.Entry<String, String> property : supplied.entrySet()) {
 			String key = property.getKey();
 			Map<String, Integer> values = offsets.get(key);
 			if (values == null) {
 				if (key.equals("waterlogged") && property.getValue().equals("false")) continue;
-				return null;
+				return -1;
 			}
 			String previous = LegacyProperties.value(name(), key, def.properties().get(key));
 			Integer offset = values.get(property.getValue());
 			if (previous == null || offset == null) {
-				return null;
+				return -1;
 			}
 			id += offset - values.get(previous);
 		}
-		return id == def.id() ? def : stateOf(id);
+		return id;
 	}
 
 	int[] defaultIds() {

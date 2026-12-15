@@ -67,6 +67,34 @@ final class BaseSimulatorFlightTest {
   }
 
   @Test
+  void protocol5UsesTranslatedSprintSpeedAndFixedVerticalInput() {
+    TestContext context = context(VER_1_7_10, true, false);
+    context.user.meta().abilities().setFlySpeed(0.1F);
+    Motion ascent = simulate(
+      context, MovementConfiguration.blank().pressingW().withSprinting().withJump()
+    ).actualMotion();
+
+    assertEquals(0.98F * 0.1F, ascent.motionZ, EPSILON);
+    assertEquals(0.15D, ascent.motionY, EPSILON);
+
+    context.environment.setSneaking(true);
+    Motion descent = simulate(context, MovementConfiguration.blank()).actualMotion();
+    assertEquals(-0.15D, descent.motionY, EPSILON);
+  }
+
+  @Test
+  void protocol47AppliesSprintLocallyAndScalesVerticalInput() {
+    TestContext context = context(VER_1_8, true, false);
+    context.user.meta().abilities().setFlySpeed(0.1F);
+    Motion ascent = simulate(
+      context, MovementConfiguration.blank().pressingW().withSprinting().withJump()
+    ).actualMotion();
+
+    assertEquals(0.98F * 0.2F, ascent.motionZ, EPSILON);
+    assertEquals(0.3F, ascent.motionY, EPSILON);
+  }
+
+  @Test
   void flightPermissionWithoutActiveFlightUsesNormalAirMovement() {
     TestContext permitted = context(VER_1_21_4, false, false);
     TestContext flying = context(VER_1_21_4, true, false);

@@ -86,6 +86,43 @@ final class InteractionShapeBreakTest {
     assertEquals(64.1875, underside.hitVec.y(), 1e-6);
   }
 
+  @Test
+  void miningThroughHopperBowlKeepsTheInnerWallHit() throws ReflectiveOperationException {
+    tool = Material.DIAMOND_PICKAXE;
+    var target = new BlockPosition(0, 64, 2);
+    setup(target, Material.HOPPER, hopper(false));
+    assertOpeningAndOuterWall(target);
+
+    // A downward outlet leaves the north side open below the rim.
+    var underside = Raytracing.blockRayTrace(user.player().getWorld(), user.player(),
+      new RawVector3d(0.5, 64.35, 0.5), new RawVector3d(0.5, 64.95, 4));
+    assertEquals(Direction.DOWN, underside.sideHit);
+    assertEquals(64.625, underside.hitVec.y(), 1e-6);
+  }
+
+  @Test
+  void miningTheNorthOutletFromAboveUsesTheNorthFace() throws ReflectiveOperationException {
+    tool = Material.DIAMOND_PICKAXE;
+    var target = new BlockPosition(0, 65, 2);
+    setup(target, Material.HOPPER, hopper(true));
+    var result = evaluate(target, 4.25f, Direction.NORTH);
+    assertEquals(Direction.NORTH, result.raycastResult().sideHit);
+    assertTrue(result.isValid());
+    assertEquals(65.5, result.raycastResult().hitVec.y(), 1e-6);
+    assertTrue(evaluate(target, 4.25f, Direction.UP).wrongBlockFace());
+  }
+
+  private BlockShape hopper(boolean north) {
+    return BlockShapes.optimizedMerge(
+      BoundingBox.originFrom(0, 0.625, 0, 1, 0.6875, 1),
+      BoundingBox.originFrom(0, 0.6875, 0, 1, 1, 0.125),
+      BoundingBox.originFrom(0, 0.6875, 0.875, 1, 1, 1),
+      BoundingBox.originFrom(0.25, 0.25, 0.25, 0.75, 0.625, 0.75),
+      north ? BoundingBox.originFrom(0.375, 0.25, 0, 0.625, 0.5, 0.25)
+        : BoundingBox.originFrom(0.375, 0, 0.375, 0.625, 0.25, 0.625)
+    );
+  }
+
   private void assertOpeningAndOuterWall(BlockPosition target) {
     // The 26.3 client sends UP for both dig actions while aiming at the far inside wall.
     var result = evaluate(target, 17.22f, Direction.UP);

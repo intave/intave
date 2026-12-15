@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.check.combat.autoclicker;
 
+import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.check.combat.autoclicker.ClickSpeedLimiter.ClickSpeedLimiterMeta;
@@ -21,8 +23,12 @@ import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.EntityUseAction;
+import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -30,7 +36,6 @@ import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Proxy;
 import java.util.Arrays;
 
 import static de.jpx3.intave.packet.contract.PacketType.Client.ATTACK_ENTITY;
@@ -41,25 +46,31 @@ final class ClickSpeedLimiterTest {
   @Nested
   class EntityUseSubscription {
     private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
-    private final ClickSpeedLimiterMeta meta = new ClickSpeedLimiterMeta();
+    private MinecraftVersion savedVersion;
+    private ClickSpeedLimiter limiter;
 
     @BeforeEach
     void link() throws ReflectiveOperationException {
+      savedVersion = (MinecraftVersion) field(MinecraftVersion.class, "currentVersion").get(null);
+      MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
       // The check constructor reads configuration from a running Bukkit plugin.
       var parent = (Autoclicker) ReflectionFactory.getReflectionFactory()
         .newConstructorForSerialization(Autoclicker.class, Object.class.getConstructor()).newInstance();
       field(Check.class, "enabled").setBoolean(parent, true);
-      linker.linkSubscriptionsIn(new ClickSpeedLimiter(parent, 20));
+      limiter = new ClickSpeedLimiter(parent, 20);
+      linker.linkSubscriptionsIn(limiter);
     }
 
     @AfterEach
     void unlink() {
       linker.disable();
+      MinecraftVersion.setCurrent(savedVersion);
     }
 
     @Test
     void legacyUseEntityCountsOnlyAttacksEvenWhenCancelled() {
       User user = user(ProtocolMetadata.VER_1_8);
+      var meta = limiter.metaOf(user);
       MutableEntityUsePacket use = WirePackets.createPlayPacket(USE_ENTITY, user.protocolVersion());
       use.setAction(EntityUseAction.INTERACT);
       PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
@@ -74,6 +85,7 @@ final class ClickSpeedLimiterTest {
     @Test
     void modernAttacksAreTimestampedAndFlaggedInteractionsAreCancelled() throws ReflectiveOperationException {
       User user = user(ProtocolMetadata.VER_26_1_1);
+      var meta = limiter.metaOf(user);
       assertFalse(receive(user, ATTACK_ENTITY).isCancelled());
       assertEquals(1, meta.attacksDuringFlyingPackets.size());
 
@@ -89,16 +101,14 @@ final class ClickSpeedLimiterTest {
     }
 
     private User user(int protocol) {
-      return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
-        (proxy, method, args) -> switch (method.getName()) {
-          case "hasPlayer" -> true;
-          case "protocolVersion" -> protocol;
-          case "checkMetadata" -> {
-            assertEquals(ClickSpeedLimiterMeta.class, args[0]);
-            yield meta;
-          }
-          default -> throw new AssertionError(method);
-        });
+      var world = FakeWorldFactory.createWorld((name, args) -> null);
+      var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+        case "getWorld" -> world;
+        case "getLocation" -> new Location(world, 0, 64, 0);
+        case "getGameMode" -> org.bukkit.GameMode.SURVIVAL;
+        default -> null;
+      });
+      return UserFactory.createTestUserFor(player, protocol);
     }
 
     private PacketReceiveEvent receive(User user, Client type) {

@@ -373,11 +373,12 @@ class BaseSimulator extends Simulator {
       }
       return;
     }
+    double legacyStep = protocol.isPreMinecraft8() ? 0.15D : flyingStep;
     if (environment.isSneaking()) {
-      motion.motionY -= (double) flyingStep;
+      motion.motionY -= legacyStep;
     }
     if (jumping) {
-      motion.motionY += (double) flyingStep;
+      motion.motionY += legacyStep;
     }
   }
 
@@ -530,7 +531,9 @@ class BaseSimulator extends Simulator {
   ) {
     float acceleration = environment.friction(sprinting);
     if (flying && !environment.lastOnGround()) {
-      acceleration = user.meta().abilities().flySpeed() * (sprinting ? 2.0F : 1.0F);
+      // ViaRewind already includes the sprint boost in the 1.7.10 abilities packet.
+      boolean applySprintBoost = sprinting && !user.meta().protocol().isPreMinecraft8();
+      acceleration = user.meta().abilities().flySpeed() * (applySprintBoost ? 2.0F : 1.0F);
     }
     performRelativeMoveSimulationOfState(
       context, acceleration, yawSine, yawCosine, moveForward, moveStrafe

@@ -13,6 +13,7 @@ package de.jpx3.intave.block.state;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
+import de.jpx3.intave.block.Material;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.share.MinecraftKey;
 
@@ -29,11 +30,11 @@ public final class BlockState {
 		(writer, state) -> {
 			writer.value(state.id).value(state.nameKey.fullKey());
 			PROPERTIES.encode(writer, state.properties);
-			writer.value(state.legacyVariantId);
+			writer.value(state.legacyVariantId).value(state.material.name());
 		},
 		reader -> new BlockState(
 			reader.nextInt(), MinecraftKey.from(reader.nextString()),
-			PROPERTIES.decode(reader), reader.nextInt()
+			PROPERTIES.decode(reader), reader.nextInt(), Material.valueOf(reader.nextString())
 		)
 	);
 
@@ -41,12 +42,18 @@ public final class BlockState {
 	private final MinecraftKey nameKey;
 	private final Map<String, String> properties;
 	private final int legacyVariantId;
+	private final Material material;
 
-	BlockState(int id, MinecraftKey nameKey, Map<String, String> properties, int legacyVariantId) {
+	BlockState(int id, MinecraftKey nameKey, Map<String, String> properties, int legacyVariantId, Material material) {
 		this.id = id;
 		this.nameKey = nameKey;
 		this.properties = Collections.unmodifiableMap(new TreeMap<>(properties));
 		this.legacyVariantId = legacyVariantId;
+		this.material = material;
+	}
+
+	public Material material() {
+		return material;
 	}
 
 	public int id() {

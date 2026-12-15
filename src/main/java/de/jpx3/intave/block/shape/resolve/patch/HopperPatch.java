@@ -26,8 +26,8 @@ final class HopperPatch extends BlockShapePatch {
   private static final BlockShape MAIN_SHAPE = BlockShapes.merge(SHAPE_WALLS, SHAPE_CLOSURE, SHAPE_BASE);
 
   private static final BlockShape SHAPE_DOWN = BlockShapes.merge(MAIN_SHAPE, BoundingBox.originFromX16(6.0D, 0.0D, 6.0D, 10.0D, 4.0D, 10.0D));
-  private static final BlockShape SHAPE_NORTH = BlockShapes.merge(MAIN_SHAPE, BoundingBox.originFromX16(12.0D, 4.0D, 6.0D, 16.0D, 8.0D, 10.0D));
-  private static final BlockShape SHAPE_EAST = BlockShapes.merge(MAIN_SHAPE, BoundingBox.originFromX16(6.0D, 4.0D, 0.0D, 10.0D, 8.0D, 4.0D));
+  private static final BlockShape SHAPE_NORTH = BlockShapes.merge(MAIN_SHAPE, BoundingBox.originFromX16(6.0D, 4.0D, 0.0D, 10.0D, 8.0D, 4.0D));
+  private static final BlockShape SHAPE_EAST = BlockShapes.merge(MAIN_SHAPE, BoundingBox.originFromX16(12.0D, 4.0D, 6.0D, 16.0D, 8.0D, 10.0D));
   private static final BlockShape SHAPE_SOUTH = BlockShapes.merge(MAIN_SHAPE, BoundingBox.originFromX16(6.0D, 4.0D, 12.0D, 10.0D, 8.0D, 16.0D));
   private static final BlockShape SHAPE_WEST = BlockShapes.merge(MAIN_SHAPE, BoundingBox.originFromX16(0.0D, 4.0D, 6.0D, 4.0D, 8.0D, 10.0D));
 

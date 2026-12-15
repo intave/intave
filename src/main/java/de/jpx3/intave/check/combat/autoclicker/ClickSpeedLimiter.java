@@ -53,7 +53,8 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
   @OnReceive(priority = LATER, cancellationPolicy = RECEIVE_CANCELLED)
   public void attackEntity(User user, Cancellable cancellable, EntityInteraction packet) {
     ClickSpeedLimiterMeta meta = metaOf(user);
-    if (packet.action() == ATTACK) {
+    // Older clients also send ATTACK when a spectator selects a camera target.
+    if (packet.action() == ATTACK && !user.meta().abilities().inGameModeIncludePending(GameMode.SPECTATOR)) {
       if (user.protocolVersion() <= ProtocolMetadata.VER_1_8) {
         meta.attackCountArray[meta.attackArrayIndex]++;
       } else {
@@ -85,6 +86,9 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
     AbilityMetadata abilities = user.meta().abilities();
 
     if (abilities.inGameModeIncludePending(GameMode.SPECTATOR)) {
+      // Discard this tick's input and let previous combat clicks age out normally.
+      meta.attackCountArray[meta.attackArrayIndex] = 0;
+      prepareNextTick(meta, pt);
       return;
     }
 

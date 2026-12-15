@@ -1331,7 +1331,48 @@ public enum Material {
 	YELLOW_WOOL_SLAB,
 	YELLOW_WOOL_STAIRS,
 	ZOMBIE_HEAD,
-	ZOMBIE_WALL_HEAD;
+	ZOMBIE_WALL_HEAD,
+
+	// Registry identities without a unique material until metadata is known.
+	LEGACY_ANVIL("intave:legacy_anvil"),
+	LEGACY_BROWN_MUSHROOM_BLOCK("intave:legacy_brown_mushroom_block"),
+	LEGACY_CARPET("intave:legacy_carpet"),
+	LEGACY_CAULDRON("intave:legacy_cauldron"),
+	LEGACY_COBBLESTONE_WALL("intave:legacy_cobblestone_wall"),
+	LEGACY_CONCRETE("intave:legacy_concrete"),
+	LEGACY_CONCRETE_POWDER("intave:legacy_concrete_powder"),
+	LEGACY_DIRT("intave:legacy_dirt"),
+	LEGACY_DOUBLE_PLANT("intave:legacy_double_plant"),
+	LEGACY_DOUBLE_STONE_SLAB("intave:legacy_double_stone_slab"),
+	LEGACY_DOUBLE_STONE_SLAB2("intave:legacy_double_stone_slab2"),
+	LEGACY_DOUBLE_WOODEN_SLAB("intave:legacy_double_wooden_slab"),
+	LEGACY_LEAVES("intave:legacy_leaves"),
+	LEGACY_LEAVES2("intave:legacy_leaves2"),
+	LEGACY_LOG("intave:legacy_log"),
+	LEGACY_LOG2("intave:legacy_log2"),
+	LEGACY_MONSTER_EGG("intave:legacy_monster_egg"),
+	LEGACY_PLANKS("intave:legacy_planks"),
+	LEGACY_PRISMARINE("intave:legacy_prismarine"),
+	LEGACY_QUARTZ_BLOCK("intave:legacy_quartz_block"),
+	LEGACY_REDSTONE_TORCH("intave:legacy_redstone_torch"),
+	LEGACY_RED_FLOWER("intave:legacy_red_flower"),
+	LEGACY_RED_MUSHROOM_BLOCK("intave:legacy_red_mushroom_block"),
+	LEGACY_RED_SANDSTONE("intave:legacy_red_sandstone"),
+	LEGACY_SAND("intave:legacy_sand"),
+	LEGACY_SANDSTONE("intave:legacy_sandstone"),
+	LEGACY_SAPLING("intave:legacy_sapling"),
+	LEGACY_SPONGE("intave:legacy_sponge"),
+	LEGACY_STAINED_GLASS("intave:legacy_stained_glass"),
+	LEGACY_STAINED_GLASS_PANE("intave:legacy_stained_glass_pane"),
+	LEGACY_STAINED_HARDENED_CLAY("intave:legacy_stained_hardened_clay"),
+	LEGACY_STONE("intave:legacy_stone"),
+	LEGACY_STONEBRICK("intave:legacy_stonebrick"),
+	LEGACY_STONE_SLAB("intave:legacy_stone_slab"),
+	LEGACY_TALLGRASS("intave:legacy_tallgrass"),
+	LEGACY_TORCH("intave:legacy_torch"),
+	LEGACY_UNLIT_REDSTONE_TORCH("intave:legacy_unlit_redstone_torch"),
+	LEGACY_WOODEN_SLAB("intave:legacy_wooden_slab"),
+	LEGACY_WOOL("intave:legacy_wool");
 	// End generated materials
 
 	private static final Map<MinecraftKey, Material> BY_KEY = new HashMap<>();
@@ -1366,8 +1407,8 @@ public enum Material {
 		key = MinecraftKey.withDefaultNamespace(name().toLowerCase(Locale.ROOT));
 	}
 
-	Material(String path) {
-		key = MinecraftKey.withDefaultNamespace(path);
+	Material(String key) {
+		this.key = MinecraftKey.parse(key);
 	}
 
 	private static void register(MinecraftKey key, Material material) {

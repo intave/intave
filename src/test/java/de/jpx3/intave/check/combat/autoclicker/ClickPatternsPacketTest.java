@@ -28,6 +28,7 @@ import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.EntityUseAction;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -248,6 +249,62 @@ final class ClickPatternsPacketTest {
           assertEquals(before + (attacking ? 1 : 0), reports.get(), "protocol " + protocol);
         }
       }
+    });
+  }
+
+  @Test
+  void spectatorCameraSelectionsDoNotBecomeASurvivalClickBurst() throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.21.11"));
+    var limiter = new ClickSpeedLimiter(parent, 20);
+    linker.linkSubscriptionsIn(limiter);
+    User user = user(774);
+    MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, user.protocolVersion());
+    attack.setAction(EntityUseAction.ATTACK);
+    withReportCounter(reports -> {
+      user.meta().abilities().recordGameMode(GameMode.SPECTATOR).run();
+      // 1.21.11 MultiPlayerGameMode.attack sends ATTACK even when selecting a spectator camera.
+      for (int selection = 0; selection < 20; selection++) {
+        receive(user, USE_ENTITY, attack);
+        for (int tick = 0; tick < 20; tick++) receive(user, CLIENT_TICK_END);
+      }
+      user.meta().abilities().recordGameMode(GameMode.SURVIVAL).run();
+      receive(user, USE_ENTITY, attack);
+      receive(user, CLIENT_TICK_END);
+      assertEquals(0, reports.get());
+      assertEquals(1, Arrays.stream(limiter.metaOf(user).attackCountArray).sum());
+
+      // Twenty more attacks in the same rolling second still cross the limit.
+      for (int i = 0; i < 20; i++) receive(user, USE_ENTITY, attack);
+      receive(user, CLIENT_TICK_END);
+      assertEquals(1, reports.get());
+    });
+  }
+
+  @Test
+  void spectatorTicksAgePreviousAttacksAndIgnoreSelectionsBeforeTheModeChanges() throws Exception {
+    var limiter = new ClickSpeedLimiter(parent, 20);
+    linker.linkSubscriptionsIn(limiter);
+    withReportCounter(reports -> {
+      for (int protocol : new int[]{47, 774}) {
+        User user = user(protocol);
+        Client tick = protocol == 47 ? FLYING : CLIENT_TICK_END;
+        MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, protocol);
+        attack.setAction(EntityUseAction.ATTACK);
+        user.meta().abilities().recordGameMode(GameMode.SURVIVAL).run();
+        receive(user, USE_ENTITY, attack);
+        receive(user, tick);
+
+        user.meta().abilities().recordGameMode(GameMode.SPECTATOR).run();
+        for (int i = 0; i < 20; i++) receive(user, tick);
+        assertEquals(0, Arrays.stream(limiter.metaOf(user).attackCountArray).sum());
+
+        // The server can return the spectator to survival before the next tick boundary.
+        receive(user, USE_ENTITY, attack);
+        user.meta().abilities().recordGameMode(GameMode.SURVIVAL).run();
+        receive(user, tick);
+        assertEquals(0, Arrays.stream(limiter.metaOf(user).attackCountArray).sum());
+      }
+      assertEquals(0, reports.get());
     });
   }
 
