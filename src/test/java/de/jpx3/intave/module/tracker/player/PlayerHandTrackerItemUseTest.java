@@ -36,7 +36,12 @@ import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.block.BlockFace;
 import org.bukkit.event.Cancellable;
+import org.bukkit.event.Event;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -242,6 +247,29 @@ final class PlayerHandTrackerItemUseTest {
     } finally {
       MinecraftVersion.setCurrent(previous);
     }
+  }
+
+  @Test
+  void goatHornClickBeforeTheServerCooldownArrivesDoesNotStartAUse() {
+    User user = user(ProtocolMetadata.VER_26_2);
+    InventoryMetadata inventory = user.meta().inventory();
+    setHotbarItem(user, 0, "goat_horn");
+    inventory.setHeldItemSlot(0);
+    PlayerHandTracker tracker = new PlayerHandTracker();
+
+    tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.MAIN_HAND);
+    assertTrue(inventory.handActive());
+    inventory.releaseActiveItem();
+    inventory.tickComplete();
+    assertFalse(inventory.handActive());
+
+    for (int tick = 1; tick < 140; tick++) {
+      tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.MAIN_HAND);
+      assertFalse(inventory.handActive(), "tick " + tick);
+      inventory.tickComplete();
+    }
+    tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.MAIN_HAND);
+    assertTrue(inventory.handActive());
   }
 
   @Test
@@ -588,6 +616,30 @@ final class PlayerHandTrackerItemUseTest {
     user.meta().inventory().applyClientItemUseFlags(useSequence, true);
     user.meta().inventory().applyClientItemUseFlags(useSequence, false);
     assertFalse(user.meta().inventory().handActive());
+  }
+
+  @Test
+  void inactiveMetadataEndsAUseTheServerRefused() {
+    User user = user(ProtocolMetadata.VER_1_21_11);
+    InventoryMetadata inventory = user.meta().inventory();
+    setHotbarItem(user, 0, "goat_horn");
+    inventory.setHeldItemSlot(0);
+    PlayerHandTracker tracker = new PlayerHandTracker();
+    tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.MAIN_HAND);
+    long use = inventory.activeItemUseSequence();
+    ItemStack horn = new ItemStack(Material.GOAT_HORN);
+
+    PlayerInteractEvent offhand = new PlayerInteractEvent(user.player(), Action.RIGHT_CLICK_AIR, horn, null, BlockFace.SELF, EquipmentSlot.OFF_HAND);
+    offhand.setUseItemInHand(Event.Result.DENY);
+    tracker.receiveRefusedItemUse(offhand);
+    assertFalse(inventory.applyClientItemUseFlags(use, false));
+    assertTrue(inventory.handActive());
+
+    PlayerInteractEvent refused = new PlayerInteractEvent(user.player(), Action.RIGHT_CLICK_AIR, horn, null, BlockFace.SELF, EquipmentSlot.HAND);
+    refused.setCancelled(true);
+    tracker.receiveRefusedItemUse(refused);
+    assertTrue(inventory.applyClientItemUseFlags(use, false));
+    assertFalse(inventory.handActive());
   }
 
   @Test
