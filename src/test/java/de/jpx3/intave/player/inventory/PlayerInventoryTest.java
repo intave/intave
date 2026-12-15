@@ -26,6 +26,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.registry;
@@ -34,6 +35,42 @@ import static org.junit.jupiter.api.Assertions.*;
 final class PlayerInventoryTest {
   private static final MinecraftKey STONE = MinecraftKey.withDefaultNamespace("stone");
   private final PlayerInventory inventory = new PlayerInventory();
+
+  @Test
+  void stationaryHornPredictionExpiresWithoutServerFeedbackOrExplicitClientTicks() {
+    var clock = new AtomicLong();
+    var items = new PlayerInventory(clock::get);
+    var horn = new ItemStack(MinecraftKey.withDefaultNamespace("goat_horn"), 1, 767);
+    items.predictHornCooldown(horn, false);
+    for (int tick = 0; tick < 7; tick++) items.tickCooldowns();
+    clock.set(TimeUnit.SECONDS.toNanos(7) - 1);
+    assertTrue(items.onCooldown(horn));
+    assertEquals(Map.of(horn.type(), 1), items.cooldownSnapshot());
+    clock.incrementAndGet();
+    assertFalse(items.onCooldown(horn));
+    assertTrue(items.cooldownSnapshot().isEmpty());
+  }
+
+  @Test
+  void serverCooldownReplacesPredictionAndExplicitTicksIgnoreElapsedTime() {
+    var clock = new AtomicLong();
+    var items = new PlayerInventory(clock::get);
+    var horn = new ItemStack(MinecraftKey.withDefaultNamespace("goat_horn"), 1, 767);
+    items.predictHornCooldown(horn, false);
+    items.setCooldown(horn.type(), 2);
+    clock.addAndGet(TimeUnit.SECONDS.toNanos(8));
+    items.tickCooldowns();
+    assertTrue(items.onCooldown(horn));
+    items.tickCooldowns();
+    assertFalse(items.onCooldown(horn));
+
+    var modern = new ItemStack(horn.type(), 1, 768);
+    items.predictHornCooldown(modern, true);
+    clock.addAndGet(TimeUnit.SECONDS.toNanos(8));
+    assertEquals(Map.of(horn.type(), 140), items.cooldownSnapshot());
+    items.setCooldown(horn.type(), 0);
+    assertFalse(items.onCooldown(modern));
+  }
 
   @Test
   void equipmentQueriesFollowTheSelectedHandAndFixedSlotsIndependently() {

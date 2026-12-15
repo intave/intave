@@ -311,6 +311,7 @@ public final class ItemProperties {
     if (vanilla) {
       switch (name) {
         case "bow": return projectileAvailable(user, false);
+        case "goat_horn": return protocol >= ProtocolMetadata.VER_1_19 && stack.playableGoatHorn();
         case "crossbow": return clientCrossbowChargeable(user, stack);
         case "trident": return protocol >= ProtocolMetadata.VER_1_13 && !stack.nextDamageWillBreak()
           && (stack.riptideLevel() == 0 || wetForRiptide(user));

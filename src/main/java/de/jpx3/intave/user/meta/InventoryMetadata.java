@@ -41,8 +41,6 @@ import static de.jpx3.intave.check.movement.environment.MoveMetric.RIPTIDE_SPIN;
 public final class InventoryMetadata {
   private static final MinecraftKey BRUSH = MinecraftKey.withDefaultNamespace("brush");
   private static final MinecraftKey SHIELD = MinecraftKey.withDefaultNamespace("shield");
-  private static final MinecraftKey GOAT_HORN = MinecraftKey.withDefaultNamespace("goat_horn");
-  private static final int GOAT_HORN_COOLDOWN_TICKS = 140;
   public static final String DEBUG_LABEL = ChatColor.AQUA + "Inventory " + ChatColor.DARK_GRAY + "› " + ChatColor.WHITE;
   public static final String DEBUG_SEPARATOR = ChatColor.DARK_GRAY + " | " + ChatColor.GRAY;
   private final User user;
@@ -397,9 +395,7 @@ public final class InventoryMetadata {
     clearItemUseSearchTransitions(movement);
     activateHand(requestedHand, stack.bukkitMaterial().orElse(Material.AIR), stack.type(),
       ItemProperties.clientFoodConsumable(user, stack), profile);
-    if (GOAT_HORN.equals(stack.type())) {
-      playerInventory.setCooldown(stack.cooldownGroup(), GOAT_HORN_COOLDOWN_TICKS);
-    }
+    playerInventory.predictHornCooldown(stack, user.meta().protocol().sendsClientTickEnd());
     return true;
   }
 

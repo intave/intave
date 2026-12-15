@@ -45,6 +45,9 @@ public final class ItemStack implements Itemlike {
 	private static final MinecraftKey GLIDER = MinecraftKey.withDefaultNamespace("glider");
 	private static final MinecraftKey ATTACK_RANGE = MinecraftKey.withDefaultNamespace("attack_range");
 	private static final MinecraftKey USE_COOLDOWN = MinecraftKey.withDefaultNamespace("use_cooldown");
+	private static final MinecraftKey GOAT_HORN = MinecraftKey.withDefaultNamespace("goat_horn");
+	private static final MinecraftKey INSTRUMENT = MinecraftKey.withDefaultNamespace("instrument");
+	private static final int DEFAULT_HORN_TICKS = 140;
 	private static final MinecraftKey FOOD = MinecraftKey.withDefaultNamespace("food");
 	private static final MinecraftKey CONSUMABLE = MinecraftKey.withDefaultNamespace("consumable");
 	private static final MinecraftKey USE_EFFECTS = MinecraftKey.withDefaultNamespace("use_effects");
@@ -107,6 +110,24 @@ public final class ItemStack implements Itemlike {
 		ItemComponentValue component = components.get(USE_COOLDOWN);
 		ItemComponentValue group = component == null ? null : component.field("cooldown_group");
 		return group == null ? type : MinecraftKey.parse(group.string());
+	}
+
+	public boolean playableGoatHorn() {
+		// Before 1.21.5 a missing instrument falls back to the first horn in the instrument tag.
+		return GOAT_HORN.equals(type) && (protocol < 770 || hasComponent(INSTRUMENT, true));
+	}
+
+	public int goatHornCooldownTicks() {
+		if (!playableGoatHorn()) return 0;
+		ItemComponentValue instrument = components.get(INSTRUMENT);
+		if (instrument == null) return DEFAULT_HORN_TICKS;
+		// 1.21.5 through 1.21.11 wrap the holder in a holder-or-key component.
+		ItemComponentValue holder = protocol >= 770 && protocol < 775 ? instrument.field("holder") : instrument;
+		ItemComponentValue value = holder == null ? null : holder.field("value");
+		// Registry references carry no duration. Predict the vanilla value until server feedback.
+		if (value == null) return DEFAULT_HORN_TICKS;
+		Number duration = value.field("use_duration").number();
+		return protocol < 768 ? duration.intValue() : (int) (duration.floatValue() * 20.0F);
 	}
 
 	public String describeForInventoryDebug() {

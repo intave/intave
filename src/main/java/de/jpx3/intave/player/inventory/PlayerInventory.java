@@ -25,6 +25,7 @@ import de.jpx3.intave.share.WindowClickType;
 import java.util.*;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 public final class PlayerInventory {
 	private static final EquipmentSlot[] ARMOR_SLOTS = {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
@@ -42,9 +43,15 @@ public final class PlayerInventory {
 	private Menu sentMenu, visibleMenu;
 	private long sequence;
 	private long visibleMenuOrder;
-	private final Map<MinecraftKey, Integer> cooldowns = new HashMap<>();
+	private final Map<MinecraftKey, Cooldown> cooldowns = new HashMap<>();
+	private final LongSupplier nanoTime;
 
 	public PlayerInventory() {
+		this(System::nanoTime);
+	}
+
+	PlayerInventory(LongSupplier nanoTime) {
+		this.nanoTime = nanoTime;
 		Arrays.setAll(player, Slot::new);
 		personal = new Menu(this, player);
 		sentMenu = visibleMenu = personal;
@@ -71,23 +78,32 @@ public final class PlayerInventory {
 	}
 
 	public synchronized void setCooldown(MinecraftKey group, int duration) {
-		if (duration > 0) cooldowns.put(group, duration);
+		if (duration > 0) cooldowns.put(group, new Cooldown(duration, false));
 		else cooldowns.remove(group);
+	}
+
+	public synchronized void predictHornCooldown(ItemStack stack, boolean sendsClientTickEnd) {
+		int duration = stack.goatHornCooldownTicks();
+		if (duration > 0) cooldowns.put(stack.cooldownGroup(), new Cooldown(duration, !sendsClientTickEnd));
 	}
 
 	public synchronized void tickCooldowns() {
 		if (cooldowns.isEmpty()) return;
-		Iterator<Map.Entry<MinecraftKey, Integer>> entries = cooldowns.entrySet().iterator();
+		Iterator<Cooldown> entries = cooldowns.values().iterator();
 		while (entries.hasNext()) {
-			Map.Entry<MinecraftKey, Integer> entry = entries.next();
-			int remaining = entry.getValue() - 1;
-			if (remaining == 0) entries.remove();
-			else entry.setValue(remaining);
+			Cooldown cooldown = entries.next();
+			if (--cooldown.ticks == 0 || cooldown.remaining() == 0) entries.remove();
 		}
 	}
 
 	public synchronized Map<MinecraftKey, Integer> cooldownSnapshot() {
-		return cooldowns.isEmpty() ? Collections.emptyMap() : new HashMap<>(cooldowns);
+		if (cooldowns.isEmpty()) return Collections.emptyMap();
+		Map<MinecraftKey, Integer> snapshot = new HashMap<>();
+		cooldowns.forEach((group, cooldown) -> {
+			int ticks = cooldown.remaining();
+			if (ticks > 0) snapshot.put(group, ticks);
+		});
+		return snapshot;
 	}
 
 	public synchronized void restoreCooldowns(Map<MinecraftKey, Integer> snapshot) {
@@ -100,11 +116,37 @@ public final class PlayerInventory {
 		Slot slot = Slot.at(player, inventorySlot);
 		ItemStack stack = slot == null ? null : slot.item();
 		MinecraftKey group = stack != null && SHIELD.equals(stack.type()) ? stack.cooldownGroup() : SHIELD;
-		return cooldowns.containsKey(group);
+		return onCooldown(group);
 	}
 
 	public synchronized boolean onCooldown(ItemStack stack) {
-		return !cooldowns.isEmpty() && cooldowns.containsKey(stack.cooldownGroup());
+		return !cooldowns.isEmpty() && onCooldown(stack.cooldownGroup());
+	}
+
+	private boolean onCooldown(MinecraftKey group) {
+		Cooldown cooldown = cooldowns.get(group);
+		return cooldown != null && cooldown.remaining() > 0;
+	}
+
+	// Before 1.21.2 stationary clients can omit movement ticks. A refused horn use
+	// has no server cooldown reset, so cap only that local prediction by elapsed time.
+	private final class Cooldown {
+		private static final long NANOS_PER_TICK = 50_000_000L;
+		private int ticks;
+		private final boolean estimateIdleTicks;
+		private final long deadline;
+
+		private Cooldown(int ticks, boolean estimateIdleTicks) {
+			this.ticks = ticks;
+			this.estimateIdleTicks = estimateIdleTicks;
+			this.deadline = estimateIdleTicks ? nanoTime.getAsLong() + ticks * NANOS_PER_TICK : 0;
+		}
+
+		private int remaining() {
+			if (!estimateIdleTicks) return ticks;
+			long nanos = deadline - nanoTime.getAsLong();
+			return nanos <= 0 ? 0 : (int) Math.min(ticks, 1 + (nanos - 1) / NANOS_PER_TICK);
+		}
 	}
 
 	public synchronized boolean selectHotbarSlot(int slot) {
