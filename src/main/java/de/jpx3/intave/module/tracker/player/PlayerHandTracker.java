@@ -14,6 +14,7 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
@@ -34,9 +35,13 @@ import org.bukkit.Material;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.inventory.EquipmentSlot;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -78,6 +83,18 @@ public class PlayerHandTracker extends Module {
       && inventoryData.foodItem() && !inventoryData.activeFoodConsumable()) {
       inventoryData.deactivateHand();
     }
+  }
+
+  @BukkitEventSubscription(priority = EventPriority.MONITOR)
+  public void receiveRefusedItemUse(PlayerInteractEvent event) {
+    Action action = event.getAction();
+    if (event.useItemInHand() != Event.Result.DENY
+      || action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
+      return;
+    }
+    PlayerHand hand = MinecraftVersions.VER1_9_0.atOrAbove()
+      && event.getHand() == EquipmentSlot.OFF_HAND ? PlayerHand.OFF_HAND : PlayerHand.MAIN_HAND;
+    UserRepository.userOf(event.getPlayer()).meta().inventory().markServerItemUseRefused(hand);
   }
 
   @BukkitEventSubscription(priority = EventPriority.MONITOR, ignoreCancelled = true)
