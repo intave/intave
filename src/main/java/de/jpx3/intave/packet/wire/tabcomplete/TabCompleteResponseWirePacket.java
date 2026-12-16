@@ -52,7 +52,27 @@ public final class TabCompleteResponseWirePacket {
 			tooltipCodec = componentCodec == null ? null : optionalCodecOf(componentCodec);
 		}
 
+		@Override public int transactionId() { return id; }
+
 		@Override public int replacementStart() { return tooltipCodec == null ? -1 : start; }
+
+		@Override public int replacementLength() { return tooltipCodec == null ? -1 : length; }
+
+		@Override public void setReplacementRange(int start, int length) {
+			if (tooltipCodec == null) throw new UnsupportedOperationException("Legacy completions have no replacement range");
+			if (start < 0 || length < 0) throw new IllegalArgumentException("Negative replacement range");
+			this.start = start;
+			this.length = length;
+			markMutated();
+		}
+
+		@Override public void addSuggestion(String text) {
+			for (Suggestion suggestion : suggestions) {
+				if (suggestion.text.equalsIgnoreCase(text)) return;
+			}
+			suggestions.add(new Suggestion(text, null));
+			markMutated();
+		}
 
 		@Override public List<String> suggestions() {
 			List<String> result = new ArrayList<>(suggestions.size());

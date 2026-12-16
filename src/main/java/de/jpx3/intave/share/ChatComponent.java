@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 /** Retains the original component representation when a packet is re-encoded. */
 public final class ChatComponent {
@@ -62,6 +63,64 @@ public final class ChatComponent {
 
 	public String legacyText() {
 		return legacy != null ? legacy : BaseComponent.toLegacyText(ComponentSerializer.parse(json()));
+	}
+
+	/** Rewrites string values without flattening components or converting typed NBT through JSON. */
+	public ChatComponent mapStrings(UnaryOperator<String> mapper) {
+		if (legacy != null) {
+			String text = mapper.apply(legacy);
+			return legacy.equals(text) ? this : legacy(text);
+		}
+		if (json != null) {
+			JsonElement root = new JsonParser().parse(json);
+			JsonElement mapped = mapJson(root, mapper);
+			return mapped == null ? this : json(mapped.toString());
+		}
+		Tag copy = nbt.copy();
+		return mapTag(copy, mapper) ? new ChatComponent(null, null, copy) : this;
+	}
+
+	private static JsonElement mapJson(JsonElement element, UnaryOperator<String> mapper) {
+		if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+			String original = element.getAsString();
+			String mapped = mapper.apply(original);
+			return original.equals(mapped) ? null : new JsonPrimitive(mapped);
+		}
+		boolean changed = false;
+		if (element.isJsonObject()) {
+			for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
+				JsonElement mapped = mapJson(entry.getValue(), mapper);
+				if (mapped == null) continue;
+				entry.setValue(mapped);
+				changed = true;
+			}
+		} else if (element.isJsonArray()) {
+			JsonArray array = new JsonArray();
+			for (JsonElement child : element.getAsJsonArray()) {
+				JsonElement mapped = mapJson(child, mapper);
+				array.add(mapped == null ? child : mapped);
+				changed |= mapped != null;
+			}
+			return changed ? array : null;
+		}
+		return changed ? element : null;
+	}
+
+	private static boolean mapTag(Tag tag, UnaryOperator<String> mapper) {
+		if (tag instanceof StringTag) {
+			StringTag string = (StringTag) tag;
+			String mapped = mapper.apply(string.getValue());
+			if (string.getValue().equals(mapped)) return false;
+			string.setValue(mapped);
+			return true;
+		}
+		boolean changed = false;
+		if (tag instanceof CompoundTag) {
+			for (Tag child : ((CompoundTag) tag).values()) changed |= mapTag(child, mapper);
+		} else if (tag instanceof ListTag) {
+			for (Tag child : (ListTag<?>) tag) changed |= mapTag(child, mapper);
+		}
+		return changed;
 	}
 
 	private Tag nbt() {

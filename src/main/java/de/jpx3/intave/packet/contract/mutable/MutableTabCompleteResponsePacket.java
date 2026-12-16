@@ -17,6 +17,10 @@ import java.util.List;
 import java.util.function.Predicate;
 
 public interface MutableTabCompleteResponsePacket extends TabCompleteResponsePacket, Mutable {
+	void setReplacementRange(int start, int length);
+
+	void addSuggestion(String suggestion);
+
 	void setSuggestions(List<String> suggestions);
 
 	void removeSuggestionsIf(Predicate<String> hidden);

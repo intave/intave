@@ -160,6 +160,18 @@ public abstract class CommandStage {
     }
   }
 
+  /** Checks the exact configured selector path, including aliases and nested stages. */
+  public boolean canSuggest(CommandSender sender, String path) {
+    if (path.isEmpty()) return hasAccessibleCommand(sender);
+    String[] command = path.split(" ", 2);
+    CommandExecutor link = findLink(command[0]);
+    if (link == null || link.hideInHelp()) return false;
+    CommandStage child = link.forwardStage();
+    return child != null && command.length == 2
+      ? child.canSuggest(sender, command[1])
+      : link.canUse(sender);
+  }
+
   private CommandExecutor findLink(String commandName) {
     String finalCommandName = commandName.toLowerCase(Locale.ROOT);
     return commandExecutors.stream()

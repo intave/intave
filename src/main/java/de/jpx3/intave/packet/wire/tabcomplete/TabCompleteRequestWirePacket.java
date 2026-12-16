@@ -58,6 +58,7 @@ public final class TabCompleteRequestWirePacket {
 			this.text = value;
 		}
 
+		@Override
 		public int transactionId() {
 			return transactionId;
 		}

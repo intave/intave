@@ -17,6 +17,8 @@ import de.jpx3.intave.packet.contract.PacketType;
 import static de.jpx3.intave.packet.contract.PacketType.Client.TAB_COMPLETE_IN;
 
 public interface TabCompleteRequestPacket extends Packet, Textual {
+	int transactionId();
+
 	/** Whether this request can complete a command even without a leading slash. */
 	default boolean assumeCommand() { return false; }
 

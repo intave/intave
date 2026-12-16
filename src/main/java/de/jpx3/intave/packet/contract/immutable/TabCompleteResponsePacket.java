@@ -19,10 +19,14 @@ import java.util.List;
 import static de.jpx3.intave.packet.contract.PacketType.Server.TAB_COMPLETE_OUT;
 
 public interface TabCompleteResponsePacket extends Packet {
+	int transactionId();
+
 	List<String> suggestions();
 
 	/** Start of the Brigadier replacement range, or -1 for legacy string arrays. */
 	default int replacementStart() { return -1; }
+
+	default int replacementLength() { return -1; }
 
 	@Override
 	default PacketType type() {

@@ -30,6 +30,7 @@ import de.jpx3.intave.packet.wire.payload.*;
 import de.jpx3.intave.packet.wire.player.*;
 import de.jpx3.intave.packet.wire.recipe.PlaceRecipeWirePacket;
 import de.jpx3.intave.packet.wire.scoreboard.*;
+import de.jpx3.intave.packet.wire.tabcomplete.CommandsWirePacket;
 import de.jpx3.intave.packet.wire.tabcomplete.TabCompleteRequestWirePacket;
 import de.jpx3.intave.packet.wire.tabcomplete.TabCompleteResponseWirePacket;
 import de.jpx3.intave.packet.wire.vehicle.VehicleMoveWirePacket;
@@ -172,6 +173,7 @@ final class WirePacketCatalog {
 		packets.addAll(BlockActionWirePacket.registeredClasses());
 		packets.addAll(SingleBlockChangeWirePacket.registeredClasses());
 		packets.addAll(SignUpdateWirePacket.registeredClasses());
+		packets.addAll(CommandsWirePacket.registeredClasses());
 		packets.addAll(TabCompleteRequestWirePacket.registeredClasses());
 		packets.addAll(TabCompleteResponseWirePacket.registeredClasses());
 		packets.addAll(TeleportAcceptWirePacket.registeredClasses());

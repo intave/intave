@@ -11,11 +11,16 @@
 
 package de.jpx3.intave.check;
 
+import com.viaversion.nbt.tag.CompoundTag;
+import com.viaversion.nbt.tag.IntTag;
+import com.viaversion.nbt.tag.ListTag;
 import com.viaversion.nbt.tag.StringTag;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.check.network.Filter;
+import de.jpx3.intave.check.network.filter.CommandFilter;
 import de.jpx3.intave.check.network.filter.HealthFilter;
+import de.jpx3.intave.command.stages.CheckStage;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -48,8 +53,12 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.logging.Logger;
 
 import static de.jpx3.intave.adapter.MinecraftVersions.*;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.TRUSTED_TAG;
@@ -77,6 +86,7 @@ final class FilterSubscriptionTest {
   private int protocol = 47;
   private boolean permitted;
   private Set<String> permissionNodes = Set.of();
+  private CommandFilter.Metadata commandMetadata = new CommandFilter.Metadata();
 
   @BeforeEach
   void setUp() throws Exception {
@@ -110,6 +120,9 @@ final class FilterSubscriptionTest {
         case "hasPlayer": return true;
         case "protocolVersion": return protocol;
         case "meta": return meta;
+        case "checkMetadata":
+          assertEquals(CommandFilter.Metadata.class, args[0]);
+          return commandMetadata;
         case "kick": kicks.add((String) args[0]); return null;
         default: throw new AssertionError(method);
       }
@@ -159,7 +172,7 @@ final class FilterSubscriptionTest {
 
     filter.setEnabled(true);
     linker.linkPacketEventSubscriptions(List.of(filter));
-    assertEquals("/intavecommandforward", text(receive(CHAT_IN, "/iac")));
+    assertCommandHiderMarker(receive(CHAT_IN, "/iac"), "/iac");
     info.setActions(Set.of(UPDATE_LATENCY));
     info.setPlayerIds(List.of(UUID.randomUUID(), id));
     PacketEventBus.dispatch(new PacketSendEvent(user, info));
@@ -223,12 +236,225 @@ final class FilterSubscriptionTest {
     linkFilter();
     for (PacketType.Client type : List.of(CHAT_IN, TAB_COMPLETE_IN)) {
       permitted = false;
-      assertEquals("/intavecommandforward", text(receive(type, "  /AlErTs ON  ")));
+      assertCommandHiderMarker(receive(type, "  /AlErTs ON  "), "/intave");
       permitted = true;
       assertEquals("/Intave Verbose on", text(receive(type, "  /AlErTs ON  ")));
       assertFalse(receive(type, "  /blocked  ").dirty());
       assertFalse(receive(type, "  Hello  ").dirty());
     }
+  }
+
+  @Test
+  void legacyShortcutsMatchTheTypedPrefixAndExactTargetPermission() {
+    settings.set("command.reroute./alerts", "/intave alerts");
+    settings.set("command.reroute./cps", "/intave cps");
+    settings.set("command.reroute./stats", "/Intave:Iac clicks");
+    settings.set("command.reroute./other", "/help");
+    settings.set("command.reroute./bad", "/intave unknown");
+    linkFilter();
+    permissionNodes = Set.of("intave.command.history");
+    receive(TAB_COMPLETE_IN, "/");
+    assertEquals(List.of("/help"), suggestions("/help", "/alerts", "/cps").suggestions());
+    permissionNodes = Set.of("intave.command.cps");
+    receive(TAB_COMPLETE_IN, "/");
+    assertEquals(List.of("/help", "/cps", "/stats"), suggestions("/help", "/cps").suggestions());
+    receive(TAB_COMPLETE_IN, "/C");
+    assertEquals(List.of("/clear", "/cps"), suggestions("/clear").suggestions());
+    assertTrue(suggestions().suggestions().isEmpty());
+    assertEquals("/cps", text(receive(TAB_COMPLETE_IN, "/cps")));
+    assertEquals(List.of("/cps"), suggestions().suggestions());
+    assertEquals("/intave cps ", text(receive(TAB_COMPLETE_IN, "/cps ")));
+    assertEquals(List.of("Alice"), suggestions("Alice").suggestions());
+    assertCommandHiderMarker(receive(TAB_COMPLETE_IN, "/alerts "), "/intave");
+    assertEquals("/cpstest", text(receive(CHAT_IN, "/cpstest")));
+    receive(TAB_COMPLETE_IN, "c");
+    assertTrue(suggestions().suggestions().isEmpty());
+  }
+
+  @Test
+  void commandTreeHidesExistingIntaveLabelsIncludingNamespacedRedirects() {
+    linkFilter();
+    for (int version : List.of(393, 758, 759, 777, 778)) {
+      protocol = version;
+      permissionNodes = Set.of("intave.trust.green");
+      MutableCommandsPacket tree = serverCommands();
+      assertTrue(tree.couldHaveBeenMutated());
+      ByteBuf out = Unpooled.buffer();
+      try {
+        encodePayload(tree, out);
+        assertEquals(7, VARINT.decode(out));
+        assertEquals(0, out.readUnsignedByte());
+        assertEquals(2, VARINT.decode(out));
+        assertEquals(6, VARINT.decode(out)); // iac-tools
+        assertEquals(2, VARINT.decode(out)); // help
+        // Existing nodes retain their IDs even when they are no longer reachable from the root.
+        ByteBuf originalNodes = Unpooled.buffer();
+        try {
+          writeServerNodes(originalNodes);
+          assertEquals(originalNodes, out);
+        } finally {
+          originalNodes.release();
+        }
+      } finally {
+        out.release();
+      }
+
+      permissionNodes = Set.of("intave.command.history");
+      assertFalse(serverCommands().couldHaveBeenMutated());
+    }
+  }
+
+  private MutableCommandsPacket serverCommands() {
+    MutableCommandsPacket tree = roundTrip(CLIENTBOUND, COMMANDS, protocol, out -> {
+      out.writeByte(7).writeByte(0).writeByte(6);
+      for (int id : List.of(1, 6, 3, 4, 2, 5)) VARINT.encode(out, id);
+      writeServerNodes(out);
+    });
+    PacketEventBus.dispatch(new PacketSendEvent(user, tree));
+    return tree;
+  }
+
+  private void writeServerNodes(ByteBuf out) {
+    for (String label : List.of("intave", "help", "iac", "Intave:Intave", "intave:iac", "iac-tools")) {
+      if (label.contains(":")) out.writeByte(9).writeByte(0).writeByte(1);
+      else out.writeByte(5).writeByte(0);
+      VARINT_STRING.encode(out, label);
+    }
+    out.writeByte(0);
+  }
+
+  @Test
+  void commandTreeAddsOnlyPermittedShortcutsAndKeepsExistingNodes() {
+    CheckStage.singletonInstance();
+    settings.set("command.reroute./enable", "/intave check enable");
+    settings.set("command.reroute./disable", "/intave check disable");
+    settings.set("command.reroute./help", "/iac check");
+    settings.set("command.reroute./unknown", "/intave check missing");
+    linkFilter();
+    for (int version : List.of(393, 758, 759, 777, 778)) {
+      protocol = version;
+      permissionNodes = Set.of("intave.command.history");
+      assertFalse(commandTree().couldHaveBeenMutated());
+      permissionNodes = Set.of("intave.command.check.enable");
+      MutableCommandsPacket tree = commandTree();
+      ByteBuf out = Unpooled.buffer();
+      try {
+        encodePayload(tree, out);
+        assertEquals(4, VARINT.decode(out));
+        assertEquals(0, out.readUnsignedByte());
+        assertEquals(2, VARINT.decode(out));
+        assertEquals(1, VARINT.decode(out));
+        assertEquals(2, VARINT.decode(out));
+        assertEquals(5, out.readUnsignedByte());
+        assertEquals(0, VARINT.decode(out));
+        assertEquals("help", VARINT_STRING.decode(out));
+        assertEquals(5, out.readUnsignedByte());
+        assertEquals(1, VARINT.decode(out));
+        assertEquals(3, VARINT.decode(out));
+        assertEquals("enable", VARINT_STRING.decode(out));
+        assertEquals(22, out.readUnsignedByte());
+        assertEquals(0, VARINT.decode(out));
+        assertEquals("args", VARINT_STRING.decode(out));
+        if (version >= 778) {
+          assertEquals(20, VARINT.decode(out));
+          assertEquals(0, VARINT.decode(out));
+        } else {
+          if (version < 759) assertEquals("brigadier:string", VARINT_STRING.decode(out));
+          else assertEquals(5, VARINT.decode(out));
+          assertEquals(2, VARINT.decode(out));
+          assertEquals("minecraft:ask_server", VARINT_STRING.decode(out));
+        }
+        assertEquals(0, VARINT.decode(out));
+        assertFalse(out.isReadable());
+      } finally {
+        out.release();
+      }
+    }
+  }
+
+  private MutableCommandsPacket commandTree() {
+    MutableCommandsPacket tree = roundTrip(CLIENTBOUND, COMMANDS, protocol, out -> {
+      out.writeByte(2).writeByte(0).writeByte(1).writeByte(1);
+      out.writeByte(5).writeByte(0);
+      VARINT_STRING.encode(out, "help");
+      out.writeByte(0);
+    });
+    PacketEventBus.dispatch(new PacketSendEvent(user, tree));
+    return tree;
+  }
+
+  @Test
+  void emptyCompletionReplyReplacesJustTheTypedCommandName() {
+    settings.set("command.reroute./alerts", "/intave alerts");
+    linkFilter();
+    protocol = 759;
+    permissionNodes = Set.of("intave.alert.receive");
+    for (String input : List.of("/al", "al")) {
+      request(12, input);
+      MutableTabCompleteResponsePacket packet = roundTrip(CLIENTBOUND, TAB_COMPLETE_OUT, protocol,
+        out -> out.writeByte(12).writeByte(0).writeByte(0).writeByte(0));
+      PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+      assertEquals(List.of("alerts"), packet.suggestions());
+      assertEquals(input.indexOf('a'), packet.replacementStart());
+      assertEquals(2, packet.replacementLength());
+    }
+  }
+
+  @Test
+  void rewrittenRequestsKeepTheClientRangeAndRecheckAccessOnReply() {
+    settings.set("command.reroute./cps", "/intave cps");
+    settings.set("command.reroute./longshortcut", "/iac cps");
+    linkFilter();
+    protocol = 777;
+    permissionNodes = Set.of("intave.command.cps");
+    assertEquals("/intave cps Al", request(3, "/CpS Al"));
+    assertEquals("iac cps Al", request(4, "longshortcut Al"));
+    assertEquals("longshortcut ".length(), response(4, "iac cps ".length()).replacementStart());
+    MutableTabCompleteResponsePacket reply = response(3, "/intave cps ".length());
+    ByteBuf out = Unpooled.buffer();
+    try {
+      encodePayload(reply, out);
+      assertEquals(3, VARINT.decode(out));
+      assertEquals("/cps ".length(), VARINT.decode(out));
+      assertEquals(2, VARINT.decode(out));
+      assertEquals(1, VARINT.decode(out));
+      assertEquals("Alice", VARINT_STRING.decode(out));
+      assertTrue(out.readBoolean());
+      assertEquals(new StringTag("tooltip"), TRUSTED_TAG.decode(out));
+      assertFalse(out.isReadable());
+    } finally {
+      out.release();
+    }
+    assertEquals("/intave cps ".length(), response(3, "/intave cps ".length()).replacementStart());
+    request(5, "/c");
+    assertEquals(List.of("Alice", "cps"), response(5, 1).suggestions());
+    request(6, "/cps ");
+    permissionNodes = Set.of("intave.command.history");
+    assertTrue(response(6, "/intave cps ".length()).suggestions().isEmpty());
+  }
+
+  private String request(int id, String input) {
+    Packet packet = roundTrip(SERVERBOUND, TAB_COMPLETE_IN, protocol, out -> {
+      VARINT.encode(out, id);
+      VARINT_STRING.encode(out, input);
+    });
+    PacketReceiveEvent event = new PacketReceiveEvent(user, packet);
+    PacketEventBus.dispatch(event);
+    return text(event);
+  }
+
+  private MutableTabCompleteResponsePacket response(int id, int start) {
+    MutableTabCompleteResponsePacket packet = roundTrip(CLIENTBOUND, TAB_COMPLETE_OUT, protocol, out -> {
+      VARINT.encode(out, id);
+      VARINT.encode(out, start);
+      VARINT.encode(out, 2);
+      VARINT.encode(out, 1);
+      VARINT_STRING.encode(out, "Alice");
+      out.writeBoolean(true);
+      TRUSTED_TAG.encode(out, new StringTag("tooltip"));
+    });
+    PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+    return packet;
   }
 
   @Test
@@ -241,9 +467,135 @@ final class FilterSubscriptionTest {
     assertEquals(List.of("/iac", "/intave"), suggestions("/iac", "/intave").suggestions());
 
     permissionNodes = Set.of("intave.trust.green");
-    assertEquals("/intavecommandforward", text(receive(CHAT_IN, "/intave:iac logs")));
-    assertTrue(suggestions("/iac", "/intave").suggestions().isEmpty());
+    assertCommandHiderMarker(receive(CHAT_IN, "/intave:iac logs"), "/intave:iac");
+    assertEquals(List.of("/iac-tools", "iac"),
+      suggestions("/iac", "/intave", "/intave:iac", "intave:iac", "/Intave:Intave", "/iac-tools", "iac").suggestions());
     assertEquals("/iac-tools", text(receive(CHAT_IN, "/iac-tools")));
+  }
+
+  @Test
+  void commandHiderNoticesPrecedeRewritesAndShareARollingSecondAcrossPlayers() {
+    AtomicLong now = new AtomicLong();
+    List<String> notices = new ArrayList<>();
+    MutableChatInPacket chat = WirePackets.createPlayPacket(CHAT_IN, protocol);
+    Logger logger = new Logger("test", null) {
+      @Override public void info(String message) {
+        assertEquals("/iac", chat.text());
+        assertTrue(message.contains("commandhider"));
+        notices.add(message);
+      }
+    };
+    CommandFilter filter = new CommandFilter(new Filter(plugin), null, logger, now::get);
+    chat.setText("/iac");
+    permitted = true;
+    filter.receiveChat(user, chat);
+    assertTrue(notices.isEmpty());
+    permitted = false;
+    for (int i = 0; i < 25; i++) {
+      if (i == 10) {
+        commandMetadata = new CommandFilter.Metadata();
+        viewer = player("Charlie", 3);
+        now.set(TimeUnit.MILLISECONDS.toNanos(500));
+      }
+      chat.setText("/iac");
+      filter.receiveChat(user, chat);
+      assertTrue(chat.text().startsWith("/iaccommandhider#"));
+      assertEquals(Math.min(i + 1, 20), notices.size());
+    }
+    now.set(TimeUnit.SECONDS.toNanos(1));
+    for (int i = 0; i < 11; i++) {
+      chat.setText("/iac");
+      filter.receiveChat(user, chat);
+    }
+    assertEquals(30, notices.size());
+  }
+
+  @Test
+  void restoresEachCommandLabelIncludingNamespacedAliasesAndRerouteTargets() {
+    settings.set("command.reroute./stats", "/Intave:Iac clicks");
+    linkFilter();
+    protocol = 764;
+    for (String label : List.of("iac", "intave", "intave:iac", "intave:intave")) {
+      String marker = assertCommandHiderMarker(receiveCommand(CHAT_COMMAND, label + " logs", false), label);
+      assertCommandHiderMarker(receive(TAB_COMPLETE_IN, "/" + label + " "), "/" + label);
+      PacketSendEvent event = chatJson("\"Unknown /" + marker + "\"", 1);
+      assertEquals("\"Unknown /" + label + "\"", ((MutableOutboundChat) event.packet()).message().json());
+    }
+    assertCommandHiderMarker(receive(TAB_COMPLETE_IN, "stats "), "intave:iac");
+    assertCommandHiderMarker(receiveCommand(CHAT_COMMAND, "stats Alice", false), "intave:iac");
+  }
+
+  @Test
+  void onlyActiveCommandHiderMarkersForThisPlayerAreRewrittenInSystemChat() throws Exception {
+    linkFilter();
+    String first = assertCommandHiderMarker(receive(CHAT_IN, "/iac"), "/iac");
+    String second = assertCommandHiderMarker(receive(CHAT_IN, "/intave"), "/intave");
+    assertNotEquals(first, second);
+    String other = first.replaceFirst("#", "#0");
+    String json = "{\"text\":\"Unknown /" + first + "\",\"extra\":[{\"color\":\"red\",\"text\":\"" + second
+      + " " + other + "\",\"clickEvent\":{\"action\":\"suggest_command\",\"value\":\"/" + first + "\"}}]}";
+
+    CommandFilter.Metadata owner = commandMetadata;
+    commandMetadata = new CommandFilter.Metadata();
+    assertFalse(chatJson(json, 1).dirty());
+    commandMetadata = owner;
+    assertFalse(chatJson(json, 0).dirty());
+    for (int version : List.of(47, 758, 759, 760, 764)) {
+      protocol = version;
+      assertFalse(chatJson(json, 2).dirty());
+      assertFalse(chatJson("\"" + other + "\"", 1).dirty());
+      PacketSendEvent event = chatJson(json, 1);
+      assertTrue(event.dirty());
+      assertEquals(json.replace(first, "iac").replace(second, "intave"),
+        ((MutableOutboundChat) event.packet()).message().json());
+    }
+
+    @SuppressWarnings("unchecked")
+    Map<String, Long> markers = (Map<String, Long>) field(CommandFilter.Metadata.class, "commandHiderMarkers").get(owner);
+    markers.put(first, System.nanoTime() - TimeUnit.SECONDS.toNanos(10));
+    assertFalse(chatJson("\"" + first + "\"", 1).dirty());
+    assertTrue(chatJson("\"" + second + "\"", 1).dirty());
+  }
+
+  private PacketSendEvent chatJson(String json, int position) {
+    Packet packet = roundTrip(CLIENTBOUND, protocol < 759 ? CHAT_OUT : SYSTEM_CHAT, protocol, out -> {
+      VARINT_STRING.encode(out, json);
+      if (protocol >= 760) out.writeBoolean(position == 2);
+      else if (protocol == 759) VARINT.encode(out, position);
+      else {
+        out.writeByte(position);
+        if (protocol >= 735) out.writeZero(16);
+      }
+    });
+    PacketSendEvent event = new PacketSendEvent(user, packet);
+    PacketEventBus.dispatch(event);
+    return event;
+  }
+
+  @Test
+  void systemChatRetainsTypedNbtWhenRestoringTheCommandName() {
+    linkFilter();
+    protocol = 777;
+    String marker = assertCommandHiderMarker(receiveCommand(CHAT_COMMAND, "iac", false), "iac");
+    CompoundTag component = new CompoundTag();
+    component.put("translate", new StringTag("commands.generic.unknown"));
+    component.put("with", new ListTag<>(List.of(new StringTag("/" + marker))));
+    component.put("extraData", new IntTag(17));
+    Packet packet = roundTrip(CLIENTBOUND, SYSTEM_CHAT, protocol, out -> {
+      TRUSTED_TAG.encode(out, component);
+      out.writeBoolean(false);
+    });
+    PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+    ByteBuf out = Unpooled.buffer();
+    try {
+      encodePayload(packet, out);
+      component.put("with", new ListTag<>(List.of(new StringTag("/iac"))));
+      assertEquals(component, TRUSTED_TAG.decode(out));
+      assertFalse(out.readBoolean());
+      assertFalse(out.isReadable());
+    } finally {
+      out.release();
+    }
   }
 
   @Test
@@ -286,17 +638,18 @@ final class FilterSubscriptionTest {
       MinecraftVersion.setCurrent(server);
       for (int client : List.of(47, 340, 393, 758)) {
         protocol = client;
-        assertEquals("/intavecommandforward", text(receive(CHAT_IN, "/iac")));
-        assertEquals("/intavecommandforward", text(receive(TAB_COMPLETE_IN, "/iac")));
-        assertEquals(client < 393 ? "iac" : "intavecommandforward", text(receive(TAB_COMPLETE_IN, "iac")));
+        assertCommandHiderMarker(receive(CHAT_IN, "/iac"), "/iac");
+        assertCommandHiderMarker(receive(TAB_COMPLETE_IN, "/iac"), "/iac");
+        if (client < 393) assertEquals("iac", text(receive(TAB_COMPLETE_IN, "iac")));
+        else assertCommandHiderMarker(receive(TAB_COMPLETE_IN, "iac"), "iac");
       }
       for (int client : List.of(759, 760, 761, 765, 766, 770, 776, 777)) {
         protocol = client;
-        assertEquals("intavecommandforward", text(receive(TAB_COMPLETE_IN, "iac")));
-        assertEquals("/intavecommandforward", text(receive(TAB_COMPLETE_IN, "/intave ")));
+        assertCommandHiderMarker(receive(TAB_COMPLETE_IN, "iac"), "iac");
+        assertCommandHiderMarker(receive(TAB_COMPLETE_IN, "/intave "), "/intave");
         var signedType = client < 766 ? CHAT_COMMAND : CHAT_COMMAND_SIGNED;
-        if (client >= 766) assertEquals("intavecommandforward", text(receiveCommand(CHAT_COMMAND, "iac", false)));
-        assertEquals("intavecommandforward", text(receiveCommand(signedType, "iac", false)));
+        if (client >= 766) assertCommandHiderMarker(receiveCommand(CHAT_COMMAND, "iac", false), "iac");
+        assertCommandHiderMarker(receiveCommand(signedType, "iac", false), "iac");
         assertFalse(receiveCommand(signedType, "msg Alice hello", true).dirty());
         MutableChatInPacket chat = WirePackets.createPlayPacket(CHAT_IN, client);
         chat.setText("/iac");
@@ -317,7 +670,13 @@ final class FilterSubscriptionTest {
     });
     PacketReceiveEvent event = new PacketReceiveEvent(user, assumed);
     PacketEventBus.dispatch(event);
-    assertEquals("intavecommandforward", text(event));
+    assertCommandHiderMarker(event, "iac");
+  }
+
+  private static String assertCommandHiderMarker(PacketReceiveEvent event, String expectedLabel) {
+    String command = text(event);
+    assertTrue(command.matches(expectedLabel + "commandhider#[a-f0-9-]+#"), command);
+    return command.startsWith("/") ? command.substring(1) : command;
   }
 
   private PacketReceiveEvent receiveCommand(PacketType.Client type, String command, boolean signedArguments) {

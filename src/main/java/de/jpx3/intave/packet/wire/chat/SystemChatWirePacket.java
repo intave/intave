@@ -32,44 +32,45 @@ public final class SystemChatWirePacket {
 		return Collections.unmodifiableList(Arrays.asList(Protocol759.class, Protocol760.class, Protocol765.class));
 	}
 
-	abstract static class Base implements SystemChatPacket {
-		final ChatComponent message;
-		final boolean overlay;
+	abstract static class Base extends AbstractOutboundChat implements SystemChatPacket {
+		int position;
 
-		Base(ChatComponent message, boolean overlay) {
-			this.message = message;
-			this.overlay = overlay;
+		Base(ChatComponent message, int position) {
+			super(message);
+			this.position = position;
 		}
-		@Override public ChatComponent message() { return message; }
-		@Override public Channel channel() { return overlay ? Channel.ACTION_BAR : Channel.SYSTEM; }
+		@Override public Channel channel() { return position == 2 ? Channel.ACTION_BAR : Channel.SYSTEM; }
+		@Override public void setChannel(Channel channel) {
+			if (channel != Channel.SYSTEM && channel != Channel.ACTION_BAR) {
+				throw new IllegalArgumentException("Expected system chat or action bar");
+			}
+			position = channel == Channel.ACTION_BAR ? 2 : 1;
+			markMutated();
+		}
 	}
 
 	static final class Protocol759 extends Base {
 		static final StreamCodec<ByteBuf, ByteBuf, Protocol759> STREAM_CODEC = StreamCodec.compound(
-			JSON_CODEC, packet -> packet.message, VARINT, packet -> packet.position, Protocol759::new);
-		private final int position;
+			JSON_CODEC, Base::message, VARINT, packet -> packet.position, Protocol759::new);
 
 		Protocol759() { this(ChatComponent.legacy(""), 1); }
-		Protocol759(ChatComponent message, int position) {
-			super(message, position == 2);
-			this.position = position;
-		}
+		Protocol759(ChatComponent message, int position) { super(message, position); }
 		@Override public boolean appliesTo(int protocol) { return protocol == 759; }
 	}
 
 	static final class Protocol760 extends Base {
 		static final StreamCodec<ByteBuf, ByteBuf, Protocol760> STREAM_CODEC = StreamCodec.compound(
-			JSON_CODEC, packet -> packet.message, BOOLEAN, packet -> packet.overlay, Protocol760::new);
+			JSON_CODEC, Base::message, BOOLEAN, Base::isActionBar, Protocol760::new);
 		Protocol760() { this(ChatComponent.legacy(""), false); }
-		Protocol760(ChatComponent message, boolean overlay) { super(message, overlay); }
+		Protocol760(ChatComponent message, boolean overlay) { super(message, overlay ? 2 : 1); }
 		@Override public boolean appliesTo(int protocol) { return protocol >= 760 && protocol < 765; }
 	}
 
 	static final class Protocol765 extends Base {
 		static final StreamCodec<ByteBuf, ByteBuf, Protocol765> STREAM_CODEC = StreamCodec.compound(
-			NBT_CODEC, packet -> packet.message, BOOLEAN, packet -> packet.overlay, Protocol765::new);
+			NBT_CODEC, Base::message, BOOLEAN, Base::isActionBar, Protocol765::new);
 		Protocol765() { this(ChatComponent.legacy(""), false); }
-		Protocol765(ChatComponent message, boolean overlay) { super(message, overlay); }
+		Protocol765(ChatComponent message, boolean overlay) { super(message, overlay ? 2 : 1); }
 		@Override public boolean appliesTo(int protocol) { return protocol >= 765; }
 	}
 }
