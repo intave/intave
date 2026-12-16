@@ -12,6 +12,8 @@
 package de.jpx3.intave.check.network.protocol;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.check.combat.Killaura;
+import de.jpx3.intave.check.combat.killaura.rotation.RotationSnapHeuristic;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.dispatch.TeleportController;
 import de.jpx3.intave.module.dispatch.TestTeleportController;
@@ -43,6 +45,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
 
 import static de.jpx3.intave.adapter.MinecraftVersions.VER1_8_0;
@@ -227,6 +230,45 @@ final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {
       assertFalse(receive(user, LOOK, late).isCancelled());
       assertTrue(receive(user, LOOK, late).isCancelled());
       assertEquals(2, reports);
+    }
+  }
+
+  @Test
+  void acknowledgedServerTurnsAreNotCombatSnaps() throws Exception {
+    try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
+      User user = userWithTeleportChecks(777);
+      var parent = (Killaura) sun.reflect.ReflectionFactory.getReflectionFactory()
+        .newConstructorForSerialization(Killaura.class, Object.class.getConstructor()).newInstance();
+      field(Killaura.class, "classicViolationLevelMap").set(parent, Map.of());
+      var snap = new RotationSnapHeuristic(parent);
+      linker.linkSubscriptionsIn(snap);
+      var movement = user.meta().movement();
+      movement.setPast(de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT, 100);
+      for (int i = 0; i < 12; i++) {
+        receive(user, LOOK);
+        receive(user, CLIENT_TICK_END);
+      }
+      // Alternating /rotate commands across the north boundary while mining.
+      for (boolean serverTurn : new boolean[]{true, false}) {
+        for (float yaw : new float[]{-179, 179}) {
+          var sent = serverTurn ? PacketEventBus.dispatch(new PacketSendEvent(user,
+            roundTrip(CLIENTBOUND, PacketType.Server.PLAYER_ROTATION, user.protocolVersion(),
+              b -> b.writeFloat(yaw).writeBoolean(false).writeFloat(0).writeBoolean(false)))) : List.<Packet>of();
+          if (serverTurn) acknowledgeFeedback(user, sent.get(0));
+          movement.lastRotationYaw = -yaw;
+          movement.rotationYaw = yaw;
+          MutablePlayerLookPacket reply = packet(user, LOOK);
+          reply.setRotation(new Rotation(yaw, 0));
+          assertFalse(receive(user, LOOK, reply).isCancelled());
+          if (serverTurn) acknowledgeFeedback(user, sent.get(2));
+          receive(user, CLIENT_TICK_END);
+          receive(user, PUNCH);
+          movement.lastRotationYaw = yaw;
+          receive(user, LOOK, reply);
+          receive(user, CLIENT_TICK_END);
+        }
+        assertEquals(serverTurn ? 0 : 1, reports);
+      }
     }
   }
 

@@ -180,6 +180,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     previousBoatStatus = BoatSimulator.Status.ON_LAND;
   public boolean dropPostTickMotionProcessing;
   public boolean movementWithheldForTeleport;
+  public boolean serverRotationReply;
 
   public volatile boolean awaitTeleport = false, awaitOutgoingTeleport = false;
   public int outgoingTeleportCountdown = 5;
@@ -1998,6 +1999,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void beginMovementPacket() {
+    serverRotationReply = false;
     ignoredMove = null;
     ignoredMovement = null;
     movementReceivedAt = System.currentTimeMillis();

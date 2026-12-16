@@ -94,6 +94,11 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
   public void receiveMovementPacket(User user, PlayerMovement packet) {
     if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) return;
     RotationSnapHeuristicMeta meta = metaOf(user);
+    if (user.meta().movement().serverRotationReply) {
+      // The client immediately echoes a server turn. Start the next comparison at that new view.
+      prepareNextTick(meta, 0, user);
+      return;
+    }
     if (packet.hasRotation()) meta.rotationPacketCounter++;
     if (user.meta().movement().isRiderLook(packet)) return;
     Player player = user.player();

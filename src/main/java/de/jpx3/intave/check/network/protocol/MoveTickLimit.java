@@ -70,7 +70,10 @@ public final class MoveTickLimit extends PlayerCheckPart<Protocol> {
       return;
     }
     if (Boolean.FALSE.equals(packet.onGround()) && Boolean.FALSE.equals(packet.horizontalCollision())) {
-      if (event.packetId() == LOOK && rotation != null && rotation.matchesReply(packet.rotation())) return;
+      if (event.packetId() == LOOK && rotation != null && rotation.matchesReply(packet.rotation())) {
+        user.meta().movement().serverRotationReply = true;
+        return;
+      }
       if (event.packetId() == POSITION_LOOK && handleTeleportPosition(user, event.incomingPacketNumber())) return;
     }
     if (countMovement(user)) cancellable.setCancelled(true);
