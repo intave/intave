@@ -22,8 +22,10 @@ import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.reflect.access.ReflectiveEntityAccess;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -39,6 +41,7 @@ import static de.jpx3.intave.packet.ListenerStage.AFTER;
 public final class CompletionDurationCheck extends MetaCheckPart<Interaction, CompletionDurationCheck.BreakSpeedFinishMeta> {
   // Match the ten-tick catch-up limit used by PlayerTime.
   private static final long MAX_START_DELAY_MILLIS = 10 * 50L;
+  private static final MinecraftKey HASTE = MinecraftKey.withDefaultNamespace("haste");
   private final LongSupplier millis;
 
   public CompletionDurationCheck(Interaction parentCheck) {
@@ -58,7 +61,12 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     BreakSpeedFinishMeta meta = metaOf(user);
     if (packet instanceof ClientTickEndPacket) {
       meta.lastTickEndMillis = millis.getAsLong();
-      if (meta.breakProcess) meta.breakTickEnds++;
+      if (meta.breakProcess) {
+        meta.breakTickEnds++;
+        if (meta.startHaste.level() > 0 && user.meta().abilities().potions().get(HASTE) == meta.startHaste) {
+          meta.hasteTicks++;
+        }
+      }
     }
     if (meta.balance > 0) {
       meta.balance -= 0.005;
@@ -85,14 +93,21 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
           : MathHelper.minmax(0L, meta.breakProcessStartTime - meta.lastTickEndMillis - 50L, MAX_START_DELAY_MILLIS);
         meta.curBlockDamageMP = blockDamage;
         meta.targetBlockPosition = blockPosition;
-        meta.maximumBlockDamage = blockDamage;
+        meta.startHaste = user.meta().abilities().potions().get(HASTE);
+        meta.hasteTicks = 0;
         break;
       }
       case STOP_DESTROY_BLOCK: {
         BlockPosition target = meta.targetBlockPosition;
         if (target == null) return 0;
 
-        requiredTicks = resolveDamageTicks(resolveBlockDamageOnGround(player, heldItem, target));
+        float damage = resolveBlockDamageOnGround(player, heldItem, target);
+        // Haste can expire during a held attack. Preserve only damage earned while
+        // the original effect was active, capped at its vanilla speed multiplier.
+        int hasteTicks = target.equals(blockPosition) && !user.meta().abilities().potions().has(HASTE)
+          ? meta.hasteTicks : 0;
+        float boosted = Math.min(meta.curBlockDamageMP, damage * (1f + 0.2f * meta.startHaste.level()));
+        requiredTicks = resolveDamageTicks(damage, Math.max(damage, boosted), hasteTicks);
         long requiredDuration = requiredTicks * 50L;
         long actualDuration = millis.getAsLong() - meta.breakProcessStartTime;
         // STOP precedes the final tick end. The matching break must still have
@@ -123,19 +138,19 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
         meta.curBlockDamageMP = 0f;
         meta.targetBlockPosition = null;
         meta.breakProcess = false;
-        meta.maximumBlockDamage = Float.MIN_VALUE;
+        meta.startHaste = Effect.empty();
     }
     return requiredTicks;
   }
 
-  private int resolveDamageTicks(float blockDamage) {
+  private int resolveDamageTicks(float blockDamage, float boostedDamage, int hasteTicks) {
     if (blockDamage == 0) {
       return 0;
     }
     int ticks = 0;
     float curBlockDamageMP = 0f;
     while (curBlockDamageMP < 1f && ticks < 101) {
-      curBlockDamageMP += blockDamage;
+      curBlockDamageMP += ticks < hasteTicks ? boostedDamage : blockDamage;
       ticks++;
     }
     return ticks;
@@ -161,7 +176,8 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
   public static final class BreakSpeedFinishMeta extends CheckCustomMetadata {
     public BlockPosition targetBlockPosition;
     public float curBlockDamageMP = 0f;
-    public float maximumBlockDamage;
+    private Effect startHaste = Effect.empty();
+    private int hasteTicks;
     /*
     breakProcess won't be set to false if a player is stop breaking a block (only when destroying a block),
     So isBreakingBlock is a boolean which determines if the player is breaking a block and is false when he stops breaking.

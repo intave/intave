@@ -36,7 +36,9 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -282,6 +284,33 @@ final class BreakSpeedPacketTest {
       assertEquals(0, completionBalance(protocol, 190, 11, TARGET));
     }
     assertEquals(1, completionBalance(47, 490, 11, TARGET), "no explicit tick ends");
+  }
+
+  @Test
+  void expiringHasteOnlySpeedsUpTicksBeforeRemoval() throws Exception {
+    // HasteExpiryGameTest on 26.3 sent START at tick 13 and STOP at tick 65.
+    assertEquals(0, hasteBalance(32, 52, TARGET));
+    assertEquals(0, hasteBalance(31, 53, TARGET));
+    assertEquals(1, hasteBalance(20, 53, TARGET), "too few fast ticks");
+    assertEquals(1, hasteBalance(31, 53, TARGET.up()), "different block");
+    assertEquals(1, hasteBalance(0, 53, TARGET), "ordinary mining");
+  }
+
+  private double hasteBalance(int boostedTicks, int ticks, BlockPosition stop) throws Exception {
+    User user = miningUser(777);
+    for (int i = 0; i < 10; i++) miningTick(user);
+    var effects = user.meta().abilities().potions();
+    var haste = MinecraftKey.withDefaultNamespace("haste");
+    if (boostedTicks > 0) effects.put(haste, new Effect(4, boostedTicks, false, user.meta().movement().currentTick()));
+    // Diamond pickaxe on an ender chest with Haste V expiring during one held attack.
+    blockDamage = (boostedTicks > 0 ? 16f : 8f) / 22.5f / 30f;
+    dig(user, START_DESTROY_BLOCK, false);
+    for (int i = 0; i < boostedTicks; i++) miningTick(user);
+    effects.remove(haste);
+    blockDamage = 8f / 22.5f / 30f;
+    for (int i = boostedTicks; i < ticks; i++) miningTick(user);
+    dig(user, STOP_DESTROY_BLOCK, stop, false);
+    return completion.metaOf(user).balance;
   }
 
   @Test
