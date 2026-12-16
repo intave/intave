@@ -6,6 +6,7 @@ timer-tolerance -> check.timer.tolerance
 rejoin-delay -> rejoin.delay
 prefix -> layout.prefix
 verbose -> layout.verbose
+verbose-rtl -> layout.verbose-rtl
 cloud-token -> check.cloud.token
 privacy -> check.cloud.privacy-mode
 

@@ -5,6 +5,7 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.module.violation.placeholder.PlaceholderContext;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.i18n.Language;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
@@ -25,6 +26,8 @@ public final class Violation {
   private final Class<? extends Check> checkClass;
   private final UUID id;
   private final String baseMessage;
+  private final String messageKey;
+  private final Object[] messageArguments;
   private final String details;
   private final String threshold;
   private final double addedViolationPoints;
@@ -32,26 +35,18 @@ public final class Violation {
   private final Map<String, String> granular;
   private final int optionFlags;
 
-  private Violation(
-    Class<? extends Check> checkClass,
-    UUID id,
-    String baseMessage,
-    String details,
-    String threshold,
-    double addedViolationPoints,
-    Map<String, String> placeholders,
-    Map<String, String> granular,
-    int optionFlags
-  ) {
-    this.checkClass = checkClass;
-    this.id = id;
-    this.baseMessage = baseMessage;
-    this.details = details;
-    this.threshold = threshold;
-    this.addedViolationPoints = addedViolationPoints;
-    this.placeholders = placeholders;
-    this.granular = granular;
-    this.optionFlags = optionFlags;
+  private Violation(Builder builder) {
+    this.checkClass = builder.checkClass;
+    this.id = builder.playerid;
+    this.baseMessage = builder.baseMessage;
+    this.messageKey = builder.messageKey;
+    this.messageArguments = builder.messageArguments;
+    this.details = builder.details;
+    this.threshold = builder.threshold;
+    this.addedViolationPoints = builder.addedViolationPoints;
+    this.placeholders = builder.placeholders;
+    this.granular = builder.granularKeyValuePairs;
+    this.optionFlags = builder.optionFlags;
   }
 
   public Check check() {
@@ -85,6 +80,11 @@ public final class Violation {
 
   public String message() {
     return baseMessage;
+  }
+
+  public String messageFor(Language language) {
+    if (messageKey == null || language == Language.ENGLISH) return baseMessage;
+    return language.text(messageKey, messageArguments);
   }
 
   public String details() {
@@ -121,6 +121,8 @@ public final class Violation {
     private final Class<? extends Check> checkClass;
     private UUID playerid;
     private String baseMessage;
+    private String messageKey;
+    private Object[] messageArguments;
     private String details;
     private String threshold;
     private double addedViolationPoints;
@@ -146,6 +148,15 @@ public final class Violation {
 
     public Builder withMessage(String baseMessage) {
       this.baseMessage = baseMessage;
+      this.messageKey = null;
+      this.messageArguments = null;
+      return this;
+    }
+
+    public Builder withTranslatedMessage(String key, Object... args) {
+      this.messageKey = key;
+      this.messageArguments = args.length == 0 ? args : args.clone();
+      this.baseMessage = Language.ENGLISH.text(key, messageArguments);
       return this;
     }
 
@@ -221,10 +232,7 @@ public final class Violation {
       if (threshold == null) {
         withDefaultThreshold();
       }
-      return new Violation(
-        checkClass, playerid, baseMessage, details, threshold,
-        addedViolationPoints, placeholders, granularKeyValuePairs, optionFlags
-      );
+      return new Violation(this);
     }
   }
 

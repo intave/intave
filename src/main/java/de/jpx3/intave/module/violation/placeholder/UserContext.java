@@ -3,15 +3,22 @@ package de.jpx3.intave.module.violation.placeholder;
 import com.google.common.collect.ImmutableMap;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.i18n.Language;
 import org.bukkit.entity.Player;
 
 import java.util.Map;
 
 public final class UserContext implements PlaceholderContext {
   private final User user;
+  private final Language recipientLanguage;
 
   public UserContext(User user) {
+    this(user, Language.ENGLISH);
+  }
+
+  public UserContext(User user, Language recipientLanguage) {
     this.user = user;
+    this.recipientLanguage = recipientLanguage;
   }
 
   @Override
@@ -23,10 +30,12 @@ public final class UserContext implements PlaceholderContext {
     ImmutableMap.Builder<String, String> builder = ImmutableMap.builder();
 
     TrustFactor trustFactor = user.trustFactor();
-    builder.put("trust", trustFactor.baseName());
-    builder.put("trust-colored", trustFactor.coloredBaseName());
+    String trust = trustFactor.baseName(recipientLanguage);
+    String coloredTrust = trustFactor.chatColor() + trust;
+    builder.put("trust", trust);
+    builder.put("trust-colored", coloredTrust);
     builder.put("trust-color-code", trustFactor.chatColor().toString());
-    builder.put("trust-color", trustFactor.coloredBaseName()); // kept for legacy
+    builder.put("trust-color", coloredTrust); // kept for legacy
     builder.put("latency", String.valueOf(user.latency()));
     builder.put("jitter", String.valueOf(user.latencyJitter()));
     builder.put("version", user.meta().protocol().versionString());

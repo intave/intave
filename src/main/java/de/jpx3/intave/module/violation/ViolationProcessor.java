@@ -355,11 +355,9 @@ public final class ViolationProcessor extends Module {
         return;
       }
       PlaceholderContext violationPlaceholder = violationContext.violation().placeholder();
-      PlaceholderContext violationContextPlaceholder = violationContext.placeholder(DetailScope.FULL);
       Map<String, String> granular = violationContext.violation().granular();
-      String message = MessageFormatter.resolveVerboseMessage(
-        target, violationPlaceholder.merge(violationContextPlaceholder), verboseMessageChannel == MessageChannel.VIOLATION_SIMPLE ? ViolationOutputMode.SIMPLE : ViolationOutputMode.FINE
-      );
+      ViolationOutputMode mode = verboseMessageChannel == MessageChannel.VIOLATION_SIMPLE ? ViolationOutputMode.SIMPLE : ViolationOutputMode.FINE;
+      Map<Language, String> messages = new EnumMap<>(Language.class);
       for (Player receiver : receivers) {
         User receiverUser = UserRepository.userOf(receiver);
         if (!receiverUser.receives(verboseMessageChannel)) {
@@ -367,24 +365,22 @@ public final class ViolationProcessor extends Module {
         }
         Predicate<Player> constraint = receiverUser.channelPlayerConstraint(verboseMessageChannel);
         if (constraint == null || constraint.test(target)) {
-          synchronizedMessage(receiver, message, granular);
+          String message = messages.computeIfAbsent(receiverUser.language(), language -> {
+            ViolationPlaceholderContext context = violationContext.placeholder(DetailScope.FULL, language);
+            return MessageFormatter.resolveVerboseMessage(target, violationPlaceholder.merge(context), mode, language);
+          });
+          receiverUser.sendRichMessage(verboseComponent(message, granular));
         }
       }
     }
   }
 
-  private void synchronizedMessage(Player player, String message, Map<String, String> granularInfos) {
-    User user = UserRepository.userOf(player);
-    if (Synchronizer.isSynchronized(user)) {
-      // Send spigot message with hoverable text
-      TextComponent textComponent = new TextComponent(TextComponent.fromLegacyText(message));
-      if (!granularInfos.isEmpty()) {
-        textComponent.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, formatGranularInfos(granularInfos)));
-      }
-      player.spigot().sendMessage(textComponent);
-    } else {
-      Synchronizer.synchronize(user, () -> synchronizedMessage(player, message, granularInfos));
+  private TextComponent verboseComponent(String message, Map<String, String> granularInfos) {
+    TextComponent textComponent = new TextComponent(TextComponent.fromLegacyText(message));
+    if (!granularInfos.isEmpty()) {
+      textComponent.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, formatGranularInfos(granularInfos)));
     }
+    return textComponent;
   }
 
   private BaseComponent[] formatGranularInfos(Map<String, String> granularInfos) {

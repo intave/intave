@@ -2,6 +2,7 @@ package de.jpx3.intave.module.violation;
 
 import com.google.common.collect.ImmutableList;
 import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext;
+import de.jpx3.intave.user.i18n.Language;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -144,13 +145,15 @@ public final class ViolationContext {
     return this.processCompleted;
   }
 
-  public ViolationPlaceholderContext placeholder(
-    ViolationPlaceholderContext.DetailScope type
-  ) {
+  public ViolationPlaceholderContext placeholder(ViolationPlaceholderContext.DetailScope type) {
+    return placeholder(type, Language.ENGLISH);
+  }
+
+  ViolationPlaceholderContext placeholder(ViolationPlaceholderContext.DetailScope type, Language language) {
     boolean fullMessage = /*enterprise && */type == ViolationPlaceholderContext.DetailScope.FULL;
     return new ViolationPlaceholderContext(
       initialViolation.check().name(),
-      initialViolation.message(),
+      initialViolation.messageFor(language),
       fullMessage ? initialViolation.details() : "",
       violationLevelBefore,
       violationLevelAfter

@@ -303,5 +303,6 @@ logging:
 
 layout:
   verbose: "{prefix} &c{player}&7/{trust-color}&7 {message} {details} (+{vladded} -> {vl})"
+  verbose-rtl: ""
   staff-alert: "{prefix}&c&lAlert &7{text}"
   prefix: "&8[&c&lIntave&8]&7 "

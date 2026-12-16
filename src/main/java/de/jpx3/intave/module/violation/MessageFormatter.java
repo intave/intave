@@ -14,9 +14,11 @@ package de.jpx3.intave.module.violation;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.module.violation.placeholder.PlaceholderContext;
 import de.jpx3.intave.module.violation.placeholder.Placeholders;
+import de.jpx3.intave.module.violation.placeholder.UserContext;
 import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.i18n.Language;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 
@@ -29,15 +31,15 @@ public final class MessageFormatter {
   private static final Pattern SELECTOR_OR_URL = Pattern.compile("(?<!\\S)@[a-z]\\[|(?i:https?://)[^\\s\"'<>]+");
 
   public static String resolveVerboseMessage(
-    Player player, PlaceholderContext placeholderContext, ViolationOutputMode violationOutputMode
+    Player player, PlaceholderContext placeholderContext, ViolationOutputMode violationOutputMode, Language recipientLanguage
   ) {
-    String messageLayout = resolveLayout(violationOutputMode.layoutPath());
+    String messageLayout = violationOutputMode.layout(IntavePlugin.singletonInstance().settings(), recipientLanguage, IntavePlugin.prefix());
     User user = UserRepository.userOf(player);
     String output = Placeholders.replacePlaceholders(
       messageLayout,
       Placeholders.PLUGIN_CONTEXT,
       Placeholders.SERVER_CONTEXT,
-      user.userContext(),
+      new UserContext(user, recipientLanguage),
       user.playerContext(),
       placeholderContext
     );
@@ -113,9 +115,5 @@ public final class MessageFormatter {
       }
     }
     return command.length();
-  }
-
-  private static String resolveLayout(String key) {
-    return IntavePlugin.singletonInstance().settings().getString("layout." + key);
   }
 }

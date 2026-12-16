@@ -11,18 +11,83 @@
 
 package de.jpx3.intave.module.violation;
 
+import de.jpx3.intave.config.SimpleToAdvancedConfigConverter;
 import de.jpx3.intave.module.violation.placeholder.Placeholders;
 import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext;
+import de.jpx3.intave.resource.Resources;
+import de.jpx3.intave.user.i18n.Language;
+import org.bukkit.ChatColor;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStreamReader;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.text.Bidi;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class MessageFormatterTest {
+  @Test
+  void arabicVerboseKeepsThePlayerRightOfTheMessageAndTheLevelChangeLeftToRight() {
+    var config = YamlConfiguration.loadConfiguration(new InputStreamReader(
+      getClass().getResourceAsStream("/advanced.yml"), StandardCharsets.UTF_8));
+    var mode = ViolationOutputMode.FINE;
+    for (Language language : Language.values()) {
+      if (language != Language.ARABIC) assertEquals(config.getString("layout.verbose"), mode.layout(config, language, "[Intave]"));
+    }
+    String layout = mode.layout(config, Language.ARABIC, "[Intave]");
+    config.set("layout.verbose-rtl", null);
+    assertEquals(layout, mode.layout(config, Language.ARABIC, "[Intave]"));
+    String message = Language.ARABIC.text("violation.movement");
+    String trust = Language.ARABIC.text("trust.red");
+    for (String prefix : new String[] {"§c[Intave]", "§c[أمان]", ""}) {
+      for (String details : new String[] {"", "dx=0.1"}) {
+        var violation = new ViolationPlaceholderContext("Movement", message, details, 1, 3);
+        String output = Placeholders.replacePlaceholders(mode.layout(config, Language.ARABIC, prefix), violation,
+          () -> Map.of("prefix", prefix, "player", "ValuePatcher", "trust-color", "§c" + trust));
+        String plain = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', output)).trim().replace("  ", " ");
+        String rendered = visualOrder(plain);
+        assertTrue(rendered.contains(new StringBuilder(message).reverse() + " ValuePatcher/" + new StringBuilder(trust).reverse()), rendered);
+        assertTrue(rendered.contains("VL +2.00 -> 3.00"), rendered);
+      }
+    }
+  }
+
+  private static String visualOrder(String plain) {
+    var bidi = new Bidi(plain, Bidi.DIRECTION_DEFAULT_RIGHT_TO_LEFT);
+    var visual = new Character[plain.length()];
+    var levels = new byte[plain.length()];
+    for (int i = 0; i < plain.length(); i++) {
+      visual[i] = plain.charAt(i);
+      levels[i] = (byte) bidi.getLevelAt(i);
+    }
+    Bidi.reorderVisually(levels, 0, visual, 0, visual.length);
+    var rendered = new StringBuilder();
+    for (char c : visual) rendered.append(c);
+    return rendered.toString();
+  }
+
+  @Test
+  void customVerboseLayoutsArePreservedUnlessAnArabicOverrideIsConfigured() {
+    var simple = Resources.memoryResource();
+    var advanced = Resources.memoryResource();
+    simple.write("verbose: '%name% %message%'\nverbose-rtl: '%message% &c%name%'");
+    advanced.write(Resources.resourceFromJarOrBuild("advanced.yml"));
+    new SimpleToAdvancedConfigConverter(simple, advanced, Resources.resourceFromJarOrBuild("ctvs.mx")).convert();
+    var config = YamlConfiguration.loadConfiguration(new InputStreamReader(advanced.read(), StandardCharsets.UTF_8));
+    var mode = ViolationOutputMode.FINE;
+    assertEquals("%message% &c%name%", mode.layout(config, Language.ARABIC, ""));
+    assertEquals("%name% %message%", mode.layout(config, Language.ENGLISH, ""));
+    config.set("layout.verbose-rtl", "");
+    assertEquals("%name% %message%", mode.layout(config, Language.ARABIC, ""));
+  }
+
   @Test
   void staffAlertsKeepThePlayerNameRedForEverySeverity() {
     var player = new PlayerContext("Alice", UUID.randomUUID(), InetAddress.getLoopbackAddress());
