@@ -14,6 +14,7 @@ package de.jpx3.intave.block.variant;
 import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.user.User;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 
@@ -30,6 +31,11 @@ public final class BlockVariantNativeAccess {
   @Deprecated
   public static int variantAccess(Block block) {
     return BlockAccess.global().variantIndexOf(block);
+  }
+
+  public static int variantAccess(Block block, Material source, Material target) {
+    int variant = variantAccess(block);
+    return source == target ? variant : BlockVariantRegister.translatedVariant(source, variant, target);
   }
 
   public static Object nativeVariantAccess(Block bukkitBlock) {

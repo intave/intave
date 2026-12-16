@@ -242,12 +242,13 @@ final class MultiChunkKeyBlockCache implements BlockCache {
 
   private BlockCacheEntry resolveStateAt(World world, Block block, int posX, int posY, int posZ) {
     User user = UserRepository.userOf(player);
-    Material type = BlockTypeAccess.typeAccess(block, user);
+    Material source = BlockTypeAccess.typeAccess(block);
+    Material type = BlockTypeAccess.translate(user, source);
     if (type == Material.AIR) {
       return BlockCacheEntry.empty();
     } else {
       ShapeAccessFlowStudy.incremLookups();
-      int variant = BlockVariantNativeAccess.variantAccess(block);
+      int variant = BlockVariantNativeAccess.variantAccess(block, source, type);
       BlockShape outlineShape = shapeResolver.outlineShapeOf(world, user, type, variant, posX, posY, posZ);
       BlockShape collisionShape = shapeResolver.collisionShapeOf(world, user, type, variant, posX, posY, posZ);
       return new BlockCacheEntry(outlineShape, collisionShape, type, variant);

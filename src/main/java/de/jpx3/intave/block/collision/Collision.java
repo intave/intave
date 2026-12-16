@@ -305,8 +305,9 @@ public final class Collision {
             break exit;
           }
           Block block = VolatileBlockAccess.blockAccess(world, x, y, z);
-          Material type = BlockTypeAccess.typeAccess(block, user);
-          int variant = BlockVariantNativeAccess.variantAccess(block);
+          Material source = BlockTypeAccess.typeAccess(block);
+          Material type = BlockTypeAccess.translate(user, source);
+          int variant = BlockVariantNativeAccess.variantAccess(block, source, type);
           BlockShape shape = SHAPE_RESOLVER.collisionShapeOf(world, user, type, variant, x, y, z);
           if (shape.intersectsWith(playerBox)) {
             return false;

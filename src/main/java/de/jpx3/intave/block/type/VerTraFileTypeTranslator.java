@@ -11,154 +11,67 @@
 
 package de.jpx3.intave.block.type;
 
-import com.google.common.collect.ImmutableSet;
 import de.jpx3.intave.access.IntaveResourceCompilationException;
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.resource.BulkLineCollector;
 import org.bukkit.Material;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import java.util.function.BiConsumer;
-import java.util.function.BinaryOperator;
-import java.util.function.Function;
-import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collector;
 
 final class VerTraFileTypeTranslator {
-  private static final Pattern SELECTOR_REGEX_PATTERN = Pattern.compile("^from ([0-9]+(\\.[0-9]+)+) down to ([0-9]+(\\.[0-9]+)+) interpret$", Pattern.CASE_INSENSITIVE);
-
-  public static TypeTranslations apply(List<String> lines) {
-    lines.removeIf(String::isEmpty);
-    lines.removeIf(line -> line.startsWith("#"));
-    MinecraftVersion fromVersion = null;
-    MinecraftVersion toVersion = null;
-    List<TypeTranslation> translations = new ArrayList<>();
-    for (String line : lines) {
-      boolean mapping = line.startsWith("  ");
-      try {
-        if (mapping) {
-          if (fromVersion == null) {
-            throw new IntaveResourceCompilationException("Mapping entered without selector");
-          }
-          String[] split = line.trim().split(" as ");
-          String fromTypeName = split[0], toTypeName = split[1];
-          Material fromType = searchMaterial(fromTypeName);
-          Material toType = searchMaterial(toTypeName);
-          if (fromType != null && toType != null) {
-            translations.add(new TypeTranslation(fromVersion, toVersion, fromType, toType));
-          }
-        } else {
-          // selector
-          if (!SELECTOR_REGEX_PATTERN.matcher(line).matches()) {
-            throw new IntaveResourceCompilationException("Invalid selector pattern");
-          }
-          int fromVersionStartIndex = afterIndex(line, "from ");
-          int fromVersionEndIndex = line.indexOf(" ", fromVersionStartIndex);
-          fromVersion = new MinecraftVersion(line.substring(fromVersionStartIndex, fromVersionEndIndex));
-          int toVersionStartIndex = afterIndex(line, "to ");
-          int toVersionEndIndex = line.indexOf(" ", toVersionStartIndex);
-          toVersion = new MinecraftVersion(line.substring(toVersionStartIndex, toVersionEndIndex));
-        }
-      } catch (IntaveResourceCompilationException exception) {
-        throw new IntaveResourceCompilationException("Failed to compile line " + line + ": " + exception.getMessage());
-      }
-    }
-    return TypeTranslations.ofCollection(translations);
-  }
+  private static final Pattern SELECTOR = Pattern.compile("from ([0-9]+) down to ([0-9]+) interpret", Pattern.CASE_INSENSITIVE);
+  private static final Pattern MAPPING = Pattern.compile("  ([A-Z0-9_]+(?:\\|[A-Z0-9_]+)*) as ([A-Z0-9_]+(?:\\|[A-Z0-9_]+)*)");
 
   public static Collector<String, ?, TypeTranslations> lineCollector() {
-    return new Collector<String, List<TypeTranslation>, TypeTranslations>() {
-      MinecraftVersion fromVersion = null;
-      MinecraftVersion toVersion = null;
-
-      @Override
-      public Supplier<List<TypeTranslation>> supplier() {
-        return ArrayList::new;
-      }
-
-      @Override
-      public BiConsumer<List<TypeTranslation>, String> accumulator() {
-        return (translations, line) -> {
-          if (line == null || line.isEmpty() || line.startsWith("#")) {
-            return;
-          }
-          boolean mapping = line.startsWith("  ");
-          try {
-            if (mapping) {
-              if (fromVersion == null) {
-                throw new IntaveResourceCompilationException("Mapping entered without selector");
-              }
-              String[] split = line.trim().split(" as ");
-              String fromTypeName = split[0], toTypeName = split[1];
-              Material fromType = searchMaterial(fromTypeName);
-              Material toType = searchMaterial(toTypeName);
-              if (fromType != null && toType != null) {
-                translations.add(new TypeTranslation(fromVersion, toVersion, fromType, toType));
-              }
-            } else {
-              // selector
-              if (!SELECTOR_REGEX_PATTERN.matcher(line).matches()) {
-                throw new IntaveResourceCompilationException("Invalid selector pattern");
-              }
-              int fromVersionStartIndex = afterIndex(line, "from ");
-              int fromVersionEndIndex = line.indexOf(" ", fromVersionStartIndex);
-              fromVersion = new MinecraftVersion(line.substring(fromVersionStartIndex, fromVersionEndIndex));
-              int toVersionStartIndex = afterIndex(line, "to ");
-              int toVersionEndIndex = line.indexOf(" ", toVersionStartIndex);
-              toVersion = new MinecraftVersion(line.substring(toVersionStartIndex, toVersionEndIndex));
-            }
-
-          } catch (IntaveResourceCompilationException exception) {
-            throw new IntaveResourceCompilationException("Failed to compile line " + line + ": " + exception.getMessage());
-          }
-        };
-      }
-
-      @Override
-      public BinaryOperator<List<TypeTranslation>> combiner() {
-        return (a, b) -> {
-          a.addAll(b);
-          return a;
-        };
-      }
-
-      @Override
-      public Function<List<TypeTranslation>, TypeTranslations> finisher() {
-        return TypeTranslations::ofCollection;
-      }
-
-      @Override
-      public Set<Characteristics> characteristics() {
-        return ImmutableSet.of();
-      }
-    };
+    return BulkLineCollector.withFinisher(VerTraFileTypeTranslator::apply);
   }
 
-  private static Material searchMaterial(String name) {
-    Material search = Material.matchMaterial(name);
-    if (search == null) {
-      search = Material.getMaterial(name);
-      if (search == null && MinecraftVersions.VER1_14_0.atOrAbove()) {
-        search = Material.matchMaterial("LEGACY_" + name);
-        if (search == null) {
-          search = Material.getMaterial("LEGACY_" + name);
+  static TypeTranslations apply(List<String> lines) {
+    List<TypeTranslation> translations = new ArrayList<>();
+    TypeTranslation step = null;
+    for (String line : lines) {
+      if (line.isEmpty() || line.startsWith("#")) {
+        continue;
+      }
+      Matcher selector = SELECTOR.matcher(line);
+      if (selector.matches()) {
+        try {
+          int from = Integer.parseInt(selector.group(1));
+          int to = Integer.parseInt(selector.group(2));
+          if (from <= to) {
+            throw new IntaveResourceCompilationException("Expected descending protocols in " + line);
+          }
+          step = new TypeTranslation(from, to);
+          translations.add(step);
+        } catch (NumberFormatException exception) {
+          throw new IntaveResourceCompilationException("Invalid protocol in " + line, exception);
         }
+        continue;
+      }
+      Matcher mapping = MAPPING.matcher(line);
+      if (step == null || !mapping.matches()) {
+        throw new IntaveResourceCompilationException("Invalid block mapping or missing protocol selector: " + line);
+      }
+      Material from = searchMaterial(mapping.group(1));
+      Material to = searchMaterial(mapping.group(2));
+      // Older servers only expose a subset of the materials in the bundled table.
+      if (from != null && to != null) {
+        step.add(from, to);
       }
     }
-    return search;
+    return new TypeTranslations(translations);
   }
 
-  private static int afterIndex(String haystack, String needle) {
-    return haystack.indexOf(needle) + needle.length();
-  }
-
-  private static final Collector<String, ?, TypeTranslations> RESOURCE_COLLECTOR = BulkLineCollector.withFinisher(VerTraFileTypeTranslator::apply);
-
-  public static Collector<String, ?, TypeTranslations> bulkLineCollector() {
-    return RESOURCE_COLLECTOR;
+  private static Material searchMaterial(String names) {
+    for (String name : names.split("\\|")) {
+      Material material = Material.getMaterial(name);
+      if (material != null) {
+        return material;
+      }
+    }
+    return null;
   }
 }

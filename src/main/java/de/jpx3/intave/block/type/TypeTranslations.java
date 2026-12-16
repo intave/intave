@@ -1,74 +1,42 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.type;
 
-import com.google.common.collect.ImmutableList;
-import de.jpx3.intave.adapter.MinecraftVersion;
 import org.bukkit.Material;
 
-import java.util.Collection;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
-import java.util.function.BiConsumer;
-import java.util.function.Consumer;
-import java.util.function.Predicate;
-import java.util.stream.Collector;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 final class TypeTranslations {
-  private final Collection<TypeTranslation> translations;
+  private final List<TypeTranslation> steps;
 
-  private TypeTranslations(Collection<TypeTranslation> translations) {
-    this.translations = translations;
+  TypeTranslations(List<TypeTranslation> steps) {
+    this.steps = new ArrayList<>(steps);
+    // Resolve older boundaries first so a replacement already has its final client material.
+    this.steps.sort(Comparator.comparingInt(TypeTranslation::fromProtocol));
   }
 
-  public TypeTranslations specifiedTo(MinecraftVersion serverVersion, MinecraftVersion clientVersion) {
-    Predicate<TypeTranslation> typeTranslationFilter = typeTranslation -> appropriateTranslation(typeTranslation, serverVersion, clientVersion);
-    return clientVersion.isAtLeast(serverVersion) ? empty() : filter(typeTranslationFilter);
-  }
-
-  private boolean appropriateTranslation(TypeTranslation typeTranslation, MinecraftVersion serverVersion, MinecraftVersion clientVersion) {
-    return serverVersion.isAtLeast(typeTranslation.versionTo()) && !clientVersion.isAtLeast(typeTranslation.versionFrom()) && clientVersion.isAtLeast(typeTranslation.versionTo());
-  }
-
-  public TypeTranslations filter(Predicate<? super TypeTranslation> keepConstraint) {
-    return ofCollection(stream().filter(keepConstraint).collect(Collectors.toList()));
-  }
-
-  public Stream<TypeTranslation> stream() {
-    return translations.stream();
-  }
-
-  private static final Collector<TypeTranslation, ?, Map<Material, Material>> MAP_COLLECTOR =
-    Collectors.toMap(TypeTranslation::typeFrom, TypeTranslation::typeTo, (a, b) -> b);
-
-  public Map<Material, Material> asTypeMap() {
-    return collect(MAP_COLLECTOR);
-  }
-
-  public void forEach(Consumer<? super TypeTranslation> action) {
-    translations.forEach(action);
-  }
-
-  public void forEachType(BiConsumer<? super Material, ? super Material> action) {
-    translations.forEach(typeTranslation -> action.accept(typeTranslation.typeFrom(), typeTranslation.typeTo()));
-  }
-
-  public <R> R collect(Collector<? super TypeTranslation, ?, R> collector) {
-    return translations.stream().collect(collector);
-  }
-
-  @Override
-  public String toString() {
-    return "TypeTranslations{" +
-      "translations=" + translations +
-      '}';
-  }
-
-  public static TypeTranslations empty() {
-    return new TypeTranslations(Collections.emptyList());
-  }
-
-  public static TypeTranslations ofCollection(Collection<TypeTranslation> typeTranslations) {
-    return new TypeTranslations(ImmutableList.copyOf(typeTranslations));
+  Map<Material, Material> specifiedTo(int serverProtocol, int clientProtocol) {
+    if (clientProtocol < 47 || clientProtocol >= serverProtocol) {
+      return Collections.emptyMap();
+    }
+    Map<Material, Material> resolved = new EnumMap<>(Material.class);
+    for (TypeTranslation step : steps) {
+      step.apply(serverProtocol, clientProtocol, resolved);
+    }
+    return resolved;
   }
 }

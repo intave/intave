@@ -108,6 +108,18 @@ public final class BlockVariantRegister {
     return variantOf(type, variantIndex).properties();
   }
 
+  static int translatedVariant(Material source, int variant, Material target) {
+    // Variant IDs are local to a material. Preserve shared properties such as stair facing and slab half.
+    Map<String, Comparable<?>> properties = propertiesOf(target, 0);
+    if (properties.isEmpty()) {
+      return 0;
+    }
+    BlockVariant original = variantOf(source, variant);
+    properties.replaceAll((key, value) -> original.propertyNames().contains(key) ? original.propertyOf(key) : value);
+    int translated = variantIdOfProperties(target, properties);
+    return translated < 0 ? 0 : translated;
+  }
+
   public static int variantIdOfProperties(Material type, Map<String, ? extends Comparable<?>> properties) {
     return BlockVariantReverseLookup.variantIdOfProperties(type, properties);
   }

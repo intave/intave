@@ -12,12 +12,12 @@
 package de.jpx3.intave.block.type;
 
 import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.ServerProtocolVersion;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -61,10 +61,10 @@ public final class BlockTypeAccess {
   private static final TypeTranslations TYPE_TRANSLATIONS = MAPPING_RESOURCE.collectLines(VerTraFileTypeTranslator.lineCollector());
 
   public static void setupTranslationsFor(User user) {
-    MinecraftVersion serverVersion = MinecraftVersion.current();
-    MinecraftVersion clientVersion = user.meta().protocol().minecraftVersion();
+    int serverVersion = ServerProtocolVersion.current();
+    int clientVersion = user.meta().protocol().protocolVersion();
     user.clearTypeTranslations();
-    TYPE_TRANSLATIONS.specifiedTo(serverVersion, clientVersion).forEachType(user::applyTypeTranslation);
+    TYPE_TRANSLATIONS.specifiedTo(serverVersion, clientVersion).forEach(user::applyTypeTranslation);
   }
 
   /**
@@ -97,7 +97,7 @@ public final class BlockTypeAccess {
     return user.typeTranslationOf(origin) != null;
   }
 
-  private static Material translate(User user, Material origin) {
+  public static Material translate(User user, Material origin) {
     Material alternative = user.typeTranslationOf(origin);
     return alternative == null ? origin : alternative;
   }
