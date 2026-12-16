@@ -67,6 +67,7 @@ import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
@@ -96,6 +97,7 @@ class NativeFeedbackTest {
 								case "hasPlayer": return true;
 								case "binding": return binding;
 								case "protocolVersion": return protocol;
+								case "sendTranslatedMessage", "translation", "language": return InvocationHandler.invokeDefault(proxy, method, args);
 								case "sendMessage": messages.add((String) args[0]); return null;
 								default: return method.invoke(fallback, args);
 							}
@@ -177,6 +179,7 @@ class NativeFeedbackTest {
 							MessageChannel channel = (MessageChannel) args[0];
 							if (!channels.remove(channel)) channels.add(channel);
 							return null;
+						case "sendTranslatedMessage", "translation", "language": return InvocationHandler.invokeDefault(proxy, method, args);
 						case "sendMessage": messages.add((String) args[0]); return null;
 						default: return method.invoke(fallback, args);
 					}

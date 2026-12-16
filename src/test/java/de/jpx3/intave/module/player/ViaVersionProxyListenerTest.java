@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -120,6 +121,7 @@ final class ViaVersionProxyListenerTest {
     return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
       (proxy, method, args) -> switch (method.getName()) {
         case "hasPlayer" -> true;
+        case "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
         case "meta" -> metadata;
         case "name" -> "TestPlayer";
         case "player" -> player;

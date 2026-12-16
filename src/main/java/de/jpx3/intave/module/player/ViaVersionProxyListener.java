@@ -58,7 +58,7 @@ public final class ViaVersionProxyListener extends Module {
       Player player = user.player();
       if (player.isOnline()) {
         player.kickPlayer(player.hasPermission(NOTICES_SYSTEM)
-          ? "Intave disconnected you because your connection reported ViaVersion on the proxy. " + PROXY_FIX
+          ? user.translation("notice.proxy")
           : "Connection closed.");
       }
     });

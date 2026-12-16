@@ -240,17 +240,16 @@ public final class DebugBoxRenderer extends Module {
 
   public void toggleShieldBot(User user) {
     if (user.protocolVersion() < VER_1_9) {
-      user.sendMessage(ChatColor.RED + "Shields require Minecraft 1.9 or newer.");
+      user.sendTranslatedMessage("shield.version");
       return;
     }
     user.binding().executeOnEventLoop(() -> {
       if (!enabled || !user.binding().isActivePlayConnection()) return;
       ViewerDisplays displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
       if (displays.toggleShieldBot(user)) {
-        user.sendMessage(ChatColor.GREEN + "ShieldBot spawned. Hit it with an axe to lower its shield for five seconds."
-          + " Run /intave diagnostics shieldbot again to remove it.");
+        user.sendTranslatedMessage("shield.on");
       } else {
-        user.sendMessage(ChatColor.GRAY + "ShieldBot removed.");
+        user.sendTranslatedMessage("shield.off");
         if (displays.isEmpty()) viewers.remove(user, displays);
       }
     });

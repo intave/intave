@@ -76,6 +76,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.function.Consumer;
@@ -1258,6 +1259,7 @@ class DebugBoxRendererTest {
           case "player" -> player;
           case "blockCache" -> cache;
           case "protocolVersion" -> 761;
+          case "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
           case "sendMessage" -> messages.add((String) args[0]);
           default -> method.invoke(viewer.user, args);
         });
@@ -1568,6 +1570,7 @@ class DebugBoxRendererTest {
           case "player" -> player;
           case "blockCache" -> cache;
           case "protocolVersion" -> 761;
+          case "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
           case "sendMessage" -> messages.add((String) args[0]);
           default -> method.invoke(viewer.user, args);
         });
@@ -1751,6 +1754,7 @@ class DebugBoxRendererTest {
         if (!enabled.remove(args[0])) enabled.add((MessageChannel) args[0]);
         yield null;
       }
+      case "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
       case "sendMessage" -> {
         chat.accept((String) args[0]);
         yield null;

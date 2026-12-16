@@ -12,7 +12,6 @@
 package de.jpx3.intave.module.feedback;
 
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.math.random.RandomGenerator;
 import de.jpx3.intave.math.random.RandomGenerators;
@@ -30,7 +29,6 @@ import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
-import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 
@@ -364,7 +362,7 @@ public final class FeedbackSender extends Module {
     binding.executeOnEventLoop(() -> {
       if (binding.isActivePlayConnection()) {
         user.meta().connection().simulatedFeedbackLossUntilNanos = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
-        user.sendMessage(ChatColor.RED + "You will need to wait one minute to get feedback again.");
+        user.sendTranslatedMessage("feedback.off");
       }
     });
   }
@@ -402,7 +400,7 @@ public final class FeedbackSender extends Module {
     if (deadline == 0) return false;
     if (System.nanoTime() - deadline < 0) return true;
     connection.simulatedFeedbackLossUntilNanos = 0;
-    user.sendMessage(IntavePlugin.prefix() + ChatColor.GREEN + "You can now get feedback again.");
+    user.sendTranslatedMessage("feedback.on");
     return false;
   }
 
