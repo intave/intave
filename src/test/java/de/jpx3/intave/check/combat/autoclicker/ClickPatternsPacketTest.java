@@ -24,6 +24,8 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -31,6 +33,8 @@ import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
+import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -47,6 +51,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import static de.jpx3.intave.check.combat.autoclicker.TickAlignedHistoryBlueprint.TickAction.*;
@@ -248,6 +253,35 @@ final class ClickPatternsPacketTest {
           }
           assertEquals(before + (attacking ? 1 : 0), reports.get(), "protocol " + protocol);
         }
+      }
+    });
+  }
+
+  @Test
+  void lookingForOneTickDoesNotKeepAnExpiredAttack() throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.16.5"));
+    var clock = new AtomicLong(10_000);
+    var limiter = new ClickSpeedLimiter(parent, 20, clock::get);
+    linker.linkSubscriptionsIn(limiter);
+    User user = user(754);
+    MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, 754);
+    attack.setAction(EntityUseAction.ATTACK);
+    withReportCounter(reports -> {
+      for (int tick = 0; tick <= 22; tick++) {
+        clock.addAndGet(50);
+        if (tick > 0 && tick != 2) receive(user, USE_ENTITY, attack);
+        if (tick >= 21) receive(user, USE_ENTITY, attack);
+        if (tick == 19) {
+          MutablePlayerLookPacket look = WirePackets.createPlayPacket(LOOK, 754);
+          look.setRotation(new Rotation(2, 0));
+          receive(user, LOOK, look);
+        } else {
+          var move = (Packet & MutablePlayerMovement) WirePackets.createPlayPacket(POSITION, 754);
+          move.setPosition(new Position(0, 64, tick * 0.1));
+          receive(user, POSITION, move);
+        }
+        // Tick one's click expires at tick 21. The next pair really exceeds the limit.
+        assertEquals(tick == 22 ? 1 : 0, reports.get(), "tick " + tick);
       }
     });
   }

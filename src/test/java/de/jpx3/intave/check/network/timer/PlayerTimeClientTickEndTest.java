@@ -17,6 +17,8 @@ import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.network.Timer;
+import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -245,6 +247,40 @@ final class PlayerTimeClientTickEndTest {
     // The same delayed batch inside a 400 ms stop was outside the original movement window.
     replayWallStops(7, 5);
     assertEquals(0, reports);
+  }
+
+  @Test
+  void delaysMoreFrequentAwayFromPlayersAreNotEntityAligned() throws Exception {
+    replayApproach(false);
+    assertEquals(0, reports);
+    replayApproach(true);
+    assertEquals(1, reports);
+  }
+
+  private void replayApproach(boolean delayedNearTarget) throws Exception {
+    var blink = new MicroBlink(timerCheck, () -> TimeUnit.NANOSECONDS.toMillis(now));
+    feedback.linker.linkSubscriptionsIn(blink);
+    try (var client = new Client(777)) {
+      var type = new EntityTypeData("player", HitboxSize.of(0.6f, 1.8f), 0, true, 0);
+      var target = new Entity(42, type, true);
+      client.user.meta().connection().tracedEntities().add(target);
+      combatStep(client, blink, 0.22);
+      // Walk up to a slower player. An 80/20 ms arrival pair still represents two ticks.
+      for (int tick = 0; tick <= 80; tick++) {
+        target.setPosition(0, 64, client.user.meta().movement().positionZ + 3.8 - tick * 0.02);
+        if (tick == 80) {
+          MutableAttackEntityPacket attack = WirePackets.createPlayPacket(PacketType.Client.ATTACK_ENTITY, 777);
+          attack.setEntityId(42);
+          assertTrue(client.receive(new PacketReceiveEvent(client.user, attack)));
+        }
+        if (tick == 80 || (tick >= 40) == delayedNearTarget) {
+          now += TimeUnit.MILLISECONDS.toNanos(tick % 2 == 0 ? 30 : -30);
+        }
+        combatStep(client, blink, 0.22);
+      }
+    } finally {
+      feedback.linker.removeSubscriptionsOf(blink);
+    }
   }
 
   private void replayWallStops(int ticksAtWall, int batchedTicks) throws Exception {

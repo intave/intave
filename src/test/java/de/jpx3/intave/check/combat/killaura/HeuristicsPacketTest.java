@@ -135,6 +135,31 @@ final class HeuristicsPacketTest {
   }
 
   @Test
+  void spectatorCameraSelectionDoesNotRequireASwing() throws Exception {
+    linker.linkSubscriptionsIn(new NoSwingHeuristic(check));
+    User user = user(774);
+    var abilities = user.meta().abilities();
+    MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, 774);
+    attack.setAction(EntityUseAction.ATTACK);
+    withReportCounter(reports -> {
+      abilities.setGameMode(GameMode.SURVIVAL);
+      abilities.setPendingGameMode(GameMode.SPECTATOR);
+      receive(user, USE_ENTITY, attack, false);
+      receive(user, CLIENT_TICK_END);
+      assertEquals(0, reports.get());
+      abilities.setGameMode(GameMode.SPECTATOR);
+      abilities.setPendingGameMode(GameMode.SURVIVAL);
+      receive(user, USE_ENTITY, attack, false);
+      abilities.setGameMode(GameMode.SURVIVAL);
+      receive(user, CLIENT_TICK_END);
+      assertEquals(0, reports.get());
+      receive(user, USE_ENTITY, attack, false);
+      receive(user, CLIENT_TICK_END);
+      assertEquals(1, reports.get());
+    });
+  }
+
+  @Test
   void checksAnOlderClientsAttackForASwingOnANewerServer() throws Exception {
     linker.linkSubscriptionsIn(new NoSwingHeuristic(check));
     User user = user(47);

@@ -19,8 +19,10 @@ import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
@@ -35,9 +37,11 @@ public final class NoSwingHeuristic extends ClassicHeuristic<NoSwingHeuristic.No
 
   @OnReceive(stage = BEFORE)
   public void entityHit(User user, EntityInteraction packet) {
-    if (packet.action() == ATTACK) {
-      metaOf(user).attacksThisTick++;
-    }
+    if (packet.action() != ATTACK) return;
+    // 1.21.11 sends ATTACK for camera selection but skips the spectator swing in startAttack.
+    if (user.protocolVersion() == ProtocolMetadata.VER_1_21_11
+      && user.meta().abilities().inGameModeIncludePending(GameMode.SPECTATOR)) return;
+    metaOf(user).attacksThisTick++;
   }
 
   @OnReceive(stage = BEFORE)

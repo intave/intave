@@ -81,17 +81,19 @@ public final class ChunkData {
 			if (protocol >= 477 || sectionCount == 0) {
 				return readBody(input, protocol, sectionCount, fullChunk, false);
 			}
-			// Old packets omit the dimension's sky-light flag. Only accept a layout that consumes the entire bounded payload.
+			// Old packets omit the sky-light flag. The wrong layout can read light or packed
+			// blocks as an oversized VarInt, which throws a plain RuntimeException.
+			// Accept only a single layout that consumes the entire bounded payload.
 			ChunkData withoutSky = null, withSky = null;
 			RuntimeException firstFailure = null;
 			try {
 				withoutSky = readBody(input.duplicate(), protocol, sectionCount, fullChunk, false);
-			} catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
+			} catch (RuntimeException failure) {
 				firstFailure = failure;
 			}
 			try {
 				withSky = readBody(input.duplicate(), protocol, sectionCount, fullChunk, true);
-			} catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
+			} catch (RuntimeException failure) {
 				if (firstFailure != null) {
 					failure.addSuppressed(firstFailure);
 				}

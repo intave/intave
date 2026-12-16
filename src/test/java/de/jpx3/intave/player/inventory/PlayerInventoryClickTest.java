@@ -114,6 +114,29 @@ final class PlayerInventoryClickTest {
   }
 
   @Test
+  void pickupSwapsDistinctElytrasBeforeTheChestSlotIsConfirmed() {
+    // Delayed GameTest, 26.3. The next glide starts three frames before the slot update.
+    for (int protocol : new int[]{774, 777}) {
+      var inventory = new PlayerInventory();
+      var fresh = new ItemStack(MinecraftKey.withDefaultNamespace("elytra"), 1, protocol);
+      var worn = fresh.copy();
+      worn.setComponents(worn.components().with(DAMAGE, ItemComponentValue.of(17)));
+      var contents = emptySlots(46);
+      contents.put(6, worn);
+      contents.put(9, fresh);
+      inventory.update(protocol, 0, true, contents, true, null).run();
+      inventory.click(protocol, Format.HASH.click(0, PICKUP, 9, 0, fresh,
+        Collections.singletonMap(9, null), fresh), false, false);
+      inventory.click(protocol, Format.HASH.click(0, PICKUP, 6, 0, worn, Map.of(6, fresh), worn), false, false);
+      inventory.click(protocol, Format.HASH.click(0, PICKUP, 9, 0, null, Map.of(9, worn), null), false, false);
+      inventory.closeMenu(0).run();
+
+      assertTrue(ItemStack.matches(fresh, inventory.equipped(EquipmentSlot.CHEST)));
+      assertTrue(ItemStack.matches(worn, inventory.item(9)));
+    }
+  }
+
+  @Test
   void equipmentMovesKeepOnlyTheServerObservedComponents() {
     for (Format format : new Format[]{Format.STACK, Format.HASH}) {
       var inv = new PlayerInventory();

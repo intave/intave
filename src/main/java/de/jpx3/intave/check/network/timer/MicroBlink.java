@@ -130,7 +130,9 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
         if (lagging && pastAttack < 1000) {
 //          System.out.println("Lagging: " + timeDifference + "ms, near entity: " + nearEntity);
 //          user.player().sendMessage("Lagging: " + timeDifference + "/"+limit+"ms, near entity: " + nearEntity);
-          if (table.chi2() > 15) {
+          // Chi-square is unsigned. Delays more common away from entities are the opposite pattern.
+          if (table.conditionalProbabilityOf(0, 0) > table.conditionalProbabilityOf(0, 1)
+            && table.chi2() > 15) {
             Map<String, String> granular = new HashMap<>();
             granular.put("delay", String.valueOf(timeDifference));
             granular.put("tolerance", String.valueOf(limit));

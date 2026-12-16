@@ -16,7 +16,9 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.item.ItemRegistry;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.test.record.action.ItemUsePacketAction;
 import de.jpx3.intave.packet.contract.immutable.UseItemPacket;
@@ -26,7 +28,9 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.player.ItemProperties;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
@@ -60,6 +64,77 @@ final class PlayerHandTrackerItemUseTest {
   static void setUpItems() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
     ItemProperties.setup();
+  }
+
+  @Test
+  void directElytraUseAllowsGlidingBeforeTheEquipmentUpdate() {
+    // Delayed GameTest, 26.3. Use on frame 32, start gliding on 34, slot sync on 39.
+    for (int protocol : ItemRegistry.supportedProtocolVersions()) {
+      if (protocol < 107) continue;
+      User user = user(protocol);
+      var inventory = user.meta().inventory();
+      var slots = inventory.playerInventory();
+      slots.update(protocol, 0, false, Collections.singletonMap(6, null), false, null).run();
+      setHotbarItem(user, 0, "elytra");
+      var tracker = new PlayerHandTracker();
+      var movement = new MovementDispatcher();
+      tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.MAIN_HAND, true);
+      movement.receiveEntityActionPacket(user, () -> PlayerAction.START_FALL_FLYING, null);
+      assertFalse(user.meta().movement().gliding);
+
+      tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.MAIN_HAND);
+      movement.receiveEntityActionPacket(user, () -> PlayerAction.START_FALL_FLYING, null);
+      // Earlier clients wait for metadata even after equipping the elytra locally.
+      assertEquals(protocol >= ProtocolMetadata.VER_1_15, user.meta().movement().gliding, "protocol " + protocol);
+      assertTrue(inventory.hasUsableGlider(), "protocol " + protocol);
+      assertTrue(slots.isKnownEmpty(PlayerHand.MAIN_HAND.equipmentSlot()));
+      assertFalse(inventory.handActive());
+    }
+  }
+
+  @Test
+  void offhandElytraRespectsCooldownAndCreativeInventory() {
+    User user = user(ProtocolMetadata.VER_1_21_11);
+    var inventory = user.meta().inventory();
+    var slots = inventory.playerInventory();
+    slots.update(user.protocolVersion(), 0, false, Collections.singletonMap(6, null), false, null).run();
+    setOffhandItem(user, "elytra");
+    var tracker = new PlayerHandTracker();
+    var elytra = MinecraftKey.withDefaultNamespace("elytra");
+    slots.setCooldown(elytra, 5);
+    tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.OFF_HAND);
+    assertFalse(inventory.hasUsableGlider());
+
+    slots.setCooldown(elytra, 0);
+    user.meta().abilities().setGameMode(GameMode.SPECTATOR);
+    tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.OFF_HAND);
+    assertFalse(inventory.hasUsableGlider());
+
+    user.meta().abilities().setGameMode(GameMode.CREATIVE);
+    tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.OFF_HAND);
+    assertTrue(inventory.hasUsableGlider());
+    assertTrue(slots.hasEquipped(PlayerHand.OFF_HAND.equipmentSlot(), elytra));
+  }
+
+  @Test
+  void stackedElytraConsumptionUsesAcknowledgedAbilitiesIndependentlyOfGameMode() {
+    User user = user(ProtocolMetadata.VER_1_21_11);
+    var abilities = user.meta().abilities();
+    abilities.setGameMode(GameMode.SURVIVAL);
+    var confirm = abilities.recordInfiniteMaterials(true);
+    var slots = user.meta().inventory().playerInventory();
+    var held = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("elytra"), 3, user.protocolVersion());
+    held.setComponents(ItemComponentPatch.EMPTY.without(MinecraftKey.withDefaultNamespace("max_damage"))
+      .with(MinecraftKey.withDefaultNamespace("max_stack_size"), ItemComponentValue.of(16)));
+    var tracker = new PlayerHandTracker();
+    for (boolean confirmed : new boolean[]{false, true}) {
+      if (confirmed) confirm.run();
+      slots.update(user.protocolVersion(), 0, false, Collections.singletonMap(6, null), false, null).run();
+      slots.update(user.protocolVersion(), 0, false, Map.of(36, held), false, null).run();
+      tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.MAIN_HAND);
+      assertEquals(confirmed ? 3 : 2, slots.item(0).amount());
+      assertEquals(1, slots.item(38).amount());
+    }
   }
 
   @Test

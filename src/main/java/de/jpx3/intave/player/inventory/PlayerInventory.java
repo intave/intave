@@ -163,6 +163,52 @@ public final class PlayerInventory {
 		return copyItem(equipmentSlot(slot));
 	}
 
+	public synchronized boolean predictElytraEquip(int protocol, PlayerHand hand, boolean creative, boolean infiniteMaterials) {
+		Slot source = equipmentSlot(hand.equipmentSlot());
+		ItemStack held = source.item();
+		if (held == null) return false;
+		EquipmentSlot slot = held.elytraEquipSlotOnUse(protocol);
+		if (slot == null || onCooldown(held)) return false;
+		Slot target = equipmentSlot(slot);
+		if (!target.canSwapEquipment(protocol, held, creative)) return false;
+		ItemStack worn = target.item();
+		if (protocol >= 768 && held.amount() > 1) {
+			// Equippable consumes one and returns the displaced stack through Inventory.add.
+			ItemStack remainder = infiniteMaterials ? held : held.copyWithAmount(held.amount() - 1);
+			replacePair(source, remainder, target, held.copyWithAmount(1), null);
+			if (worn != null) returnDisplacedEquipment(worn);
+			return true;
+		}
+		boolean keepHeld = protocol >= 766 && creative && worn == null;
+		return replacePair(source, keepHeld ? held.copy() : worn, target, held, null);
+	}
+
+	private void returnDisplacedEquipment(ItemStack worn) {
+		int remaining = worn.amount();
+		int limit = Math.min(99, worn.maxStackSize());
+		if (limit <= 0) return;
+		long order = ++sequence;
+		if (worn.isDamaged()) {
+			// Inventory.add places damaged equipment directly in the first free slot.
+			limit = remaining;
+		} else if (limit > 1) {
+			// Inventory.getSlotWithRemainingSpace prefers the selected slot, then the offhand.
+			remaining = equipmentSlot(EquipmentSlot.MAIN_HAND).merge(order, worn, remaining, limit);
+			remaining = equipmentSlot(EquipmentSlot.OFF_HAND).merge(order, worn, remaining, limit);
+			for (int i = 0; i < 36 && remaining > 0; i++) {
+				if (i != selectedHotbarSlot) remaining = player[i].merge(order, worn, remaining, limit);
+			}
+		}
+		// Vanilla drops any remainder that does not fit.
+		for (int i = 0; i < 36 && remaining > 0; i++) {
+			if (!player[i].isKnown()) return;
+			if (!player[i].isKnownEmpty()) continue;
+			int count = Math.min(remaining, limit);
+			player[i].setItem(order, worn.copyWithAmount(count));
+			remaining -= count;
+		}
+	}
+
 	public synchronized boolean hasEquipped(EquipmentSlot slot, MinecraftKey itemType) {
 		ItemStack item = equipmentSlot(slot).item();
 		return item != null && itemType.equals(item.type());
@@ -597,8 +643,10 @@ public final class PlayerInventory {
 			int count = button == 0 ? carried.amount() : 1;
 			return clicked.accepts(carried) && move(cursor, clicked, count, reported);
 		}
-		// Equal item types may merge or perform a component-specific interaction.
-		return !stack.type().equals(carried.type()) && swap(clicked, cursor, reported);
+		// An armor slot swaps distinct, non-stackable equipment even when only durability differs.
+		boolean equipmentSwap = clicked.isArmorSlot() && stack.maxStackSize() == 1
+			&& carried.maxStackSize() == 1 && !stack.mayStackWith(carried);
+		return (!stack.type().equals(carried.type()) || equipmentSwap) && swap(clicked, cursor, reported);
 	}
 
 	private boolean canPredictChestPickup(Menu view, WindowClickHeaderPacket click, Slot clicked) {

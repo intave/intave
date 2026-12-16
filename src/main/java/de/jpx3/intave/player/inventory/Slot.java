@@ -48,13 +48,15 @@ final class Slot {
 	}
 
 	int enchantmentLevel(MinecraftKey enchantment) {
-		if (item == null) {
-			return 0;
-		}
+		return appliedEnchantments().enchantmentLevel(enchantment);
+	}
+
+	private ItemEnchantments appliedEnchantments() {
+		if (item == null) return ItemEnchantments.EMPTY;
 		if (appliedEnchantments == null) {
 			appliedEnchantments = item.appliedEnchantments();
 		}
-		return appliedEnchantments.enchantmentLevel(enchantment);
+		return appliedEnchantments;
 	}
 
 	void expectUpdate(long order, @Nullable ItemStack next) {
@@ -81,6 +83,27 @@ final class Slot {
 
 	boolean isArmorSlot() {
 		return inventoryIndex >= 36 && inventoryIndex <= 39;
+	}
+
+	boolean canSwapEquipment(int protocol, ItemStack held, boolean creative) {
+		if (!known) return false;
+		if (item == null) return true;
+		// 1.19.4 added swaps. 1.20.2 let creative players remove bound equipment.
+		if (protocol < 762) return false;
+		if ((!creative || protocol < 764) && preventsArmorChange(protocol)) return false;
+		return protocol < 768 ? !ItemStack.matches(held, item) : !held.sameItemAndComponents(item);
+	}
+
+	private boolean preventsArmorChange(int protocol) {
+		// Binding is the only vanilla enchantment with PREVENT_ARMOR_CHANGE since 1.21.
+		return protocol >= 767 ? appliedEnchantments().hasEnchantment(BINDING_CURSE) : enchantmentLevel(BINDING_CURSE) > 0;
+	}
+
+	int merge(long order, ItemStack stack, int remaining, int limit) {
+		if (remaining == 0 || item == null || item.amount() >= limit || !item.sameItemAndComponents(stack)) return remaining;
+		int count = Math.min(remaining, limit - item.amount());
+		setItem(order, item.copyWithAmount(item.amount() + count));
+		return remaining - count;
 	}
 
 	boolean canRemove() {

@@ -145,6 +145,21 @@ final class ClickSpeedLimiterTest {
   }
 
   @Test
+  void advancingAcrossSilentTicksClearsTheDestinationSlot() {
+    var meta = new ClickSpeedLimiterMeta();
+    meta.attackArrayIndex = 19;
+    meta.attackCountArray[0] = 2;
+    meta.attackCountArray[1] = 1;
+    meta.attacksDuringFlyingPackets.addAll(Arrays.asList(950L, 1_000L));
+
+    ClickSpeedLimiter.redistributeAttacks(meta, 1_000, 1);
+
+    assertEquals(1, meta.attackCountArray[19]);
+    assertEquals(1, meta.attackCountArray[0]);
+    assertEquals(1, meta.attackCountArray[1]);
+  }
+
+  @Test
   void redistributesTwentyClicksAcrossPositionReminderInterval() {
     ClickSpeedLimiter.ClickSpeedLimiterMeta meta = new ClickSpeedLimiter.ClickSpeedLimiterMeta();
     meta.lastTickTimeStamp = 0;

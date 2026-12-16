@@ -23,12 +23,14 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.PunishmentMetadata;
 import org.bukkit.Material;
@@ -298,6 +300,13 @@ public class PlayerHandTracker extends Module {
 
     // A held use key can start the next item after entity status 9 and before its feedback arrives.
     finishItemUse(user, inventoryData.serverCompletedItemUseSequence());
+    if (!useOnBlock && hand != null && !inventoryData.handActive()) {
+      AbilityMetadata abilities = user.meta().abilities();
+      if (!abilities.inGameMode(GameMode.SPECTATOR) && inventoryData.playerInventory().predictElytraEquip(
+        user.protocolVersion(), hand, abilities.inGameMode(GameMode.CREATIVE), abilities.hasInfiniteMaterials())) {
+        return;
+      }
+    }
     inventoryData.activateHandIfUsable(hand, useOnBlock);
   }
 

@@ -155,6 +155,37 @@ public final class ItemStack implements Itemlike {
 		return OptionalInt.of(Math.round(DURABILITY_BAR_PIXELS - pixelsUsed));
 	}
 
+	/** ElytraItem.use before 1.21.2, then Item.use and Equippable.swapWithEquipmentSlot. */
+	public @Nullable EquipmentSlot elytraEquipSlotOnUse(int clientProtocol) {
+		if (clientProtocol < 107 || !ELYTRA.equals(type)) return null;
+		if (clientProtocol < 768) return EquipmentSlot.CHEST;
+		if (hasComponent(CONSUMABLE, false) || components.removed().contains(EQUIPPABLE)) return null;
+		ItemComponentValue component = components.get(EQUIPPABLE);
+		if (component == null) return EquipmentSlot.CHEST;
+		ItemComponentValue swappable = component.field("swappable");
+		if (swappable != null && !swappable.bool()) return null;
+		EquipmentSlot slot = equipmentSlot();
+		// Before 1.21.5 Player.canUseSlot rejects BODY and use ignores allowed_entities.
+		if (clientProtocol < 770) return slot == EquipmentSlot.BODY || slot == EquipmentSlot.SADDLE ? null : slot;
+		ItemComponentValue allowed = component.field("allowed_entities");
+		return allowed == null || allowsPlayer(allowed, clientProtocol) ? slot : null;
+	}
+
+	private boolean allowsPlayer(ItemComponentValue allowed, int clientProtocol) {
+		ItemComponentValue tag = allowed.field("tag");
+		if (tag != null) {
+			// The only vanilla entity type tag containing players, introduced in 1.21.9.
+			return clientProtocol >= 773 && MinecraftKey.parse(tag.string()).fullKey().equals("minecraft:cannot_be_pushed_onto_boats");
+		}
+		// Entity IDs on the item wire, from registry/entity_ids for 1.21.5 through 26.4.
+		int index = protocol - 770;
+		if (index < 0 || index >= EquipmentDefaults.PLAYER_IDS.length) return false;
+		for (ItemComponentValue id : allowed.field("ids").elements()) {
+			if (id.number().intValue() == EquipmentDefaults.PLAYER_IDS[index]) return true;
+		}
+		return false;
+	}
+
 	public @Nullable EquipmentSlot usableGliderSlot() {
 		boolean elytra = ELYTRA.equals(type);
 		if (protocol < 768) {
@@ -169,14 +200,19 @@ public final class ItemStack implements Itemlike {
 
 	public boolean nextDamageWillBreak() {
 		int baseDurability = EquipmentDefaults.value("max_damage", type, 0);
-		if (!usesComponents()) {
-			return baseDurability > 0 && tagOrComponentDamage() >= baseDurability - 1
-				&& (tag == null || !tag.getBoolean("Unbreakable", false));
-		}
-		int maxDamage = componentInt(MAX_DAMAGE, baseDurability);
-		boolean damageable = hasComponent(MAX_DAMAGE, baseDurability > 0)
+		int maxDamage = usesComponents() ? componentInt(MAX_DAMAGE, baseDurability) : baseDurability;
+		return damageable(baseDurability) && tagOrComponentDamage() >= maxDamage - 1;
+	}
+
+	private boolean damageable(int baseDurability) {
+		if (!usesComponents()) return baseDurability > 0 && (tag == null || !tag.getBoolean("Unbreakable", false));
+		return hasComponent(MAX_DAMAGE, baseDurability > 0)
 			&& hasComponent(DAMAGE, baseDurability > 0) && !hasComponent(UNBREAKABLE, false);
-		return damageable && componentInt(DAMAGE, 0) >= maxDamage - 1;
+	}
+
+	public boolean isDamaged() {
+		int damage = protocol < 393 ? legacyDataOrZero() : tagOrComponentDamage();
+		return damage > 0 && damageable(EquipmentDefaults.value("max_damage", type, 0));
 	}
 
 	/** The flight power used for rocket tracking, or zero when this stack is not a rocket. */
@@ -267,6 +303,7 @@ public final class ItemStack implements Itemlike {
 	}
 
 	private static final class EquipmentDefaults {
+		private static final int[] PLAYER_IDS = {148, 149, 149, 151, 155, 155, 156, 159, 161};
 		// Extracted from the vanilla item component exports for 1.21.2 through 26.3.
 		// Saddle gained an equippable default in protocol 770, when its slot ID was introduced.
 		private static final Map<String, Map<String, Integer>> VALUES = decodeFromString(

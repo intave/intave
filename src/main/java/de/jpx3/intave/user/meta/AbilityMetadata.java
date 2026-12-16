@@ -384,6 +384,10 @@ public final class AbilityMetadata {
     return pendingMaterialsGrant != 0 || mayHaveInfiniteMaterials;
   }
 
+  public synchronized boolean hasInfiniteMaterials() {
+    return mayHaveInfiniteMaterials;
+  }
+
   public synchronized Runnable recordInfiniteMaterials(boolean allowed) {
     return recordCreativePermission(allowed, false,
       () -> mayHaveInfiniteMaterials = allowed);

@@ -18,6 +18,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
 
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
@@ -28,6 +29,45 @@ import static de.jpx3.intave.share.ChunkPalette.Kind.BLOCK_STATES;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ChunkDataCodecTest {
+	@Test
+	void protocol340RoundTripsWhenTheWrongSkyLightLayoutReadsAnOversizedVarInt() {
+		byte[] fullLight = new byte[2048];
+		Arrays.fill(fullLight, (byte) 0xff);
+		for (boolean sky : new boolean[] {true, false}) {
+			ByteBuf body = Unpooled.buffer();
+			try {
+				palette(body, 340, false);
+				body.writeZero(2048); // block light
+				// The wrong layout reads a palette from either sky light or packed indices, both all 0xff.
+				if (sky) body.writeBytes(fullLight);
+				body.writeByte(4).writeByte(16);
+				for (int i = 0; i < 16; i++) body.writeByte(i);
+				varInt(body, 256);
+				for (int i = 0; i < 256; i++) body.writeLong(-1L); // every 4-bit index is 15
+				body.writeZero(2048);
+				if (sky) body.writeZero(2048);
+				body.writeZero(256); // column biomes
+
+				MutableMapChunkPacket packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 340, output -> {
+					output.writeInt(1).writeInt(0).writeBoolean(true).writeByte(3);
+					varInt(output, body.readableBytes());
+					output.writeBytes(body).writeByte(0); // no block entities
+				});
+				assertEquals(sky, packet.chunkData().skyLight());
+				assertEquals(15, packet.chunkData().sections().get(1).blockStates().value(4095));
+			} finally { body.release(); }
+		}
+	}
+
+	@Test
+	void protocol340RejectsOversizedVarIntInTheFirstPalette() {
+		ByteBuf input = Unpooled.buffer();
+		try {
+			input.writeByte(9).writeByte(4).writeLong(-1L);
+			assertThrows(RuntimeException.class, () -> ChunkData.streamCodec(340, 1, false).decode(input));
+		} finally { input.release(); }
+	}
+
 	@Test
 	void legacySkyLightAndColumnBiomeLayoutsRoundTripWithAndWithoutSkyLight() {
 		for (int protocol : new int[] {47, 107, 110, 340, 393, 404, 477}) {

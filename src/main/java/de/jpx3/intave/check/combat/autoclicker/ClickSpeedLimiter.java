@@ -34,6 +34,7 @@ import org.bukkit.event.Cancellable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.LongSupplier;
 
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
@@ -44,10 +45,16 @@ import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 
 public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpeedLimiter.ClickSpeedLimiterMeta> {
   private final int maxCPS;
+  private final LongSupplier millis;
 
   public ClickSpeedLimiter(Autoclicker parent, int maxCps) {
+    this(parent, maxCps, System::currentTimeMillis);
+  }
+
+  ClickSpeedLimiter(Autoclicker parent, int maxCps, LongSupplier millis) {
     super(parent, ClickSpeedLimiterMeta.class);
     this.maxCPS = maxCps;
+    this.millis = millis;
   }
 
   @OnReceive(priority = LATER, cancellationPolicy = RECEIVE_CANCELLED)
@@ -58,10 +65,10 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
       if (user.protocolVersion() <= ProtocolMetadata.VER_1_8) {
         meta.attackCountArray[meta.attackArrayIndex]++;
       } else {
-        meta.attacksDuringFlyingPackets.add(System.currentTimeMillis());
+        meta.attacksDuringFlyingPackets.add(millis.getAsLong());
       }
     }
-    double timeDiff = (System.currentTimeMillis() - meta.lastFlag) / 1000d;
+    double timeDiff = (millis.getAsLong() - meta.lastFlag) / 1000d;
     if (timeDiff < 1d) {
       cancellable.setCancelled(true);
     }
@@ -111,10 +118,12 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
         || meta.lastMovePacketType == FLYING || meta.lastMovePacketType == LOOK
       ) {
         meta.countAccuratePositionPackets = 0;
-        long now = System.currentTimeMillis();
+        long now = millis.getAsLong();
+        // prepareNextTick already advanced one slot after the previous packet.
+        // Only silent ticks need additional slots. A full reminder still expires the window.
         int ticksToAdvance = positionReminderPacket
           ? 20
-          : (int) ((now - meta.lastTickTimeStamp) / 50f);
+          : (int) Math.max(0, Math.min(20, (now - meta.lastTickTimeStamp) / 50L - 1));
         redistributeAttacks(meta, now, ticksToAdvance);
       } else {
         meta.attackCountArray[meta.attackArrayIndex] = meta.attacksDuringFlyingPackets.size();
@@ -142,7 +151,7 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
         .build();
       ViolationContext violationContext = Modules.violationProcessor().processViolation(violation);
       if (violationContext.shouldCounterThreat()) {
-        meta.lastFlag = System.currentTimeMillis();
+        meta.lastFlag = millis.getAsLong();
       }
     }
 
@@ -192,7 +201,8 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
       newIndex += 20;
     meta.attackArrayIndex = newIndex;
 
-    for (int i = 1; i <= ticksToAdvance; i++) {
+    // Clear each newly entered slot, including the one receiving this tick's attacks.
+    for (int i = 0; i < ticksToAdvance; i++) {
       int index = meta.attackArrayIndex - i;
 
       while (index > 19)
@@ -229,7 +239,7 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
       meta.attackArrayIndex = 0;
 
     meta.attackCountArray[meta.attackArrayIndex] = 0;
-    meta.lastTickTimeStamp = System.currentTimeMillis();
+    meta.lastTickTimeStamp = millis.getAsLong();
   }
 
   public static final class ClickSpeedLimiterMeta extends CheckCustomMetadata {
@@ -238,7 +248,7 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
     List<Long> attacksDuringFlyingPackets = new ArrayList<>();
     int[] attackCountArray = new int[20];
     int attackArrayIndex = 0;
-    long lastTickTimeStamp = System.currentTimeMillis();
+    long lastTickTimeStamp;
     int countAccuratePositionPackets;
     boolean hasReportedPosition;
     double lastReportedPositionX;
