@@ -518,7 +518,7 @@ public interface User extends MessageRecipient {
    */
   Material typeTranslationOf(Material source);
 
-  String actionDisplayOf(DisplayType type);
+  String actionDisplayOf(DisplayType type, Language language);
 
   @Deprecated
   String currentActionDisplay();
@@ -532,7 +532,7 @@ public interface User extends MessageRecipient {
   @Deprecated
   void setOverrideActionDisplay(String overrideActionDisplay);
 
-  void pushActionDisplayToSubscribers(DisplayType type, String message);
+  void pushActionDisplayToSubscribers(DisplayType type, Function<Language, String> message);
 
   UUID actionTarget();
 

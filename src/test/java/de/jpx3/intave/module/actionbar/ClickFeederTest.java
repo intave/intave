@@ -37,6 +37,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.i18n.Language;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.*;
+import java.util.function.Function;
 
 import static de.jpx3.intave.module.actionbar.ClickFeeder.TickAction.*;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
@@ -55,7 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class ClickFeederTest {
   private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
   private final ClickFeeder feeder = new ClickFeeder();
-  private final List<String> displays = new ArrayList<>();
+  private final List<Function<Language, String>> displays = new ArrayList<>();
   private UUID actionTarget;
 
   @AfterEach
@@ -63,6 +65,7 @@ final class ClickFeederTest {
     linker.disable();
   }
 
+  @SuppressWarnings("unchecked")
   private User watchedUser(int clientProtocol) {
     linker.linkSubscriptionsIn(feeder);
     var world = FakeWorldFactory.createWorld((name, args) -> null);
@@ -80,7 +83,7 @@ final class ClickFeederTest {
         case "anyActionSubscriptions" -> true;
         case "actionTarget" -> actionTarget;
         case "pushActionDisplayToSubscribers" -> {
-          displays.add((String) args[1]);
+          displays.add((Function<Language, String>) args[1]);
           yield null;
         }
         default -> method.invoke(user, args);
@@ -97,6 +100,45 @@ final class ClickFeederTest {
   private void receive(User user, Client type) {
     Packet packet = WirePackets.createPlayPacket(type, user.protocolVersion());
     PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
+  }
+
+  @Test
+  void viewersShareClickDataButReadTheDisplayInTheirOwnLanguage() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+    User target = watchedUser(47);
+    var buffer = history(target);
+    for (int i = 0; i < 41; i++) receive(target, FLYING);
+    assertEquals("§7Intave CPS-Anzeige", displays.get(0).apply(Language.GERMAN));
+    assertEquals("§7Intave Recordbar Display", displays.get(0).apply(Language.ENGLISH));
+    assertEquals("§7空手按 Q 切换视图", displays.get(15).apply(Language.SIMPLIFIED_CHINESE));
+    var basic = displays.get(40);
+    assertEquals("TESTPLAYER | Angriffe/Klicks", ChatColor.stripColor(basic.apply(Language.GERMAN)));
+    assertEquals("TESTPLAYER | Attacks/Clicks", ChatColor.stripColor(basic.apply(Language.ENGLISH)));
+
+    buffer.nextTab();
+    for (int i = 0; i < 11; i++) receive(target, FLYING);
+    var tabs = displays.get(41);
+    var legend = displays.get(51);
+    assertTrue(legend.apply(Language.GERMAN).contains("C = Klicks, A = Angriffe, P = Platzierungen"));
+    assertTrue(legend.apply(Language.RUSSIAN).contains("§a1§7, §e2§7, §c3+ §7за тик"));
+    buffer.append(ATTACK, 1);
+    buffer.append(CLICK, 2);
+    var chart = buffer.buildActionBar();
+    assertEquals(chart.apply(Language.ENGLISH), chart.apply(Language.ARABIC));
+    assertTrue(chart.apply(Language.GERMAN).contains("1/3 | §eC§aA"));
+
+    buffer.nextTab();
+    for (int i = 0; i < 11; i++) receive(target, FLYING);
+    assertTrue(displays.get(62).apply(Language.UKRAINIAN).contains("§c6(§7серія§c)"));
+    buffer.nextTab();
+    var stats = buffer.buildActionBar();
+    assertTrue(stats.apply(Language.TRADITIONAL_CHINESE).endsWith("峰度  偏度  標準差"));
+    assertTrue(stats.apply(Language.GERMAN).endsWith("Wölbung  Schiefe  Std.-Abw."));
+
+    // A queued update must keep its original tab even after the target changes views.
+    assertTrue(tabs.apply(Language.GERMAN).contains("§nVerlauf§7"));
+    assertEquals("Basic | History | Streak | Stats", ChatColor.stripColor(tabs.apply(Language.ENGLISH)));
+    assertEquals("TESTPLAYER | Angriffe/Klicks", ChatColor.stripColor(basic.apply(Language.GERMAN)));
   }
 
   @Test
@@ -182,14 +224,14 @@ final class ClickFeederTest {
       target.meta().attack().inBreakProcess = true;
       receive(target, FLYING);
       assertEquals(PLACE, history(target).actionAtAge(0));
-      String bar = history(target).buildActionBar();
+      String bar = history(target).buildActionBar().apply(Language.ENGLISH);
       assertTrue(bar.contains(ChatColor.STRIKETHROUGH + "P"), bar);
 
       dig.setAction(PlayerDigAction.STOP_DESTROY_BLOCK);
       PacketEventBus.dispatch(new PacketReceiveEvent(target, dig));
       target.meta().attack().inBreakProcess = false;
       receive(target, FLYING);
-      String latestFirst = history(target).buildActionBar();
+      String latestFirst = history(target).buildActionBar().apply(Language.ENGLISH);
       assertTrue(latestFirst.contains(ChatColor.GREEN + "P" + ChatColor.GREEN + ChatColor.STRIKETHROUGH + "P"), latestFirst);
     } finally {
       UserRepository.unregisterUser(target.player());

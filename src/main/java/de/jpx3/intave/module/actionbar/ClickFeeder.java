@@ -20,10 +20,12 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.ChatColor;
 
 import java.util.*;
+import java.util.function.Function;
 
 import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
@@ -62,12 +64,7 @@ public final class ClickFeeder implements PacketEventSubscriber {
       if (actionTarget != null) {
         User actionTargetUser = UserRepository.userOf(actionTarget);
         if (actionTargetUser.hasPlayer()) {
-          ClickBufferData otherBufferData = this.bufferData.get(actionTargetUser);
-          otherBufferData.tab++;
-          otherBufferData.tab %= otherBufferData.totalTabs;
-          otherBufferData.frontVisible = 0;
-          otherBufferData.changeDisplayVisible = 0;
-          Arrays.fill(otherBufferData.tabVisibility, 0);
+          bufferData.get(actionTargetUser).nextTab();
         }
       }
     } else {
@@ -95,39 +92,27 @@ public final class ClickFeeder implements PacketEventSubscriber {
     boolean watched = user.anyActionSubscriptions();
     bufferData.finishTick(packet, clientProtocol, System.currentTimeMillis(), watched);
     if (watched) {
-      String text;
+      Function<Language, String> display;
       if (bufferData.anyVisible < 15) {
-        text = ChatColor.GRAY + "Intave Recordbar Display";
+        display = language -> language.text("cps.title");
       } else if (bufferData.anyVisible < 30) {
-        text = ChatColor.GRAY + "Cycle with Q on empty hand";
+        display = language -> language.text("cps.cycle");
       } else if (bufferData.frontVisible < 10 && bufferData.changeDisplayVisible < 10) {
-        String[] tabNames = bufferData.tabNames;
-        StringBuilder textBuilder = new StringBuilder();
-        for (int i = 0; i < tabNames.length; i++) {
-          String tabName = tabNames[i];
-          if (i != 0) {
-            textBuilder.append(" | ");
-          }
-          if (i == bufferData.tab) {
-            textBuilder.append(ChatColor.GRAY).append(ChatColor.UNDERLINE).append(tabName).append(ChatColor.GRAY);
-          } else {
-            textBuilder.append(ChatColor.GRAY).append(tabName).append(ChatColor.GRAY);
-          }
-        }
-        text = textBuilder.toString();
+        int selectedTab = bufferData.tab;
+        display = language -> ClickBufferData.tabNames(language, selectedTab);
         bufferData.changeDisplayVisible++;
         bufferData.frontVisible = 0;
         Arrays.fill(bufferData.tabVisibility, 0);
       } else if ((bufferData.tabVisibility[1] > 0 || bufferData.frontVisible == 0) && bufferData.tab == 1 && bufferData.tabVisibility[1] < 20) {
-        text = ChatColor.GRAY + "C = Clicks, A = Attacks, P = Places, " + ChatColor.GREEN + "Once per tick" + ChatColor.GRAY + ", " + ChatColor.YELLOW + "Twice per tick" + ChatColor.GRAY + ", " + ChatColor.RED + "Three times per tick";
+        display = language -> language.text("cps.historyHint");
         bufferData.frontVisible = 1;
       } else if ((bufferData.tabVisibility[2] > 0 || bufferData.frontVisible == 0) && bufferData.tab == 2 && bufferData.tabVisibility[2] < 20) {
-        text = ChatColor.GRAY + "History with " + ChatColor.RED + "6(" + ChatColor.GRAY + "streak" + ChatColor.RED + ")" + ChatColor.GRAY + " display";
+        display = language -> language.text("cps.streakHint");
         bufferData.frontVisible = 1;
       } else {
-        text = bufferData.buildActionBar();
+        display = bufferData.buildActionBar();
       }
-      user.pushActionDisplayToSubscribers(DisplayType.CLICKS, text);
+      user.pushActionDisplayToSubscribers(DisplayType.CLICKS, display);
       bufferData.anyVisible++;
       bufferData.frontVisible++;
       if (bufferData.anyVisible >= 30) {
@@ -190,9 +175,8 @@ public final class ClickFeeder implements PacketEventSubscriber {
     private int anyVisible = 0;
     private int frontVisible = 0;
     private int changeDisplayVisible = 0;
-    private final int totalTabs = 4;
-    private final int[] tabVisibility = new int[totalTabs];
-    private final String[] tabNames = {"Basic", "History", "Streak", "Stats"};
+    private static final String[] TAB_KEYS = {"cps.basic", "cps.history", "cps.streak", "cps.stats"};
+    private final int[] tabVisibility = new int[TAB_KEYS.length];
     private int tab = 0;
     private long lastTickTime;
     private boolean lastMoveHadNoPosition;
@@ -309,9 +293,26 @@ public final class ClickFeeder implements PacketEventSubscriber {
       return tickIntensity.get(tickIntensity.size() - 1 - age);
     }
 
-    public String buildActionBar() {
+    void nextTab() {
+      tab = (tab + 1) % TAB_KEYS.length;
+      frontVisible = 0;
+      changeDisplayVisible = 0;
+      Arrays.fill(tabVisibility, 0);
+    }
+
+    private static String tabNames(Language language, int selectedTab) {
+      StringBuilder tabs = new StringBuilder();
+      for (int i = 0; i < TAB_KEYS.length; i++) {
+        if (i != 0) tabs.append(" | ");
+        tabs.append(ChatColor.GRAY);
+        if (i == selectedTab) tabs.append(ChatColor.UNDERLINE);
+        tabs.append(language.text(TAB_KEYS[i])).append(ChatColor.GRAY);
+      }
+      return tabs.toString();
+    }
+
+    public Function<Language, String> buildActionBar() {
       int attackTicks = 0, clickTicks = 0;
-      int whileBreaking = 0;
 
       for (int i = tickActions.size() - 1; i >= tickIntensity.size() / 2; i--) {
         TickAction tickAction = tickActions.get(i);
@@ -323,38 +324,17 @@ public final class ClickFeeder implements PacketEventSubscriber {
         if (tickAction == TickAction.CLICK) {
           clickTicks += intensity;
         }
-        if (unreliableTicks.get(i)) {
-          whileBreaking += intensity;
-        }
       }
 
+      // Only immutable text and flags cross from the target's tick to the viewer's task.
+      String prefix = ChatColor.RED + user.player().getName() + " " + ChatColor.GRAY + "| ";
+      boolean showCountLabels = attackTicks == 0 && clickTicks == 0 && (frontVisible / 20) % 2 == 0 && frontVisible <= 60;
+      String counts = breakingBlock
+        ? attackTicks + "/" + ChatColor.STRIKETHROUGH + clickTicks + ChatColor.GRAY
+        : attackTicks + "/" + clickTicks;
+      int visibleTicks = tabVisibility[tab];
+      boolean showStatLabels = tab == 3 && visibleTicks / 20 % 2 == 0 && visibleTicks <= 60;
       StringBuilder builder = new StringBuilder();
-      builder.append("&c");
-      builder.append(user.player().getName());
-      builder.append(" &7| ");
-
-      int tabVisibility = this.tabVisibility[tab];
-
-      if (attackTicks == 0 && clickTicks == 0 && (frontVisible / 20) % 2 == 0 && frontVisible <= 60) {
-        builder.append("A/C");
-      } else {
-        boolean breakBlock = whileBreaking > 5;
-        if (breakingBlock) {
-//          builder.append(ChatColor.STRIKETHROUGH);
-        }
-        builder.append(attackTicks);
-        if (breakingBlock) {
-          builder.append(ChatColor.GRAY);
-        }
-        builder.append("/");
-        if (breakingBlock) {
-          builder.append(ChatColor.STRIKETHROUGH);
-        }
-        builder.append(clickTicks);
-        if (breakingBlock) {
-          builder.append(ChatColor.GRAY);
-        }
-      }
 
       if (tab == 1) {
         builder.append(" | ");
@@ -503,31 +483,21 @@ public final class ClickFeeder implements PacketEventSubscriber {
 
       } else if (tab == 3) {
         builder.append(" | ");
-        Kurtosis.KurtosisMeta kurtosis = (Kurtosis.KurtosisMeta) user.checkMetadata(Kurtosis.KurtosisMeta.class);
-        boolean displayMeaning = tabVisibility / 20 % 2 == 0 && tabVisibility <= 60;
-
-        if (displayMeaning) {
-          builder.append("KURTOS");
-        } else {
-          builder.append(formatDouble(kurtosisOf(kurtosis.attacks), 2));
-        }
-
-        builder.append(" ");
-        if (displayMeaning) {
-          builder.append("SKEWNS");
-        } else {
-          builder.append(formatDouble(skewnessOf(kurtosis.attacks), 2));
-        }
-
-        builder.append(" ");
-        if (displayMeaning) {
-          builder.append("STDDEV");
-        } else {
-          builder.append(formatDouble(standardDeviationOf(kurtosis.attacks), 2));
+        if (!showStatLabels) {
+          Kurtosis.KurtosisMeta kurtosis = (Kurtosis.KurtosisMeta) user.checkMetadata(Kurtosis.KurtosisMeta.class);
+          builder.append(formatDouble(kurtosisOf(kurtosis.attacks), 2)).append(" ")
+            .append(formatDouble(skewnessOf(kurtosis.attacks), 2)).append(" ")
+            .append(formatDouble(standardDeviationOf(kurtosis.attacks), 2));
         }
       }
 
-      return ChatColor.translateAlternateColorCodes('&', builder.toString());
+      String suffix = ChatColor.translateAlternateColorCodes('&', builder.toString());
+      if (!showCountLabels && !showStatLabels) {
+        String text = prefix + counts + suffix;
+        return language -> text;
+      }
+      return language -> prefix + (showCountLabels ? language.text("cps.counts") : counts) + suffix
+        + (showStatLabels ? language.text("cps.statLabels") : "");
     }
   }
 

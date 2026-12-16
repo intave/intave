@@ -59,6 +59,7 @@ import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.MovementCorrection;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Relative;
+import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -101,7 +102,7 @@ final class PlayerUser implements User {
   private final BlockCache blockStateAccess;
   private final long birth = System.currentTimeMillis();
   private final Map<UUID, DisplayType> actionSubscriptions = GarbageCollector.watch(Maps.newConcurrentMap());
-  private final Map<DisplayType, String> actionDisplay = Maps.newConcurrentMap();
+  private final Map<DisplayType, Function<Language, String>> actionDisplay = Maps.newConcurrentMap();
   private final UserContext playerPlaceholderContext = UserContext.createFor(this);
   private final PlayerContext playerContext;
   private final PlayerStorage storage;
@@ -461,8 +462,9 @@ final class PlayerUser implements User {
     return typeTranslations.get(source);
   }
 
-  public String actionDisplayOf(DisplayType type) {
-    return actionDisplay.get(type);
+  public String actionDisplayOf(DisplayType type, Language language) {
+    Function<Language, String> display = actionDisplay.get(type);
+    return display == null ? null : display.apply(language);
   }
 
   public String currentActionDisplay() {
@@ -481,7 +483,7 @@ final class PlayerUser implements User {
     this.overrideActionDisplay = overrideActionDisplay;
   }
 
-  public void pushActionDisplayToSubscribers(DisplayType type, String message) {
+  public void pushActionDisplayToSubscribers(DisplayType type, Function<Language, String> message) {
     if (message == null) {
       return;
     }

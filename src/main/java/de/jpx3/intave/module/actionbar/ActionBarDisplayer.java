@@ -92,7 +92,7 @@ public final class ActionBarDisplayer extends Module {
         unsubscribe(receiver);
         return;
       }
-      String text = targetUser.actionDisplayOf(DisplayType.CLICKS);
+      String text = targetUser.actionDisplayOf(DisplayType.CLICKS, receiver.language());
       if (text != null) {
         sendDisplay(receiver, target, text);
       }
