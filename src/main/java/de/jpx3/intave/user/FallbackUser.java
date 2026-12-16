@@ -372,11 +372,6 @@ final class FallbackUser implements User {
   }
 
   @Override
-  public void message(String key, Object... args) {
-
-  }
-
-  @Override
   public void sendMessage(String message) {
 
   }

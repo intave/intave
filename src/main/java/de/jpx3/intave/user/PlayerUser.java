@@ -18,6 +18,7 @@ import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
@@ -139,6 +140,14 @@ final class PlayerUser implements User {
     this.storage = Storages.emptyPlayerStorageFor(player.getUniqueId());
     this.poseSizes = Pose.poseSizesByVersion(metadata.protocol().protocolVersion());
     this.metadata.setup();
+    // Initial settings can arrive in configuration, before play packet tracking.
+    if (MinecraftVersions.VER1_20_2.atOrAbove()) {
+      try {
+        metadata.protocol().setLocale((String) Player.class.getMethod("getLocale").invoke(player));
+      } catch (ReflectiveOperationException ignored) {
+        // Older Bukkit APIs only provide the locale through subsequent settings packets.
+      }
+    }
   }
 
   @Override
@@ -535,11 +544,6 @@ final class PlayerUser implements User {
         player.kickPlayer(reason);
       }
     });
-  }
-
-  @Override
-  public void message(String key, Object... args) {
-
   }
 
   @Override

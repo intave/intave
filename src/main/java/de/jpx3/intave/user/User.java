@@ -30,6 +30,8 @@ import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
 import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.user.i18n.Language;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.module.actionbar.DisplayType;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.feedback.FeedbackObserver;
@@ -80,7 +82,7 @@ import java.util.function.Predicate;
  * @see PlayerUser
  * @see FallbackUser
  */
-public interface User {
+public interface User extends MessageRecipient {
   UUID id();
 
   /**
@@ -113,6 +115,7 @@ public interface User {
    */
   Player player();
 
+  @Override
   default String name() {
 	  if (hasPlayer()) {
 		  return player().getName();
@@ -551,18 +554,10 @@ public interface User {
    */
   void kick(String reason);
 
-  /**
-   * Send a localized message to the player
-   *
-   * @param key  the key
-   * @param args the arguments
-   */
-  void message(String key, Object... args);
-
-  /**
-   * Send a message to the player, without localization
-   */
-  void sendMessage(String message);
+  @Override
+  default Language language() {
+    return Language.forLocale(meta().protocol().locale());
+  }
 
   void sendRichMessage(BaseComponent message);
 

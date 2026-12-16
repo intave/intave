@@ -1,0 +1,142 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.user.i18n;
+
+import de.jpx3.intave.IntavePlugin;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public enum Language {
+  ENGLISH(null, "en_US", "en"),
+  GERMAN(ENGLISH, "de_DE", "de", "deu", "ger", "pdc", "pfl", "swg", "wae", "wep", "qag_de", "qhs_de"),
+  AUSTRIAN_GERMAN(GERMAN, "de_AT"),
+  SWISS_GERMAN(GERMAN, "de_CH", "gsw"),
+  BAVARIAN(GERMAN, "bar_DE", "bar"),
+  FRANCONIAN(GERMAN, "fra_DE", "vmf"),
+  KOELSCH(GERMAN, "ksh_DE", "ksh"),
+  LOW_GERMAN(GERMAN, "nds_DE", "nds"),
+  UPPER_SAXON(GERMAN, "sxu_DE", "sxu"),
+  FINNISH(ENGLISH, "fi_FI", "fi", "fin"),
+  FRENCH(ENGLISH, "fr_FR", "fr", "fra", "fre"),
+  POLISH(ENGLISH, "pl_PL", "pl", "pol"),
+  HINDI(ENGLISH, "hi_IN", "hi", "hin"),
+  TAMIL(ENGLISH, "ta_IN", "ta", "tam"),
+  KANNADA(ENGLISH, "kn_IN", "kn", "kan"),
+  RUSSIAN(ENGLISH, "ru_RU", "ru", "rus"),
+  UKRAINIAN(ENGLISH, "uk_UA", "uk", "ukr"),
+  ARABIC(ENGLISH, "ar_SA", "ar", "ara", "aao", "abh", "abv", "acm", "acq", "acw", "acx", "acy", "adf", "aeb", "aec",
+    "afb", "apc", "apd", "arb", "arq", "ars", "ary", "arz", "auz", "avl", "ayh", "ayl", "ayn", "ayp", "pga", "shu", "ssh"),
+  SIMPLIFIED_CHINESE(ENGLISH, "zh_CN", "zh", "zho", "chi", "cdo", "cjy", "cmn", "cnp", "cpx", "csp", "czh", "czo",
+    "gan", "hak", "hsn", "luh", "mnp", "nan", "sjc", "wuu"),
+  TRADITIONAL_CHINESE(SIMPLIFIED_CHINESE, "zh_TW", "lzh", "yue");
+
+  private static final Pattern PLACEHOLDER = Pattern.compile("\\{(prefix|color|[0-9]+)}");
+  private static final Map<String, Language> BY_CODE = new HashMap<>();
+  private final String locale;
+  private final String[] aliases;
+  private final Properties templates;
+
+  static {
+    for (Language language : values()) {
+      BY_CODE.put(language.locale.toLowerCase(Locale.ROOT), language);
+      for (String alias : language.aliases) BY_CODE.put(alias, language);
+    }
+  }
+
+  Language(Language fallback, String locale, String... aliases) {
+    this.locale = locale;
+    this.aliases = aliases;
+    templates = new Properties(fallback == null ? null : fallback.templates);
+    String resource = resourcePath();
+    try (InputStream stream = Language.class.getResourceAsStream(resource)) {
+      if (stream == null) throw new IllegalStateException("Missing " + resource);
+      templates.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+    } catch (IOException failure) {
+      throw new IllegalStateException("Cannot load " + resource, failure);
+    }
+  }
+
+  public String resourcePath() {
+    return "/i18n/" + locale + ".properties";
+  }
+
+  public static Language forLocale(String locale) {
+    if (locale == null || locale.length() < 2) return ENGLISH;
+    String tag = locale.replace('-', '_').toLowerCase(Locale.ROOT);
+    Language exact = BY_CODE.get(tag);
+    if (exact != null) return exact;
+    int separator = tag.indexOf('_');
+    if (separator < 0) return ENGLISH;
+    Language language = BY_CODE.getOrDefault(tag.substring(0, separator), ENGLISH);
+    if (language == GERMAN) {
+      String country = Locale.forLanguageTag(tag.replace('_', '-')).getCountry();
+      if ("AT".equals(country)) return AUSTRIAN_GERMAN;
+      if ("CH".equals(country)) return SWISS_GERMAN;
+      return GERMAN;
+    }
+    if (language != SIMPLIFIED_CHINESE && language != TRADITIONAL_CHINESE) return language;
+
+    Locale chinese = Locale.forLanguageTag(tag.replace('_', '-'));
+    if ("Hant".equals(chinese.getScript())) return TRADITIONAL_CHINESE;
+    if ("Hans".equals(chinese.getScript())) return SIMPLIFIED_CHINESE;
+    switch (chinese.getCountry()) {
+      case "TW":
+      case "HK":
+      case "MO": return TRADITIONAL_CHINESE;
+      case "CN":
+      case "SG": return SIMPLIFIED_CHINESE;
+      default: return BY_CODE.get(chinese.getLanguage()) == TRADITIONAL_CHINESE ? TRADITIONAL_CHINESE : language;
+    }
+  }
+
+  public String quantity(String key, long count) {
+    if (count == 1) return text(key + ".one");
+    if (this == FRENCH && count == 0) return text(key + ".zero", count);
+    long lastTwo = count % 100;
+    if (this == RUSSIAN || this == UKRAINIAN || this == POLISH) {
+      long last = count % 10;
+      if (this != POLISH && last == 1 && lastTwo != 11) return text(key + ".endingOne", count);
+      if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return text(key + ".few", count);
+    } else if (this == ARABIC) {
+      if (count == 2) return text(key + ".two");
+      if (lastTwo >= 3 && lastTwo <= 10) return text(key + ".few", count);
+    }
+    return text(key, count);
+  }
+
+  public String text(String key, Object... args) {
+    String template = templates.getProperty(key, key);
+    if (template.indexOf('{') < 0) return template;
+    Matcher matcher = PLACEHOLDER.matcher(template);
+    StringBuffer result = new StringBuffer();
+    while (matcher.find()) {
+      String token = matcher.group(1);
+      String value;
+      switch (token) {
+        case "prefix": value = IntavePlugin.prefix(); break;
+        case "color": value = IntavePlugin.defaultColor(); break;
+        default: value = String.valueOf(args[Integer.parseInt(token)]);
+      }
+      matcher.appendReplacement(result, Matcher.quoteReplacement(value));
+    }
+    return matcher.appendTail(result).toString();
+  }
+}

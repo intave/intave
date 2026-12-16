@@ -1,64 +1,60 @@
 package de.jpx3.intave.version;
 
+import de.jpx3.intave.user.i18n.Language;
+
 import java.util.concurrent.TimeUnit;
 
 public final class DurationTranslator {
   public static String translateMinutes(long duration) {
-    if (duration < 0) {
-      return "invalid";
-    }
-    if (duration == 0) {
-      return "0 minutes";
-    }
-    int minutes = (int) (duration / (1000 * 60));
-    int hours = minutes / 60;
-    minutes = minutes % 60;
-    String firstType = stringifyType(TimeUnit.HOURS, hours);
-    String secondType = stringifyType(TimeUnit.MINUTES, minutes);
-    if (secondType.isEmpty()) {
-      secondType = "0 minutes";
-    }
-    String output;
-    if (hours >= 24) {
-      output = firstType;
-    } else {
-      output = firstType + (firstType.isEmpty() ? "" : " and ") + secondType;
-    }
-    if (output.trim().isEmpty()) {
-      output = "a few minutes";
-    }
-    return output;
+    return translateMinutes(duration, Language.ENGLISH);
+  }
+
+  public static String translateMinutes(long duration, Language language) {
+    if (duration < 0) return language.text("duration.invalid");
+    long minutes = TimeUnit.MILLISECONDS.toMinutes(duration);
+    return describe(language, minutes / 60, "hours", minutes % 60, "minutes", 24);
   }
 
   public static String translateHours(long duration) {
-    if (duration <= 0) {
-      return "invalid";
-    }
-    int hours = (int) (duration / (1000 * 60 * 60));
-    int days = hours / 24;
-    hours = hours % 24;
-    String firstType = stringifyType(TimeUnit.DAYS, days);
-    String secondType = stringifyType(TimeUnit.HOURS, hours);
-    if (secondType.isEmpty()) {
-      secondType = "0 hours";
-    }
-    String output;
-    if (days >= 7) {
-      output = firstType;
-    } else {
-      output = firstType + (firstType.isEmpty() ? "" : " and ") + secondType;
-    }
-    if (output.trim().isEmpty()) {
-      output = "a few hours";
-    }
-    return output;
+    return translateHours(duration, Language.ENGLISH);
   }
 
-  private static String stringifyType(TimeUnit unit, long conv) {
-    if (conv == 0) {
-      return "";
+  public static String translateHours(long duration, Language language) {
+    if (duration <= 0) return language.text("duration.invalid");
+    long hours = TimeUnit.MILLISECONDS.toHours(duration);
+    return describe(language, hours / 24, "days", hours % 24, "hours", 7);
+  }
+
+  private static String describe(Language language, long major, String majorUnit, long minor, String minorUnit, int limit) {
+    String first = language.quantity("duration." + majorUnit, major);
+    if (major >= limit) return first;
+    String second = language.quantity("duration." + minorUnit, minor);
+    if (major == 0) return second;
+    if (language == Language.SIMPLIFIED_CHINESE || language == Language.TRADITIONAL_CHINESE) {
+      return first + " " + second;
     }
-    String name = unit.name().toLowerCase();
-    return (conv == 1 ? "one" : conv) + " " + name.substring(0, name.length() - (conv == 1 ? 1 : 0));
+    return language.text("list.and", first, second);
+  }
+
+  public static String ago(long duration, Language language, boolean player) {
+    long seconds = TimeUnit.MILLISECONDS.toSeconds(duration);
+    if (seconds <= 0) return language.text("ago.recent");
+    long count;
+    String unit;
+    if (seconds >= 86400) {
+      count = seconds / 86400;
+      unit = "days";
+    } else if (seconds >= 3600) {
+      count = seconds / 3600;
+      unit = "hours";
+    } else if (seconds >= 60) {
+      count = seconds / 60;
+      unit = "minutes";
+    } else {
+      count = seconds;
+      unit = "seconds";
+    }
+    // Console history has always used the plural unit, even for one.
+    return player ? language.quantity("ago." + unit, count) : language.text("ago." + unit, count);
   }
 }

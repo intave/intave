@@ -12,6 +12,7 @@
 package de.jpx3.intave.access.player.trust;
 
 import de.jpx3.intave.math.MathHelper;
+import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.permission.IntavePermissions;
 import org.bukkit.ChatColor;
 
@@ -65,8 +66,16 @@ public enum TrustFactor implements Comparable<TrustFactor> {
     return name().toLowerCase().replace("_", "");
   }
 
+  public String baseName(Language language) {
+    return language.text("trust." + baseName());
+  }
+
   public String coloredBaseName() {
     return chatColor() + baseName();
+  }
+
+  public String coloredBaseName(Language language) {
+    return chatColor() + baseName(language);
   }
 
   public ChatColor chatColor() {

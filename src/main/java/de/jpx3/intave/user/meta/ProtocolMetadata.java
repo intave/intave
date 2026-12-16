@@ -71,7 +71,7 @@ public final class ProtocolMetadata {
   private MinecraftVersion minecraftVersion;
   private String versionString;
   private String clientBrand = "Unknown";
-  private String locale = "en_US";
+  private volatile String locale = "en_US";
   private @Nullable MainHand mainHand;
   private int protocolVersion;
   private boolean inputPacketsAvailable = true;
