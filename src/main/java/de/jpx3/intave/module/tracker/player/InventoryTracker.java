@@ -118,6 +118,8 @@ public final class InventoryTracker extends Module {
    */
   private boolean inNetherPortal(User user) {
     MovementMetadata movementData = user.meta().movement();
+    // 1.8 BlockPortal only sets the portal flag for unmounted entities.
+    if (user.protocolVersion() == 47 && movementData.isInVehicle()) return false;
     return Collision.rasterizedTypeSearch(user, movementData.boundingBox(), BlockTypeAccess.NETHER_PORTAL);
   }
 

@@ -17,10 +17,13 @@ import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.command.stages.BaseStage;
+import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.InventoryTracker;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
@@ -368,6 +371,19 @@ class NativeFeedbackTest {
 			occupiedBlock.set(new BlockCacheEntry(BlockShapes.emptyShape(), BlockShapes.emptyShape(), BlockTypeAccess.NETHER_PORTAL, 0));
 			PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
 			assertFalse(inventory.inventoryOpen(), "Opening inside a nether portal is ignored");
+			if (protocol == 47) {
+				// 1.8.9 BlockPortal ignores passengers. E still sends OPEN_INVENTORY in a minecart.
+				var cart = new Entity(10, new EntityTypeData("Minecart", HitboxSize.of(0.98F, 0.7F), 1, false, 0), false);
+				user.meta().movement().restoreRecordedVehicle(cart);
+				try {
+					assertFalse(inventory.inventoryOpen());
+					PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
+					assertTrue(inventory.inventoryOpen(), "Minecart passenger can open inventory inside portal blocks");
+					assertTrue(inventory.forceInventoryOnClickOpen);
+				} finally {
+					user.meta().movement().restoreRecordedVehicle(null);
+				}
+			}
 			occupiedBlock.set(BlockCacheEntry.empty());
 			for (boolean cancelled : new boolean[]{false, true}) {
 				inventory.updateInventoryOpenState(false);
