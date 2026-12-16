@@ -12,9 +12,9 @@
 package de.jpx3.intave.command;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.i18n.Language;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
 
 import java.lang.reflect.Method;
 import java.util.*;
@@ -59,14 +59,6 @@ public abstract class CommandStage {
     return commandExecutors.stream().anyMatch(command -> command.canUse(sender));
   }
 
-  protected static void sendMessage(CommandSender sender, String message) {
-    if (sender instanceof Player) {
-      UserRepository.userOf((Player) sender).sendMessage(message);
-    } else {
-      sender.sendMessage(message);
-    }
-  }
-
   public void execute(CommandSender sender, String currentCommand) {
     if (currentCommand.isEmpty()) {
       showAllCommands(sender);
@@ -104,32 +96,28 @@ public abstract class CommandStage {
   private static final int COMMAND_SHOW_LIMIT = 8;
 
   protected void showAllCommands(CommandSender sender) {
+    MessageRecipient recipient = MessageRecipient.of(sender);
     List<String> messages = new ArrayList<>();
     for (CommandExecutor commandExecutor : commandExecutors) {
       if (commandExecutor.hideInHelp() || !commandExecutor.canUse(sender)) {
         continue;
       }
-      messages.add(commandExecutor.selectors()[0] + ": " + commandExecutor.description());
+      messages.add(commandExecutor.selectors()[0] + ": " + recipient.translation(commandExecutor.description()));
     }
 
     if (messages.isEmpty()) {
-      sendMessage(sender, IntavePlugin.prefix() + "No subcommands available");
+      recipient.sendTranslatedMessage("command.none");
       return;
     }
 
-    sendMessage(sender, IntavePlugin.prefix() + "Available subcommands:");
+    recipient.sendTranslatedMessage("command.available");
 
-    if (messages.size() < COMMAND_SHOW_LIMIT) {
-      for (String message : messages) {
-        sendMessage(sender, IntavePlugin.prefix() + commandPath() + message);
-      }
-    } else {
-      List<String> reducedMessages = messages.subList(0, COMMAND_SHOW_LIMIT);
-      for (String message : reducedMessages) {
-        sendMessage(sender, IntavePlugin.prefix() + commandPath() + message);
-      }
-      int remaining = messages.size() - COMMAND_SHOW_LIMIT;
-      sendMessage(sender, IntavePlugin.prefix() + "<Use tab completion to see " + nameOf(remaining) + " more>");
+    for (String message : messages.subList(0, Math.min(messages.size(), COMMAND_SHOW_LIMIT))) {
+      recipient.sendMessage(IntavePlugin.prefix() + commandPath() + message);
+    }
+    int remaining = messages.size() - COMMAND_SHOW_LIMIT;
+    if (remaining > 0) {
+      recipient.sendTranslatedMessage("command.more", recipient.language() == Language.ENGLISH ? nameOf(remaining) : remaining);
     }
   }
 
@@ -154,11 +142,12 @@ public abstract class CommandStage {
     if (availableSelectors.isEmpty()) {
       showAllCommands(sender);
     } else {
-      sendMessage(sender, IntavePlugin.prefix() + "Did you mean " + describeListSelection(availableSelectors) + "?");
+      MessageRecipient recipient = MessageRecipient.of(sender);
+      recipient.sendTranslatedMessage("command.suggest", describeListSelection(recipient, availableSelectors));
     }
   }
 
-  private static String describeListSelection(List<String> elements) {
+  private static String describeListSelection(MessageRecipient recipient, List<String> elements) {
     int size = elements.size();
     if (size == 0) {
       return "";
@@ -167,7 +156,7 @@ public abstract class CommandStage {
     } else {
       String elementsListed = String.join(", ", elements.subList(0, size - 1));
       String lastElement = elements.get(size - 1);
-      return elementsListed + " or " + lastElement;
+      return recipient.translation("list.or", elementsListed, lastElement);
     }
   }
 

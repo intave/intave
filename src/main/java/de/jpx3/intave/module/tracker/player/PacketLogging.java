@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.packet.CancellationPolicy;
@@ -21,9 +21,6 @@ import de.jpx3.intave.packet.ListenerStage;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.event.*;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
-import org.bukkit.ChatColor;
-import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerQuitEvent;
 
@@ -48,14 +45,14 @@ public class PacketLogging extends Module {
     ListenerStage.MUTABLE, ListenerPriority.LAST, CancellationPolicy.RECEIVE_CANCELLED, this::logPacket
   );
 
-  public synchronized void togglePacketLogging(CommandSender sender, Player target) {
-    UUID previous = commandTargets.remove(sender.getName());
+  public synchronized void togglePacketLogging(MessageRecipient sender, Player target) {
+    UUID previous = commandTargets.remove(sender.name());
     if (previous != null) {
       if (!previous.equals(target.getUniqueId())) {
-        tell(sender, ChatColor.GREEN + "You currently can only packetlog one player at the time, contact us if you need to log multiple players at the same time.");
-        tell(sender, ChatColor.GREEN + "We will stop packetlogging for " + previous);
+        sender.sendTranslatedMessage("packetlog.limit");
+        sender.sendTranslatedMessage("packetlog.stopping", previous);
       } else {
-        tell(sender, ChatColor.GREEN + "Packetlogging stopped");
+        sender.sendTranslatedMessage("packetlog.stop");
       }
       stop(previous);
       return;
@@ -63,18 +60,9 @@ public class PacketLogging extends Module {
 
     Recording recording = start(target);
     if (recording != null) {
-      commandTargets.put(sender.getName(), target.getUniqueId());
-      tell(sender, ChatColor.GREEN + "Packetlogging started for " + target.getName());
-      tell(sender, "You can find it under " + recording.file.toAbsolutePath());
-    }
-  }
-
-  private void tell(CommandSender sender, String message) {
-    String text = IntavePlugin.prefix() + message;
-    if (sender instanceof Player) {
-      UserRepository.userOf((Player) sender).sendMessage(text);
-    } else {
-      sender.sendMessage(text);
+      commandTargets.put(sender.name(), target.getUniqueId());
+      sender.sendTranslatedMessage("packetlog.start", target.getName());
+      sender.sendTranslatedMessage("file.location", recording.file.toAbsolutePath());
     }
   }
 

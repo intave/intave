@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.command.stages;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.diagnostic.timings.Timing;
 import de.jpx3.intave.diagnostic.timings.TimingData;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserRepository;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
@@ -36,24 +36,25 @@ final class TimingChatOutput {
   static void sendSelectableTiming(Player player, Timing timing, String message, String histogramCommand) {
     TextComponent component = new TextComponent(TextComponent.fromLegacyText(ChatColor.translateAlternateColorCodes('&', message)));
     component.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, histogramCommand + timing.name()));
-    TextComponent hint = new TextComponent("Click to view the duration histogram");
+    User user = UserRepository.userOf(player);
+    TextComponent hint = new TextComponent(user.translation("timing.hint"));
     hint.setColor(net.md_5.bungee.api.ChatColor.YELLOW);
     component.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TextComponent[]{hint}));
-    player.spigot().sendMessage(component);
+    user.sendRichMessage(component);
   }
 
   static void sendHistogram(User user, String[] timingNameParts) {
     String timingName = String.join(" ", timingNameParts);
     Timing timing = Timings.lookupTimingByName(timingName);
     if (timing == null) {
-      user.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Unknown timing " + timingName);
+      user.sendTranslatedMessage("timing.unknown", timingName);
       return;
     }
 
     List<TimingData.DurationBucket> buckets = timing.callDurationHistogram(HISTOGRAM_BUCKET_COUNT);
-    user.sendMessage(ChatColor.DARK_GRAY + "--- " + timing.coloredName() + ChatColor.DARK_GRAY + " duration histogram ---");
+    user.sendTranslatedMessage("timing.title", timing.coloredName());
     if (buckets.isEmpty()) {
-      user.sendMessage(ChatColor.GRAY + "No duration samples have been recorded yet.");
+      user.sendTranslatedMessage("timing.noSamples");
       return;
     }
 
@@ -84,11 +85,8 @@ final class TimingChatOutput {
       );
     }
 
-    user.sendMessage(
-      ChatColor.DARK_GRAY + "Samples " + ChatColor.GRAY + sampleCount +
-        ChatColor.DARK_GRAY + " | avg " + ChatColor.GRAY + formatDuration((long) timing.averageCallDurationInNanos()) +
-        ChatColor.DARK_GRAY + " | p99 " + ChatColor.GRAY + formatDuration(timing.p99CallDurationInNanos())
-    );
+    user.sendTranslatedMessage("timing.summary", sampleCount, formatDuration((long) timing.averageCallDurationInNanos()),
+      formatDuration(timing.p99CallDurationInNanos()));
   }
 
   private static String formatRange(TimingData.DurationBucket bucket) {

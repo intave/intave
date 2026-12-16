@@ -14,7 +14,7 @@ package de.jpx3.intave.command.translator;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.command.TypeTranslator;
-import org.bukkit.ChatColor;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import org.bukkit.command.CommandSender;
 
 import java.util.List;
@@ -26,10 +26,10 @@ public final class CheckTranslator extends TypeTranslator<Check> {
   }
 
   @Override
-  public Check resolve(CommandSender commandSender, String element, String forward) {
+  public Check resolve(MessageRecipient sender, String element, String forward) {
     IntavePlugin plugin = IntavePlugin.singletonInstance();
     if (!plugin.checks().hasCheck(element)) {
-      commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Invalid argument \"" + element + "\": Unable to locate check");
+      sender.sendTranslatedMessage("argument.check", element);
       return null;
     }
     return plugin.checks().searchCheck(element);

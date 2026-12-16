@@ -1,9 +1,8 @@
 package de.jpx3.intave.command.translator;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.command.TypeTranslator;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -17,10 +16,10 @@ public final class PlayerTranslator extends TypeTranslator<Player> {
   }
 
   @Override
-  public Player resolve(CommandSender commandSender, String element, String forward) {
+  public Player resolve(MessageRecipient sender, String element, String forward) {
     Player player = Bukkit.getPlayer(element);
     if (!isOnline(player)) {
-      commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Invalid argument \"" + element + "\": Unable to locate player");
+      sender.sendTranslatedMessage("argument.player", element);
       return null;
     }
     return player;

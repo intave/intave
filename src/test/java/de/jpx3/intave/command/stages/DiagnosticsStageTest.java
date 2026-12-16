@@ -13,12 +13,14 @@ package de.jpx3.intave.command.stages;
 
 import de.jpx3.intave.cleanup.GarbageCollector;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.MetadataBundle;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.UUID;
 
@@ -43,10 +45,13 @@ final class DiagnosticsStageTest {
   void onlyCancelsBlockBreaksForThePlayerWhoEnabledItUntilToggleOrLogout() {
     Player player = sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY);
     Player other = sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY);
+    var metadata = new MetadataBundle(null, null);
     User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
       (proxy, method, args) -> switch (method.getName()) {
         case "id" -> player.getUniqueId();
         case "player" -> player;
+        case "meta" -> metadata;
+        case "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
         case "sendMessage" -> null;
         default -> throw new AssertionError(method);
       });

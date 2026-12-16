@@ -62,6 +62,7 @@ import net.md_5.bungee.api.chat.hover.content.Text;
 import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -104,6 +105,7 @@ final class AttackDispatcherTest {
               var channel = (MessageChannel) args[0];
               if (!channels.remove(channel)) channels.add(channel);
               return null;
+            case "sendTranslatedMessage", "translation", "language": return InvocationHandler.invokeDefault(proxy, method, args);
             case "sendMessage": messages.add((String) args[0]); return null;
             case "sendRichMessage": readings.add((BaseComponent) args[0]); return null;
             default: return method.invoke(base, args);
@@ -207,6 +209,7 @@ final class AttackDispatcherTest {
           case "binding" -> binding;
           case "receives" -> enabled.get() && args[0] == MessageChannel.DEBUG_COOLDOWN;
           case "toggleReceive" -> { enabled.set(!enabled.get()); yield null; }
+          case "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
           case "sendMessage" -> { messages.add((String) args[0]); yield null; }
           default -> method.invoke(base, args);
         });

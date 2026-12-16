@@ -1,8 +1,7 @@
 package de.jpx3.intave.command.translator;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.command.TypeTranslator;
-import org.bukkit.ChatColor;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import org.bukkit.command.CommandSender;
 
 import java.util.List;
@@ -14,11 +13,11 @@ public final class IntegerTranslator extends TypeTranslator<Integer> {
   }
 
   @Override
-  public Integer resolve(CommandSender commandSender, String element, String forward) {
+  public Integer resolve(MessageRecipient sender, String element, String forward) {
     try {
       return Integer.parseInt(element);
     } catch (Exception exception) {
-      commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Invalid argument " + element + ": Must be valid integer");
+      sender.sendTranslatedMessage("argument.integer", element);
       return null;
     }
   }

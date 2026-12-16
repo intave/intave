@@ -260,7 +260,7 @@ compatibility:
 
 command:
   reroute:
-    "/alerts": "/intave verbose"
+    "/alerts": "/intave alerts"
     "/cps": "/intave cps"
 
   # Disable the command, vanish and Log4j filters to avoid 1.12 tab-completion kicks

@@ -15,6 +15,7 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.SubCommand;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.module.violation.MessageFormatter;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -40,9 +41,9 @@ public final class InternalsStage extends CommandStage {
 
   @SubCommand(
     selectors = "staffalert",
-    usage = "<message>",
+    usage = "usage.message",
     permission = ALERT_SEND,
-    description = "Send a staff alert"
+    description = "help.staffalert"
   )
   public void staffAlert(CommandSender sender, String[] message) {
     String alert = MessageFormatter.formatStaffAlert(String.join(" ", message));
@@ -51,26 +52,26 @@ public final class InternalsStage extends CommandStage {
 
   @SubCommand(
     selectors = "storelog",
-    usage = "<player> <check> <vl>",
+    usage = "usage.log",
     permission = COMMAND_INTERNALS_STORELOG,
-    description = "Store the log of a player"
+    description = "help.storelog"
   )
-  public void storeLog(CommandSender commandSender, Player target, String checkName, Double violationLevel) {
+  public void storeLog(MessageRecipient sender, Player target, String checkName, Double violationLevel) {
     User user = UserRepository.userOf(target);
     LongTermViolationStorage violationStorage = user.storageOf(LongTermViolationStorage.class);
     violationStorage.noteViolation(checkName, violationLevel.intValue());
     if (LongTermViolationStorage.USE_AUTO_STORAGE) {
-      commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Auto storage is enabled. This command will not work.");
+      sender.sendTranslatedMessage("log.automatic");
       return;
     }
-    commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED +"Added history entry for "+ target.getName() + " " + IntavePlugin.defaultColor() + "reaching " + ChatColor.RED + violationLevel.intValue() + " VL " + IntavePlugin.defaultColor() + "on " + ChatColor.RED + checkName);
+    sender.sendTranslatedMessage("log.added", target.getName(), violationLevel.intValue(), checkName);
   }
 
   @SubCommand(
     selectors = {"collectivekick", "kickip"},
-    usage = "<player> <message>",
+    usage = "usage.kick",
     permission = COMMAND_INTERNALS_COLLECTIVEKICK,
-    description = "Kicks all players with the same ip as the target player"
+    description = "help.collectivekick"
   )
   public void collectiveKick(CommandSender commandSender, Player target, String[] messageParts) {
     String message = Arrays.stream(messageParts).map(s -> s + " ").collect(Collectors.joining()).trim();

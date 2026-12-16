@@ -15,13 +15,12 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.SubCommand;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
-import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CLOUD_COMMAND;
@@ -37,85 +36,74 @@ public final class CloudStage extends CommandStage {
   @SubCommand(
     selectors = "status",
     usage = "",
-    description = "Show cloud connection status",
+    description = "help.status",
     permission = COMMAND_CLOUD_STATUS
   )
-  public void statusCommand(CommandSender commandSender) {
+  public void statusCommand(MessageRecipient sender) {
     Cloud cloud = IntavePlugin.singletonInstance().cloud();
     boolean enabled = cloud.isEnabled();
 
     if (!enabled) {
-      commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Cloud connection is not enabled");
+      sender.sendTranslatedMessage("cloud.disabled");
       return;
     }
 
-    commandSender.sendMessage(IntavePlugin.prefix() + "Connection status");
+    sender.sendTranslatedMessage("cloud.status");
 
     // connected to at least one
     boolean connectedToAtLeastOne = cloud.isConnected();
-    commandSender.sendMessage(ChatColor.GRAY + " Cloud is " + (connectedToAtLeastOne ? ChatColor.GREEN + "connected" : ChatColor.RED + "disconnected"));
-    commandSender.sendMessage(ChatColor.GRAY + " Received " + ChatColor.GREEN + formatBytes(cloud.receivedBytes()) + ChatColor.GRAY + ", sent " + ChatColor.GREEN + formatBytes(cloud.sentBytes()));
+    sender.sendTranslatedMessage(connectedToAtLeastOne ? "cloud.connected" : "cloud.disconnected");
+    sender.sendTranslatedMessage("cloud.bytes", formatBytes(cloud.receivedBytes()), formatBytes(cloud.sentBytes()));
   }
 
   @SubCommand(
     selectors = "command",
-    usage = "<command...>",
-    description = "Send a command to the cloud",
+    usage = "usage.command",
+    description = "help.command",
     permission = COMMAND_CLOUD_COMMAND
   )
   public void commandCommand(User user, String[] commandParts) {
     String command = String.join(" ", commandParts).trim();
 
     if (command.isEmpty()) {
-      user.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Cloud command cannot be empty");
+      user.sendTranslatedMessage("cloud.empty");
       return;
     }
 
     Cloud cloud = IntavePlugin.singletonInstance().cloud();
     if (!cloud.isEnabled()) {
-      user.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Cloud connection is not enabled");
+      user.sendTranslatedMessage("cloud.disabled");
       return;
     }
 
     if (!cloud.sendCommand(user, command)) {
-      user.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Cloud connection is not available");
+      user.sendTranslatedMessage("cloud.unavailable");
       return;
     }
 
-    user.sendMessage(IntavePlugin.prefix() + ChatColor.GRAY + "Command sent to cloud");
+    user.sendTranslatedMessage("cloud.sent");
   }
 
   @SubCommand(
     selectors = "transmission",
-    description = "Show player transmission status",
+    description = "help.transmission",
     permission = COMMAND_CLOUD_STATUS
   )
-  public void transmissionCommand(CommandSender commandSender) {
+  public void transmissionCommand(MessageRecipient sender) {
     Cloud cloud = IntavePlugin.singletonInstance().cloud();
     boolean enabled = cloud.isEnabled();
 
     if (!enabled) {
-      commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Cloud connection is not enabled");
+      sender.sendTranslatedMessage("cloud.disabled");
       return;
     }
 
     Nayoro nayoro = Modules.nayoro();
     for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
-      String mainBase = IntavePlugin.prefix() + "Player " + ChatColor.RED + onlinePlayer.getName() + ChatColor.GRAY;
       User user = UserRepository.userOf(onlinePlayer);
-      if (nayoro.recordingActiveFor(user)) {
-        mainBase += " is " + ChatColor.GREEN + "transmitting";
-      } else {
-        mainBase += " is " + ChatColor.RED + "not transmitting";
-      }
-
-      if (nayoro.hasRecordSink(user)) {
-        mainBase += ChatColor.GRAY + " and " + ChatColor.GREEN + "recording";
-      } else {
-        mainBase += ChatColor.GRAY + " and " + ChatColor.RED + "not recording";
-      }
-
-      commandSender.sendMessage(mainBase);
+      sender.sendTranslatedMessage("cloud.player", onlinePlayer.getName(),
+        sender.translation(nayoro.recordingActiveFor(user) ? "cloud.streaming" : "cloud.idle"),
+        sender.translation(nayoro.hasRecordSink(user) ? "cloud.recording" : "cloud.notRecording"));
     }
   }
 

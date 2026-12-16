@@ -40,13 +40,13 @@ public final class PerformanceStage extends CommandStage {
   @SubCommand(
     selectors = "timings",
     usage = "",
-    description = "Output timing data",
+    description = "help.timings",
     permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void timingsCommand(User user, @Optional String[] specifier) {
     String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
     Player player = user.player();
-    user.sendMessage(ChatColor.RED + "Loading timings...");
+    user.sendTranslatedMessage("timing.loading");
     List<Timing> timings = new ArrayList<>(Timings.timingPool());
     timings.sort(Timing::compareTo);
 
@@ -79,13 +79,13 @@ public final class PerformanceStage extends CommandStage {
   @SubCommand(
     selectors = "events",
     usage = "",
-    description = "Output timing data",
+    description = "help.events",
     permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void eventTimingsCommand(User user, @Optional String[] specifier) {
     String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
     Player player = user.player();
-    user.sendMessage(ChatColor.RED + "Loading timings...");
+    user.sendTranslatedMessage("timing.loading");
 
     List<Timing> timings = new ArrayList<>(Timings.timingPool());
     timings.sort(Timing::compareTo);
@@ -115,7 +115,7 @@ public final class PerformanceStage extends CommandStage {
   @SubCommand(
     selectors = "packets",
     usage = "",
-    description = "Output timing data",
+    description = "help.packets",
     permission = COMMAND_DIAGNOSTICS_VIEW
   )
   public void packetTimingsCommand(User user, @Optional String[] specifier) {
@@ -130,7 +130,7 @@ public final class PerformanceStage extends CommandStage {
       }
     }
     if (totals.isEmpty()) {
-      user.sendMessage(ChatColor.GRAY + "No packet handler timings have been recorded yet.");
+      user.sendTranslatedMessage("timing.noPackets");
       return;
     }
     List<Timing> timings = new ArrayList<>(totals.keySet());
@@ -158,8 +158,8 @@ public final class PerformanceStage extends CommandStage {
 
   @SubCommand(
     selectors = "histogram",
-    usage = "<timing>",
-    description = "Output the duration histogram for a timing",
+    usage = "usage.timing",
+    description = "help.histogram",
     permission = COMMAND_DIAGNOSTICS_VIEW,
     hideInHelp = true
   )

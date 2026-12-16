@@ -1,8 +1,7 @@
 package de.jpx3.intave.command.translator;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.command.TypeTranslator;
-import org.bukkit.ChatColor;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import org.bukkit.command.CommandSender;
 
 import java.util.List;
@@ -13,16 +12,16 @@ public final class DoubleTranslator extends TypeTranslator<Double> {
   }
 
   @Override
-  public Double resolve(CommandSender commandSender, String element, String forward) {
+  public Double resolve(MessageRecipient sender, String element, String forward) {
     try {
       double value = Double.parseDouble(element);
       if (value == Double.POSITIVE_INFINITY || value == Double.NEGATIVE_INFINITY || Double.isNaN(value)) {
-        commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Invalid argument " + element + ": Must be valid double");
+        sender.sendTranslatedMessage("argument.double", element);
         return null;
       }
       return value;
     } catch (Exception exception) {
-      commandSender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Invalid argument " + element + ": Must be valid number");
+      sender.sendTranslatedMessage("argument.number", element);
       return null;
     }
   }

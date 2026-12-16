@@ -89,6 +89,9 @@ final class CommandPermissionsTest {
     InternalsStage.singletonInstance();
     List<String> messages = new ArrayList<>();
     CommandSender receiver = sender(CommandSender.class, Set.of(ALERT_RECEIVE), messages);
+    assertFalse(root.tabComplete(receiver, "").contains("alerts"));
+    assertTrue(root.tabComplete(sender(org.bukkit.entity.Player.class, Set.of(ALERT_RECEIVE), messages), "").contains("alerts"));
+    assertFalse(root.tabComplete(sender(org.bukkit.entity.Player.class, Set.of(ALERT_SEND), messages), "").contains("alerts"));
     assertTrue(root.tabComplete(receiver, "internals ").isEmpty());
     root.execute(receiver, "internals staffalert Hello");
     assertTrue(messages.get(0).contains("do not have permission"));

@@ -13,8 +13,8 @@ package de.jpx3.intave.command;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import org.bukkit.ChatColor;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
@@ -29,7 +29,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.stream.Collectors;
 
 public final class CommandExecutor {
   private final CommandStage stage;
@@ -44,8 +43,7 @@ public final class CommandExecutor {
 
   private Class<? extends CommandStage> forwardClass;
 
-  private boolean requiresUserParameter;
-  private boolean requiresCommandSenderParameter;
+  private Class<?> senderType;
 
   public CommandExecutor(
     CommandStage stage,
@@ -79,10 +77,9 @@ public final class CommandExecutor {
     boolean optionalBefore = false;
     for (Class<?> parameterType : targetMethod.getParameterTypes()) {
       if (i == 0) {
-        requiresUserParameter = parameterType == User.class;
-        requiresCommandSenderParameter = parameterType == CommandSender.class;
-        if (!requiresUserParameter && !requiresCommandSenderParameter) {
-          throw new IllegalStateException();
+        senderType = parameterType;
+        if (senderType != User.class && senderType != MessageRecipient.class && senderType != CommandSender.class) {
+          throw new IllegalStateException("Unsupported sender type on " + targetMethod);
         }
         i++;
         continue;
@@ -103,17 +100,19 @@ public final class CommandExecutor {
     this.allTypes = allTypes.toArray(new Class<?>[0]);
   }
 
-  private static final String NO_PERMISSION_MESSAGE = ChatColor.RED + "I'm sorry, but you do not have permission to perform this command. Please contact the server administrators if you believe that this is in error.";
+  CommandStage forwardStage() {
+    return forwardClass == null ? null : stage.child(forwardClass);
+  }
 
   public boolean canUse(CommandSender sender) {
     if (sender instanceof BlockCommandSender) {
       return false;
     }
     if (forwardClass != null) {
-      CommandStage child = stage.child(forwardClass);
+      CommandStage child = forwardStage();
       return child != null && child.hasAccessibleCommand(sender);
     }
-    if (requiresUserParameter && !(sender instanceof Player)) {
+    if (senderType == User.class && !(sender instanceof Player)) {
       return false;
     }
     return sender instanceof ConsoleCommandSender || sender instanceof RemoteConsoleCommandSender || sender.hasPermission(permission);
@@ -121,36 +120,24 @@ public final class CommandExecutor {
 
   public CommandStage execute(CommandSender sender, String executedCommand) {
     if (!canUse(sender)) {
-      CommandStage.sendMessage(sender, NO_PERMISSION_MESSAGE);
+      MessageRecipient.of(sender).sendTranslatedMessage("command.denied");
       return null;
     }
     if (forwardClass != null) {
-      stage.child(forwardClass).execute(sender, executedCommand);
+      forwardStage().execute(sender, executedCommand);
       return null;
     }
-    String prefix = IntavePlugin.prefix();
+    MessageRecipient recipient = MessageRecipient.of(sender);
     String[] args = executedCommand.split(" ");
     if (args.length == 1 && args[0].isEmpty()) {
       args = new String[0];
     }
     if (args.length < requiredTypes.length) {
-      List<String> commandPath = new ArrayList<>();
-      CommandStage currentStage = stage;
-      do {
-        commandPath.add(currentStage.name());
-      } while ((currentStage = currentStage.parent()) != null);
-      Collections.reverse(commandPath);
-      commandPath.add(selectors[0]);
-      String commandPathAsString = commandPath.stream().map(s -> s + " ").collect(Collectors.joining());
-      CommandStage.sendMessage(sender, prefix + "Usage: " + commandPathAsString + usage);
+      recipient.sendTranslatedMessage("command.usage", stage.commandPath() + selectors[0] + " ", recipient.translation(usage));
       return null;
     }
     List<Object> parameterTypes = new ArrayList<>();
-    if (requiresCommandSenderParameter) {
-      parameterTypes.add(sender);
-    } else {
-      parameterTypes.add(UserRepository.userOf((Player) sender));
-    }
+    parameterTypes.add(senderType == CommandSender.class ? sender : recipient);
     int i = 0;
     for (String arg : args) {
       if (allTypes.length <= i) {
@@ -161,12 +148,12 @@ public final class CommandExecutor {
       for (int j = i; j < args.length; j++) {
         followingCommand.append(args[j]).append(" ");
       }
-      Object output = TypeTranslators.tryTranslate(sender, expectedType, arg, followingCommand.toString());
+      Object output = TypeTranslators.tryTranslate(recipient, expectedType, arg, followingCommand.toString());
       if (output == null) {
         return null;
       }
       if (output instanceof String && expectedType != String.class) {
-        CommandStage.sendMessage(sender, prefix + ChatColor.RED + output);
+        recipient.sendMessage(IntavePlugin.prefix() + ChatColor.RED + output);
         return null;
       }
       parameterTypes.add(output);
@@ -189,7 +176,7 @@ public final class CommandExecutor {
       return Collections.emptyList();
     }
     if (forwardClass != null) {
-      return stage.child(forwardClass).tabComplete(commandSender, executedCommand);
+      return forwardStage().tabComplete(commandSender, executedCommand);
     }
     String[] args = executedCommand.split(" ", -1);
     int index = args.length - 1;

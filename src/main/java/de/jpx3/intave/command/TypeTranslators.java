@@ -1,6 +1,7 @@
 package de.jpx3.intave.command;
 
 import de.jpx3.intave.command.translator.*;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import org.bukkit.command.CommandSender;
 
 import java.util.*;
@@ -30,6 +31,10 @@ public final class TypeTranslators {
   }
 
   public static Object tryTranslate(CommandSender player, Class<?> type, String element, String forward) {
+    return tryTranslate(MessageRecipient.of(player), type, element, forward);
+  }
+
+  static Object tryTranslate(MessageRecipient sender, Class<?> type, String element, String forward) {
     if (type.isEnum()) {
       Enum<?>[] enumConstants = (Enum<?>[]) type.getEnumConstants();
       for (Enum<?> enumConstant : enumConstants) {
@@ -40,23 +45,23 @@ public final class TypeTranslators {
       List<String> types = Arrays.stream(enumConstants)
         .map(enumConstant -> niceifyEnumName(enumConstant.name()))
         .collect(Collectors.toList());
-      return "Unknown element \"" + element + "\": Expected " + describeListSelection(types);
+      return sender.translation("argument.unknown", element, describeListSelection(sender, types));
     }
     TypeTranslator<?> typeTranslator = typeTranslatorMap.get(type);
     if (typeTranslator == null) {
-      return "Invalid type: " + type;
+      return sender.translation("argument.type", type);
     }
-    return typeTranslator.resolve(player, element, forward);
+    return typeTranslator.resolve(sender, element, forward);
   }
 
-  private static String describeListSelection(List<String> elements) {
+  private static String describeListSelection(MessageRecipient sender, List<String> elements) {
     int size = elements.size();
     if (size == 0) {
-      return "nothing";
+      return sender.translation("argument.none");
     } else if (size == 1) {
-      return "only " + elements.get(0);
+      return sender.translation("argument.only", elements.get(0));
     } else {
-      return "either " + String.join(", ", elements.subList(0, size - 1)) + " or " + elements.get(size - 1);
+      return sender.translation("argument.either", String.join(", ", elements.subList(0, size - 1)), elements.get(size - 1));
     }
   }
 

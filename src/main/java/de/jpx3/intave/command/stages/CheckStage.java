@@ -17,8 +17,7 @@ import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.SubCommand;
-import org.bukkit.ChatColor;
-import org.bukkit.command.CommandSender;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CHECK_DISABLE;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CHECK_ENABLE;
@@ -32,35 +31,35 @@ public final class CheckStage extends CommandStage {
 
   @SubCommand(
     selectors = "disable",
-    usage = "<check-name>",
-    description = "Temporarily disable a check",
+    usage = "usage.check",
+    description = "help.disable",
     permission = COMMAND_CHECK_DISABLE
   )
-  public void disableCheck(CommandSender sender, Check check) {
+  public void disableCheck(MessageRecipient sender, Check check) {
     if (check instanceof Movement || check instanceof Timer) {
-      sender.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "The " + check.name() + " check cannot be disabled");
+      sender.sendTranslatedMessage("check.locked", check.name());
       return;
     }
     if (!IntavePlugin.singletonInstance().checks().setEnabled(check, false)) {
-      sender.sendMessage(IntavePlugin.prefix() + check.name() + " is already disabled");
+      sender.sendTranslatedMessage("check.alreadyDisabled", check.name());
       return;
     }
-    sender.sendMessage(IntavePlugin.prefix() + check.name() + " is now " + ChatColor.RED + "disabled");
-    sender.sendMessage(IntavePlugin.prefix() + ChatColor.YELLOW + "Warning: This deactivation is not permanent and will be reset when Intave restarts.");
+    sender.sendTranslatedMessage("check.disabled", check.name());
+    sender.sendTranslatedMessage("check.warning");
   }
 
   @SubCommand(
     selectors = "enable",
-    usage = "<check-name>",
-    description = "Enable a check",
+    usage = "usage.check",
+    description = "help.enable",
     permission = COMMAND_CHECK_ENABLE
   )
-  public void enableCheck(CommandSender sender, Check check) {
+  public void enableCheck(MessageRecipient sender, Check check) {
     if (!IntavePlugin.singletonInstance().checks().setEnabled(check, true)) {
-      sender.sendMessage(IntavePlugin.prefix() + check.name() + " is already enabled");
+      sender.sendTranslatedMessage("check.alreadyEnabled", check.name());
       return;
     }
-    sender.sendMessage(IntavePlugin.prefix() + check.name() + " is now " + ChatColor.GREEN + "enabled");
+    sender.sendTranslatedMessage("check.enabled", check.name());
   }
 
   public static CheckStage singletonInstance() {

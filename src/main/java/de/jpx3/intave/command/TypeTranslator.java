@@ -1,5 +1,6 @@
 package de.jpx3.intave.command;
 
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import org.bukkit.command.CommandSender;
 
 import java.util.List;
@@ -11,7 +12,7 @@ public abstract class TypeTranslator<T> {
     this.type = type;
   }
 
-  public abstract T resolve(CommandSender commandSender, String element, String forward);
+  public abstract T resolve(MessageRecipient sender, String element, String forward);
 
   public abstract List<String> settingConstrains(CommandSender commandSender);
 
