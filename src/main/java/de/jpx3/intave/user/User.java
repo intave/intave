@@ -390,6 +390,8 @@ public interface User extends MessageRecipient {
    */
   int trustFactorSetting(String key);
 
+  void applyMessageChannels(long playerId, Set<String> active);
+
   /**
    * Retrieves whether a player is subscribed to a {@link MessageChannel}
    *

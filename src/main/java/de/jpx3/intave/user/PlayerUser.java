@@ -95,7 +95,7 @@ final class PlayerUser implements User {
   private final Reference<Object> playerHandle;
 	private final MetadataBundle metadata;
   private final PermissionCache permissionCache;
-  private final List<MessageChannel> receivingUserChannels = new ArrayList<>();
+  private final MessageChannelSubscriptions subscriptions;
   private final Map<MessageChannel, Predicate<Player>> channelConstraints = Maps.newEnumMap(MessageChannel.class);
   private final Map<Material, Material> typeTranslations = Maps.newEnumMap(Material.class);
   private final BlockCache blockStateAccess;
@@ -128,6 +128,7 @@ final class PlayerUser implements User {
   PlayerUser(Player player, @Nullable Binding binding) {
     this.binding = binding;
     this.player = new WeakReference<>(player);
+    this.subscriptions = new MessageChannelSubscriptions(this);
     this.playerHandle = new WeakReference<>(ReflectiveHandleAccess.handleOf(player));
 	  this.metadata = new MetadataBundle(player, this);
     this.permissionCache = ExpiringPermissionCache.withDefaultExpirationTime();
@@ -356,28 +357,18 @@ final class PlayerUser implements User {
   }
 
   @Override
+  public void applyMessageChannels(long playerId, Set<String> active) {
+    subscriptions.apply(playerId, active);
+  }
+
+  @Override
   public boolean receives(MessageChannel channel) {
-    boolean receives = receivesCurrently(channel);
-    if (receives && !BukkitPermissionCheck.permissionCheck(player(), channel.permission())) {
-      toggleReceive(channel);
-      return false;
-    }
-    return receives;
+    return subscriptions.active(channel) && BukkitPermissionCheck.permissionCheck(player(), channel.permission());
   }
 
   @Override
   public void toggleReceive(MessageChannel channel) {
-    boolean remove = receivesCurrently(channel);
-    if (remove) {
-      receivingUserChannels.remove(channel);
-    } else {
-      receivingUserChannels.add(channel);
-    }
-    MessageChannelSubscriptions.setChannelActivation(player(), channel, !remove);
-  }
-
-  private boolean receivesCurrently(MessageChannel channel) {
-    return receivingUserChannels.contains(channel);
+    subscriptions.toggle(channel);
   }
 
   @Override
@@ -595,9 +586,7 @@ final class PlayerUser implements User {
   @Override
   public void unregister() {
     HurttimeModifier.removeNoDamageTickChangeOf(this);
-    for (MessageChannel value : MessageChannel.values()) {
-      MessageChannelSubscriptions.setChannelActivation(player(), value, false);
-    }
+    subscriptions.unregister();
   }
 
   @Override

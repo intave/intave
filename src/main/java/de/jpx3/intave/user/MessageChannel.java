@@ -11,13 +11,17 @@
 
 package de.jpx3.intave.user;
 
+import de.jpx3.intave.cleanup.GarbageCollector;
+import org.bukkit.entity.Player;
+
+import java.util.Collections;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
+
+import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DEBUG;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VIOLATIONS;
-
-/**
- * Class generated using IntelliJ IDEA
- * Created by Richard Strunk 2021
- */
 
 public enum MessageChannel {
 	DEBUG_BLOCK_CACHE(COMMAND_DEBUG),
@@ -47,15 +51,31 @@ public enum MessageChannel {
 	DEBUG_REACH(COMMAND_DEBUG),
 	DEBUG_TELEPORT(COMMAND_DEBUG),
 	VIOLATION_FINE(COMMAND_VIOLATIONS),
-	VIOLATION_SIMPLE(COMMAND_VIOLATIONS);
+	VIOLATION_SIMPLE(COMMAND_VIOLATIONS),
+	ALERTS(ALERT_RECEIVE);
 
+	private final String id = name().toLowerCase(Locale.ROOT);
 	private final String permission;
+	private final Set<Player> receivers = GarbageCollector.watch(new CopyOnWriteArraySet<>());
 
 	MessageChannel(String permission) {
 		this.permission = permission;
 	}
 
+	public String id() {
+		return id;
+	}
+
 	public String permission() {
 		return permission;
+	}
+
+	public Set<Player> receivers() {
+		return Collections.unmodifiableSet(receivers);
+	}
+
+	void setSubscribed(Player player, boolean subscribed) {
+		if (subscribed) receivers.add(player);
+		else receivers.remove(player);
 	}
 }

@@ -24,7 +24,7 @@ import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
-import de.jpx3.intave.user.MessageChannelSubscriptions;
+import de.jpx3.intave.diagnostic.message.DebugBroadcast;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.PunishmentMetadata;
@@ -355,7 +355,7 @@ public final class CombatMitigator extends Module {
       user.sendMessage(message);
     }
 
-    for (Player debugReceiver : MessageChannelSubscriptions.debugReceivers()) {
+    for (Player debugReceiver : DebugBroadcast.receivers()) {
       UserRepository.userOf(debugReceiver).sendMessage(message);
     }
   }

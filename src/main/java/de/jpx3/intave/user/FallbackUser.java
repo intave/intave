@@ -235,6 +235,10 @@ final class FallbackUser implements User {
   }
 
   @Override
+  public void applyMessageChannels(long playerId, Set<String> active) {
+  }
+
+  @Override
   public boolean receives(MessageChannel channel) {
     return false;
   }

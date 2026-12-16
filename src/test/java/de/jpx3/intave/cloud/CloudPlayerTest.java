@@ -15,6 +15,8 @@ import ac.intave.cloud.protocol.PacketRegistry;
 import ac.intave.cloud.protocol.packets.ServerboundCommand;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
+import ac.intave.cloud.protocol.packets.player.ClientboundMessageChannels;
+import ac.intave.cloud.protocol.packets.player.ServerboundSetMessageChannels;
 import ac.intave.cloud.protocol.packets.player.ClientboundRequestPermissions;
 import ac.intave.cloud.protocol.packets.player.ClientboundSetPlayerId;
 import ac.intave.cloud.protocol.packets.player.ServerboundBroadcast;
@@ -36,6 +38,8 @@ import de.jpx3.intave.executor.BackgroundExecutors.ExecutorType;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.player.StorageLoader;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.MessageChannel;
+import de.jpx3.intave.user.MessageChannelSubscriptions;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
@@ -82,9 +86,11 @@ final class CloudPlayerTest {
   private PlayerStorage storage = Storages.emptyPlayerStorageFor(uuid);
   private boolean loaded;
   private boolean receivesAlerts;
+  private MessageChannelSubscriptions channels;
   private final List<String> messages = new ArrayList<>();
   private final Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class[]{Player.class},
     (proxy, method, args) -> switch (method.getName()) {
+      case "equals" -> proxy == args[0];
       case "getUniqueId" -> uuid;
       case "getName" -> "Alice";
       case "getAddress" -> new InetSocketAddress("127.0.0.1", 25565);
@@ -98,6 +104,19 @@ final class CloudPlayerTest {
   private final User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class[]{User.class},
     (proxy, method, args) -> switch (method.getName()) {
       case "id" -> uuid;
+      case "applyMessageChannels" -> {
+        channels.apply((long) args[0], (Set<String>) args[1]);
+        yield null;
+      }
+      case "transmitCloudPacket" -> {
+        cloud.sendPlayerPacket((User) proxy, (java.util.function.LongFunction) args[0]);
+        yield null;
+      }
+      case "toggleReceive" -> {
+        channels.toggle((MessageChannel) args[0]);
+        yield null;
+      }
+      case "receives" -> channels.active((MessageChannel) args[0]) && player.hasPermission(((MessageChannel) args[0]).permission());
       case "player" -> player;
       case "hasPlayer" -> true;
       case "protocolVersion" -> 771;
@@ -116,6 +135,7 @@ final class CloudPlayerTest {
   void connect() throws ReflectiveOperationException {
     executors = (Map<ExecutorType, ExecutorService>) field(BackgroundExecutors.class, "executorServices").get(null);
     previousExecutor = executors.put(ExecutorType.IN_TIME, MoreExecutors.newDirectExecutorService());
+    channels = new MessageChannelSubscriptions(user);
     cloud.configInit(new YamlConfiguration());
     field(Cloud.class, "session").set(cloud, session);
     field(Session.class, "channel").set(session, channel);
@@ -131,6 +151,7 @@ final class CloudPlayerTest {
 
   @AfterEach
   void disconnect() {
+    channels.unregister();
     UserRepository.unregisterUser(player);
     executors.remove(ExecutorType.IN_TIME).shutdown();
     if (previousExecutor != null) {
@@ -161,6 +182,64 @@ final class CloudPlayerTest {
   }
 
   @Test
+  void alertRecipientsFollowLocalTogglesBeforeLoginAndLogout() {
+    var recipients = MessageChannel.ALERTS.receivers();
+    assertTrue(recipients.contains(player));
+    user.toggleReceive(MessageChannel.ALERTS);
+    assertFalse(recipients.contains(player));
+    user.toggleReceive(MessageChannel.ALERTS);
+    assertTrue(recipients.contains(player));
+    channels.unregister();
+    assertFalse(recipients.contains(player));
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void lateSnapshotsCannotResubscribeAPlayerAfterLogout() {
+    var snapshot = new ClientboundMessageChannels(PLAYER_ID, Set.of("debug_ping"));
+    channel.writeInbound(snapshot);
+    assertTrue(MessageChannel.DEBUG_PING.receivers().contains(player));
+    channels.unregister();
+    channel.writeInbound(snapshot);
+    assertFalse(MessageChannel.DEBUG_PING.receivers().contains(player));
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void togglingDuringLoginPreservesOtherSavedChannels() {
+    user.toggleReceive(MessageChannel.ALERTS);
+    assertNull(channel.readOutbound());
+    channel.writeInbound(new ClientboundMessageChannels(PLAYER_ID, Set.of("alerts", "debug_ping", "other")));
+    var update = assertInstanceOf(ServerboundSetMessageChannels.class, channel.readOutbound());
+    assertEquals(Set.of("debug_ping", "other"), update.active());
+    assertFalse(channels.active(MessageChannel.ALERTS));
+    assertTrue(channels.active(MessageChannel.DEBUG_PING));
+    assertTrue(MessageChannel.DEBUG_PING.receivers().contains(player));
+  }
+
+  @Test
+  void debugAndAlertsUseOneSubscriptionSetAndIgnoreEarlierReplies() {
+    assertTrue(channels.active(MessageChannel.ALERTS));
+    channel.writeInbound(new ClientboundMessageChannels(PLAYER_ID, Set.of("alerts", "violation_fine")));
+    assertTrue(MessageChannel.VIOLATION_FINE.receivers().contains(player));
+    assertNull(channel.readOutbound());
+    user.toggleReceive(MessageChannel.DEBUG_PACKETS);
+    var first = assertInstanceOf(ServerboundSetMessageChannels.class, channel.readOutbound());
+    assertEquals(PLAYER_ID, first.playerId());
+    assertTrue(first.hasIdempotencyToken());
+    assertEquals(Set.of("alerts", "debug_packets", "violation_fine"), first.active());
+    user.toggleReceive(MessageChannel.ALERTS);
+    var second = assertInstanceOf(ServerboundSetMessageChannels.class, channel.readOutbound());
+    assertEquals(Set.of("debug_packets", "violation_fine"), second.active());
+    channel.writeInbound(new ClientboundMessageChannels(PLAYER_ID, first.active()));
+    assertFalse(channels.active(MessageChannel.ALERTS));
+    channel.writeInbound(new ClientboundMessageChannels(PLAYER_ID, second.active()));
+    assertTrue(channels.active(MessageChannel.DEBUG_PACKETS));
+    assertNull(channel.readOutbound());
+    assertTrue(messages.isEmpty());
+  }
+
+  @Test
   void staffAlertsUseOnePermissionAndFallBackLocallyOnlyWhenNeeded() throws ReflectiveOperationException {
     Field server = field(Bukkit.class, "server");
     Server previous = Bukkit.getServer();
@@ -180,6 +259,9 @@ final class CloudPlayerTest {
       cloud.broadcastStaffAlert("&cAlice &4Movement &7(kicked)");
       field(Cloud.class, "session").set(cloud, null);
       cloud.broadcastStaffAlert("&cAlice &4Protocol &7(banned)");
+      user.toggleReceive(MessageChannel.ALERTS);
+      cloud.broadcastStaffAlert("Muted");
+      user.toggleReceive(MessageChannel.ALERTS);
       receivesAlerts = false;
       cloud.broadcastStaffAlert("Permission revoked");
       assertEquals(List.of("§cAlice §4Movement §7(kicked)", "§cAlice §4Protocol §7(banned)"), messages);

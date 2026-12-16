@@ -27,9 +27,9 @@ import de.jpx3.intave.module.violation.placeholder.PlaceholderContext;
 import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext;
 import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext.DetailScope;
 import de.jpx3.intave.user.MessageChannel;
-import de.jpx3.intave.user.MessageChannelSubscriptions;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.ViolationMetadata;
 import de.jpx3.intave.user.storage.LongTermViolationStorage;
 import net.md_5.bungee.api.ChatColor;
@@ -350,7 +350,7 @@ public final class ViolationProcessor extends Module {
 
   public void broadcastVerbose(Player target, ViolationContext violationContext) {
     for (MessageChannel verboseMessageChannel : VERBOSE_MESSAGE_CHANNELS) {
-      Collection<Player> receivers = MessageChannelSubscriptions.receiverOf(verboseMessageChannel);
+      Collection<Player> receivers = verboseMessageChannel.receivers();
       if (receivers.isEmpty()) {
         return;
       }

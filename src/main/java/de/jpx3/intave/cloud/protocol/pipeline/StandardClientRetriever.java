@@ -440,6 +440,14 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 	}
 
 	@Override
+	public void onMessageChannels(ClientboundMessageChannels packet) {
+		User user = session.userById(packet.playerId());
+		if (user.hasPlayer()) {
+			user.applyMessageChannels(packet.playerId(), packet.active());
+		}
+	}
+
+	@Override
 	public void onGivePlayerStore(ClientboundPlayerStoreGive packet) {
 		session.completePlayerStore(packet.playerId(), packet.key(), packet.value());
 	}

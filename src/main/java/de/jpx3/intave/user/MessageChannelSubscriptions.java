@@ -1,49 +1,101 @@
 package de.jpx3.intave.user;
 
-import de.jpx3.intave.cleanup.GarbageCollector;
-import org.bukkit.entity.Player;
+import ac.intave.cloud.protocol.packets.player.ServerboundSetMessageChannels;
 
-import java.util.Collection;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.Set;
 
 public final class MessageChannelSubscriptions {
-  /*
-   * We are mainly iterating over players, so a List makes more sense than a Set or Map.
-   */
+  private static final long NOT_LOADED = -1;
 
-  private static final Collection<Player> debugRepo = GarbageCollector.watch(new CopyOnWriteArrayList<>());
+  private final User user;
+  private final Set<MessageChannel> pending = EnumSet.noneOf(MessageChannel.class);
+  private volatile Set<String> active = Collections.emptySet();
+  private long playerId = NOT_LOADED;
+  private boolean closed;
 
-  public static Collection<Player> debugReceivers() {
-    return debugRepo;
+  public MessageChannelSubscriptions(User user) {
+    this.user = user;
+    replaceActive(Collections.singleton(MessageChannel.ALERTS.id()));
   }
 
-  public static void setDebugReceiver(Player player, boolean subscribed) {
-    Collection<Player> receivers = debugReceivers();
-    if (subscribed) {
-      if (!receivers.contains(player)) {
-        receivers.add(player);
-      }
+  public boolean active(MessageChannel channel) {
+    return active.contains(channel.id());
+  }
+
+  public synchronized void toggle(MessageChannel channel) {
+    if (closed) {
+	    return;
+    }
+
+    Set<String> updated = new HashSet<>(active);
+    if (active(channel)) {
+	    updated.remove(channel.id());
     } else {
-      receivers.remove(player);
+	    updated.add(channel.id());
+    }
+
+    replaceActive(updated);
+    pending.add(channel);
+    if (playerId != NOT_LOADED) {
+	    save();
     }
   }
 
-  private static final Map<MessageChannel, Collection<Player>> messageChannelSubscriptions = new ConcurrentHashMap<>();
+  public synchronized void apply(long id, Set<String> saved) {
+    if (closed) {
+	    return;
+    }
 
-  public static Collection<Player> receiverOf(MessageChannel channel) {
-    return messageChannelSubscriptions.computeIfAbsent(channel, theChannel -> GarbageCollector.watch(new CopyOnWriteArrayList<>()));
+    // A reply to a local change acknowledges it without replaying an older selection.
+    if (id == playerId && !pending.isEmpty()) {
+      if (saved.equals(active)) {
+	      pending.clear();
+      }
+      return;
+    }
+
+    playerId = id;
+    replaceActive(mergePending(saved));
+    if (active.equals(saved)) {
+	    pending.clear();
+    } else {
+	    save();
+    }
   }
 
-  public static void setChannelActivation(Player player, MessageChannel channel, boolean status) {
-    Collection<Player> players = receiverOf(channel);
-    if (status) {
-      if (!players.contains(player)) {
-        players.add(player);
+  // A login snapshot may arrive after the player has already toggled a channel.
+  private Set<String> mergePending(Set<String> saved) {
+    Set<String> merged = new HashSet<>(saved);
+    for (MessageChannel channel : pending) {
+      if (active(channel)) {
+	      merged.add(channel.id());
+      } else {
+	      merged.remove(channel.id());
       }
-    } else {
-      players.remove(player);
     }
+    return merged;
+  }
+
+  private void replaceActive(Set<String> updated) {
+    for (MessageChannel channel : MessageChannel.values()) {
+      boolean enabled = updated.contains(channel.id());
+      if (enabled != active(channel)) {
+	      channel.setSubscribed(user.player(), enabled);
+      }
+    }
+    active = updated;
+  }
+
+  private void save() {
+    Set<String> snapshot = active;
+    user.transmitCloudPacket(id -> new ServerboundSetMessageChannels(id, snapshot));
+  }
+
+  public synchronized void unregister() {
+    closed = true;
+    replaceActive(Collections.emptySet());
   }
 }

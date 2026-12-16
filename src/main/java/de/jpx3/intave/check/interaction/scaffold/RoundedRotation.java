@@ -16,7 +16,7 @@ import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
-import de.jpx3.intave.user.MessageChannelSubscriptions;
+import de.jpx3.intave.diagnostic.message.DebugBroadcast;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.Player;
@@ -75,7 +75,7 @@ public final class RoundedRotation extends PlayerCheckPart<Scaffold> {
 	}
 
 	private void sendDebug(String message) {
-		for (Player debugReceiver : MessageChannelSubscriptions.debugReceivers()) {
+		for (Player debugReceiver : DebugBroadcast.receivers()) {
 			UserRepository.userOf(debugReceiver).sendMessage(message);
 		}
 	}

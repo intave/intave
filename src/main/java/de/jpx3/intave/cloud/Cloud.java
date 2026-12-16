@@ -37,6 +37,7 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import net.md_5.bungee.api.chat.TextComponent;
@@ -321,7 +322,7 @@ public final class Cloud {
 			return;
 		}
 		UserRepository.applyOnOnlineUsers(user -> {
-			if (user.player().hasPermission(ALERT_RECEIVE)) {
+			if (user.receives(MessageChannel.ALERTS)) {
 				user.sendMessage(message);
 			}
 		});
