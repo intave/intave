@@ -15,8 +15,11 @@ import ac.intave.cloud.protocol.packets.base.ClientboundEnvironmentRequest;
 import ac.intave.cloud.protocol.packets.base.ServerboundEnvironmentResponse;
 import ac.intave.cloud.protocol.packets.base.environment.EnvironmentPlayer;
 import ac.intave.cloud.protocol.packets.base.environment.EnvironmentPlugin;
+import ac.intave.cloud.protocol.packets.base.environment.EnvironmentStats;
 import ac.intave.cloud.protocol.packets.base.environment.EnvironmentWorld;
 
+import java.io.File;
+import java.lang.management.ManagementFactory;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
@@ -26,11 +29,26 @@ final class EnvResponsePacket {
   private EnvResponsePacket() {
   }
 
+  static EnvironmentStats stats(int maxPlayers, double tps, File worldContainer) {
+    Runtime runtime = Runtime.getRuntime();
+    long diskSpace;
+    try {
+      diskSpace = worldContainer.getUsableSpace();
+    } catch (SecurityException unavailable) {
+      diskSpace = -1;
+    }
+    return new EnvironmentStats(
+      ManagementFactory.getRuntimeMXBean().getUptime(), maxPlayers, tps,
+      runtime.totalMemory() - runtime.freeMemory(), runtime.maxMemory(), runtime.availableProcessors(), diskSpace
+    );
+  }
+
   static void send(
     String serverVersion,
     List<PluginSnapshot> snapshots,
     List<EnvironmentPlayer> players,
     List<EnvironmentWorld> worlds,
+    EnvironmentStats stats,
     ClientboundEnvironmentRequest request,
     Consumer<ServerboundEnvironmentResponse> send,
     Consumer<String> warning
@@ -38,7 +56,7 @@ final class EnvResponsePacket {
     if (!request.chunkedResponse()) {
       List<EnvironmentPlugin> plugins = snapshots.stream()
         .map(snapshot -> snapshot.collect(warning)).collect(Collectors.toList());
-      send.accept(new ServerboundEnvironmentResponse(serverVersion, plugins, players, worlds, request.requestUuid()));
+      send.accept(new ServerboundEnvironmentResponse(serverVersion, plugins, players, worlds, stats, request.requestUuid()));
       return;
     }
 
@@ -51,7 +69,7 @@ final class EnvResponsePacket {
         serverVersion, plugins,
         index == 0 ? players : Collections.emptyList(),
         index == 0 ? worlds : Collections.emptyList(),
-        null, request.requestUuid(), index, chunkCount
+        index == 0 ? stats : null, request.requestUuid(), index, chunkCount
       ));
     }
   }

@@ -11,9 +11,13 @@
 
 package de.jpx3.intave.cloud.protocol.pipeline;
 
+import ac.intave.cloud.protocol.packets.base.ClientboundDiagnosticsRequest;
+import ac.intave.cloud.protocol.packets.base.ClientboundEnvironmentRequest;
+import ac.intave.cloud.protocol.packets.base.ServerboundDiagnosticsResponse;
 import ac.intave.cloud.protocol.packets.base.ServerboundEnvironmentResponse;
 import ac.intave.cloud.protocol.packets.base.environment.EnvironmentPlayer;
 import ac.intave.cloud.protocol.packets.base.environment.EnvironmentPlugin;
+import ac.intave.cloud.protocol.packets.base.environment.EnvironmentStats;
 import ac.intave.cloud.protocol.packets.base.environment.EnvironmentWorld;
 import com.google.common.hash.Hashing;
 import com.google.gson.JsonObject;
@@ -43,6 +47,49 @@ final class PluginSnapshotTest {
 
   @TempDir
   Path directory;
+
+  @Test
+  void diagnosticsIncludeRuntimeAndBoundedTimingsWithoutAPluginScan() {
+    UUID id = UUID.randomUUID();
+    ClientboundDiagnosticsRequest request = new ClientboundDiagnosticsRequest(id, Arrays.asList("stats", "timings"), 3, 8192);
+    ServerboundDiagnosticsResponse response = StandardClientRetriever.collectDiagnostics(request,
+      () -> EnvResponsePacket.stats(120, 19.87, directory.toFile()));
+    assertEquals(id, response.requestUuid());
+    assertTrue(response.errors().isEmpty(), response.errors().toString());
+    JsonObject data = response.diagnostics();
+    assertEquals(19.87, data.getAsJsonObject("stats").get("tps").getAsDouble());
+    assertEquals(3, data.getAsJsonArray("timings").size());
+    JsonObject timing = data.getAsJsonArray("timings").get(0).getAsJsonObject();
+    assertTrue(timing.has("recordedCalls"));
+    assertTrue(timing.has("totalDurationMillis"));
+    assertTrue(timing.has("averageCallDurationMillis"));
+    assertTrue(timing.has("p99CallDurationMillis"));
+    assertEquals(2, data.entrySet().size());
+  }
+
+  @Test
+  void performanceStatsTravelOncePerInventory() throws Exception {
+    EnvironmentStats stats = EnvResponsePacket.stats(120, 19.87, directory.toFile());
+    assertEquals(120, stats.maxPlayers());
+    assertEquals(19.87, stats.tps());
+    assertTrue(stats.uptimeMillis() >= 0);
+    assertTrue(stats.usedMemoryBytes() > 0);
+    assertTrue(stats.maxMemoryBytes() >= stats.usedMemoryBytes());
+    assertTrue(stats.availableProcessors() > 0);
+    assertTrue(stats.availableDiskSpaceBytes() >= 0);
+
+    List<PluginSnapshot> plugins = Arrays.asList(
+      new PluginSnapshot("First", "1", null), new PluginSnapshot("Second", "2", null));
+    for (boolean chunked : new boolean[]{true, false}) {
+      List<ServerboundEnvironmentResponse> responses = new ArrayList<>();
+      EnvResponsePacket.send("Paper", plugins, Collections.emptyList(), Collections.emptyList(), stats,
+        new ClientboundEnvironmentRequest(UUID.randomUUID(), chunked), responses::add, warning -> {});
+      assertEquals(chunked ? 2 : 1, responses.size());
+      assertEquals(stats, responses.get(0).stats());
+      assertEquals(19.87, serialize(responses.get(0)).getAsJsonObject("stats").get("tps").getAsDouble());
+      if (chunked) assertNull(responses.get(1).stats());
+    }
+  }
 
   @Test
   void responseContainsJarHashAndPreservesRequestMetadata() throws Exception {

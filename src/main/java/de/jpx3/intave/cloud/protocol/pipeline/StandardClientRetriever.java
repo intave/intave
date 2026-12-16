@@ -19,6 +19,7 @@ import ac.intave.cloud.protocol.packets.ClientboundSetTrustfactor;
 import ac.intave.cloud.protocol.packets.ClientboundViolation;
 import ac.intave.cloud.protocol.packets.base.*;
 import ac.intave.cloud.protocol.packets.base.environment.EnvironmentPlayer;
+import ac.intave.cloud.protocol.packets.base.environment.EnvironmentStats;
 import ac.intave.cloud.protocol.packets.base.environment.EnvironmentWorld;
 import ac.intave.cloud.protocol.packets.player.*;
 import ac.intave.cloud.protocol.packets.sampling.ClientboundSetSamplingBufferSize;
@@ -27,6 +28,7 @@ import ac.intave.samples.share.Classifier;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.internal.bind.JsonTreeWriter;
 import de.jpx3.intave.IntaveAccessor;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
@@ -37,6 +39,7 @@ import de.jpx3.intave.diagnostic.timings.Timing;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.metric.ServerHealth;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.nayoro.Nayoro;
@@ -52,6 +55,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.permissions.PermissionAttachmentInfo;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -59,6 +63,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
@@ -281,10 +286,22 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 
 	@Override
 	public void onDiagnosticsRequest(ClientboundDiagnosticsRequest packet) {
-		Synchronizer.synchronize(() -> respondToDiagnosticsRequest(packet));
+		Synchronizer.synchronize(() -> {
+			// Only the Bukkit inputs require the server thread. Read disk and timing histograms off-thread.
+			Supplier<EnvironmentStats> stats = packet.sections().stream().anyMatch("stats"::equalsIgnoreCase)
+				? captureStats() : null;
+			BackgroundExecutors.executeWhenever(() -> session.sendPacket(collectDiagnostics(packet, stats)));
+		});
 	}
 
-	private void respondToDiagnosticsRequest(ClientboundDiagnosticsRequest packet) {
+	private static Supplier<EnvironmentStats> captureStats() {
+		int maxPlayers = Bukkit.getMaxPlayers();
+		double tps = ServerHealth.measuredOneMinuteTps();
+		File worldContainer = Bukkit.getWorldContainer();
+		return () -> EnvResponsePacket.stats(maxPlayers, tps, worldContainer);
+	}
+
+	static ServerboundDiagnosticsResponse collectDiagnostics(ClientboundDiagnosticsRequest packet, Supplier<EnvironmentStats> stats) {
 		JsonObject diagnostics = new JsonObject();
 		Map<String, String> errors = new LinkedHashMap<>();
 		int maxEntries = Math.max(1, packet.maxEntriesPerSection());
@@ -292,7 +309,7 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 			String responseSection = requestedSection == null ? "null" : requestedSection;
 			String section = responseSection.toLowerCase(Locale.ROOT);
 			try {
-				JsonElement value = diagnosticsSection(section, maxEntries);
+				JsonElement value = diagnosticsSection(section, maxEntries, stats);
 				if (value == null) {
 					errors.put(responseSection, "Unsupported diagnostics section");
 				} else {
@@ -303,11 +320,15 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 			}
 		}
 		boolean truncated = trimDiagnostics(diagnostics, packet.maxResponseBytes());
-		session.sendPacket(new ServerboundDiagnosticsResponse(packet.requestUuid(), System.currentTimeMillis(), diagnostics, errors, truncated));
+		return new ServerboundDiagnosticsResponse(packet.requestUuid(), System.currentTimeMillis(), diagnostics, errors, truncated);
 	}
 
-	private static JsonElement diagnosticsSection(String section, int maxEntries) {
+	private static JsonElement diagnosticsSection(String section, int maxEntries, Supplier<EnvironmentStats> stats) {
 		switch (section) {
+			case "stats":
+				JsonTreeWriter writer = new JsonTreeWriter();
+				stats.get().serialize(writer);
+				return writer.get();
 			case "timings":
 				return timingsDiagnostics(maxEntries);
 			case "threads":
@@ -381,7 +402,9 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 			// A quit can retire the player's scheduler before this request runs.
 			Synchronizer.synchronizeGlobal(() -> {
 				ServerboundPacketLog log = session.stopPacketLog(playerId);
-				if (log != null) session.sendPacket(log);
+				if (log != null) {
+					session.sendPacket(log);
+				}
 			});
 			return;
 		}
@@ -428,8 +451,9 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 			List<PluginSnapshot> pluginSnapshots = Arrays.stream(Bukkit.getPluginManager().getPlugins()).map(PluginSnapshot::capture).collect(Collectors.toList());
 			List<EnvironmentPlayer> players = Bukkit.getOnlinePlayers().stream().map(player -> new EnvironmentPlayer(player.getUniqueId(), player.getName(), player.getGameMode().name())).collect(Collectors.toList());
 			List<EnvironmentWorld> worlds = Bukkit.getWorlds().stream().map(world -> new EnvironmentWorld(world.getUID(), world.getName())).collect(Collectors.toList());
+			Supplier<EnvironmentStats> stats = captureStats();
 			BackgroundExecutors.executeWhenever(() -> EnvResponsePacket.send(
-				serverVersion, pluginSnapshots, players, worlds, packet,
+				serverVersion, pluginSnapshots, players, worlds, stats.get(), packet,
 				session::sendPacket, message -> IntaveLogger.logger().warn(message)));
 		});
 	}

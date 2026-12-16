@@ -9,8 +9,10 @@ import java.lang.reflect.Field;
 
 public final class ServerHealth {
   private static double[] tpsAccess;
+  private static boolean liveTpsArray;
 
   public static void setup() {
+    liveTpsArray = false;
     if (Tasks.isFoliaServer()) {
       tpsAccess = new double[]{20, 20, 20};
       return;
@@ -23,16 +25,32 @@ public final class ServerHealth {
       Field recentTps = minecraftServer.getClass().getSuperclass().getDeclaredField("recentTps");
       recentTps.setAccessible(true);
       tpsAccess = (double[]) recentTps.get(minecraftServer);
+      liveTpsArray = true;
     } catch (IllegalAccessException | NoSuchFieldException exception) {
       try {
-        Server serverSpigot = Bukkit.getServer();
-        tpsAccess = (double[]) serverSpigot.getClass().getMethod("getTPS").invoke(serverSpigot);
+        tpsAccess = readServerTps();
         return;
       } catch (Exception exception1) {
         exception.printStackTrace();
         exception1.printStackTrace();
       }
       tpsAccess = new double[]{20, 20, 20};
+    }
+  }
+
+  private static double[] readServerTps() throws ReflectiveOperationException {
+    Server server = Bukkit.getServer();
+    return (double[]) server.getClass().getMethod("getTPS").invoke(server);
+  }
+
+  /** Report only measured TPS. Some servers return a copy from getTPS() at setup. */
+  public static double measuredOneMinuteTps() {
+    if (Tasks.isFoliaServer()) return -1;
+    try {
+      double[] recent = liveTpsArray ? tpsAccess : readServerTps();
+      return recent != null && recent.length > 0 && Double.isFinite(recent[0]) ? recent[0] : -1;
+    } catch (ReflectiveOperationException | SecurityException unavailable) {
+      return -1;
     }
   }
 
