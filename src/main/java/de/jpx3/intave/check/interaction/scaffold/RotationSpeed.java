@@ -31,7 +31,7 @@ import org.bukkit.util.Vector;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
@@ -109,7 +109,7 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 			if (rotationSum > limit) {
 				Violation violation = Violation.builderFor(Scaffold.class)
 					.forPlayer(player).withDefaultThreshold()
-					.withMessage(COMMON_FLAG_MESSAGE)
+					.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 					.withDetails("high rotation activity while placing blocks")
 					.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
 					.withVL(10).build();

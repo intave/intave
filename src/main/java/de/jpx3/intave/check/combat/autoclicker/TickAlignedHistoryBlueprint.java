@@ -107,11 +107,11 @@ public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> ext
 
   public abstract void analyzeClicks(User user, E meta);
 
-  public final void flag(User user, String message, int vl) {
+  public final void flag(User user, String messageKey, int vl) {
     String details = "pattern: " + buildHistoryString(user);
     Violation violation = Violation.builderFor(Autoclicker.class)
       .forUser(user).withDefaultThreshold()
-      .withMessage(message).withDetails(details)
+      .withTranslatedMessage(messageKey).withDetails(details)
       .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES).withVL(vl).build();
     Modules.violationProcessor().processViolation(violation);
   }

@@ -33,7 +33,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import java.util.ArrayList;
 import java.util.List;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
@@ -112,7 +112,7 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 				if (average < minAverage) {
 					Violation violation = Violation.builderFor(Scaffold.class)
 						.forPlayer(player).withDefaultThreshold()
-						.withMessage(COMMON_FLAG_MESSAGE)
+						.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 						.withDetails(((int) average / 50) + " t/b, limit at " + ((int) minAverage / 50) + " t/b")
 						.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
 						.withVL(average > 400 ? 3 : average < 300 ? 5 : 4).build();

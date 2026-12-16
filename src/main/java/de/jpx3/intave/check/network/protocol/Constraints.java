@@ -121,7 +121,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
     return Violation.builderFor(Protocol.class)
       .forUser(user)
-      .withMessage("sent unexpected packet")
+      .withTranslatedMessage("violation.unexpectedPacket")
       .withDetails("experimental check, " + order.conflict() + " after " + order.previous() + " on " + protocol + ", " + order.reason())
       .withCustomThreshold("experimental")
       .withGranulars(granulars)

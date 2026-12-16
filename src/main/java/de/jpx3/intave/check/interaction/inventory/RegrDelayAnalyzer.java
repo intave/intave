@@ -157,7 +157,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
         Violation violation = Violation.builderFor(Inventory.class)
           .forUser(user)
           .withVL(1)
-          .withMessage("is taking items at constant speed")
+          .withTranslatedMessage("violation.constantSpeed")
           .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
           .withDetails("time: " + formatDouble(meanTime, 2) + " mean, " + formatDouble(varTime, 2) + " var")
           .build();
@@ -172,7 +172,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
         Violation violation = Violation.builderFor(Inventory.class)
           .forUser(user)
           .withVL(10)
-          .withMessage("is taking items too quickly")
+          .withTranslatedMessage("violation.itemSpeed")
           .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
           .withDetails("obeys " + formatDouble(slope[0], 2) + " d/t correlation at " + formatDouble(averageSpeed, 2) + " s/s")
           .build();
@@ -187,7 +187,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
         Violation violation = Violation.builderFor(Inventory.class)
           .forUser(user)
           .withVL(10)
-          .withMessage("seems indifferent to distance taking items")
+          .withTranslatedMessage("violation.distance")
           .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
           .withDetails("variance mismatch: " + formatDouble(varDistance, 2) + " d, " + formatDouble(varTime, 2) + " t")
           .build();
@@ -205,7 +205,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
         Violation violation = Violation.builderFor(Inventory.class)
           .forUser(user)
           .withVL(10)
-          .withMessage("seems indifferent to distance taking items")
+          .withTranslatedMessage("violation.distance")
           .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
           .withDetails(formatDouble(slope[0], 2) + " d/t, " + formatDouble(pearson, 2) + " pear, " + formatDouble(meanDistance, 2) + " mean d, " + formatDouble(varDistance, 2) + " var d")
           .build();
@@ -258,7 +258,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
           .withVL(MathHelper.minmax(1, (averageSpeed/2) - 15, 50))
 //          .withVL(1)
           .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
-          .withMessage("is taking items too quickly")
+          .withTranslatedMessage("violation.itemSpeed")
           .withDetails("at " + formatDouble(averageSpeed, 2) + " slots/sec")
           .build();
         ViolationProcessor violationProcessor = Modules.violationProcessor();

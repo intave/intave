@@ -32,7 +32,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import java.util.ArrayList;
 import java.util.List;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 
 public final class Sneak extends PlayerCheckPart<Scaffold> {
@@ -79,7 +79,7 @@ public final class Sneak extends PlayerCheckPart<Scaffold> {
 					int ticksPerBlock = (int) (average / 50d);
 					Violation violation = Violation.builderFor(Scaffold.class)
 						.forPlayer(player).withDefaultThreshold()
-						.withMessage(COMMON_FLAG_MESSAGE)
+						.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 						.withDetails(ticksPerBlock + " t/b in a straight line without sneaking")
 						.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
 						.withVL(3).build();

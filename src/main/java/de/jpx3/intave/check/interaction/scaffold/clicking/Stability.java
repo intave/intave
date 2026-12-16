@@ -25,7 +25,7 @@ import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Queue;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
@@ -87,7 +87,7 @@ public final class Stability extends PlayerCheckPart<Scaffold> {
 				if (vl > 2) {
 					Violation violation = Violation.builderFor(Scaffold.class)
 						.forUser(user).withDefaultThreshold()
-						.withMessage(COMMON_FLAG_MESSAGE)
+						.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 						.withDetails("clicking stability")
 						.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
 						.withVL(2.5).build();

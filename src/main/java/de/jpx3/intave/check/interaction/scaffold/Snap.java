@@ -26,7 +26,7 @@ import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
@@ -116,7 +116,7 @@ public final class Snap extends PlayerCheckPart<Scaffold> {
 					Violation violation = Violation.builderFor(Scaffold.class)
 						.forUser(user)
 						.withDefaultThreshold()
-						.withMessage(COMMON_FLAG_MESSAGE).withDetails("back snap")
+						.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY).withDetails("back snap")
 						.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
 						.withVL(0).build();
 					Modules.violationProcessor().processViolation(violation);
@@ -152,7 +152,7 @@ public final class Snap extends PlayerCheckPart<Scaffold> {
 			Violation violation = Violation.builderFor(Scaffold.class)
 				.forPlayer(player)
 				.withDefaultThreshold()
-				.withMessage(COMMON_FLAG_MESSAGE)
+				.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 				.withDetails(asWord(degree) + "-tick block-aligned snap")
 				.withVL(degree == 1 ? 20 : 2.5)
 				.build();

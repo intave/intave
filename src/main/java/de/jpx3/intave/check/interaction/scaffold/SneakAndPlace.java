@@ -31,7 +31,7 @@ import org.bukkit.util.Vector;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
@@ -142,7 +142,7 @@ public final class SneakAndPlace extends PlayerCheckPart<Scaffold> {
 			if (violationLevel > 5) {
 				Violation violation = Violation.builderFor(Scaffold.class)
 					.forPlayer(player).withDefaultThreshold()
-					.withMessage(COMMON_FLAG_MESSAGE)
+					.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 					.withDetails("sneaking seems to be automated (sneak)")
 					.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
 					.withVL(Math.min(violationLevel / 1.5, 5)).build();

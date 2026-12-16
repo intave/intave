@@ -59,7 +59,7 @@ public final class PacketInventoryHeuristic extends ClassicHeuristic<PacketInven
     }
 
     if (clientData.emptyFlyingPacketsAreExplicitlySent() && meta.inventoryTicks == 0 && meta.performedInventoryOpenOperation) {
-      flag(user, "closed inventory too quickly", meta.inventoryTicks + " ticks");
+      flag(user, "violation.closeInventory", meta.inventoryTicks + " ticks");
       user.nerf(BURN_LONGER, nerfId);
       user.nerf(DMG_HIGH, nerfId);
     }
@@ -73,7 +73,7 @@ public final class PacketInventoryHeuristic extends ClassicHeuristic<PacketInven
     PacketInventoryMeta meta = metaOf(user);
     if (user.meta().inventory().inventoryOpen() && movementData.ticksPast(TELEPORT) > 20) {
       if (meta.rotationsInInventory++ > 1) {
-        flag(user, "sent rotations while an inventory was open", meta.rotationsInInventory + " rotations");
+        flag(user, "violation.inventoryRotation", meta.rotationsInInventory + " rotations");
         user.nerf(AttackNerfStrategy.HT_LIGHT, nerfId);
       }
     }

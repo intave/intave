@@ -45,7 +45,7 @@ public final class AccuracyLongTermHeuristic extends ClassicHeuristic<AccuracyLo
     if (meta.attacks > 80) {
       double failRate = (meta.swings / meta.attacks) * 100.0;
       if (failRate >= 0 && failRate < 3) {
-        flag(user, "maintains high attack accuracy", "fail rate: " + MathHelper.formatDouble(failRate, 2) + "%");
+        flag(user, "violation.accuracy", "fail rate: " + MathHelper.formatDouble(failRate, 2) + "%");
       }
       meta.attacks = 0;
       meta.swings = 0;

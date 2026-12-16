@@ -89,7 +89,7 @@ public final class RotationStandardDeviationHeuristic extends ClassicHeuristic<R
       if (heuristicMeta.rotationBalanceYaw++ >= 2) {
         flag(
           user,
-          "rotation standard deviation is too low",
+          "violation.deviation",
           "yaw: " + MathHelper.formatDouble(standardDeviation, 4)
         );
         heuristicMeta.rotationBalanceYaw--;
@@ -109,7 +109,7 @@ public final class RotationStandardDeviationHeuristic extends ClassicHeuristic<R
       if (heuristicMeta.rotationBalancePitch++ >= 4) {
         flag(
           user,
-          "rotation standard deviation is too low",
+          "violation.deviation",
           "pitch: " + MathHelper.formatDouble(standardDeviation, 4)
         );
         heuristicMeta.rotationBalancePitch -= 2;

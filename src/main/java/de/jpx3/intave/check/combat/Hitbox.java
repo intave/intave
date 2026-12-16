@@ -70,7 +70,6 @@ import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 import static de.jpx3.intave.share.PlayerDigAction.STAB;
 
 public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
-  private static final char[] VOCALS = "aeiou".toCharArray();
   private static final String REACH_PREFIX = ChatColor.DARK_AQUA + "[Reach] ";
 	private final CheckViolationLevelDecrementer hitboxDecrementer, reachDecrementer, timeoutDecrementer;
   private final boolean zeroNetworkTolerance;
@@ -168,7 +167,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       } else {
         debugReachSkipped(user, entityId, "attack queue full");
         Violation violation = Violation.builderFor(Hitbox.class)
-          .forUser(user).withMessage("attacked too many entities at once")
+          .forUser(user).withTranslatedMessage("violation.manyTargets")
           .withDetails("queued " + pendingActions.size() + " attacks")
           .withVL(0)
           .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
@@ -346,7 +345,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       Violation violation = Violation.builderFor(Hitbox.class)
         .forPlayer(player).withCustomThreshold("timeout")
         .withVL(0.5)
-        .withMessage("attacked player position too old")
+        .withTranslatedMessage("violation.oldPosition")
         .withDetails("already " + pendingFeedbacks + " new packets, latency: " +user.latency() + "ms")
         .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
         .build();
@@ -394,7 +393,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         Violation violation = Violation.builderFor(Hitbox.class)
           .forPlayer(player).withCustomThreshold("timeout")
           .withVL(2)
-          .withMessage("has different combat/idle latency")
+          .withTranslatedMessage("violation.latency")
           .withDetails(((int)general) + "ms to " + ((int)combat) + "ms combat")
           .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
           .build();
@@ -440,7 +439,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
           Violation violation = Violation.builderFor(Hitbox.class)
             .forPlayer(player).withCustomThreshold("timeout")
             .withVL((violationLevel.backtrackVL - 3) * 0.5)
-            .withMessage("delayed " + entityName.toLowerCase(Locale.ROOT) + " movement packets")
+            .withTranslatedMessage("violation.delayed", entityName.toLowerCase(Locale.ROOT))
 //            .withDetails("N("+((int)highest)+" | " + ((int)mean) + ", " + ((int)stdDev) + ") = " + formatDouble(latencyProbability * 100, 9) + "%")
 //            .withDetails(((int) highest) + "ms unlikely: " + formatDouble(latencyProbability * 100, 9) + "%")
             .addGranular("EXPR", "N("+((int)highest)+" | " + ((int)mean) + ", " + ((int)stdDev) + ")")
@@ -564,8 +563,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         + (estimated ? ChatColor.GOLD + "  Estimated" : ""));
     }
     int vl = calculateVlFor(user, raytrace, result, attacked, expansion, estimated);
-    String estimationSuffix = estimated ? " (estimated)" : "";
-    String message, details, thresholdKey, sibyl;
+    String messageKey, details, thresholdKey, sibyl;
     double reach;
     boolean resendAllowed = attack.shouldResend();
 
@@ -584,10 +582,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     }
     switch (result) {
       case MISS: {
-        message = String.format(
-          "attacked %s %s out of sight %s",
-          resolveArticle(entityName), entityName.toLowerCase(), estimationSuffix
-        );
+        messageKey = "violation.miss";
         details = "missed hit";
         granular.put("TYPE", "MISS");
         granular.put("RAY_FROM", raytrace.from().toString());
@@ -606,10 +601,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       }
       case REACH: {
         String displayReach = formatDouble(raytrace.reach(), 4);
-        message = String.format(
-          "attacked %s %s from too far away %s",
-          resolveArticle(entityName), entityName.toLowerCase(), estimationSuffix
-        );
+        messageKey = "violation.reach";
 //        if (IntaveControl.GOMME_MODE) {
           details = displayReach + " blocks";
 //        } else {
@@ -644,8 +636,10 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
 
     granular.put("s/c v", MinecraftVersion.current().getVersion() + " / " + user.protocolVersion());
     DebugBroadcast.broadcast(player, MessageCategory.ATRAFLT, MessageSeverity.HIGH, sibyl, sibyl);
+    if (startsWithVowel(entityName)) messageKey += "An";
+    if (estimated) messageKey += "Estimated";
     Violation violation = Violation.builderFor(Hitbox.class)
-      .forPlayer(player).withMessage(message).withDetails(details)
+      .forPlayer(player).withTranslatedMessage(messageKey, entityName.toLowerCase()).withDetails(details)
       .withCustomThreshold(thresholdKey).withVL(vl)
       .withGranulars(granular)
       .withPlaceholder("reach", formatDouble(reach, 4))
@@ -733,23 +727,8 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     return baseline;
   }
 
-  /**
-   * Resolves what article to use for a given entity name
-   *
-   * @param entityName The entity name
-   * @return The article
-   * @since 14.5.8
-   */
-  private String resolveArticle(String entityName) {
-    char c = entityName.trim().toLowerCase(Locale.ROOT).toCharArray()[0];
-    boolean isVocal = false;
-    for (char vocal : VOCALS) {
-      if (vocal == c) {
-        isVocal = true;
-        break;
-      }
-    }
-    return isVocal ? "an" : "a";
+  private boolean startsWithVowel(String entityName) {
+    return "aeiou".indexOf(entityName.trim().toLowerCase(Locale.ROOT).charAt(0)) >= 0;
   }
 
   /**

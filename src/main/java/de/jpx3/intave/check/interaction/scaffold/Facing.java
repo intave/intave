@@ -25,7 +25,7 @@ import de.jpx3.intave.user.meta.ViolationMetadata;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
@@ -49,7 +49,7 @@ public final class Facing extends CheckPart<Scaffold> {
 			|| !validCursorCoordinate(facing.y(), usesBlockHitResult)
 			|| !validCursorCoordinate(facing.z(), usesBlockHitResult)) {
 			Violation violation = Violation.builderFor(Scaffold.class)
-				.forUser(user).withMessage(COMMON_FLAG_MESSAGE)
+				.forUser(user).withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 				.withDefaultThreshold()
 				.withVL(5).build();
 			Modules.violationProcessor().processViolation(violation);
@@ -82,7 +82,7 @@ public final class Facing extends CheckPart<Scaffold> {
 		if (facingFailedCounter > 3) {
 			Violation violation = Violation.builderFor(Scaffold.class)
 				.forPlayer(player)
-				.withMessage(COMMON_FLAG_MESSAGE)
+				.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 				.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
 				.withDetails("repeated placement faults")
 				.withVL(0)

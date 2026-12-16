@@ -29,7 +29,7 @@ import org.bukkit.util.Vector;
 import java.util.ArrayList;
 import java.util.List;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
@@ -75,7 +75,7 @@ public final class SharpRotation extends PlayerCheckPart<Scaffold> {
 			if (sharpRotations > 4 && blockAgainstWasPlaced(user, place.getBlockAgainst())) {
 				String details = "maintains sharp 180deg rotations";
 				Violation violation = Violation.builderFor(Scaffold.class)
-					.forPlayer(player).withMessage(COMMON_FLAG_MESSAGE).withDetails(details)
+					.forPlayer(player).withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY).withDetails(details)
 					.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
 					.withDefaultThreshold()
 					.withVL(sharpRotations > 10 ? 10 : 0).build();

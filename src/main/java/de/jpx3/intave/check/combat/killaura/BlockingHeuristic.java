@@ -77,7 +77,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
     meta.releasedItemAfterClientTick = true;
     meta.ventosFreundlicherBoolean = true;
     if (meta.ticksBetweenBlockAndUnblock == 0) {
-      flag(user, "unblocked too quickly", meta.ticksBetweenBlockAndUnblock + " ticks");
+      flag(user, "violation.unblock", meta.ticksBetweenBlockAndUnblock + " ticks");
       user.nerf(AttackNerfStrategy.BLOCKING, "block:speed");
       user.meta().punishment().timeLastBlockCancel = System.currentTimeMillis();
       Player player = user.player();
@@ -96,7 +96,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
     ItemStack item = ((CarriedItem) packet).carriedItem();
     if (meta.releasedItemAfterClientTick) {
       String name = item == null ? "null" : item.bukkitMaterial().map(Material::name).orElse(item.type().path());
-      flag(user, "sent multiple blocking interactions per tick", "item: " + name);
+      flag(user, "violation.blocking", "item: " + name);
       user.nerf(AttackNerfStrategy.BLOCKING, "block:multiple");
     }
 
@@ -107,7 +107,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
       if (ticks == 0 && meta.acaBlockingVL < 20) {
         meta.acaBlockingVL++;
         if (meta.acaBlockingVL > 2) {
-          flag(user, "sent too few packets between block-toggle packets", "vl: " + meta.acaBlockingVL);
+          flag(user, "violation.blockToggle", "vl: " + meta.acaBlockingVL);
           user.nerf(AttackNerfStrategy.BLOCKING, "block:packets");
         }
       } else if (meta.acaBlockingVL > 1) {
@@ -136,7 +136,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
     ProtocolMetadata clientData = user.meta().protocol();
     // Clients that omit idle movement can switch slots across several unobserved ticks.
     if (!clientData.sendsClientTickEnd() && !clientData.emptyFlyingPacketsAreExplicitlySent()) return;
-    flag(user, "sent too many item operations", "operations: " + operations + ", version: " + clientData.versionString());
+    flag(user, "violation.itemOperations", "operations: " + operations + ", version: " + clientData.versionString());
   }
 
   @OnReceive(stage = BEFORE)

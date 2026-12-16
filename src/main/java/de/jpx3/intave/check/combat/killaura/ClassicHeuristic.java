@@ -32,13 +32,13 @@ public class ClassicHeuristic<M extends CheckCustomMetadata> extends MetaCheckPa
     this.nerfId = type.configurationName();
   }
 
-  protected void flag(User user, String message, String details) {
+  protected void flag(User user, String messageKey, String details) {
     String verboseDetails = type.displayName();
     if (!details.isEmpty()) {
       verboseDetails += ", " + details;
     }
     Violation violation = Violation.builderFor(Killaura.class)
-      .forUser(user).withMessage(message)
+      .forUser(user).withTranslatedMessage(messageKey)
       .withDetails(verboseDetails)
       .withVL(violationLevelIncrease)
       .withDefaultThreshold()

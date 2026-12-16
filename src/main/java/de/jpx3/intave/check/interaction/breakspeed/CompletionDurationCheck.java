@@ -118,12 +118,11 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
         long exceeded = Math.max(0, requiredDuration - actualDuration);
 
         if (exceeded > 100 && meta.balance++ >= 2) {
-          String message = "broke block too quickly";
           String details = MathHelper.formatDouble(exceeded / 50d, 2) + " ticks faster than expected";
           ViolationProcessor violationProcessor = Modules.violationProcessor();
           Violation violation = Violation.builderFor(Interaction.class)
             .withCustomThreshold("break-speed.thresholds")
-            .forUser(user).withMessage(message).withDetails(details)
+            .forUser(user).withTranslatedMessage("violation.breakSpeed").withDetails(details)
             .withVL(10).build();
           ViolationContext violationContext = violationProcessor.processViolation(violation);
           if (violationContext.shouldCounterThreat()) {

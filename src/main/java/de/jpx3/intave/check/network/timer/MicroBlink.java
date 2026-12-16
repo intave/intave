@@ -139,7 +139,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
               .forPlayer(user.player())
               .withCustomThreshold("microblink")
               .withGranulars(granular)
-              .withMessage("seems be micro-lagging entity-aligned")
+              .withTranslatedMessage("violation.entityLag")
               .withDetails("chi2-test failed for \"near-entity\" and \"lagging\"")
               .withVL(3)
               .build();
@@ -185,7 +185,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
               .forPlayer(user.player())
               .withCustomThreshold("microblink")
               .withGranulars(granular)
-              .withMessage("seems be micro-lagging entity-aligned")
+              .withTranslatedMessage("violation.entityLag")
               .withDetails(formatDouble(probability * 100, 6) + "% likelihood of " + timeDifference + "ms")
               .withVL(meta.violationLevel - 5)
               .build();
@@ -219,7 +219,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
             .forPlayer(user.player())
             .withCustomThreshold("microblink")
             .withGranulars(granular)
-            .withMessage("seems to be micro-lagging in combat")
+            .withTranslatedMessage("violation.combatLag")
             .withDetails(formatDouble(probability * 100, 6) + "% likelihood of " + timeDifference + "ms")
             .withVL(meta.violationLevel - 5)
             .build();

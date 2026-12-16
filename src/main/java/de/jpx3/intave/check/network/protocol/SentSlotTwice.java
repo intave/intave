@@ -40,7 +40,7 @@ public final class SentSlotTwice extends PlayerCheckPart<Protocol> {
     int slot = packet.slot();
     if (lastSlot == slot && slot > 0) {
       Violation violation = Violation.builderFor(Protocol.class)
-        .forUser(user).withMessage("sent slot twice").withDetails("slot " + slot)
+        .forUser(user).withTranslatedMessage("violation.slot").withDetails("slot " + slot)
         .withVL(slotPacketsSent > 4 ? vl : 0)
         .build();
       Modules.violationProcessor().processViolation(violation);

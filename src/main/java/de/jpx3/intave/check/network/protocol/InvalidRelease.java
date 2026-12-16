@@ -43,7 +43,7 @@ public final class InvalidRelease extends CheckPart<Protocol> {
 			// Fix https://github.com/Raven-APlus/RavenAPlus/blob/master/src/main/java/keystrokesmod/module/impl/movement/noslow/IntaveNoSlow.java
 			if (face != Direction.DOWN) {
 				Violation violation = Violation.builderFor(Protocol.class)
-					.forUser(user).withMessage("sent invalid release").withDetails("face " + (face == null ? "unknown" : face.getName()))
+					.forUser(user).withTranslatedMessage("violation.release").withDetails("face " + (face == null ? "unknown" : face.getName()))
 					.withVL(3)
 					.build();
 				Modules.violationProcessor().processViolation(violation);

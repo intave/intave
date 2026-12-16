@@ -24,7 +24,7 @@ import de.jpx3.intave.user.User;
 import java.util.ArrayList;
 import java.util.List;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.math.MathHelper.averageOf;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
@@ -68,7 +68,7 @@ public final class PacketOrder extends PlayerCheckPart<Scaffold> {
 					if (packetOrderBalance++ >= 2) {
 						Violation violation = Violation.builderFor(Scaffold.class)
 							.forUser(user)
-							.withMessage(COMMON_FLAG_MESSAGE)
+							.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 							.withDetails("invalid packet order")
 							.withDefaultThreshold()
 							.withVL(2)

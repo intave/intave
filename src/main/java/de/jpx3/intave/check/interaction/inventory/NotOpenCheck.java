@@ -41,7 +41,7 @@ public final class NotOpenCheck extends CheckPart<Inventory> {
     if (user.meta().protocol().supportsInventoryAchievementPacket()) {
       Violation violation = Violation.builderFor(Inventory.class)
         .forUser(user)
-        .withMessage("clicked in closed inventory")
+        .withTranslatedMessage("violation.closedInventory")
         .withDetails("slot " + packet.slot() + " in inventory " + packet.containerId())
         .withVL(5).build();
       Modules.violationProcessor().processViolation(violation);

@@ -136,7 +136,7 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
       Violation violation = Violation.builderFor(Autoclicker.class)
         .withCustomThreshold("speed-limit.thresholds")
         .forUser(user)
-        .withMessage("attacked too quickly")
+        .withTranslatedMessage("violation.attackSpeed")
         .withDetails(sum + " c/s")
         .withVL(addedVL)
         .build();

@@ -31,7 +31,7 @@ import org.bukkit.Material;
 import java.util.ArrayList;
 import java.util.List;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 
@@ -84,7 +84,7 @@ public final class BlockRotation extends PlayerCheckPart<Scaffold> {
 				int ticksPerBlock = (int) (average / 50d);
 				String details = "pitch of " + pitch + " placing blocks in " + ticksPerBlock + " t/b";
 				Violation violation = Violation.builderFor(Scaffold.class)
-					.forUser(user).withMessage(COMMON_FLAG_MESSAGE).withDetails(details)
+					.forUser(user).withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY).withDetails(details)
 					.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
 					.withDefaultThreshold()
 					.withVL(10).build();

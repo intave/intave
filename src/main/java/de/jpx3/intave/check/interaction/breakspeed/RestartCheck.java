@@ -145,12 +145,11 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 
 		if (balance > MAX_STORED_RESTART_ADVANTAGE_TICKS
 			&& meta.restartFlagBreakSequence != meta.blockBreakSequence) {
-			String message = "started breaking too quickly";
 			String details = restartDelay + " ticks between";
 			ViolationProcessor violationProcessor = Modules.violationProcessor();
 			Violation violation = Violation.builderFor(Interaction.class)
 				.withCustomThreshold("break-speed.thresholds")
-				.forUser(user).withMessage(message).withDetails(details).withVL(5)
+				.forUser(user).withTranslatedMessage("violation.breakStart").withDetails(details).withVL(5)
 				.build();
 			meta.restartFlagBreakSequence = meta.blockBreakSequence;
 			return violationProcessor.processViolation(violation).shouldCounterThreat();

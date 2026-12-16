@@ -85,7 +85,7 @@ public class ToolSwitchHeuristic extends ClassicHeuristic<ToolSwitchHeuristic.To
       if (++meta.vl > 3) {
         flag(
           user,
-          "sent suspicious slot packets while breaking blocks",
+          "violation.slotPackets",
           meta.ticksSinceLastStop + " ticks since stopping"
         );
 

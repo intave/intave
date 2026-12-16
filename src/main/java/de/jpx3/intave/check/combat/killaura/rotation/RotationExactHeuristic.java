@@ -59,7 +59,7 @@ public class RotationExactHeuristic extends ClassicHeuristic<RotationExactHeuris
       float distanceToClosestPerfectYaw = MathHelper.distanceInDegrees(closestPerfectYaw, rotationYaw);
 
       if (distanceToPerfectYaw == 0 || distanceToClosestPerfectYaw == 0) {
-        flag(user, "sent exact yaw rotation", "");
+        flag(user, "violation.exactYaw", "");
         user.nerf(AttackNerfStrategy.CRITICALS, nerfId);
       }
     }
@@ -67,7 +67,7 @@ public class RotationExactHeuristic extends ClassicHeuristic<RotationExactHeuris
     float pitchSpeed = Math.abs(movementData.rotationPitch - movementData.lastRotationPitch);
     float distanceToPerfectPitch = Math.abs(movementData.rotationPitch - attackData.perfectPitch());
     if (pitchSpeed > 1.0 && distanceToPerfectPitch == 0) {
-      flag(user, "sent exact pitch rotation", "");
+      flag(user, "violation.exactPitch", "");
       user.nerf(AttackNerfStrategy.CRITICALS, nerfId);
     }
   }

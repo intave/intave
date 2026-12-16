@@ -91,7 +91,7 @@ public final class DelayAnalyzer extends MetaCheckPart<Inventory, DelayAnalyzer.
     if (distance > 2 && flag && (flag2 || System.currentTimeMillis() - meta.lastFlagTimeStamp < 5000)) {
       Violation violation = Violation.builderFor(Inventory.class)
         .forUser(user).withDefaultThreshold()
-        .withMessage("is switching too quickly between item slots")
+        .withTranslatedMessage("violation.switch")
         .withDetails("moved from slot " + meta.lastClickedSlot + " to slot " + slot + " in " + MathHelper.formatDouble(time, 3) + " seconds")
         .withVL(5).build();
     }
@@ -108,7 +108,7 @@ public final class DelayAnalyzer extends MetaCheckPart<Inventory, DelayAnalyzer.
     if (std < 2 && Math.abs(averageMovementPacketTimestamp - 50) < 40) {
       Violation violation = Violation.builderFor(Inventory.class)
         .forUser(user).withDefaultThreshold()
-        .withMessage("is clicking with regular deviation on items")
+        .withTranslatedMessage("violation.regularClicks")
         .withDetails(MathHelper.formatDouble(std, 2) + " deviation")
         .withVL(5).build();
 //

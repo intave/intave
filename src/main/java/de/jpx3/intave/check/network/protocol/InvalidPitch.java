@@ -34,10 +34,9 @@ public final class InvalidPitch extends CheckPart<Protocol> {
     float rotationPitch = packet.pitch();
     if (Math.abs(rotationPitch) > 90.000001f) {
       packet.setPitch(0f);
-      String message = "sent invalid rotation";
       String details = "pitch at " + MathHelper.formatDouble(rotationPitch, 4);
       Violation violation = Violation.builderFor(Protocol.class)
-        .forUser(user).withMessage(message).withDetails(details)
+        .forUser(user).withTranslatedMessage("violation.invalidRotation").withDetails(details)
         .withVL(100)
         .build();
       Modules.violationProcessor().processViolation(violation);

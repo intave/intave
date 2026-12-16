@@ -315,7 +315,6 @@ public final class MovementDispatcher extends Module {
       Modules.tracker().packetLogging().logSystemMessage(user, () -> "MOVEMENT REJECTED: Distance over limit: " + distance);
       movement.invalidMovement = false;
 
-      String message = "sent unsafe position";
       String details = "moved " + MathHelper.formatDouble(distance, 2) + " blocks";
       Map<String, String> granulars = new HashMap<>();
       granulars.put("DIST", MathHelper.formatDouble(distance, 2));
@@ -324,7 +323,7 @@ public final class MovementDispatcher extends Module {
       granulars.put("TO", position.getX() + " " + position.getY() + " " + position.getZ());
       granulars.put("MOTION", movement.baseMotionX + " " + movement.baseMotionY + " " + movement.baseMotionZ);
       Violation violation = Violation.builderFor(Movement.class)
-        .forUser(user).withMessage(message).withDetails(details)
+        .forUser(user).withTranslatedMessage("violation.unsafePosition").withDetails(details)
         .withGranulars(granulars).withVL(25).build();
       Modules.violationProcessor().processViolation(violation);
       movement.ignoreMovement(packet, IgnoredMovement.CANCEL);
@@ -556,7 +555,7 @@ public final class MovementDispatcher extends Module {
         if (movement.artificialFallDistance > requiredFallDistance && !movement.onGround && claimsToBeOnGround) {
           Violation violation = Violation.builderFor(Movement.class)
             .forUser(user)
-            .withMessage("claimed to be on ground midair")
+            .withTranslatedMessage("violation.midair")
             .withDetails("falling " + formatDouble(movement.artificialFallDistance, 2) + " blocks")
             .withVL(0.5)
             .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
@@ -739,7 +738,7 @@ public final class MovementDispatcher extends Module {
       if (pendingVelocityPackets > 1 && user.meta().attack().wasRecentlyAttackedByEntity()) {
         Violation violation = Violation.builderFor(Movement.class)
           .forPlayer(player)
-          .withMessage("is queuing up velocity packets")
+          .withTranslatedMessage("violation.velocity")
           .withDetails("pending: " + pendingVelocityPackets)
           .withVL(0.5)
           .build();

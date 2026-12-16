@@ -54,7 +54,7 @@ public final class RotationModuloResetHeuristic extends ClassicHeuristic<Rotatio
       if (entityInLineOfSight(user)) {
         float penaltyYaw = movementData.lastRotationYaw;
         if (penaltyYaw != 0) {
-          flag(user, "possible rotation reset", "");
+          flag(user, "violation.reset", "");
         }
       }
       heuristicMeta.roundedRotationLooking = false;

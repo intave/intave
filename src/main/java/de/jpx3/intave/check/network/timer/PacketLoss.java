@@ -56,7 +56,7 @@ public final class PacketLoss extends MetaCheckPart<Timer, PacketLoss.PacketLoss
 
         if (packetLossMeta.vl++ > 2) {
           Violation violation = Violation.builderFor(Timer.class).forPlayer(player)
-            .withMessage("irregular packet delay")
+            .withTranslatedMessage("violation.delay")
             .withVL(0.5)
             .build();
           ViolationContext violationContext = Modules.violationProcessor().processViolation(violation);

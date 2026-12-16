@@ -62,10 +62,9 @@ public final class OnMoveCheck extends CheckPart<Inventory> {
     double distanceMoved = Hypot.fast(movementData.offsetMotionX(), movementData.offsetMotionZ());
     double distanceRequirement = movementData.isSneaking() ? 0.04 : 0.1;
     if ((keyForward != 0 || keyStrafe != 0) && distanceMoved > distanceRequirement) {
-      String message = "performed inventory-click whilst walking";
       Violation violation = Violation.builderFor(Inventory.class)
         .forUser(user)
-        .withMessage(message)
+        .withTranslatedMessage("violation.inventoryWalk")
         .withVL(0)
         .build();
       Modules.violationProcessor().processViolation(violation);

@@ -246,7 +246,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
               .forPlayer(player)
               .withVL(0)
               //            .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
-              .withMessage("performed erroneous block placement")
+              .withTranslatedMessage("violation.placementError")
               .withDetails("emulation failed for " + type + " with " + typeUsedInHand + " in hand, direction " + enumDirection + " at y " + blockPosition.getY())
               .build();
             Modules.violationProcessor().processViolation(violation);
@@ -337,7 +337,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
         Violation violation = Violation.builderFor(Interaction.class)
           .forPlayer(player)
           .withVL(0)
-          .withMessage("performed invalid block break")
+          .withTranslatedMessage("violation.blockBreak")
           .withDetails("sword in creative mode")
           .build();
         Modules.violationProcessor().processViolation(violation);
@@ -1032,7 +1032,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     }
     double vl = 0;
     boolean mustFlag = false;
-    String message, details;
+    String messageKey, details;
     if (type == InteractionType.BREAK) {
       boolean longBreakDuration = BlockInteractionAccess.blockDamage(player, user.meta().inventory().heldItem(), interaction.targetBlock()) < 0.8;
       String typeName = shortenTypeName(targetLocationBlockType);
@@ -1060,7 +1060,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
         double multiplier = trustFactorSetting("k-multiplier", player) / 100d;
         vl *= multiplier;
       }
-      message = "performed invalid break";
+      messageKey = "violation.break";
       details = typeName + " block, " + append;
       mustFlag = true;
     } else if (type == InteractionType.PLACE) {
@@ -1086,11 +1086,11 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
         double multiplier = trustFactorSetting("k-multiplier", player) / 100d;
         vl *= multiplier;
       }
-      message = "performed invalid placement";
+      messageKey = "violation.placement";
       details = typeName + " block on " + typeAgainstName + " block, " + append;
     } else {
       String typeAgainstName = shortenTypeName(targetLocationBlockType);
-      message = "invalid interaction";
+      messageKey = "violation.interaction";
       details = typeAgainstName + " block";
       mustFlag = true;
       vl = 0;
@@ -1113,7 +1113,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     boolean shouldCounterFlag = false;
     if (vl >= 0.1) {
       Violation violation = Violation.builderFor(Interaction.class)
-        .forPlayer(player).withMessage(message).withDetails(details)
+        .forPlayer(player).withTranslatedMessage(messageKey).withDetails(details)
         .withVL(vl).withGranulars(granulars).build();
       ViolationContext violationContext = Modules.violationProcessor().processViolation(violation);
       shouldCounterFlag = violationContext.shouldCounterThreat();

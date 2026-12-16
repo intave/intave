@@ -82,7 +82,7 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
       && !attackData.recentlySwitchedEntity(200)
     ) {
       if (heuristicMeta.snapVL++ > 0) {
-        flag(user, "suspicious rotation snap", "yaw speed: " + MathHelper.formatDouble(yawSpeed, 2));
+        flag(user, "violation.snap", "yaw speed: " + MathHelper.formatDouble(yawSpeed, 2));
         user.nerf(AttackNerfStrategy.CRITICALS, nerfId);
       }
     } else if (heuristicMeta.snapVL > 0) {
@@ -102,7 +102,7 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
       heuristicMeta.followBalance = 0;
     }
     if (heuristicMeta.followBalance > 25) {
-      flag(user, "follows entity movement too precisely", "");
+      flag(user, "violation.follow", "");
       heuristicMeta.followBalance -= 7;
       user.nerf(AttackNerfStrategy.CRITICALS, nerfId);
     }
@@ -122,7 +122,7 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
     int suspiciousLevel = (int) heuristicMeta.balanceYawAccuracy;
     if (suspiciousLevel > 8) {
       if (heuristicMeta.rotationAccuracyVL++ > 3) {
-        flag(user, "maintains high yaw accuracy", "vl: " + suspiciousLevel);
+        flag(user, "violation.yaw", "vl: " + suspiciousLevel);
         user.nerf(AttackNerfStrategy.CRITICALS, nerfId);
       }
     } else if (heuristicMeta.rotationAccuracyVL > 0) {
@@ -138,7 +138,7 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
     } else if (heuristicMeta.balanceYawAccuracyOther++ > 50) {
       flag(
         user,
-        "maintains high yaw accuracy",
+        "violation.yaw",
         (int) heuristicMeta.balanceYawAccuracyOther + " rotations"
       );
       heuristicMeta.balanceYawAccuracyOther = 0;
@@ -168,7 +168,7 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
       double increase = MathHelper.minmax(-0.2, (1 - deviation) * 4, 4);
       heuristicMeta.bitBoxCornerBalance = (int) MathHelper.minmax(0, heuristicMeta.bitBoxCornerBalance + increase, 100);
       if (heuristicMeta.bitBoxCornerBalance > 30) {
-        flag(user, "maintains high yaw accuracy on hitbox corners", "");
+        flag(user, "violation.cornerYaw", "");
         heuristicMeta.bitBoxCornerBalance -= 20;
         user.nerf(DMG_LIGHT, nerfId);
       }
@@ -201,10 +201,10 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
           MathHelper.formatDouble(maxRatio, 4),
           MathHelper.formatDouble(maxDistanceToPerfectYaw, 4)
         );
-        flag(user, "rotated suspiciously", details);
+        flag(user, "violation.rotation", details);
       }
       if (yawAverage >= 3.5 && maxDistanceToPerfectYaw <= 12.5 && averageRatio > 1) {
-        flag(user, "maintains precise yaw rotations", "average: " + MathHelper.formatDouble(yawAverage, 4));
+        flag(user, "violation.preciseYaw", "average: " + MathHelper.formatDouble(yawAverage, 4));
       }
       heuristicMeta.distancesToPerfectYaw.clear();
       heuristicMeta.yawSpeeds.clear();

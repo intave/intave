@@ -234,7 +234,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       }
       String balanceAsString = formatDouble(displayValue, 2);
       Violation violation = Violation.builderFor(Timer.class).forUser(user)
-        .withMessage("moved too frequently")
+        .withTranslatedMessage("violation.timer")
         .withDetails(balanceAsString + " ticks ahead")
         .withVL(Math.min(Math.max(displayValue * 3f, 1), 5))
         .build();
@@ -264,7 +264,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       double displayValue = -diff / (50 * 1_000_000f);
       String balanceAsString = formatDouble(displayValue, 2);
       Violation violation = Violation.builderFor(Timer.class).forUser(user)
-        .withMessage("is halting game ticks")
+        .withTranslatedMessage("violation.ticks")
         .withDetails(balanceAsString + " ticks behind")
         .withVL(0)
         .build();

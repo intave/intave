@@ -22,7 +22,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 
 public final class Scaffold extends Check {
 	private final CheckViolationLevelDecrementer decrementer;
-  public static final String COMMON_FLAG_MESSAGE = "suspicious block-placement";
+  public static final String COMMON_FLAG_MESSAGE_KEY = "violation.scaffold";
 
   public Scaffold() {
     super("Scaffold", "scaffold");

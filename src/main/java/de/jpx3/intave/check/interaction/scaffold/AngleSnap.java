@@ -23,7 +23,7 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import java.util.LinkedList;
 import java.util.List;
 
-import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE;
+import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.BLOCK_PLACEMENT;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
@@ -71,7 +71,7 @@ public class AngleSnap extends PlayerCheckPart<Scaffold> {
 					int outputVL = (int) vl * 3;
 					Violation violation = Violation.builderFor(Scaffold.class)
 						.forUser(user).withDefaultThreshold()
-						.withMessage(COMMON_FLAG_MESSAGE)
+						.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 						.withDetails((int) rotationSum + "deg snap to 45deg angle over " + maxHistory + " ticks")
 						.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
 						.withVL(outputVL).build();

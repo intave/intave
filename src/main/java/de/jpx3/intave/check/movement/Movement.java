@@ -641,24 +641,23 @@ public final class Movement extends Check {
         boolean currentlyInOverride = blockStateAccess.currentlyInOverride(floor(blockPositionX), floor(blockPositionY), floor(blockPositionZ));
         boolean altered = BlockTypeAccess.hasTranslation(user, BlockTypeAccess.typeAccess(block));
 
-        String colliderName;
+        Violation.Builder collision = Violation.builderFor(Movement.class).forPlayer(player);
         if (!Collision.blockInsideBorder(movementData, blockPositionX, blockPositionZ)) {
-          colliderName = "world border";
+          collision.withTranslatedMessage("violation.border");
         } else {
-          String prefix = (currentlyInOverride ? "emulated " : "") + (altered ? "altered " : "");
           Material type = VolatileBlockAccess.typeAccess(user, block.getLocation());
-          String typeName = shortenTypeName(type);
-          colliderName = prefix + typeName + " block";
+          String messageKey = currentlyInOverride
+            ? (altered ? "violation.block.emulatedAltered" : "violation.block.emulated")
+            : (altered ? "violation.block.altered" : "violation.block");
+          collision.withTranslatedMessage(messageKey, shortenTypeName(type));
         }
-        String message = "moved into " + colliderName.trim();
         boolean multipleBoxes = intersectionBoundingBoxesCurrent.size() > 1;
         String details = (multipleBoxes ? intersectionBoundingBoxesCurrent.size() : "one") + " box" + (multipleBoxes ? "es" : "");
         if (!IntaveControl.IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT) {
           physicsReport = new PhysicsReport(user);
           blockStateAccess.invalidateAll();
         }
-        Violation violation = Violation.builderFor(Movement.class)
-          .forPlayer(player).withMessage(message).withDetails(details).withVL(0).build();
+        Violation violation = collision.withDetails(details).withVL(0).build();
         Modules.violationProcessor().processViolation(violation);
         user.movementCorrection(PositionMoveRotation.withoutRotation(verifiedPosition, Motion.newEmpty()));
       }
@@ -740,7 +739,6 @@ public final class Movement extends Check {
         violationLevelIncrease = 0;
       }
 
-      String message = "moved incorrectly";
       String details = "Δ" + formatDouble(distance, 6)
         + " / \uD83D\uDD0D" + tickSearch.simulationCount();
 
@@ -776,7 +774,7 @@ public final class Movement extends Check {
       double vl = violationLevelIncrease / (violationLevelData.physicsVL >= 100 && !highToleranceMode() ? 20 : 50);
       Violation violation = Violation.builderFor(Movement.class)
         .forPlayer(player)
-        .withMessage(message)
+        .withTranslatedMessage("violation.movement")
         .withDetails(details)
         .withGranulars(granularDebugs)
         .withVL(vl)

@@ -88,7 +88,7 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
           + "%, rotation: " + MathHelper.formatDouble(yawSpeedAverage, 2)
           + ", distance: " + MathHelper.formatDouble(distanceAverage, 2)
           + ", vl: " + MathHelper.formatDouble(heuristicMeta.vl, 2);
-        flag(user, "maintains high attack accuracy whilst aiming at hitbox corners", details);
+        flag(user, "violation.cornerAccuracy", details);
         if (heuristicMeta.vl >= 2) {
           user.nerf(AttackNerfStrategy.DMG_MEDIUM, "13");
         }

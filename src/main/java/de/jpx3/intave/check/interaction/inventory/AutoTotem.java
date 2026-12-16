@@ -73,7 +73,7 @@ public final class AutoTotem extends MetaCheckPart<Inventory, AutoTotem.AutoTote
 		meta.sus = true;
 		Violation violation = Violation.builderFor(Inventory.class)
 			.forUser(user)
-			.withMessage("might be using auto-totem")
+			.withTranslatedMessage("violation.totem")
 			.withDetails(timeSincePickup + "ms delay")
 			.withVL(meta.vl).build();
 		Modules.violationProcessor().processViolation(violation);
