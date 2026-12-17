@@ -69,7 +69,7 @@ public final class BlockInteractionAccess {
           clickableMaterials.add(material);
         }
       } catch (Exception exception) {
-        exception.printStackTrace();
+        IntaveLogger.report("Failed to check whether " + material + " is interactable", exception);
       }
     }
   }

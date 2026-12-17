@@ -14,6 +14,7 @@ package de.jpx3.intave.module.nayoro.sink;
 import ac.intave.samples.event.Event;
 import ac.intave.samples.event.EventSink;
 import ac.intave.samples.serial.JsonWriter;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.module.nayoro.Environment;
 
 import java.io.OutputStream;
@@ -40,7 +41,7 @@ public final class CurrentRecordEventSink extends EventSink {
       try {
         out.write(packet.data());
       } catch (Exception e) {
-        e.printStackTrace();
+        IntaveLogger.report("Failed to save a recorded event", e);
       }
     }
     packetsPending.clear();
@@ -68,7 +69,7 @@ public final class CurrentRecordEventSink extends EventSink {
         bytesPending -= packetsPending.remove(0).data().length;
       }
     } catch (Exception e) {
-      e.printStackTrace();
+      IntaveLogger.report("Failed to buffer a recorded event", e);
     }
   }
 

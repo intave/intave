@@ -676,8 +676,7 @@ public class MethodNode extends MethodVisitor {
       try {
         accept(methodVisitor);
       } catch (Exception exception) {
-        IntaveLogger.logger().printLine("Exception in method " + name + " " + desc);
-        exception.printStackTrace();
+        IntaveLogger.logger().error("Exception in method " + name + " " + desc, exception);
       }
     }
   }

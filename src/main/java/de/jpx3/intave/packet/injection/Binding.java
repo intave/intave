@@ -682,12 +682,6 @@ public final class Binding implements AutoCloseable {
 		String message = "Exception while " + operation + " " + direction + " packet"
 			+ " (state=" + this.connectionState + ", protocol=" + this.protocolVersion
 			+ ", channel=" + this.channel + ")";
-		IntaveLogger logger = IntaveLogger.logger();
-		if (logger != null) {
-			logger.error(message, failure);
-		} else {
-			System.err.println("[Intave] " + message);
-			failure.printStackTrace();
-		}
+		IntaveLogger.report(message, failure);
 	}
 }

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.access;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.Fluids;
@@ -128,7 +129,7 @@ public final class VolatileBlockAccess {
         return blockAccess.getBlockAt(x, y, z);
       } catch (IllegalStateException exception) {
         // problems with async chunk loading
-        exception.printStackTrace();
+        IntaveLogger.report("Failed to access a block during asynchronous chunk loading", exception);
         return fallbackBlock(blockAccess);
       }
     }

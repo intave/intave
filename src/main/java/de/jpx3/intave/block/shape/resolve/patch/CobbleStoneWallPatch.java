@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.shape.resolve.patch;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
@@ -81,7 +82,7 @@ class CobbleStoneWallPatch extends BlockShapePatch {
         try {
           connectResolver = resolverClass.newInstance();
         } catch (InstantiationException | IllegalAccessException e) {
-          e.printStackTrace();
+          IntaveLogger.report("Failed to initialize the wall connection resolver", e);
         }
       } else {
         connectResolver = null;

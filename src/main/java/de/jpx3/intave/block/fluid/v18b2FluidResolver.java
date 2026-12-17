@@ -1,5 +1,6 @@
 package de.jpx3.intave.block.fluid;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.physics.MaterialMagic;
 import de.jpx3.intave.block.variant.BlockVariant;
@@ -26,7 +27,7 @@ final class v18b2FluidResolver implements FluidResolver {
       TAG_KEY_WATER = Lookup.serverField("TagsFluid", "WATER").get(null);
       TAG_KEY_LAVA = Lookup.serverField("TagsFluid", "LAVA").get(null);
     } catch (IllegalAccessException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to load water and lava tags", exception);
     }
     resolveTagKey = MethodSearchBySignature
       .ofClass(Lookup.serverClass("Fluid"))
@@ -70,7 +71,7 @@ final class v18b2FluidResolver implements FluidResolver {
       }
       return select(isWater, isLava, dry, source, fallingProperty, height, level);
     } catch (Throwable throwable) {
-      throwable.printStackTrace();
+      IntaveLogger.report("Failed to resolve block fluid", throwable);
       return Dry.of();
     }
   }

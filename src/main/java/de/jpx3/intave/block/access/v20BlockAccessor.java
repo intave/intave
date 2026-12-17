@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.access;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.klass.Lookup;
@@ -195,8 +196,8 @@ public final class v20BlockAccessor implements BlockAccessor {
     boolean replaceable = false;
     try {
       replaceable = (boolean) isReplaceableMethod.invoke(blockData);
-    } catch (IllegalAccessException | InvocationTargetException ignored) {
-      ignored.printStackTrace();
+    } catch (IllegalAccessException | InvocationTargetException exception) {
+      IntaveLogger.report("Failed to check whether the block can be replaced", exception);
     }
     return replaceable && !Objects.equals(targetItem, heldItem);
   }

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.resource;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.resource.legacy.LegacyResource;
 
 import java.io.*;
@@ -180,7 +181,7 @@ public interface Resource extends LegacyResource {
         }
       }
     } catch (IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to read resource lines", exception);
     }
     return finisher.apply(container);
   }

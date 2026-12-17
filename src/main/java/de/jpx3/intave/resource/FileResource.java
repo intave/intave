@@ -1,5 +1,7 @@
 package de.jpx3.intave.resource;
 
+import de.jpx3.intave.IntaveLogger;
+
 import java.io.*;
 import java.nio.file.Files;
 
@@ -45,7 +47,7 @@ final class FileResource implements Resource {
       }
       Files.move(file.toPath(), this.file.toPath(), REPLACE_EXISTING);
     } catch (IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to write a resource file", exception);
     }
   }
 

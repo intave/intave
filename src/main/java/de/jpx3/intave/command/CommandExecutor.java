@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.command;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.user.i18n.MessageRecipient;
@@ -166,7 +167,7 @@ public final class CommandExecutor {
       Object output = targetMethod.invoke(stage, parameterTypes.toArray(new Object[0]));
       return output instanceof CommandStage ? (CommandStage) output : null;
     } catch (IllegalAccessException | InvocationTargetException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to invoke command method " + targetMethod.getName(), exception);
       return null;
     }
   }

@@ -22,12 +22,28 @@ public final class SettingsTracker extends Module {
   @OnReceive
   public void receiveClientOptions(User user, ClientSettingsPacket packet) {
     ProtocolMetadata protocol = user.meta().protocol();
-    protocol.setLocale(packet.locale());
     protocol.setMainHand(packet.mainHand());
+    String locale = packet.locale();
+    if (!locale.equals(protocol.reportedLocale())) {
+      protocol.setLocale(locale);
+      metadataChanged(user);
+    }
   }
 
   @OnReceive
   public void receivePayloadPacket(User user, PayloadInPacket packet) {
-    packet.clientBrand().ifPresent(user.meta().protocol()::setClientBrand);
+    packet.clientBrand().ifPresent(brand -> {
+      ProtocolMetadata protocol = user.meta().protocol();
+      if (!brand.equals(protocol.clientBrand())) {
+        protocol.setClientBrand(brand);
+        metadataChanged(user);
+      }
+    });
+  }
+
+  private void metadataChanged(User user) {
+    if (plugin != null) {
+      plugin.cloud().updatePlayerMetadata(user);
+    }
   }
 }

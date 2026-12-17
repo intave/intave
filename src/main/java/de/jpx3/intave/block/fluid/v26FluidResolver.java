@@ -1,5 +1,6 @@
 package de.jpx3.intave.block.fluid;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.block.physics.MaterialMagic;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
@@ -27,7 +28,7 @@ public final class v26FluidResolver implements FluidResolver {
 			TAG_KEY_WATER = Lookup.serverField("TagsFluid", "WATER").get(null);
 			TAG_KEY_LAVA = Lookup.serverField("TagsFluid", "LAVA").get(null);
 		} catch (IllegalAccessException exception) {
-			exception.printStackTrace();
+			IntaveLogger.report("Failed to load water and lava tags", exception);
 		}
 		getHolderMethod = MethodSearchBySignature
 			.ofClass(Locate.classByKey("Fluid"))
@@ -75,7 +76,7 @@ public final class v26FluidResolver implements FluidResolver {
 			}
 			return select(isWater, isLava, false, source, fallingProperty, height, level);
 		} catch (Throwable throwable) {
-			throwable.printStackTrace();
+			IntaveLogger.report("Failed to resolve block fluid", throwable);
 			return Dry.of();
 		}
 	}

@@ -2,6 +2,7 @@ package de.jpx3.intave.player;
 
 import com.google.common.base.Function;
 import com.google.common.base.Functions;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -31,7 +32,7 @@ public final class DamageModify {
         EntityLiving entityLiving = (EntityLiving) user.playerHandle();
         return entityLiving.getAttributeInstance(GenericAttributes.ATTACK_DAMAGE).getValue();
       } catch (Exception e) {
-        e.printStackTrace();
+        IntaveLogger.report("Failed to read the attack damage attribute", e);
         return 1.0F;
       }
     }

@@ -104,7 +104,7 @@ public final class IntavePlugin extends JavaPlugin {
   private static String version = "UNKNOWN";
   private static String prefix = ChatColor.translateAlternateColorCodes('&', "&8[&c&lIntave&8]&7 ");
   private static String defaultColor = ChatColor.getLastColors(prefix);
-  private static boolean offlineMode = false, successfullyBooted = false;
+	private static boolean successfullyBooted = false;
 
   static {
     // stage 1 (unused)
@@ -187,6 +187,15 @@ public final class IntavePlugin extends JavaPlugin {
     prefix = ChatColor.translateAlternateColorCodes('&', prefix);
 
     try {
+      // Apply the reporting privacy setting before the remaining startup tasks can log failures.
+      cloud = new Cloud();
+      YamlConfiguration configuration = configService.configuration();
+      try {
+        cloud.configInit(configuration);
+      } catch (Exception exception) {
+        logger.error("Something went wrong loading the cloud configuration", exception);
+      }
+
       // version mambo jumbo
       // stage 5
       Modules.proceedBoot(BootSegment.STAGE_5);
@@ -208,7 +217,6 @@ public final class IntavePlugin extends JavaPlugin {
 
       trustFactorService = new TrustFactorService(this);
       blackListService = new PlayerListService(this);
-      cloud = new Cloud();
       cloud.init();
 
       clientPacketInjection = new InjectionService();
@@ -284,27 +292,16 @@ public final class IntavePlugin extends JavaPlugin {
       try {
         versions.setup();
       } catch (Exception | Error exception) {
-        logger.error("Something went wrong checking version");
-        exception.printStackTrace();
+        logger.error("Something went wrong checking version", exception);
       }
 
-      IntavePlugin.offlineMode = offlineMode;
-
-      // load config
-
-      YamlConfiguration configuration = configService.configuration();
+	    // load config
 
       prefix = configuration.getString("layout.prefix", prefix);
       prefix = ChatColor.translateAlternateColorCodes('&', prefix);
       defaultColor = ChatColor.getLastColors(prefix);
       FaultKicks.applyFrom(configuration.getConfigurationSection("fault-kicks"));
       ConsoleOutput.applyFrom(configuration.getConfigurationSection("logging"));
-      try {
-        cloud.configInit(configuration);
-      } catch (Exception exception) {
-        logger.error("Something went wrong loading the cloud configuration");
-        exception.printStackTrace();
-      }
 
       // stage 8
       Modules.proceedBoot(BootSegment.STAGE_8);
@@ -345,8 +342,7 @@ public final class IntavePlugin extends JavaPlugin {
       getServer().getPluginManager().disablePlugin(this);
       return;
     } catch (Exception exception) {
-      logger.error("Unable to boot: " + exception.getMessage());
-      exception.printStackTrace();
+      logger.error("Unable to boot: " + exception.getMessage(), exception);
 
       invalidateCaches();
       bootFailure("Internal error occurred");
@@ -360,7 +356,7 @@ public final class IntavePlugin extends JavaPlugin {
     try {
       ViaVersionAdapter.patchConfiguration();
     } catch (Exception exception) {
-      exception.printStackTrace();
+      logger.error("Failed to patch the ViaVersion configuration", exception);
     }
 
     GarbageCollector.setup();
@@ -433,8 +429,7 @@ public final class IntavePlugin extends JavaPlugin {
       try {
         de.jpx3.classloader.ClassLoader.setupEnvironment(Files.createTempDirectory("intave-debug").toFile());
       } catch (IOException exception) {
-        logger.error("[Intave] Failed to create temporary directory for classloader");
-        exception.printStackTrace();
+        logger.error("[Intave] Failed to create temporary directory for classloader", exception);
       }
     }
   }

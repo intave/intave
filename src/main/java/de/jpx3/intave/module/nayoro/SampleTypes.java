@@ -81,7 +81,7 @@ public final class SampleTypes {
 
   public static void emitEntitySpawn(Entity entity, Consumer<Event> emit) {
     emit.accept(new EntitySpawnEvent(
-      null, entity.entityId(), entity.entityName(), hitboxSize(entity.typeData().size()),
+      entity.entityUuid(), entity.entityId(), entity.entityName(), hitboxSize(entity.typeData().size()),
       null, position(entity.position.toPosition())
     ));
     PlayerHand blockingHand = entity.blockingHand();

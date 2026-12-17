@@ -1,5 +1,6 @@
 package de.jpx3.intave.entity.datawatcher;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
@@ -24,7 +25,7 @@ public final class DataWatcherAccess {
     try {
       nativeDataWatcherAccessor = (DataWatcherAccessor) Class.forName(className).newInstance();
     } catch (InstantiationException | IllegalAccessException | ClassNotFoundException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to initialize the data watcher accessor", exception);
     }
   }
 

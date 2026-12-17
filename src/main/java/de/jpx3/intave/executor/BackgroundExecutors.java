@@ -83,8 +83,7 @@ public final class BackgroundExecutors {
         if (service.isShutdown() || service.isTerminated()) {
           return;
         }
-        IntaveLogger.logger().error("Failed to execute background task " + runnable + " in " + typeName + " executor");
-        throwable.printStackTrace();
+        IntaveLogger.logger().error("Failed to execute background task " + runnable + " in " + typeName + " executor", throwable);
       } finally {
         timings.stop();
       }
@@ -119,7 +118,7 @@ public final class BackgroundExecutors {
         IntavePlugin.singletonInstance().logger().info("Unable to complete "+typeName+" background tasks after 16s");
       }
     } catch (InterruptedException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Interrupted while stopping the " + typeName + " executor", exception);
     }
   }
 

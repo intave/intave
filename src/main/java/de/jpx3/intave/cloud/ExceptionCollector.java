@@ -1,0 +1,76 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.cloud;
+
+import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
+import com.google.common.base.Throwables;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+final class ExceptionCollector {
+  private static final int MAX_REPORTS = 128;
+  private static final int MAX_MESSAGE_LENGTH = 4096;
+  private static final int MAX_TRACE_LENGTH = 32768;
+
+  private final Map<List<String>, ServerboundExceptionReport> pending = new LinkedHashMap<>();
+
+  void collect(Throwable failure, long timestamp) {
+    // Snapshot the failure without retaining the throwable or its cause chain across reconnects.
+    String type = failure.getClass().getName();
+    String message;
+    String trace;
+    try {
+      message = limit(failure.getMessage(), MAX_MESSAGE_LENGTH);
+      trace = limit(Throwables.getStackTraceAsString(failure), MAX_TRACE_LENGTH);
+    } catch (RuntimeException ignored) {
+      // Custom throwable formatters must not interrupt local logging.
+      return;
+    }
+    List<String> key = Arrays.asList(type, message, trace);
+    synchronized (pending) {
+      ServerboundExceptionReport previous = pending.get(key);
+      if (previous == null) {
+        if (pending.size() < MAX_REPORTS) {
+          pending.put(key, new ServerboundExceptionReport(type, message, trace, 1, timestamp, timestamp));
+        }
+        return;
+      }
+      int count = previous.count() == Integer.MAX_VALUE ? Integer.MAX_VALUE : previous.count() + 1;
+      pending.put(key, new ServerboundExceptionReport(
+        previous.exceptionClass(), previous.message(), previous.stackTrace(), count,
+        Math.min(previous.firstOccurrence(), timestamp), Math.max(previous.lastOccurrence(), timestamp)
+      ));
+    }
+  }
+
+  boolean isEmpty() {
+    synchronized (pending) {
+      return pending.isEmpty();
+    }
+  }
+
+  List<ServerboundExceptionReport> drain() {
+    synchronized (pending) {
+      List<ServerboundExceptionReport> reports = new ArrayList<>(pending.values());
+      pending.clear();
+      return reports;
+    }
+  }
+
+  private static String limit(String value, int length) {
+    return value == null || value.length() <= length ? value : value.substring(0, length - 3) + "...";
+  }
+}

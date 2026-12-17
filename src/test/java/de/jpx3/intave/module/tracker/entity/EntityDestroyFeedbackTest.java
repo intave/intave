@@ -91,6 +91,7 @@ import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.ATTACK_ENTITY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ENTITY;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class EntityDestroyFeedbackTest {
@@ -387,6 +388,79 @@ final class EntityDestroyFeedbackTest {
         assertTrue(scheduled.isEmpty());
         assertEquals(0, connection.feedbackQueue().size());
       }
+    }
+  }
+
+  @Test
+  void secondBoatRiderJoiningAndLeavingKeepsDriverMovement() throws Exception {
+    try (Client client = new Client(VER_1_21_11)) {
+      Entity boat = client.trackType(10, "oak_boat", false);
+      client.track(11, "Player");
+      int driver = client.user.player().getEntityId();
+      var movement = client.user.meta().movement();
+      movement.setPast(TELEPORT, 5);
+      client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{driver}));
+      client.acknowledge();
+      movement.setPosition(6, 64, 0);
+      movement.setVerifiedLastPosition(movement.position(), "Driver movement");
+      for (int[] riders : new int[][]{{driver, 11}, {driver}}) {
+        client.write(Server.MOUNT, new MountEntityWirePacket(10, riders));
+        client.acknowledge();
+        client.receive(PacketType.Client.CLIENT_TICK_END);
+        assertSame(boat, movement.vehicle());
+        assertEquals(6, movement.verifiedLastPositionX());
+        assertTrue(scheduled.isEmpty(), "Changing the other seat must not teleport the driver");
+      }
+    }
+  }
+
+  @Test
+  void secondBoatRiderTakesOverAtTheCurrentBoatPosition() throws Exception {
+    try (Client client = new Client(VER_1_21_11)) {
+      Entity boat = client.trackType(10, "oak_boat", false);
+      client.track(11, "Player");
+      int rider = client.user.player().getEntityId();
+      var movement = client.user.meta().movement();
+      movement.setPast(TELEPORT, 5);
+      client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{11, rider}));
+      client.acknowledge();
+      // Only the driver sends VEHICLE_MOVE. Travel beyond the 50-block movement limit.
+      for (int x = 1; x <= 60; x++) {
+        client.write(Server.ENTITY_POSITION_SYNC, client.position(Server.ENTITY_POSITION_SYNC, 10, x));
+        client.receive(PacketType.Client.LOOK);
+        client.receive(PacketType.Client.CLIENT_TICK_END);
+      }
+      client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{rider}));
+      client.acknowledge();
+      assertSame(boat, movement.vehicle());
+      assertEquals(60, boat.position.posX);
+      assertEquals(60, movement.verifiedLastPositionX());
+      assertEquals(60, movement.positionX);
+      assertTrue(scheduled.isEmpty());
+    }
+  }
+
+  @Test
+  void swappingBoatSeatsChangesWhichRiderFollowsTheBoat() throws Exception {
+    try (Client client = new Client(VER_1_21_11)) {
+      client.trackType(10, "oak_boat", false);
+      client.track(11, "Player");
+      int rider = client.user.player().getEntityId();
+      var movement = client.user.meta().movement();
+      movement.setPast(TELEPORT, 5);
+      client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{rider, 11}));
+      client.acknowledge();
+      client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{11, rider}));
+      client.acknowledge();
+      client.write(Server.ENTITY_POSITION_SYNC, client.position(Server.ENTITY_POSITION_SYNC, 10, 4));
+      client.receive(PacketType.Client.CLIENT_TICK_END);
+      assertEquals(4, movement.verifiedLastPositionX());
+
+      client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{rider, 11}));
+      client.acknowledge();
+      client.write(Server.ENTITY_POSITION_SYNC, client.position(Server.ENTITY_POSITION_SYNC, 10, 8));
+      client.receive(PacketType.Client.CLIENT_TICK_END);
+      assertEquals(4, movement.verifiedLastPositionX());
     }
   }
 

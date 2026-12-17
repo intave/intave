@@ -353,7 +353,16 @@ public final class ConnectionMetadata {
       noteDismount(entityId);
     }
     entityVehicles.put(entityId, vehicleId);
-    entityMounts.computeIfAbsent(vehicleId, k -> new HashSet<>()).add(entityId);
+    // MOUNT lists every seat in order, even when the same riders swap seats.
+    Set<Integer> passengers = entityMounts.computeIfAbsent(vehicleId, k -> new LinkedHashSet<>());
+    passengers.remove(entityId);
+    passengers.add(entityId);
+  }
+
+  public boolean isSecondaryPassenger(int vehicleId, int entityId) {
+    Set<Integer> passengers = entityMounts.get(vehicleId);
+    return passengers != null && passengers.size() > 1 && passengers.contains(entityId)
+      && passengers.iterator().next() != entityId;
   }
 
   public void noteDismount(int entityId) {

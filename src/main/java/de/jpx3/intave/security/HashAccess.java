@@ -1,5 +1,7 @@
 package de.jpx3.intave.security;
 
+import de.jpx3.intave.IntaveLogger;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -24,7 +26,7 @@ public final class HashAccess {
         jarChecksum.append(Integer.toString((mdbyte & 0xff) + 0x100, 16).substring(1));
       }
     } catch (NoSuchAlgorithmException | IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to compute a file checksum", exception);
       jarChecksum.append("~invalid");
     }
     return jarChecksum.toString();
@@ -45,7 +47,7 @@ public final class HashAccess {
         jarChecksum.append(Integer.toString((mdbyte & 0xff) + 0x100, 16).substring(1));
       }
     } catch (NoSuchAlgorithmException | IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to compute a stream checksum", exception);
       jarChecksum.append("~invalid");
     }
     return jarChecksum.toString();

@@ -1,6 +1,7 @@
 package de.jpx3.intave.security;
 
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.HighOrderService;
 import de.jpx3.intave.cleanup.ShutdownTasks;
@@ -56,7 +57,7 @@ public final class PlayerListService implements BukkitEventSubscriber {
       ShutdownTasks.add(this::saveGraylistKnowledgeToResource);
       ShutdownTasks.add(this::saveBluelistKnowledgeToResource);
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to initialize player lists", exception);
     }
   }
 

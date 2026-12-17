@@ -1,5 +1,7 @@
 package de.jpx3.intave.resource;
 
+import de.jpx3.intave.IntaveLogger;
+
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -39,7 +41,7 @@ final class RetryReadLayer implements Resource {
         read = target.read();
       }
     } catch (IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to retry a resource read", exception);
     }
     return read;
   }

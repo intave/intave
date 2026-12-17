@@ -21,6 +21,7 @@ import ac.intave.cloud.protocol.packets.player.ClientboundRequestPermissions;
 import ac.intave.cloud.protocol.packets.player.ClientboundSetPlayerId;
 import ac.intave.cloud.protocol.packets.player.ServerboundBroadcast;
 import ac.intave.cloud.protocol.packets.player.ServerboundICER;
+import ac.intave.cloud.protocol.packets.player.ServerboundMetadataUpdate;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogin;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerPermissions;
@@ -37,10 +38,16 @@ import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.BackgroundExecutors.ExecutorType;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.player.StorageLoader;
+import de.jpx3.intave.module.tracker.player.SettingsTracker;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.payload.PayloadInWirePacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.MessageChannelSubscriptions;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
 import de.jpx3.intave.user.storage.Storages;
@@ -83,6 +90,7 @@ final class CloudPlayerTest {
   private final Session session = new Session(null);
   private final EmbeddedChannel channel = new EmbeddedChannel(new StandardClientRetriever(session));
   private final UUID uuid = UUID.randomUUID();
+  private final MetadataBundle metadata = new MetadataBundle(null, null);
   private PlayerStorage storage = Storages.emptyPlayerStorageFor(uuid);
   private boolean loaded;
   private boolean receivesAlerts;
@@ -104,6 +112,7 @@ final class CloudPlayerTest {
   private final User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class[]{User.class},
     (proxy, method, args) -> switch (method.getName()) {
       case "id" -> uuid;
+      case "meta" -> metadata;
       case "applyMessageChannels" -> {
         channels.apply((long) args[0], (Set<String>) args[1]);
         yield null;
@@ -327,21 +336,94 @@ final class CloudPlayerTest {
     assertEquals(List.of("other", "new login"), results);
   }
 
+  private IntavePlugin pluginWithCloud() throws ReflectiveOperationException {
+    var plugin = (IntavePlugin) ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
+    field(IntavePlugin.class, "cloud").set(plugin, cloud);
+    return plugin;
+  }
+
+  private void assertMetadata(long id, String brand, String language) {
+    var update = assertInstanceOf(ServerboundMetadataUpdate.class, channel.readOutbound());
+    assertTrue(update.hasIdempotencyToken());
+    assertEquals(id, update.playerId());
+    assertEquals(brand, update.clientBrand());
+    assertEquals(language, update.language());
+  }
+
   @Test
-  void rejoinBeforeFirstIdLoadsStorageOnlyForTheNewLogin() throws ReflectiveOperationException {
+  void onlyChangedSettingsSendFullMetadataForMappedPlayers() throws ReflectiveOperationException {
+    var tracker = new SettingsTracker();
+    tracker.setPlugin(pluginWithCloud());
+    var brand = PayloadInWirePacket.of("minecraft:brand", new byte[]{6, 'f', 'a', 'b', 'r', 'i', 'c'});
+    tracker.receivePayloadPacket(user, brand);
+    assertEquals("en_US", metadata.protocol().locale());
+    assertMetadata(PLAYER_ID, "fabric", "Unknown");
+    tracker.receivePayloadPacket(user, brand);
+    MutableClientSettingsPacket options = WirePackets.createPlayPacket(PacketType.Client.SETTINGS, 771);
+    options.setLocale("en_US");
+    tracker.receiveClientOptions(user, options);
+    assertMetadata(PLAYER_ID, "fabric", "en_US");
+    tracker.receiveClientOptions(user, options);
+    assertNull(channel.readOutbound());
+    options.setLocale("ja_jp");
+    tracker.receiveClientOptions(user, options);
+    assertMetadata(PLAYER_ID, "fabric", "ja_jp");
+    session.sendUserLogout(user);
+    assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound());
+    options.setLocale("de_de");
+    tracker.receiveClientOptions(user, options);
+    assertNull(channel.readOutbound());
+  }
+
+  private void withCloudLogin(Runnable test) throws ReflectiveOperationException {
     Field singleton = field(IntavePlugin.class, "singletonInstance");
     Object previousPlugin = singleton.get(null);
     Field version = field(MinecraftVersion.class, "currentVersion");
     Object previousVersion = version.get(null);
-    var plugin = ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
-    field(IntavePlugin.class, "cloud").set(plugin, cloud);
     try {
-      singleton.set(null, plugin);
+      singleton.set(null, pluginWithCloud());
       MinecraftVersion.setCurrent(new MinecraftVersion(1, 21, 6));
+      session.removeUserId(user);
+      test.run();
+    } finally {
+      singleton.set(null, previousPlugin);
+      version.set(null, previousVersion);
+    }
+  }
+
+  @Test
+  void eachLoginSendsLatestMetadataOnceAfterIdAssignment() throws ReflectiveOperationException {
+    withCloudLogin(() -> {
+      for (long id : List.of(PLAYER_ID, PLAYER_ID + 1)) {
+        session.announceUser(user);
+        var login = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+        if (id == PLAYER_ID) {
+          metadata.protocol().setClientBrand("vanilla");
+          metadata.protocol().setLocale("de_de");
+          cloud.updatePlayerMetadata(user);
+        }
+        assertNull(channel.readOutbound());
+        var assigned = new ClientboundSetPlayerId(login.identity(), id);
+        channel.writeInbound(assigned);
+        assertMetadata(id, "vanilla", "de_de");
+        session.announceUser(user);
+        assertNull(channel.readOutbound());
+        session.clarifyUnknownPlayerId(user, id);
+        assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+        assertMetadata(id, "vanilla", "de_de");
+        assertNull(channel.readOutbound());
+        session.sendUserLogout(user);
+        assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound());
+      }
+    });
+  }
+
+  @Test
+  void rejoinBeforeFirstIdLoadsStorageOnlyForTheNewLogin() throws ReflectiveOperationException {
+    withCloudLogin(() -> {
       StorageLoader loader = new StorageLoader();
       loader.setStorageGateway(new CloudStorageGateaway(cloud));
-      session.removeUserId(user);
       session.announceUser(user);
       var first = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
       loader.requestStorageFor(player);
@@ -355,6 +437,7 @@ final class CloudPlayerTest {
       var second = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
       assertNull(channel.readOutbound());
       channel.writeInbound(new ClientboundSetPlayerId(second.identity(), PLAYER_ID + 1));
+      assertMetadata(PLAYER_ID + 1, "Unknown", "Unknown");
       var get = assertInstanceOf(ServerboundPlayerStoreGet.class, channel.readOutbound());
       assertEquals(PLAYER_ID + 1, get.playerId());
       assertNull(channel.readOutbound());
@@ -362,10 +445,7 @@ final class CloudPlayerTest {
       assertFalse(loaded);
       channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID + 1, get.key(), null));
       assertTrue(loaded);
-    } finally {
-      singleton.set(null, previousPlugin);
-      version.set(null, previousVersion);
-    }
+    });
   }
 
   @Test
@@ -490,6 +570,7 @@ final class CloudPlayerTest {
     session.protocol().overrideAvailablePackets(CLIENTBOUND, Set.of("DISCONNECT"));
     assertFalse(cloud.requestPlayerStore(user, "key", ignored -> fail()));
     session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("PLAYER_LOGIN"));
+    cloud.updatePlayerMetadata(user);
     assertFalse(cloud.setPlayerStore(user, "key", new JsonObject()));
     cloud.reportCommandExecution(user, "warn %player%", "warn Alice", "physics", "thresholds");
     assertNull(channel.readOutbound());

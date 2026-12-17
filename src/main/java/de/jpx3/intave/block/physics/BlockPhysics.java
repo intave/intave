@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.physics;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.shape.BlockShape;
@@ -65,7 +66,7 @@ public final class BlockPhysics {
 				}
 			}
 		} catch (InstantiationException | IllegalAccessException exception) {
-			exception.printStackTrace();
+			IntaveLogger.report("Failed to initialize block physics for " + blockPhysicClass.getName(), exception);
 		}
 	}
 

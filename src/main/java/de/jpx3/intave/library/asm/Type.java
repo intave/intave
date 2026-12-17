@@ -27,6 +27,8 @@
 // THE POSSIBILITY OF SUCH DAMAGE.
 package de.jpx3.intave.library.asm;
 
+import de.jpx3.intave.IntaveLogger;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 
@@ -571,7 +573,7 @@ public final class Type {
         try {
           return Class.forName(getDescriptor().replace('/', '.'));
         } catch (ClassNotFoundException e) {
-          e.printStackTrace();
+          IntaveLogger.report("Failed to resolve an array class", e);
           return null;
         }
       case OBJECT:
@@ -579,7 +581,7 @@ public final class Type {
         try {
           return Class.forName(valueBuffer.substring(valueBegin, valueEnd).replace('/', '.'));
         } catch (ClassNotFoundException e) {
-          e.printStackTrace();
+          IntaveLogger.report("Failed to resolve an object class", e);
           return null;
         }
       default:

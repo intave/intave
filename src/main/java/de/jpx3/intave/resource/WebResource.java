@@ -1,6 +1,7 @@
 package de.jpx3.intave.resource;
 
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.security.LicenseAccess;
@@ -94,8 +95,7 @@ final class WebResource implements Resource {
       return new ByteArrayInputStream(new byte[0]);
     } catch (Exception exception) {
       if (IntaveControl.DEBUG || debug) {
-        System.out.println("[debug] Unable to read " + url);
-        exception.printStackTrace();
+        IntaveLogger.report("[debug] Unable to read " + url, exception);
       }
       if (fallback != null) {
         return fallback.read();

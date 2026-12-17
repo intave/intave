@@ -55,8 +55,7 @@ public final class HurttimeModifier {
       Field maxDamageTicks = Lookup.serverField("EntityLiving", "maxNoDamageTicks");
       return (int) maxDamageTicks.get(handle);
     } catch (IllegalAccessException exception) {
-      exception.printStackTrace();
-      IntaveLogger.logger().error("Intave has problems accessing an entity field");
+      IntaveLogger.logger().error("Failed to read the entity damage cooldown", exception);
       hitDelayLinkageError = true;
     }
     return -1;
@@ -68,8 +67,7 @@ public final class HurttimeModifier {
       Object handle = ReflectiveHandleAccess.handleOf(player);
       maxDamageTicks.set(handle, noDamageTicks);
     } catch (IllegalAccessException exception) {
-      exception.printStackTrace();
-      IntaveLogger.logger().error("Intave has problems accessing an entity field");
+      IntaveLogger.logger().error("Failed to set the entity damage cooldown", exception);
       hitDelayLinkageError = true;
     }
   }

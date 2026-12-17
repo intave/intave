@@ -153,12 +153,12 @@ public final class EntityTracker extends Module {
     }
     boolean player = "Player".equals(type.name());
     UUID uuid = packet.entityUuid();
-    String entry = player ? user.meta().connection().playerProfileNames.get(uuid) : Objects.toString(uuid, null);
+    String playerName = player ? user.meta().connection().playerProfileNames.get(uuid) : null;
     if (packet instanceof NamedEntitySpawnPacket) {
       String name = ((NamedEntitySpawnPacket) packet).profileName();
-      if (name != null) entry = name;
+      if (name != null) playerName = name;
     }
-    Entity entity = processEntitySpawn(user, packet.entityId(), type, packet.position(), player, entry);
+    Entity entity = processEntitySpawn(user, packet.entityId(), type, packet.position(), player, uuid, playerName);
     if (packet instanceof NamedEntitySpawnWirePacket.WithLivingFlags) {
       entity.setLivingFlags(((NamedEntitySpawnWirePacket.WithLivingFlags) packet).initialLivingFlags(user.protocolVersion()));
     }
@@ -238,7 +238,8 @@ public final class EntityTracker extends Module {
         nayoroEntityPositionUpdate(user, entity);
       }
 
-      if (movement.isRiding(entity.entityId()) && !user.meta().protocol().supportsVehicleMovePackets()) {
+      if (!movement.isRiding(entity.entityId())) continue;
+      if (!user.meta().protocol().supportsVehicleMovePackets()) {
         double originalX = entity.position.newPosX;
         double originalY = entity.position.newPosY;
         double originalZ = entity.position.newPosZ;
@@ -253,6 +254,10 @@ public final class EntityTracker extends Module {
         movement.verifiedPositionOrigin = "Riding pos sync (1.8)";
         movement.setBaseMotion(Motion.newEmpty());
         movement.clearPostTickMotionCandidates();
+      } else if (entity.hasTypeData() && entity.typeData().isBoat()
+        && synchronizeData.isSecondaryPassenger(entity.entityId(), user.player().getEntityId())) {
+        // Only the first rider sends vehicle moves. The other rider may take over on the next tick.
+        movement.syncBoatPassengerPosition(entity.position.toPosition());
       }
     }
     // The client ticks piston block entities after interpolating remote entities.
@@ -389,7 +394,7 @@ public final class EntityTracker extends Module {
       EntityTypeData type = entityTypeResolver.entityTypeDataOfBukkitEntity(target, protocol);
       if (type == null) return null;
       boolean player = target instanceof Player;
-      Entity entity = new Entity(id, type, player, player ? target.getName() : Objects.toString(target.getUniqueId(), null));
+      Entity entity = new Entity(id, type, player, target.getUniqueId(), player ? target.getName() : null);
       entity.spawnAt(Position.of(target.getLocation()), protocol);
       entityTypeResolver.recoverDimensions(target, entity, protocol);
       if (target instanceof LivingEntity) {
@@ -475,11 +480,13 @@ public final class EntityTracker extends Module {
   }
 
   Entity processEntitySpawn(User user, int entityId, EntityTypeData type, Position spawn, boolean player) {
-    return processEntitySpawn(user, entityId, type, spawn, player, null);
+    return processEntitySpawn(user, entityId, type, spawn, player, null, null);
   }
 
-  private Entity processEntitySpawn(User user, int entityId, EntityTypeData type, Position spawn, boolean player, String entry) {
-    Entity entity = new Entity(entityId, type, player, entry);
+  private Entity processEntitySpawn(
+    User user, int entityId, EntityTypeData type, Position spawn, boolean player, UUID uuid, String playerName
+  ) {
+    Entity entity = new Entity(entityId, type, player, uuid, playerName);
     entity.spawnAt(spawn, user.protocolVersion());
     registerEntity(user, entity);
     if (user.receives(MessageChannel.DEBUG_HITBOX_CHANGES) && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {

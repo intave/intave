@@ -84,10 +84,11 @@ public final class FeedbackReceiver extends Module {
           }
         }
         if (containsIntave) {
-          System.out.println("Thread: " + thread.getName());
-          Exception exception = new Exception();
-          exception.setStackTrace(stackTraceElements);
-          exception.printStackTrace();
+          StringBuilder dump = new StringBuilder("Thread: ").append(thread.getName());
+          for (StackTraceElement frame : stackTraceElements) {
+            dump.append("\n\tat ").append(frame);
+          }
+          IntaveLogger.logger().printLine(dump.toString());
         }
       }
     });
@@ -203,8 +204,7 @@ public final class FeedbackReceiver extends Module {
       feedbackRequest.acknowledge(player);
     } catch (Exception e) {
       if (IntaveControl.DEBUG) {
-        IntaveLogger.logger().error("Error while acknowledging " + feedbackRequest.callback() + " for " + feedbackRequest.target());
-        e.printStackTrace();
+        IntaveLogger.logger().error("Error while acknowledging " + feedbackRequest.callback() + " for " + feedbackRequest.target(), e);
       }
     }
   }

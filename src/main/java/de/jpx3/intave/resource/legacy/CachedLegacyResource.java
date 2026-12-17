@@ -1,5 +1,6 @@
 package de.jpx3.intave.resource.legacy;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.security.HashAccess;
 
@@ -108,7 +109,7 @@ public final class CachedLegacyResource implements LegacyResource {
       cipher.init(Cipher.DECRYPT_MODE, secretKey, parameterSpec);
       return new ByteArrayInputStream(cipher.doFinal(cipherBytes));
     } catch (Exception | Error exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to decrypt a cached legacy resource", exception);
       fileStore().delete();
       return new ByteArrayInputStream(new byte[0]);
     }
@@ -153,7 +154,7 @@ public final class CachedLegacyResource implements LegacyResource {
           try {
             Thread.sleep(ThreadLocalRandom.current().nextInt(125, 350));
           } catch (InterruptedException e) {
-            e.printStackTrace();
+            IntaveLogger.report("Interrupted while waiting for the legacy resource lock", e);
           }
         }
       }
@@ -178,7 +179,7 @@ public final class CachedLegacyResource implements LegacyResource {
       lockChannel.close();
       lockFile.delete();
     } catch (IOException e) {
-      e.printStackTrace();
+      IntaveLogger.report("Failed to release the legacy resource lock", e);
     }
   }
 

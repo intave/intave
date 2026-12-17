@@ -1,6 +1,7 @@
 package de.jpx3.classloader;
 
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.version.JavaVersion;
 
 import java.io.File;
@@ -61,7 +62,7 @@ public final class ClassLoader {
       }
       return findLoadedClass.invoke(ClassLoader.class.getClassLoader(), className) != null;
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to check whether class " + className + " is loaded", exception);
       return true;
     }
   }
@@ -84,7 +85,7 @@ public final class ClassLoader {
       }
       defineClass.invoke(ClassLoader.class.getClassLoader(), bytes, 0, bytes.length);
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to define class from bytecode", exception);
     }
   }
 

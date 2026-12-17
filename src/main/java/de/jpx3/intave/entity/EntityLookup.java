@@ -13,6 +13,7 @@ package de.jpx3.intave.entity;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.klass.locate.MethodSearchBySignature;
 import org.bukkit.World;
@@ -61,7 +62,7 @@ public final class EntityLookup {
       }
       return (Entity) bukkitEntityFromEntityAccessor.invoke(serverEntity);
     } catch (Throwable exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to resolve a Bukkit entity", exception);
       return null;
     }
   }

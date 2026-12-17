@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.share;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.klass.locate.Locate;
 import de.jpx3.intave.klass.locate.MethodSearchBySignature;
 import io.netty.buffer.ByteBuf;
@@ -58,7 +59,7 @@ public final class FriendlyByteBuf {
     try {
       return (String) readUtfMethod.invoke(friendly, maxLength);
     } catch (Throwable e) {
-      e.printStackTrace();
+      IntaveLogger.report("Failed to read a UTF string from a buffer", e);
       return "something went wrong";
     }
   }

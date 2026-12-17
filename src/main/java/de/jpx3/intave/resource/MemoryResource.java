@@ -1,5 +1,7 @@
 package de.jpx3.intave.resource;
 
+import de.jpx3.intave.IntaveLogger;
+
 import org.jetbrains.annotations.NotNull;
 
 import java.io.ByteArrayInputStream;
@@ -36,7 +38,7 @@ public final class MemoryResource implements Resource {
       }
       inputStream.close();
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to write an in-memory resource", exception);
     }
   }
 

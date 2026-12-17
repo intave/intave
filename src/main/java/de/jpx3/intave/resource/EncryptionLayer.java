@@ -1,5 +1,6 @@
 package de.jpx3.intave.resource;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.library.asm.ByteVector;
 
 import javax.crypto.Cipher;
@@ -112,7 +113,7 @@ final class EncryptionLayer implements Resource {
       byteBuffer.put(encryptedData);
       target.write(new ByteArrayInputStream(byteBuffer.array()));
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to encrypt and write a resource", exception);
     }
   }
 
@@ -186,7 +187,7 @@ final class EncryptionLayer implements Resource {
       return new CipherOutputStream(outputStream, cipher);
 //      target.write(new ByteArrayInputStream(byteBuffer.array()));
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to open an encrypted resource stream", exception);
       return new ByteArrayOutputStream();
     }
   }
@@ -270,7 +271,7 @@ final class EncryptionLayer implements Resource {
       cipher.init(Cipher.DECRYPT_MODE, secretKey, parameterSpec);
       return new ByteArrayInputStream(cipher.doFinal(cipherBytes));
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to decrypt a resource", exception);
     }
     return new ByteArrayInputStream(new byte[0]);
   }

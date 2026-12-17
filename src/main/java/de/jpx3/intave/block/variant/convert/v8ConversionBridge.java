@@ -1,5 +1,6 @@
 package de.jpx3.intave.block.variant.convert;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.block.variant.Setting;
 import de.jpx3.intave.block.variant.Settings;
 import de.jpx3.intave.klass.Lookup;
@@ -33,7 +34,7 @@ final class v8ConversionBridge implements ConversionBridge {
         configuration.put(setting, convertEnumToIndexIfPresent(data.get(state)));
       }
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to convert legacy block properties", exception);
     }
     return configuration;
   }

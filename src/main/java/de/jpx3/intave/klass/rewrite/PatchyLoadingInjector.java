@@ -34,7 +34,7 @@ public final class PatchyLoadingInjector {
           fileOutputStream.close();
           System.out.println("Dumped class bytes to " + dumpFile.getAbsolutePath());
         } catch (IOException exception2) {
-          exception2.printStackTrace();
+          IntaveLogger.report("Failed to dump patched class bytes", exception2);
         }
       }
       throw new IllegalStateException("Failed to load class " + className, exception);
@@ -116,7 +116,7 @@ public final class PatchyLoadingInjector {
       //noinspection unchecked
       return (Class<T>) Class.forName(className);
     } catch (ClassNotFoundException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to load patched class " + className, exception);
       return null;
     }
   }

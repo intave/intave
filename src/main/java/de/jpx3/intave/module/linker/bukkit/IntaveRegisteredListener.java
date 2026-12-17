@@ -1,5 +1,6 @@
 package de.jpx3.intave.module.linker.bukkit;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.EventProcessor;
 import de.jpx3.intave.diagnostic.timings.Timing;
@@ -59,7 +60,7 @@ public final class IntaveRegisteredListener extends RegisteredListener {
       try {
         eventExecutor.execute(listener, event);
       } catch (RuntimeException | EventException exception) {
-        exception.printStackTrace();
+        IntaveLogger.report("Failed to handle Bukkit event " + event.getEventName(), exception);
       }
     });
 

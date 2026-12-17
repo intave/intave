@@ -62,8 +62,9 @@ public final class Cloud {
 
 	private final ObjectStore objectStore = new ObjectStore();
 	private final CloudStorageGateaway storageGateway = new CloudStorageGateaway(this);
+	private final ExceptionCollector exceptions = new ExceptionCollector();
 
-	private CloudConfig cloudConfig;
+	private volatile CloudConfig cloudConfig;
 	private Task keepAliveTask;
 	private volatile Session session;
 	private volatile int reconnectAttempts;
@@ -103,6 +104,7 @@ public final class Cloud {
 		shuttingDown = true;
 		Session activeSession = session;
 		if (activeSession != null) {
+			activeSession.flushExceptions(exceptions);
 			activeSession.closeAfterPendingWrites();
 		}
 		if (keepAliveTask != null) {
@@ -223,6 +225,14 @@ public final class Cloud {
 	public boolean isConnected() {
 		Session target = session;
 		return target != null && target.active();
+	}
+
+	public void collectException(Throwable failure) {
+		CloudConfig config = cloudConfig;
+		// Exception messages and their cause chains may contain player data.
+		if (!shuttingDown && config != null && config.isEnabled() && config.privacy() == PrivacyMode.BEST_DETECTION) {
+			exceptions.collect(failure, System.currentTimeMillis());
+		}
 	}
 
 	public void sendPlayerPacket(
@@ -348,6 +358,13 @@ public final class Cloud {
 		}
 	}
 
+	public void updatePlayerMetadata(User user) {
+		Session target = session;
+		if (target != null && UserRepository.userOf(user.id()) == user) {
+			target.sendMetadataUpdate(user);
+		}
+	}
+
 	public void playerLogout(Player player) {
 		User user = UserRepository.userOf(player);
 		if (Modules.nayoro().recordingActiveFor(user)) {
@@ -379,6 +396,7 @@ public final class Cloud {
 		}
 		target.keepAliveTick();
 		target.retryMissedAttestations();
+		target.flushExceptions(exceptions);
 	}
 
 	public void uploadSample(

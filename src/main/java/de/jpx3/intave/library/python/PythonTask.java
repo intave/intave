@@ -1,5 +1,6 @@
 package de.jpx3.intave.library.python;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.cleanup.ShutdownTasks;
 import de.jpx3.intave.executor.IntaveThreadFactory;
 
@@ -53,7 +54,7 @@ public final class PythonTask implements Runnable {
       writer.write(input);
       writer.flush();
     } catch (IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to write Python task input", exception);
     }
   }
 
@@ -68,7 +69,7 @@ public final class PythonTask implements Runnable {
       }
       return builder.toString();
     } catch (IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to read Python task output", exception);
       return null;
     }
   }
@@ -96,7 +97,7 @@ public final class PythonTask implements Runnable {
       int exitCode = process.waitFor();
 //      System.out.println("Exitcode " + exitCode);
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to run the Python task", exception);
     }
   }
 }

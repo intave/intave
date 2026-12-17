@@ -77,8 +77,7 @@ public final class Fluids {
           } catch (Exception exception) {
             BlockVariant properties = BlockVariantRegister.uncachedVariantOf(value, variantIndex);
             String propertyString = "{" + properties.propertyNames().stream().map(s -> s + ": " + properties.propertyOf(s)).collect(Collectors.joining(", ")) + "}";
-            IntaveLogger.logger().error("Failed to index fluid " + value + ":" + variantIndex + " " + propertyString);
-            exception.printStackTrace();
+            IntaveLogger.logger().error("Failed to index fluid " + value + ":" + variantIndex + " " + propertyString, exception);
           }
         }
         if (anyLiquid) {

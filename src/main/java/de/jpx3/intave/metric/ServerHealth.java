@@ -1,5 +1,6 @@
 package de.jpx3.intave.metric;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.math.MathHelper;
 import org.bukkit.Bukkit;
@@ -31,8 +32,8 @@ public final class ServerHealth {
         tpsAccess = readServerTps();
         return;
       } catch (Exception exception1) {
-        exception.printStackTrace();
-        exception1.printStackTrace();
+        IntaveLogger.report("Failed to access the server TPS field", exception);
+        IntaveLogger.report("Failed to read TPS using the server API", exception1);
       }
       tpsAccess = new double[]{20, 20, 20};
     }

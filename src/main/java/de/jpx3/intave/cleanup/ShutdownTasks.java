@@ -1,5 +1,7 @@
 package de.jpx3.intave.cleanup;
 
+import de.jpx3.intave.IntaveLogger;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -65,8 +67,7 @@ public final class ShutdownTasks {
         task.run();
       } catch (Throwable throwable) {
         // one failing task must not cancel the remaining shutdown tasks
-        System.out.println("[Intave] Shutdown task " + task + " failed to complete");
-        throwable.printStackTrace();
+        IntaveLogger.report("Shutdown task " + task + " failed to complete", throwable);
       }
     }
   }

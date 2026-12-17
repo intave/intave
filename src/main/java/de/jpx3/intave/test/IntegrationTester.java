@@ -150,7 +150,7 @@ final class IntegrationTester {
         try {
           invokeHook(afterMethod);
         } catch (ReflectiveOperationException exception) {
-          exception.printStackTrace();
+          IntaveLogger.report("Failed to run the integration test cleanup hook", exception);
         }
       }
       return true;

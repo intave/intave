@@ -95,8 +95,7 @@ public class FieldInsnNode extends AbstractInsnNode {
     try {
       methodVisitor.visitFieldInsn(opcode, owner, name, desc);
     } catch (Exception exception) {
-      IntaveLogger.logger().printLine("Occurred in " + owner + " " + name + " " + desc);
-      exception.printStackTrace();
+      IntaveLogger.logger().error("Failed to visit field " + owner + " " + name + " " + desc, exception);
     }
     acceptAnnotations(methodVisitor);
   }

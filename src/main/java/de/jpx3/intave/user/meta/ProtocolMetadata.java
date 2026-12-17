@@ -70,8 +70,8 @@ public final class ProtocolMetadata {
 
   private MinecraftVersion minecraftVersion;
   private String versionString;
-  private String clientBrand = "Unknown";
-  private volatile String locale = "en_US";
+  private volatile String clientBrand = "Unknown";
+  private volatile @Nullable String locale;
   private @Nullable MainHand mainHand;
   private int protocolVersion;
   private boolean inputPacketsAvailable = true;
@@ -431,6 +431,11 @@ public final class ProtocolMetadata {
   }
 
   public String locale() {
+    String reported = locale;
+    return reported == null ? "en_US" : reported;
+  }
+
+  public @Nullable String reportedLocale() {
     return locale;
   }
 

@@ -2,6 +2,7 @@ package de.jpx3.intave.module.linker.bukkit;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Maps;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.klass.create.IRXClassFactory;
@@ -70,7 +71,7 @@ public final class BukkitEventSubscriptionLinker extends Module {
         try {
           registration.callEvent(event);
         } catch (AuthorNagException | EventException exception) {
-          exception.printStackTrace();
+          IntaveLogger.report("Failed to dispatch Bukkit event " + event.getEventName(), exception);
         }
       }
     }

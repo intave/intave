@@ -11,11 +11,14 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
+import ac.intave.samples.event.EntitySpawnEvent;
+import ac.intave.samples.event.Event;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.Nayoro;
+import de.jpx3.intave.module.nayoro.SampleTypes;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
@@ -94,6 +97,34 @@ final class EntityTrackerMovementTest {
     ), false);
     user.meta().connection().clientScoreboard().createTeam("remote", "", "", "reset", TeamCollisionRule.NEVER, List.of("Remote"));
     assertFalse(user.meta().connection().entityBy(ID).teamAllowsPush(user));
+    assertEquals(id, sampledSpawn(user).entityUuid());
+  }
+
+  @Test
+  void samplesNonPlayerUuidOnlyWhenPresentOnTheSpawnPacket() {
+    User modern = client(776);
+    UUID uuid = UUID.randomUUID();
+    send(modern, SPAWN_ENTITY, roundTrip(CLIENTBOUND, SPAWN_ENTITY, 776, out -> {
+      VARINT.encode(out, ID);
+      out.writeLong(uuid.getMostSignificantBits()).writeLong(uuid.getLeastSignificantBits());
+      VARINT.encode(out, 53);
+      out.writeDouble(1).writeDouble(64).writeDouble(3).writeZero(5);
+    }), false);
+    assertEquals(uuid, sampledSpawn(modern).entityUuid());
+
+    User legacy = client(47);
+    send(legacy, SPAWN_ENTITY_LIVING, roundTrip(CLIENTBOUND, SPAWN_ENTITY_LIVING, 47, out -> {
+      VARINT.encode(out, ID);
+      out.writeByte(54).writeInt(32).writeInt(2048).writeInt(96);
+      out.writeZero(9).writeByte(127);
+    }), false);
+    assertNull(sampledSpawn(legacy).entityUuid());
+  }
+
+  private EntitySpawnEvent sampledSpawn(User user) {
+    List<Event> events = new ArrayList<>();
+    SampleTypes.emitEntitySpawn(user.meta().connection().entityBy(ID), events::add);
+    return assertInstanceOf(EntitySpawnEvent.class, events.get(0));
   }
 
   @Test

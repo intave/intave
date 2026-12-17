@@ -229,8 +229,7 @@ public final class IntegrationTestService implements EventProcessor {
     String exceptionName = throwable.getClass().getSimpleName();
     IntaveLogger.logger().error("Reported " + resolveArticleOf(exceptionName) + " " + exceptionName + ": " + throwable.getMessage());
     IntaveLogger.logger().error("You are hereby advised to report this fault to us before using this version of Intave.");
-    IntaveLogger.logger().error("If possible, include the following stacktrace in your report:");
-    throwable.printStackTrace();
+    IntaveLogger.logger().error("If possible, include the following stacktrace in your report:", throwable);
     if (IS_INTEGRATION_TEST_RUN) {
       IntaveLogger.logger().error("Shutting down server due to test failure");
       BackgroundExecutors.execute(() -> System.exit(1));

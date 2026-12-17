@@ -241,8 +241,7 @@ final class FoliaTaskScheduler implements TaskScheduler {
     try {
       task.run();
     } catch (RuntimeException | Error throwable) {
-      IntaveLogger.logger().error("Failed to execute scheduled task " + task.name());
-      throwable.printStackTrace();
+      IntaveLogger.logger().error("Failed to execute scheduled task " + task.name(), throwable);
       throw throwable;
     }
   }

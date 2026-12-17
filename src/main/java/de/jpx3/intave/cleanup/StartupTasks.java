@@ -1,5 +1,7 @@
 package de.jpx3.intave.cleanup;
 
+import de.jpx3.intave.IntaveLogger;
+
 import java.util.ArrayDeque;
 import java.util.Deque;
 
@@ -37,8 +39,7 @@ public final class StartupTasks {
       try {
         task.run();
       } catch (Exception exception) {
-        System.out.println("[Intave] Startup task " + task + " failed to complete");
-        exception.printStackTrace();
+        IntaveLogger.report("Startup task " + task + " failed to complete", exception);
       }
     }
     done = true;

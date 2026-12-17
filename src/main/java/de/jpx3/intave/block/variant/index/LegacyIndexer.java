@@ -1,5 +1,6 @@
 package de.jpx3.intave.block.variant.index;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
 import net.minecraft.server.v1_8_R3.BlockStateList;
@@ -31,7 +32,7 @@ class LegacyIndexer implements Indexer {
         index.put(blockData, value);
       }
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to index legacy block data", exception);
     }
     return index;
   }

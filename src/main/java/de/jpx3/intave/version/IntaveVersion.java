@@ -1,5 +1,7 @@
 package de.jpx3.intave.version;
 
+import de.jpx3.intave.IntaveLogger;
+
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -18,7 +20,7 @@ public final class IntaveVersion {
     try {
       val = parseVersion(version);
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to parse the Intave version", exception);
     }
     this.versionInteger = val;
   }

@@ -43,8 +43,7 @@ public final class BlockShapePatcher {
     try {
       add(patchClass.newInstance());
     } catch (Exception | Error exception) {
-      IntaveLogger.logger().info("Failed to load bounding box patch (" + patchClass + ")");
-      exception.printStackTrace();
+      IntaveLogger.logger().error("Failed to load bounding box patch (" + patchClass + ")", exception);
     }
   }
 

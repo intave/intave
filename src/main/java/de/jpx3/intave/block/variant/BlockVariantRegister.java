@@ -128,8 +128,7 @@ public final class BlockVariantRegister {
     try {
       return blockDataRegister.get(type).get(variantIndex);
     } catch (Exception exception) {
-      IntaveLogger.logger().printLine("[Intave] Failed to correctly emulate data structure of block type " + type + " (requested variant " + variantIndex + ")");
-      exception.printStackTrace();
+      IntaveLogger.logger().error("Failed to correctly emulate data structure of block type " + type + " (requested variant " + variantIndex + ")", exception);
       return blockDataRegister.get(type).get(0);
     }
   }

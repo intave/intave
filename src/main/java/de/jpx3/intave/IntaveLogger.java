@@ -13,6 +13,7 @@ package de.jpx3.intave;
 
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.cleanup.StartupTasks;
+import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.resource.FileArchiver;
@@ -43,15 +44,15 @@ public final class IntaveLogger extends PluginLogger {
   private static final String LOG_PATH = "plugins" + File.separator + "Intave" + File.separator + "logs";
   private final IntavePlugin plugin;
   private final List<PrintStream> outputStreams = new CopyOnWriteArrayList<>();
-  private static IntaveLogger singletonInstance;
+  private static volatile IntaveLogger singletonInstance;
   private long lastNameCheck;
   private PrintWriter printWriter;
   private String activeFileName;
 
   public IntaveLogger(IntavePlugin plugin) {
     super(plugin);
-    singletonInstance = this;
     this.plugin = plugin;
+    singletonInstance = this;
 //    outputStreams.add(System.out);
 
     StartupTasks.add(() -> {
@@ -77,6 +78,9 @@ public final class IntaveLogger extends PluginLogger {
     if (levelInt == Integer.MAX_VALUE) {
       return;
     }
+    if (logRecord.getThrown() != null) {
+      collectException(logRecord.getThrown());
+    }
     if (levelInt >= Level.SEVERE.intValue()) {
       error(message);
     } else if (levelInt >= Level.WARNING.intValue()) {
@@ -99,34 +103,48 @@ public final class IntaveLogger extends PluginLogger {
     logToFile("(INF) " + infoMessage);
   }
 
-  public void error(String message) {
-    String fullMessage = IntavePlugin.prefix() + ChatColor.DARK_RED + ChatColor.BOLD + "ERROR" + IntavePlugin.defaultColor() + ": " + ChatColor.RED + message;
-    for (PrintStream outputStream : outputStreams) {
-      outputStream.print(ChatColor.stripColor(fullMessage));
-    }
-    if (DISABLE_COLOR_OUTPUT) {
-      Bukkit.getLogger().warning(ChatColor.stripColor(fullMessage));
+  /** Also usable during bootstrap, before the plugin logger is installed. */
+  public static void report(String message, Throwable failure) {
+    IntaveLogger logger = singletonInstance;
+    if (logger != null) {
+      logger.error(message, failure);
     } else {
-      Bukkit.getConsoleSender().sendMessage(fullMessage);
+      System.err.println("[Intave] " + message);
+      failure.printStackTrace(System.err);
     }
-    logToFile("(ERR) " + message);
+  }
+
+  public void error(String message) {
+    localError(message, null);
   }
 
   public void error(String message, Throwable throwable) {
+    if (throwable != null) {
+      collectException(throwable);
+    }
+    localError(message, throwable);
+  }
+
+  public void localError(String message, Throwable throwable) {
     String fullMessage = IntavePlugin.prefix() + ChatColor.DARK_RED + ChatColor.BOLD + "ERROR" + IntavePlugin.defaultColor() + ": " + ChatColor.RED + message;
     for (PrintStream outputStream : outputStreams) {
       outputStream.print(ChatColor.stripColor(fullMessage));
-      throwable.printStackTrace(outputStream);
+      if (throwable != null) {
+        throwable.printStackTrace(outputStream);
+      }
     }
     if (DISABLE_COLOR_OUTPUT) {
       Bukkit.getLogger().warning(ChatColor.stripColor(fullMessage));
-      throwable.printStackTrace();
+      if (throwable != null) {
+        throwable.printStackTrace(System.err);
+      }
     } else {
       Bukkit.getConsoleSender().sendMessage(fullMessage);
-      StringWriter stringWriter = new StringWriter();
-      PrintWriter printWriter = new PrintWriter(stringWriter);
-      throwable.printStackTrace(printWriter);
-      Bukkit.getConsoleSender().sendMessage(stringWriter.toString());
+      if (throwable != null) {
+        StringWriter stringWriter = new StringWriter();
+        throwable.printStackTrace(new PrintWriter(stringWriter));
+        Bukkit.getConsoleSender().sendMessage(stringWriter.toString());
+      }
     }
     logToFile("(ERR) " + message);
   }
@@ -158,9 +176,17 @@ public final class IntaveLogger extends PluginLogger {
 
   @Deprecated
   public void exception(Throwable throwable) {
+    collectException(throwable);
     printLine("[Intave] Caught an " + throwable.getClass().getSimpleName() + " exception");
     for (PrintStream outputStream : outputStreams) {
       throwable.printStackTrace(outputStream);
+    }
+  }
+
+  private void collectException(Throwable throwable) {
+    Cloud cloud = plugin.cloud();
+    if (cloud != null) {
+      cloud.collectException(throwable);
     }
   }
 
@@ -238,7 +264,9 @@ public final class IntaveLogger extends PluginLogger {
       });
 
     } catch (Exception exception) {
-      exception.printStackTrace();
+      // Re-entering error() here would write to the same failing file logger.
+      collectException(exception);
+      exception.printStackTrace(System.err);
     }
   }
 

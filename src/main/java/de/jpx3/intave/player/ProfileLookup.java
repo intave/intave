@@ -1,6 +1,7 @@
 package de.jpx3.intave.player;
 
 import com.google.common.collect.Maps;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.cleanup.GarbageCollector;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.resource.Resources;
@@ -41,7 +42,7 @@ public final class ProfileLookup {
       JSONObject uuidObject = (JSONObject) parser.parse(profileResponse);
       return asId(uuidObject.get("id").toString());
     } catch (MalformedURLException | ParseException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to resolve a player profile", exception);
       return null;
     }
   }

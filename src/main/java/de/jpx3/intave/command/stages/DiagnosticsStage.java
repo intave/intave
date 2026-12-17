@@ -17,6 +17,7 @@ import ac.intave.samples.event.EventSink;
 import ac.intave.samples.share.Classifier;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.adapter.MinecraftVersion;
@@ -774,7 +775,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
       dumpsFolder.mkdir();
       threadDumpFile.createNewFile();
     } catch (IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to create the thread dump file", exception);
       return;
     }
 
@@ -807,7 +808,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
       printStream.flush();
       printStream.close();
     } catch (FileNotFoundException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to open the thread dump for writing", exception);
     }
     sender.sendTranslatedMessage("threads.created");
     sender.sendTranslatedMessage("file.location", threadDumpFile.getAbsolutePath());
@@ -933,7 +934,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
           String url1 = jsonObject.getAsJsonObject("data").getAsJsonObject("file").getAsJsonObject("url").get("short").getAsString();
           sender.sendTranslatedMessage("upload.success", url1);
         } catch (Exception exception) {
-          exception.printStackTrace();
+          IntaveLogger.report("Failed to parse the diagnostics upload response", exception);
           sender.sendTranslatedMessage("upload.failed");
           System.out.println(str);
         }
@@ -941,7 +942,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
       }
 
     } catch (IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to upload diagnostics", exception);
       sender.sendTranslatedMessage("upload.failed");
     }
   }

@@ -68,8 +68,7 @@ public class FeedbackRequest<T> {
       }
     } catch (Exception e) {
       if (IntaveControl.DEBUG) {
-        IntaveLogger.logger().error("Error while acknowledging " + callback + " for " + player);
-        e.printStackTrace();
+        IntaveLogger.logger().error("Error while acknowledging " + callback + " for " + player, e);
       }
     }
   }

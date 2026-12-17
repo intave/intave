@@ -16,9 +16,11 @@ import ac.intave.cloud.protocol.compression.CompressionAlgorithm;
 import ac.intave.cloud.protocol.compression.CompressionAlgorithms;
 import ac.intave.cloud.protocol.listener.Clientbound;
 import ac.intave.cloud.protocol.listener.Serverbound;
+import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
 import ac.intave.cloud.protocol.packets.base.ClientboundDisconnect;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
+import ac.intave.cloud.protocol.packets.player.ServerboundMetadataUpdate;
 import ac.intave.cloud.protocol.packets.player.ServerboundPacketLog;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogin;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
@@ -42,6 +44,7 @@ import de.jpx3.intave.executor.IntaveThreadFactory;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -340,6 +343,15 @@ public final class Session {
 		}
 	}
 
+	synchronized void sendMetadataUpdate(User user) {
+		// Until login completes, setUserId will pick up the latest values in one snapshot.
+		if (!canSend(ServerboundMetadataUpdate.class) || !user.hasPlayer() || !hasUserId(user)) {
+			return;
+		}
+		ProtocolMetadata metadata = user.meta().protocol();
+		sendPacket(new ServerboundMetadataUpdate(playerIdByUser(user), metadata.clientBrand(), metadata.reportedLocale()));
+	}
+
 	public synchronized void sendUserLogout(User user) {
 		UUID userId = user.id();
 		locallyOnlineUsers.remove(userId);
@@ -357,6 +369,18 @@ public final class Session {
 
 	public void sendPacket(Packet<Serverbound> packet) {
 		sendExecutor.execute(() -> sendPacketNow(packet));
+	}
+
+	void flushExceptions(ExceptionCollector exceptions) {
+		if (exceptions.isEmpty()) {
+			return;
+		}
+		sendExecutor.execute(() -> {
+			// A disconnect while waiting on the executor must leave the batch for the next session.
+			if (canSend(ServerboundExceptionReport.class)) {
+				exceptions.drain().forEach(this::sendPacketNow);
+			}
+		});
 	}
 
 	private void sendPacketNow(Packet<Serverbound> packet) {
@@ -614,7 +638,7 @@ public final class Session {
 		}
 		userToPlayerId.put(userId, playerId);
 		playerIdToUser.put(playerId, userId);
-		requestedPlayerIds.remove(userId);
+		boolean login = requestedPlayerIds.remove(userId);
 
 		if (pendingPlayerLogouts.remove(userId)) {
 			sendPacket(new ServerboundPlayerLogout(playerId));
@@ -628,6 +652,9 @@ public final class Session {
 			return;
 		}
 
+		if (login) {
+			sendMetadataUpdate(UserRepository.userOf(userId));
+		}
 		Queue<LongConsumer> pending = pendingPlayerPackets.remove(userId);
 		if (pending == null) {
 			return;
@@ -670,8 +697,9 @@ public final class Session {
 		return userId != null && requestedPlayerIds.contains(userId);
 	}
 
-	public void clarifyUnknownPlayerId(User user, long id) {
+	public synchronized void clarifyUnknownPlayerId(User user, long id) {
 		sendExecutor.execute(() -> sendPacketNow(playerLogin(user, id)));
+		sendMetadataUpdate(user);
 	}
 
 	private void flushPendingPackets() {
@@ -703,9 +731,14 @@ public final class Session {
 		currentChannel.writeAndFlush(packet).addListener(future -> {
 			if (!future.isSuccess()) {
 				Throwable cause = future.cause();
-				IntaveLogger.logger().error("Failed to send serverbound packet '" + packet.name() + "' (version " + packet.version() + ") to cloud; channel active=" + currentChannel.isActive() + ", writable=" + currentChannel.isWritable() + ": " + describeFailure(cause));
-				if (cause != null) {
-					cause.printStackTrace();
+				String message = "Failed to send serverbound packet '" + packet.name() + "' (version " + packet.version()
+					+ ") to cloud; channel active=" + currentChannel.isActive() + ", writable=" + currentChannel.isWritable()
+					+ ": " + describeFailure(cause);
+				if (packet instanceof ServerboundExceptionReport) {
+					// Reporting a failed report would generate another one on every heartbeat.
+					IntaveLogger.logger().localError(message, cause);
+				} else {
+					IntaveLogger.logger().error(message, cause);
 				}
 			}
 		});

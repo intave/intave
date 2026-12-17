@@ -1,5 +1,6 @@
 package de.jpx3.intave.resource.legacy;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.klass.trace.Caller;
@@ -81,7 +82,7 @@ public final class EncryptedLegacyResource implements LegacyResource {
     try {
       file.createNewFile();
     } catch (IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to create an encrypted legacy resource", exception);
       return false;
     }
     PluginInvocation pluginInvocation = Caller.pluginInfo(false);
@@ -186,7 +187,7 @@ public final class EncryptedLegacyResource implements LegacyResource {
         lockFile.deleteOnExit();
       }
     } catch (IOException e) {
-      e.printStackTrace();
+      IntaveLogger.report("Failed to release the encrypted legacy resource lock", e);
     }
   }
 

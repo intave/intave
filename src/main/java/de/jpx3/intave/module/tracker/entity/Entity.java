@@ -60,6 +60,7 @@ public class Entity {
   private byte livingFlags;
 
   private final int entityId;
+  private final UUID entityUuid;
   private final String scoreboardEntry;
 
   public boolean teamAllowsPush(User observer) {
@@ -124,11 +125,12 @@ public class Entity {
     @NotNull EntityTypeData typeData,
     boolean isPlayer
   ) {
-    this(entityId, typeData, isPlayer, null);
+    this(entityId, typeData, isPlayer, null, null);
   }
 
-  Entity(int entityId, EntityTypeData typeData, boolean isPlayer, String scoreboardEntry) {
-    this.scoreboardEntry = scoreboardEntry;
+  Entity(int entityId, EntityTypeData typeData, boolean isPlayer, @Nullable UUID entityUuid, @Nullable String playerName) {
+    this.entityUuid = entityUuid;
+    this.scoreboardEntry = isPlayer ? playerName : Objects.toString(entityUuid, null);
     this.isPlayer = isPlayer;
     this.entityId = entityId;
     this.spawnTypeData = typeData;
@@ -991,6 +993,11 @@ public class Entity {
 
   public int entityId() {
     return entityId;
+  }
+
+  @Nullable
+  public UUID entityUuid() {
+    return entityUuid;
   }
 
   /**

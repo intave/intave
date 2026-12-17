@@ -283,7 +283,7 @@ public class Python {
     } catch (IOException exception) {
       return -1;
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to wait for the Python process", exception);
       return -1;
     }
   }

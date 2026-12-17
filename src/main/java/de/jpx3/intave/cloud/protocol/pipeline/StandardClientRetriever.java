@@ -239,8 +239,7 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 					player.spigot().sendMessage(component);
 				}
 			} catch (Exception exception) {
-				IntaveLogger.logger().error("[Cloud] Failed to deliver packet '" + packet.name() + "' to " + player.getName() + ": " + Session.describeFailure(exception));
-				exception.printStackTrace();
+				IntaveLogger.logger().error("[Cloud] Failed to deliver packet '" + packet.name() + "' to " + player.getName(), exception);
 			}
 		});
 	}
@@ -494,8 +493,7 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 			ViolationProcessor violationProcessor = Modules.violationProcessor();
 			violationProcessor.processViolation(violation);
 		} catch (Exception exception) {
-			IntaveLogger.logger().error("[Cloud] Failed to process clientbound violation for player id " + packet.id() + ": " + Session.describeFailure(exception));
-			exception.printStackTrace();
+			IntaveLogger.logger().error("[Cloud] Failed to process clientbound violation for player id " + packet.id(), exception);
 		}
 	}
 

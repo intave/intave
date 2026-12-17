@@ -1,5 +1,7 @@
 package de.jpx3.intave.resource.legacy;
 
+import de.jpx3.intave.IntaveLogger;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
@@ -34,7 +36,7 @@ public interface LegacyResource {
         accumulator.accept(container, scanner.nextLine());
       }
     } catch (IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to read legacy resource lines", exception);
     }
     return finisher.apply(container);
   }

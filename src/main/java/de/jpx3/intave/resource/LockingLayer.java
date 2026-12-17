@@ -1,5 +1,7 @@
 package de.jpx3.intave.resource;
 
+import de.jpx3.intave.IntaveLogger;
+
 import java.io.*;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -90,7 +92,7 @@ final class LockingLayer implements Resource {
         try {
           Thread.sleep(ThreadLocalRandom.current().nextLong(25, 100));
         } catch (InterruptedException exception) {
-          exception.printStackTrace();
+          IntaveLogger.report("Interrupted while waiting for the resource lock", exception);
         }
       }
       lockFile.delete();
@@ -113,7 +115,7 @@ final class LockingLayer implements Resource {
       lockChannel.close();
       lockFile.delete();
     } catch (IOException exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to release the resource lock", exception);
     }
   }
 }

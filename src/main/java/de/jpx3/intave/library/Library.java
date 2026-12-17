@@ -1,5 +1,7 @@
 package de.jpx3.intave.library;
 
+import de.jpx3.intave.IntaveLogger;
+
 import sun.misc.Unsafe;
 
 import java.io.File;
@@ -115,7 +117,7 @@ public final class Library {
       inputStream.close();
       fileStream.close();
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to download library " + name + " " + version, exception);
       cacheFile().delete();
     }
   }
@@ -173,7 +175,7 @@ public final class Library {
         f.setAccessible(true);
         theUnsafe = (Unsafe) f.get(null);
       } catch (Exception e) {
-        e.printStackTrace();
+        IntaveLogger.report("Failed to access Unsafe for library loading", e);
       }
     }
     return theUnsafe;
@@ -239,7 +241,7 @@ public final class Library {
       }
       return Files.newInputStream(new File(cacheFile(), path).toPath());
     } catch (Exception exception) {
-      exception.printStackTrace();
+      IntaveLogger.report("Failed to open a cached library resource", exception);
       return null;
     }
   }

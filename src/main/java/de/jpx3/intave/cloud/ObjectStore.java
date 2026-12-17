@@ -9,6 +9,7 @@
 package de.jpx3.intave.cloud;
 
 import ac.intave.cloud.protocol.packets.base.ServerboundSendObjectList;
+import de.jpx3.intave.IntaveLogger;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -157,7 +158,7 @@ public final class ObjectStore {
 		try {
 			clearPendingDirectory();
 		} catch (IOException exception) {
-			exception.printStackTrace();
+			IntaveLogger.report("Failed to clear pending cloud uploads", exception);
 		}
 	}
 
@@ -218,12 +219,12 @@ public final class ObjectStore {
 		try {
 			upload.output.close();
 		} catch (IOException exception) {
-			exception.printStackTrace();
+			IntaveLogger.report("Failed to close an aborted cloud upload", exception);
 		}
 		try {
 			Files.deleteIfExists(upload.temporary);
 		} catch (IOException exception) {
-			exception.printStackTrace();
+			IntaveLogger.report("Failed to delete a temporary cloud upload", exception);
 		}
 	}
 

@@ -134,8 +134,7 @@ public final class Synchronizer {
       } catch (UnsupportedFallbackOperationException fallbackOp) {
         IntaveLogger.logger().info("Task " + runnable + " failed because the associated player logged off already");
       } catch (Exception | Error throwable) {
-        IntaveLogger.logger().error("Failed to execute server task " + runnable);
-        throwable.printStackTrace();
+        IntaveLogger.logger().error("Failed to execute server task " + runnable, throwable);
       } finally {
         Timings.EXE_SERVER.stop();
       }

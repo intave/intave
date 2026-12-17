@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.module.nayoro.stream;
 
+import de.jpx3.intave.IntaveLogger;
+
 import org.jetbrains.annotations.NotNull;
 
 import java.io.FilterOutputStream;
@@ -67,7 +69,7 @@ public final class ManualBufferedOutputStream extends FilterOutputStream {
       out.write(buffer, 0, position);
       position = 0;
     } catch (Exception e) {
-      e.printStackTrace();
+      IntaveLogger.report("Failed to flush the recording buffer", e);
     }
   }
 
