@@ -17,40 +17,15 @@ import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.mutable.MutableHandshakePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 
 import java.nio.charset.StandardCharsets;
 
 public final class HandshakeWirePacket extends AbstractMutable implements MutableHandshakePacket {
-	private static final StreamCodec<ByteBuf, ByteBuf, String> SERVER_ADDRESS =
-		StreamCodec.of(
-			(output, address) -> {
-				byte[] bytes = address.getBytes(StandardCharsets.UTF_8);
-				ByteBufStreamCodecs.VARINT.encode(output, bytes.length);
-				output.writeBytes(bytes);
-			},
-			input -> {
-				int length = ByteBufStreamCodecs.VARINT.decode(input);
-				if (length < 0 || length > input.readableBytes() - 3) {
-					throw new IllegalArgumentException(
-						"Invalid handshake server address length: " + length);
-				}
-				byte[] bytes = new byte[length];
-				input.readBytes(bytes);
-				return new String(bytes, StandardCharsets.UTF_8);
-			});
 	private static final StreamCodec<ByteBuf, ByteBuf, Intent> INTENT = ByteBufStreamCodecs.enumCodec(
 		Intent.values(), ByteBufStreamCodecs.VARINT.beforeAndAfter(id -> id - 1, index -> index + 1));
 	public static final StreamCodec<ByteBuf, ByteBuf, HandshakeWirePacket> STREAM_CODEC =
-		StreamCodec.compound(
-			ByteBufStreamCodecs.VARINT,
-			HandshakeWirePacket::protocolVersion,
-			SERVER_ADDRESS,
-			HandshakeWirePacket::serverAddress,
-			ByteBufStreamCodecs.UNSIGNED_SHORT,
-			HandshakeWirePacket::serverPort,
-			INTENT,
-			packet -> packet.intent,
-			HandshakeWirePacket::new);
+		StreamCodec.ofMember(HandshakeWirePacket::write, HandshakeWirePacket::read);
 
 	private int protocolVersion;
 	private String serverAddress;
@@ -74,6 +49,51 @@ public final class HandshakeWirePacket extends AbstractMutable implements Mutabl
 		this.serverAddress = serverAddress;
 		this.serverPort = serverPort;
 		this.intent = intent;
+	}
+
+	private void write(ByteBuf output) {
+		ByteBufStreamCodecs.VARINT.encode(output, protocolVersion);
+		byte[] bytes = serverAddress.getBytes(StandardCharsets.UTF_8);
+		ByteBufStreamCodecs.VARINT.encode(output, bytes.length);
+		output.writeBytes(bytes);
+		ByteBufStreamCodecs.UNSIGNED_SHORT.encode(output, serverPort);
+		INTENT.encode(output, intent);
+	}
+
+	private static HandshakeWirePacket read(ByteBuf input) {
+		int start = input.readerIndex();
+		int headerEnd = -1;
+		Integer protocol = null;
+		Integer length = null;
+		String field = "protocolVersion";
+		try {
+			protocol = ByteBufStreamCodecs.VARINT.decode(input);
+			field = "serverAddressLength";
+			length = ByteBufStreamCodecs.VARINT.decode(input);
+			headerEnd = input.readerIndex();
+			// Reserve two bytes for the port and at least one for the intent.
+			if (length < 0 || length > input.readableBytes() - 3) {
+				throw new IllegalArgumentException("Invalid handshake server address length: " + length);
+			}
+			field = "serverAddress";
+			byte[] bytes = new byte[length];
+			input.readBytes(bytes);
+			String address = new String(bytes, StandardCharsets.UTF_8);
+			field = "serverPort";
+			int port = ByteBufStreamCodecs.UNSIGNED_SHORT.decode(input);
+			field = "intent";
+			return new HandshakeWirePacket(protocol, address, port, INTENT.decode(input));
+		} catch (RuntimeException failure) {
+			// Only dump the two header VarInts. The address can contain proxy forwarding data.
+			int end = headerEnd < 0 ? input.readerIndex() : headerEnd;
+			throw new IllegalArgumentException("Failed to decode handshake (field=" + field
+				+ ", advertisedProtocol=" + (protocol == null ? "unknown" : protocol)
+				+ ", addressBytes=" + (length == null ? "unknown" : length)
+				+ ", payloadBytes=" + (input.writerIndex() - start)
+				+ ", consumedBytes=" + (input.readerIndex() - start)
+				+ ", remainingBytes=" + input.readableBytes()
+				+ ", headerHex=" + ByteBufUtil.hexDump(input, start, end - start) + ")", failure);
+		}
 	}
 
 	@Override

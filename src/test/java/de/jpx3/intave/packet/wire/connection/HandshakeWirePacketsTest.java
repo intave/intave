@@ -60,6 +60,54 @@ final class HandshakeWirePacketsTest {
 	}
 
 	@Test
+	void reportsAnUnfinishedAddressLengthInAFiveByteHandshake() {
+		ByteBuf packet = Unpooled.buffer();
+		try {
+			packet.writeByte(42).readerIndex(1);
+			packet.writeByte(0);
+			ByteBufStreamCodecs.VARINT.encode(packet, 768);
+			packet.writeByte(0x80).writeByte(0x80);
+
+			IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+				() -> WirePackets.createPacket(SERVERBOUND, HANDSHAKING, packet));
+
+			String message = failure.getMessage();
+			assertTrue(message.contains("field=serverAddressLength"), message);
+			assertTrue(message.contains("advertisedProtocol=768"), message);
+			assertTrue(message.contains("addressBytes=unknown"), message);
+			assertTrue(message.contains("payloadBytes=4, consumedBytes=4, remainingBytes=0"), message);
+			assertTrue(message.contains("headerHex=80068080"), message);
+			assertInstanceOf(IndexOutOfBoundsException.class, failure.getCause());
+			assertEquals(1, packet.readerIndex());
+		} finally {
+			packet.release();
+		}
+	}
+
+	@Test
+	void excludesForwardedAddressDataFromHandshakeDiagnostics() {
+		ByteBuf packet = Unpooled.buffer();
+		try {
+			packet.writeByte(0);
+			ByteBufStreamCodecs.VARINT.encode(packet, -1);
+			ByteBufStreamCodecs.VARINT_STRING.encode(packet, "host\0secret");
+			packet.writeShort(25565).writeByte(4);
+
+			IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+				() -> WirePackets.createPacket(SERVERBOUND, HANDSHAKING, packet));
+
+			String message = failure.getMessage();
+			assertTrue(message.contains("field=intent"), message);
+			assertTrue(message.contains("advertisedProtocol=-1"), message);
+			assertTrue(message.contains("addressBytes=11"), message);
+			assertTrue(message.contains("headerHex=ffffffff0f0b)"), message);
+			assertFalse(message.contains("secret"), message);
+		} finally {
+			packet.release();
+		}
+	}
+
+	@Test
 	void preservesTransferIntentWhenEnteringLogin() {
 		ByteBuf input = Unpooled.buffer(), output = Unpooled.buffer();
 		try {
