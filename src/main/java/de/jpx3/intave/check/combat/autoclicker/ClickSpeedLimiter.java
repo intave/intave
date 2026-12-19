@@ -112,13 +112,16 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
     } else if (meta.lastMovePacketType != null) {
       // 1.9+
       SimulationEnvironment movementData = user.meta().movement();
+      long now = millis.getAsLong();
+      // A stationary client can turn after several silent ticks, before its position reminder.
+      boolean lookAfterGap = pt == LOOK && now - meta.lastTickTimeStamp >= 100L;
 
       if (positionReminderPacket
+        || lookAfterGap
         || movementData.receivedFlyingPacketIn(0)
         || meta.lastMovePacketType == FLYING || meta.lastMovePacketType == LOOK
       ) {
         meta.countAccuratePositionPackets = 0;
-        long now = millis.getAsLong();
         // prepareNextTick already advanced one slot after the previous packet.
         // Only silent ticks need additional slots. A full reminder still expires the window.
         int ticksToAdvance = positionReminderPacket

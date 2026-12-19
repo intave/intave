@@ -52,6 +52,10 @@ public final class ChunkProviderServerAccess {
     @PatchyAutoTranslation
     private static Chunk chunkIfLoaded(World world, int chunkX, int chunkZ) {
       ChunkProviderServer provider = (ChunkProviderServer) chunkProviderServerOf(world);
+      // Spigot 1.8 registers the world before WorldServer installs its chunk provider.
+      if (provider == null) {
+        return null;
+      }
       net.minecraft.server.v1_8_R3.Chunk chunk = provider.getChunkIfLoaded(chunkX, chunkZ);
       return chunk == null ? null : chunk.bukkitChunk;
     }

@@ -214,11 +214,47 @@ final class MovementDispatcherPacketTest {
     return explosion;
   }
 
-  @Test
-  void stationaryTurnResetsThePositionReminderOn1_20_1() throws Exception {
+  private void installTeleportController() throws ReflectiveOperationException {
     var controller = MovementDispatcher.class.getDeclaredField("teleportController");
     controller.setAccessible(true);
     controller.set(dispatcher, new TeleportController());
+  }
+
+  @Test
+  void serverRotationPreservesTheWalkingStateEvenWithoutTheProtocolCheck() throws Exception {
+    installTeleportController();
+    for (int protocol : new int[]{768, 772, 773, 774, 776, 777, VER_26_4}) {
+      User user = client(protocol);
+      var movement = user.meta().movement();
+      movement.setOnGround(true);
+      movement.setBaseMotion(0, 0, 0.12);
+      movement.lastPositionUpdate = 5;
+      long tick = movement.currentTick();
+      var turn = send(user, PLAYER_ROTATION, b -> {
+        b.writeFloat(12);
+        if (protocol >= 773) b.writeBoolean(false);
+        b.writeFloat(-5);
+        if (protocol >= 773) b.writeBoolean(false);
+      });
+      acknowledge(user, turn.get(0));
+      var reply = receive(user, Client.LOOK, b -> b.writeFloat(12).writeFloat(-5).writeByte(0));
+      acknowledge(user, turn.get(2));
+      assertFalse(reply.isCancelled());
+      assertFalse(reply.dirty());
+      assertEquals(12f, movement.rotationYaw);
+      assertEquals(-5f, movement.rotationPitch);
+      assertEquals(12f, movement.lastRotationYaw);
+      assertEquals(-5f, movement.lastRotationPitch);
+      assertTrue(movement.onGround());
+      assertEquals(0.12, movement.baseMotionZ());
+      assertEquals(5, movement.lastPositionUpdate);
+      assertEquals(tick, movement.currentTick());
+    }
+  }
+
+  @Test
+  void stationaryTurnResetsThePositionReminderOn1_20_1() throws Exception {
+    installTeleportController();
     User user = client(VER_1_20_1);
     var movement = user.meta().movement();
     movement.lastPositionUpdate = 19;

@@ -36,6 +36,7 @@ import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
 
 public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<AccuracyHitboxCornerHeuristic.PerfectAttackMeta> {
   public AccuracyHitboxCornerHeuristic(Killaura parentCheck) {
@@ -46,18 +47,26 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
   public void evaluateFightAccuracy(User user, EntityInteraction packet) {
     if (packet.action() != ATTACK) return;
     Entity target = user.isDead() ? null : user.meta().connection().entityBy(packet.entityId());
+    PerfectAttackMeta meta = metaOf(user);
     if (canSample(user.meta().attack(), target)) {
-      PerfectAttackMeta meta = metaOf(user);
       meta.attacks++;
-      meta.swings--;
+      // 1.8 swings first. After a pause that swing can fall outside the sampling window.
+      // Newer clients send the matching swing after the attack.
+      if (user.protocolVersion() > VER_1_8 || meta.countedLegacySwing) {
+        meta.swings--;
+      }
     }
+    meta.countedLegacySwing = false;
   }
 
   @OnReceive(stage = BEFORE)
   public void evaluateSwingAccuracy(User user, ArmSwing packet) {
-    if (canSample(user.meta().attack(), null)) {
-      metaOf(user).swings++;
+    PerfectAttackMeta meta = metaOf(user);
+    boolean sampled = canSample(user.meta().attack(), null);
+    if (user.protocolVersion() <= VER_1_8) {
+      meta.countedLegacySwing = sampled;
     }
+    if (sampled) meta.swings++;
   }
 
   private boolean canSample(AttackMetadata attack, @Nullable Entity incomingTarget) {
@@ -98,6 +107,7 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
 
       heuristicMeta.attacks = 0;
       heuristicMeta.swings = 0;
+      heuristicMeta.countedLegacySwing = false;
       heuristicMeta.distanceToPerfectYawList.clear();
       heuristicMeta.yawSpeedList.clear();
     }
@@ -130,6 +140,7 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
     public double vl;
     public double attacks;
     public double swings;
+    private boolean countedLegacySwing;
     public final List<Float> distanceToPerfectYawList = Lists.newArrayList();
     public final List<Float> yawSpeedList = Lists.newArrayList();
   }

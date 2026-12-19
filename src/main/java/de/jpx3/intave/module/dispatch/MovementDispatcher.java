@@ -248,9 +248,20 @@ public final class MovementDispatcher extends Module {
     });
   }
 
+  @OnSend(stage = AFTER)
+  public void sentRotation(User user, ClientboundPlayerRotationPacket packet, PacketSendEvent event) {
+    // Both feedback markers and the turn are handled together on the client thread.
+    MovementMetadata movement = user.meta().movement();
+    Modules.feedback().doubleSynchronize(user, event,
+      () -> movement.expectedServerRotation = packet,
+      () -> movement.expectedServerRotation = null);
+  }
+
   @OnReceive(stage = BEFORE, priority = FIRST)
   public void classifyMovement(User user, PlayerMovement packet, PacketReceiveEvent event) {
     MovementMetadata movement = user.meta().movement();
+    ClientboundPlayerRotationPacket expectedRotation = movement.expectedServerRotation;
+    movement.expectedServerRotation = null;
     movement.beginMovementPacket();
     if (movement.movementCheckFailed) {
       movement.ignoreMovement(packet, IgnoredMovement.CANCEL);
@@ -293,6 +304,17 @@ public final class MovementDispatcher extends Module {
       }
       Modules.tracker().packetLogging().logSystemMessage(user, () -> "MOVEMENT IGNORED: Teleport movement ignore " + movement.awaitTeleport + " " + movement.awaitOutgoingTeleport);
       movement.ignoreMovement(packet, IgnoredMovement.CANCEL);
+      return;
+    }
+
+    if (expectedRotation != null && packet instanceof PlayerLookPacket && rotation != null
+      && Boolean.FALSE.equals(packet.onGround()) && Boolean.FALSE.equals(packet.horizontalCollision())
+      && expectedRotation.matchesReply(rotation)) {
+      // handleRotatePlayer echoes the new view before LocalPlayer.tick. Its false ground
+      // bit is part of the reply, and no movement or physics step has taken place.
+      movement.setRotation(rotation.yaw(), rotation.pitch());
+      movement.setLastRotation(rotation);
+      movement.ignoreMovement(packet, IgnoredMovement.SERVER_ROTATION);
       return;
     }
 
@@ -535,8 +557,8 @@ public final class MovementDispatcher extends Module {
     MovementMetadata movement = meta.movement();
 
     boolean vehicleMove = packet.isVehicleMove();
-    boolean duplicateServerPosition = meta.protocol().teleportAcceptIncludesPositionAndRotation()
-      && !vehicleMove && packet.hasPosition() && movement.serverReceivedPositionThisTick;
+    boolean duplicateServerPosition = movement.serverReceivedPositionThisTick && !vehicleMove && packet.hasPosition()
+      && !teleportController.isTranslatedTeleportReply(movement, packet);
     if (user.isDead() || movement.ignoresMovement(packet)) {
       if (duplicateServerPosition) {
         cancellable.setCancelled(true);
@@ -601,6 +623,7 @@ public final class MovementDispatcher extends Module {
 
   @OnReceive(stage = AFTER, priority = LATER)
   public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
+    user.meta().movement().expectedServerRotation = null;
     completeClientTick(user);
   }
 

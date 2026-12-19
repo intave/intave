@@ -56,6 +56,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
+import static de.jpx3.intave.check.movement.environment.MoveMetric.BLOCK_PLACEMENT;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
@@ -132,6 +133,41 @@ final class HeuristicsPacketTest {
       assertEquals(0, counts.swingsThisTick);
       assertEquals(2, field(snap.metaOf(user).getClass(), "rotationPacketCounter").getInt(snap.metaOf(user)));
     }
+  }
+
+  @Test
+  void turningIntoADiagonalStepRequiresPlacementForAScaffoldReport() throws Exception {
+    linker.linkSubscriptionsIn(new RotationSnapHeuristic(check));
+    for (int ticksSincePlacement : new int[]{100, 20, 19, 0}) {
+      User user = user(774);
+      var movement = user.meta().movement();
+      movement.keyForward = 1;
+      withReportCounter(reports -> {
+        for (int yaw = 1; yaw <= 12; yaw++) sendTurn(user, yaw, 0);
+        sendTurn(user, 12, 1);
+        sendTurn(user, 12, 2);
+        // A 30.3 degree turn while adding strafe, followed by a 2.25 degree adjustment.
+        movement.keyStrafe = 1;
+        sendTurn(user, 42.3f, 2);
+        movement.setPast(BLOCK_PLACEMENT, ticksSincePlacement);
+        sendTurn(user, 44.55f, 2);
+        assertEquals(ticksSincePlacement < 20 ? 1 : 0, reports.get(), "placement age " + ticksSincePlacement);
+      });
+    }
+  }
+
+  private static void sendTurn(User user, float yaw, float pitch) {
+    var movement = user.meta().movement();
+    movement.setLastRotation(movement.rotation());
+    movement.setRotation(yaw, pitch);
+    movement.lastPositionZ = movement.positionZ;
+    movement.positionZ += 0.2;
+    MutablePlayerPositionLookPacket move = WirePackets.createPlayPacket(POSITION_LOOK, user.protocolVersion());
+    move.setPosition(movement.position());
+    move.setRotation(movement.rotation());
+    move.setOnGround(true);
+    receive(user, POSITION_LOOK, move, false);
+    receive(user, CLIENT_TICK_END);
   }
 
   @Test
@@ -291,13 +327,13 @@ final class HeuristicsPacketTest {
       assertEquals(0, longTermMeta.swings);
       receive(user, type, hit, true);
       assertEquals(1, meta.attacks); // First hit after a pause on the same target.
-      assertEquals(-1, meta.swings);
+      assertEquals(protocol == 47 ? 0 : -1, meta.swings);
       assertEquals(1, longTermMeta.attacks);
       assertEquals(-1, longTermMeta.swings);
 
       field(attack.getClass(), "lastAttack").setLong(attack, System.currentTimeMillis());
       receive(user, ARM_ANIMATION);
-      assertEquals(0, meta.swings);
+      assertEquals(protocol == 47 ? 1 : 0, meta.swings);
       assertEquals(0, longTermMeta.swings);
       MutableEntityUsePacket interact = WirePackets.createPlayPacket(USE_ENTITY, protocol);
       if (protocol == 47) interact.setAction(EntityUseAction.INTERACT);
@@ -310,7 +346,7 @@ final class HeuristicsPacketTest {
       receive(user, type, hit, false);
       receive(user, ARM_ANIMATION);
       assertEquals(1, meta.attacks);
-      assertEquals(0, meta.swings);
+      assertEquals(protocol == 47 ? 1 : 0, meta.swings);
       assertEquals(1, longTermMeta.attacks);
       assertEquals(0, longTermMeta.swings);
     }
@@ -417,6 +453,48 @@ final class HeuristicsPacketTest {
       server.set(null, savedServer);
       if (savedProcessor == null) modules.remove(ViolationProcessor.class);
       else modules.put(ViolationProcessor.class, savedProcessor);
+    }
+  }
+
+  @Test
+  void legacySwingsAfterPausesCannotEraseMissesFromEarlierAttacks() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
+    var corner = new AccuracyHitboxCornerHeuristic(check);
+    linker.linkSubscriptionsIn(corner);
+    for (boolean miss : new boolean[]{true, false}) {
+      User user = user(47);
+      var target = trackTarget(user, 3);
+      target.position.posZ = 2;
+      var attack = user.meta().attack();
+      attack.setLastReach(2);
+      field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+      var lastAttack = field(attack.getClass(), "lastAttack");
+      MutableEntityUsePacket hit = WirePackets.createPlayPacket(USE_ENTITY, 47);
+      hit.setAction(EntityUseAction.ATTACK);
+      hit.setEntityId(target.entityId());
+      MutablePlayerLookPacket look = WirePackets.createPlayPacket(LOOK, 47);
+      var movement = user.meta().movement();
+      for (int i = 0; i < 21; i++) {
+        // 1.8 swings before attacking. Pause after every third hit, beyond the miss cooldown.
+        lastAttack.setLong(attack, System.currentTimeMillis() - (i % 3 == 0 ? 800 : 200));
+        receive(user, ARM_ANIMATION);
+        receive(user, USE_ENTITY, hit, false);
+        movement.setLastRotation(new Rotation(0, 0));
+        look.setRotation(new Rotation(15, 0));
+        lastAttack.setLong(attack, System.currentTimeMillis());
+        receive(user, LOOK, look, false);
+        if (miss && i % 3 == 2) {
+          lastAttack.setLong(attack, System.currentTimeMillis() - 150);
+          receive(user, ARM_ANIMATION);
+        }
+      }
+      assertEquals(21, corner.metaOf(user).attacks);
+      assertEquals(miss ? 7 : 0, corner.metaOf(user).swings);
+      assertEquals(21, corner.metaOf(user).yawSpeedList.size());
+      withReportCounter(reports -> {
+        receive(user, LOOK, look, false);
+        assertEquals(miss ? 0 : 1, reports.get());
+      });
     }
   }
 

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.network.timer;
 
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
@@ -78,7 +79,18 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
   }
 
   void sendHeartbeat(User user, PlayerTimeMeta timer, long tickTime) {
-    Binding binding = user.binding();
+    Binding binding;
+    try {
+      binding = user.binding();
+    } catch (IllegalStateException unavailable) {
+      // Connections open before enable can lack handlers. Keep the rest of the tick running.
+      if (!timer.bindingFailureReported) {
+        timer.bindingFailureReported = true;
+        IntaveLogger.report("Cannot send timer feedback without a packet binding. Retrying next tick.", unavailable);
+      }
+      return;
+    }
+    timer.bindingFailureReported = false;
     binding.eventLoop().execute(() -> {
       // Bukkit can report a join while ViaVersion is still configuring the client.
       if (!binding.isActivePlayConnection()) {
@@ -98,10 +110,13 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       return;
     }
 
-    // A stalled client can answer pings before sending the tick ends it already owes.
+    // A stalled client can answer feedback before sending the ticks it already owes.
+    // Like explicit tick ends, 1.8 flying packets are sent even when stationary.
     // Only the part of this clock advance after the last excluded tick can be counted twice.
     long start = Math.max(timer.time, timer.lastExcludedTick);
-    if (timer.time != -1 && timer.gameJoinReceived && limit > start && user.meta().protocol().sendsClientTickEnd()) {
+    ProtocolMetadata protocol = user.meta().protocol();
+    if (timer.time != -1 && timer.gameJoinReceived && limit > start
+      && (protocol.sendsClientTickEnd() || protocol.protocolVersion() == ProtocolMetadata.VER_1_8)) {
       long now = nanoTime.getAsLong();
       if (timer.catchUpNanos == 0 || now - timer.catchUpUntil >= 0) {
         timer.catchUpNanos = 0;
@@ -211,16 +226,14 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       || (fromClientTickEnd ? user.isDead() : movementData.isInVehicle());
     if (excluded) {
       checkMeta.limitToBeApplied = checkMeta.queuedLimit;
-      if (fromClientTickEnd) {
-        resetCatchUp(checkMeta);
-      }
+      resetCatchUp(checkMeta);
       return;
     }
 
     long now = nanoTime.getAsLong();
     checkMeta.time += TICK_NANOS;
     checkMeta.limitToBeApplied = checkMeta.queuedLimit;
-    if (fromClientTickEnd && checkMeta.catchUpNanos > 0) {
+    if (checkMeta.catchUpNanos > 0) {
       applyCatchUp(checkMeta, now);
     }
     long diff = checkMeta.time - now;
@@ -340,6 +353,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
   }
 
   public static class PlayerTimeMeta extends CheckCustomMetadata {
+    private volatile boolean bindingFailureReported;
     private volatile long bukkitJoinTime = -1;
     private int joinSequence;
     private Position preTickPosition;

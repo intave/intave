@@ -44,6 +44,7 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
+import de.jpx3.intave.packet.contract.immutable.ClientboundPlayerRotationPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.player.effect.Effect;
@@ -180,13 +181,13 @@ public final class MovementMetadata implements SimulationEnvironment {
     previousBoatStatus = BoatSimulator.Status.ON_LAND;
   public boolean dropPostTickMotionProcessing;
   public boolean movementWithheldForTeleport;
-  public boolean serverRotationReply;
+  public @Nullable ClientboundPlayerRotationPacket expectedServerRotation;
 
   public volatile boolean awaitTeleport = false, awaitOutgoingTeleport = false;
   public int outgoingTeleportCountdown = 5;
-  public enum IgnoredMovement { FORWARD, CANCEL, RESET_POSITION }
+  public enum IgnoredMovement { FORWARD, CANCEL, RESET_POSITION, SERVER_ROTATION }
 
-  // A forwarded teleport confirmation or item-use sync still has to be excluded by later observers.
+  // Forwarded replies and item-use syncs still have to be excluded by later observers.
   private PlayerMovement ignoredMove;
   private IgnoredMovement ignoredMovement;
   private long movementReceivedAt;
@@ -199,6 +200,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public AtomicReference<Deque<Teleport>> pendingTeleports = new AtomicReference<>(new ElasticRingDeque<>(16));
   public final Map<Long, Teleport> expectedTeleportPositionReplies = new LinkedHashMap<>();
   public long splitTeleportAcceptPacketNumber;
+  public boolean awaitingTranslatedTeleportPosition;
   public boolean serverReceivedPositionThisTick;
   public volatile boolean inRecovery;
   public volatile boolean sentTeleportIdBefore = false;
@@ -2007,7 +2009,6 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void beginMovementPacket() {
-    serverRotationReply = false;
     ignoredMove = null;
     ignoredMovement = null;
     movementReceivedAt = System.currentTimeMillis();

@@ -28,14 +28,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class RegrDelayAnalyzerPacketTest {
   @Test
-  void opensOnAcknowledgementAndClosesOnAnAcceptedClientClose() throws Exception {
+  void resetsCursorOnlyOnAcknowledgedOpenAndAcceptedClose() throws Exception {
     try (var feedback = new NativeFeedbackTestSupport()) {
       var analyzer = new RegrDelayAnalyzer(null) {
         @Override public boolean enabled() { return true; }
       };
       feedback.linker.linkSubscriptionsIn(analyzer);
-      var windowOpen = RegrDelayAnalyzer.ClickDelayMeta.class.getDeclaredField("windowOpen");
-      windowOpen.setAccessible(true);
+      var lastClick = RegrDelayAnalyzer.ClickDelayMeta.class.getDeclaredField("lastClickedTimestamp");
+      lastClick.setAccessible(true);
       var world = FakeWorldFactory.createWorld((name, args) -> null);
       var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
         case "getWorld" -> world;
@@ -45,19 +45,21 @@ final class RegrDelayAnalyzerPacketTest {
       for (int protocol : new int[]{47, 777}) {
         var user = UserFactory.createTestUserFor(player, protocol);
         var meta = analyzer.metaOf(user);
+        lastClick.setLong(meta, 100);
         var open = new PacketSendEvent(user, WirePackets.createPlayPacket(OPEN_WINDOW, protocol));
         assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, open.packet(), true)).isEmpty());
         var sent = PacketEventBus.dispatch(open);
         assertEquals(2, sent.size());
         assertSame(open.packet(), sent.get(0));
-        assertFalse(windowOpen.getBoolean(meta));
+        assertEquals(100, lastClick.getLong(meta));
         PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, sent.get(1)));
-        assertTrue(windowOpen.getBoolean(meta));
+        assertEquals(0, lastClick.getLong(meta));
+        lastClick.setLong(meta, 200);
         var close = new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLOSE_WINDOW, protocol));
         PacketEventBus.dispatch(new PacketReceiveEvent(user, close.packet(), true));
-        assertTrue(windowOpen.getBoolean(meta));
+        assertEquals(200, lastClick.getLong(meta));
         PacketEventBus.dispatch(close);
-        assertFalse(windowOpen.getBoolean(meta));
+        assertEquals(0, lastClick.getLong(meta));
       }
     }
   }

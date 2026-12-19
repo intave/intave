@@ -258,6 +258,40 @@ final class ClickPatternsPacketTest {
   }
 
   @Test
+  void firstLookAfterStandingStillCountsOnlyTheLastSecond() throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.21.1"));
+    var clock = new AtomicLong(10_000);
+    var limiter = new ClickSpeedLimiter(parent, 10, clock::get);
+    linker.linkSubscriptionsIn(limiter);
+    User user = user(767);
+    MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, 767);
+    attack.setAction(EntityUseAction.ATTACK);
+    withReportCounter(reports -> {
+      // Ten clicks per second. After stopping, LocalPlayer sends nothing until the camera turns.
+      for (int tick = 0; tick <= 24; tick++) {
+        clock.addAndGet(50);
+        if (tick > 0 && tick % 2 == 0) receive(user, USE_ENTITY, attack);
+        if (tick <= 12) {
+          var move = (Packet & MutablePlayerMovement) WirePackets.createPlayPacket(POSITION, 767);
+          move.setPosition(new Position(0, 64, tick * 0.1));
+          receive(user, POSITION, move);
+        }
+      }
+      MutablePlayerLookPacket look = WirePackets.createPlayPacket(LOOK, 767);
+      look.setRotation(new Rotation(2, 0));
+      receive(user, LOOK, look);
+      assertEquals(0, reports.get());
+
+      // Tick 25 expires a non-click tick, so this extra attack makes eleven.
+      clock.addAndGet(50);
+      receive(user, USE_ENTITY, attack);
+      look.setRotation(new Rotation(4, 0));
+      receive(user, LOOK, look);
+      assertEquals(1, reports.get());
+    });
+  }
+
+  @Test
   void lookingForOneTickDoesNotKeepAnExpiredAttack() throws Exception {
     MinecraftVersion.setCurrent(new MinecraftVersion("1.16.5"));
     var clock = new AtomicLong(10_000);

@@ -24,6 +24,8 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket.MainHand;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
+import de.jpx3.intave.packet.contract.immutable.ClientboundPlayerRotationPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
@@ -194,6 +196,38 @@ final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {
   }
 
   @Test
+  void serverTurnDuringWalkingLeavesOneRealMovementForPhysics() throws Exception {
+    try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
+      User user = userWithTeleportChecks(777);
+      var movement = user.meta().movement();
+      // The 26.3 client echoes /rotate immediately, then sends its usual position and look.
+      var sent = PacketEventBus.dispatch(new PacketSendEvent(user,
+        roundTrip(CLIENTBOUND, PacketType.Server.PLAYER_ROTATION, 777,
+          b -> b.writeFloat(12).writeBoolean(false).writeFloat(0).writeBoolean(false))));
+      acknowledgeFeedback(user, sent.get(0));
+      MutablePlayerLookPacket reply = packet(user, LOOK);
+      reply.setRotation(new Rotation(12, 0));
+      var echo = receive(user, LOOK, reply);
+      assertFalse(echo.isCancelled());
+      assertTrue(movement.ignoresMovement((PlayerMovement) echo.packet()), "echo must not advance physics");
+      assertEquals(12f, movement.rotationYaw);
+      assertEquals(12f, movement.lastRotationYaw);
+      acknowledgeFeedback(user, sent.get(2));
+
+      MutablePlayerPositionLookPacket step = packet(user, POSITION_LOOK);
+      step.setPosition(new Position(0, 64, 0.2));
+      step.setRotation(new Rotation(12, 0));
+      step.setOnGround(true);
+      var move = receive(user, POSITION_LOOK, step);
+      assertFalse(move.isCancelled());
+      assertFalse(movement.ignoresMovement((PlayerMovement) move.packet()));
+      assertEquals(0, reports);
+      assertTrue(receive(user, LOOK, reply).isCancelled());
+      assertEquals(1, reports);
+    }
+  }
+
+  @Test
   void serverRotationReplyOn1_21_11IsNotATickMove() throws Exception {
     try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
       User user = userWithTeleportChecks(774);
@@ -216,6 +250,15 @@ final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {
     try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
       User user = userWithTeleportChecks(774);
       var sent = sendRotation(user);
+      MutablePlayerLookPacket reply = packet(user, LOOK);
+      reply.setRotation(new Rotation(56, 10));
+      assertFalse(receive(user, LOOK, reply).isCancelled());
+      assertTrue(receive(user, LOOK, reply).isCancelled(), "the first marker has not been acknowledged");
+      acknowledgeFeedback(user, sent.get(0));
+      acknowledgeFeedback(user, sent.get(2));
+
+      receive(user, CLIENT_TICK_END);
+      sent = sendRotation(user);
       acknowledgeFeedback(user, sent.get(0));
       assertFalse(receive(user, LOOK).isCancelled()); // Different absolute pitch.
       assertTrue(receive(user, LOOK).isCancelled());
@@ -225,11 +268,48 @@ final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {
       sent = sendRotation(user);
       acknowledgeFeedback(user, sent.get(0));
       acknowledgeFeedback(user, sent.get(2));
-      MutablePlayerLookPacket late = packet(user, LOOK);
-      late.setRotation(new Rotation(56, 10));
-      assertFalse(receive(user, LOOK, late).isCancelled());
-      assertTrue(receive(user, LOOK, late).isCancelled());
-      assertEquals(2, reports);
+      assertFalse(receive(user, LOOK, reply).isCancelled());
+      assertTrue(receive(user, LOOK, reply).isCancelled());
+      assertEquals(3, reports);
+    }
+  }
+
+  @Test
+  void onlyTheFirstLookWithReplyFlagsInsideTheSameTickCanMatchAServerTurn() throws Exception {
+    try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
+      User user = userWithTeleportChecks(774);
+      MutablePlayerLookPacket reply = packet(user, LOOK);
+      reply.setRotation(new Rotation(56, 10));
+      for (boolean ground : new boolean[]{true, false}) {
+        var sent = sendRotation(user);
+        acknowledgeFeedback(user, sent.get(0));
+        MutablePlayerLookPacket look = packet(user, LOOK);
+        look.setRotation(reply.rotation());
+        look.setOnGround(ground);
+        look.setHorizontalCollision(!ground);
+        assertFalse(receive(user, LOOK, look).isCancelled());
+        assertTrue(receive(user, LOOK, reply).isCancelled(), "a nonmatching look consumes the pending reply");
+        acknowledgeFeedback(user, sent.get(2));
+        receive(user, CLIENT_TICK_END);
+      }
+
+      var sent = sendRotation(user);
+      acknowledgeFeedback(user, sent.get(0));
+      MutablePlayerPositionLookPacket step = packet(user, POSITION_LOOK);
+      step.setPosition(new Position(0, 64, 0.2));
+      step.setRotation(reply.rotation());
+      assertFalse(receive(user, POSITION_LOOK, step).isCancelled());
+      assertTrue(receive(user, LOOK, reply).isCancelled(), "a position update is never a rotation echo");
+      acknowledgeFeedback(user, sent.get(2));
+      receive(user, CLIENT_TICK_END);
+
+      sent = sendRotation(user);
+      acknowledgeFeedback(user, sent.get(0));
+      receive(user, CLIENT_TICK_END);
+      assertFalse(receive(user, LOOK, reply).isCancelled());
+      assertTrue(receive(user, LOOK, reply).isCancelled(), "a server turn cannot exempt a look in a later tick");
+      acknowledgeFeedback(user, sent.get(2));
+      assertEquals(4, reports);
     }
   }
 
@@ -442,9 +522,13 @@ final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {
     var dispatcher = new MovementDispatcher();
     field(MovementDispatcher.class, "teleportController").set(dispatcher, teleports);
     linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
+      "sentRotation", User.class, ClientboundPlayerRotationPacket.class, PacketSendEvent.class));
+    linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
       "classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
     linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
       "filterMovement", User.class, MutablePlayerMovement.class, Cancellable.class));
+    linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
+      "receiveClientTickEnd", User.class, ClientTickEndPacket.class));
   }
 
   @Test

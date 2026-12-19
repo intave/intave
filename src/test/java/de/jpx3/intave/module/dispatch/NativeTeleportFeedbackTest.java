@@ -30,6 +30,7 @@ import de.jpx3.intave.packet.contract.immutable.TeleportAcceptPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableTeleportAcceptPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -54,6 +55,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
 import java.util.EnumSet;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
 
@@ -67,16 +69,7 @@ class NativeTeleportFeedbackTest {
 	@Test
 	void protocolFiveGroundedReplyReleasesMovementBeforeTrailingFeedback() throws Exception {
 		try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(5)) {
-			feedback.linker.linkSubscriptionsIn(client.controller);
-			var dispatcher = new MovementDispatcher();
-			var field = MovementDispatcher.class.getDeclaredField("teleportController");
-			field.setAccessible(true);
-			field.set(dispatcher, client.controller);
-			var provider = new OneForAll<MovementDispatcher, PacketEventSubscriber, User>(dispatcher);
-			feedback.linker.linkSubscription(provider, MovementDispatcher.class.getMethod(
-				"classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
-			feedback.linker.linkSubscription(provider, MovementDispatcher.class.getMethod(
-				"filterMovement", User.class, MutablePlayerMovement.class, Cancellable.class));
+			client.linkMovementForwarding(feedback);
 
 			double eyeY = 79.0D + 1.62F;
 			assertTrue(client.channel.writeOutbound(client.channel.alloc().buffer().writeByte(8)
@@ -333,14 +326,121 @@ class NativeTeleportFeedbackTest {
 	}
 
 	@Test
+	void hiddenSplitAcceptAndNormalMovementShareOneServerPositionPerTick() throws Exception {
+		for (int protocol : new int[]{774, 776}) {
+			try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(protocol)) {
+				client.linkMovementForwarding(feedback);
+				var movement = client.user.meta().movement();
+				var target = new Position(5, 72, 0);
+				client.controller.teleport(client.user, PositionMoveRotation.withoutMotion(target, Rotation.zero()), EnumSet.noneOf(Relative.class));
+				var correction = client.pending();
+				var before = client.readFeedback(false);
+				client.read(Server.POSITION);
+				client.readFeedback(false);
+				client.ack(before);
+
+				MutableTeleportAcceptPacket accept = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, protocol);
+				accept.setTeleportId(correction.id().getAsInt());
+				assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+				MutablePlayerPositionLookPacket reply = WirePackets.createPlayPacket(PacketType.Client.POSITION_LOOK, protocol);
+				reply.setPosition(target);
+				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.POSITION_LOOK, reply)));
+				client.readInbound(PacketType.Client.POSITION_LOOK);
+				assertTrue(correction.wasAccepted());
+
+				MutablePlayerPositionPacket move = WirePackets.createPlayPacket(PacketType.Client.POSITION, protocol);
+				move.setPosition(new Position(5.1, 72, 0));
+				movement.dropPostTickMotionProcessing = true;
+				assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.POSITION, move)));
+				assertFalse(movement.dropPostTickMotionProcessing);
+				assertNull(client.channel.readInbound());
+
+				Packet tickEnd = WirePackets.createPlayPacket(PacketType.Client.CLIENT_TICK_END, protocol);
+				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.CLIENT_TICK_END, tickEnd)));
+				client.readInbound(PacketType.Client.CLIENT_TICK_END);
+				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.POSITION, move)));
+				client.readInbound(PacketType.Client.POSITION);
+			}
+		}
+	}
+
+	@Test
+	void splitClientsRequireBothTickEndAndAServerWithThePositionLimit() throws Exception {
+		for (int protocol : new int[]{767, 776}) {
+			try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(protocol)) {
+				MinecraftVersion.setCurrent(protocol == 767 ? MinecraftVersions.VER26_3 : MinecraftVersions.VER26_2);
+				client.linkMovementForwarding(feedback);
+				MutablePlayerPositionPacket move = WirePackets.createPlayPacket(PacketType.Client.POSITION, protocol);
+				move.setPosition(new Position(0, 64, 0));
+				for (int i = 0; i < 2; i++) {
+					assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.POSITION, move)));
+					client.readInbound(PacketType.Client.POSITION);
+					assertFalse(client.user.meta().movement().serverReceivedPositionThisTick);
+				}
+			}
+		}
+	}
+
+	@Test
+	void forwardedSplitAcceptUsesTheNextPositionLookWithoutConsumingMovement() throws Exception {
+		try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(776)) {
+			client.linkMovementForwarding(feedback);
+			var movement = client.user.meta().movement();
+			MutablePlayerPositionLookPacket reply = WirePackets.createPlayPacket(PacketType.Client.POSITION_LOOK, 776);
+			reply.setPosition(new Position(0, 64, 0));
+			client.forwardSplitReply(42, reply);
+			assertFalse(movement.serverReceivedPositionThisTick);
+
+			assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.POSITION_LOOK, reply)));
+			client.readInbound(PacketType.Client.POSITION_LOOK);
+			assertTrue(movement.serverReceivedPositionThisTick);
+
+			var accept = client.forwardSplitReply(43, reply);
+			assertTrue(movement.serverReceivedPositionThisTick);
+			// A repeated ID is hidden. ViaBackwards sees only the movement that follows it.
+			assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+			movement.dropPostTickMotionProcessing = true;
+			assertFalse(client.channel.writeInbound(client.encode(PacketType.Client.POSITION_LOOK, reply)));
+		}
+	}
+
+	@Test
+	void combinedAcceptAndMovementBothForwardOnOlderServers() throws Exception {
+		for (var server : new MinecraftVersion[]{MinecraftVersions.VER26_2, MinecraftVersions.VER1_8_0}) {
+			try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(777)) {
+				MinecraftVersion.setCurrent(server);
+				client.linkMovementForwarding(feedback);
+				MutablePlayerPositionPacket move = WirePackets.createPlayPacket(PacketType.Client.POSITION, 777);
+				move.setPosition(new Position(0, 64, 0));
+				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.POSITION, move)));
+				client.readInbound(PacketType.Client.POSITION);
+
+				// The same tick's hidden correction must still reach the server as POSITION_LOOK.
+				var target = new Position(5, 72, 0);
+				client.controller.teleport(client.user, PositionMoveRotation.withoutMotion(target, Rotation.zero()), EnumSet.noneOf(Relative.class));
+				var correction = client.pending();
+				var before = client.readFeedback(false);
+				client.read(Server.POSITION);
+				client.readFeedback(false);
+				client.ack(before);
+
+				MutableTeleportAcceptPacket accept = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, 777);
+				accept.setTeleportId(correction.id().getAsInt());
+				accept.setPositionAndRotation(new PositionAndRotation(target, Rotation.zero()));
+				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+				PlayerPositionLookPacket forwarded = client.readInbound(PacketType.Client.POSITION_LOOK);
+				assertEquals(target, forwarded.position());
+				assertTrue(correction.wasAccepted());
+				assertFalse(client.user.meta().movement().serverReceivedPositionThisTick);
+				assertNull(client.channel.readInbound());
+			}
+		}
+	}
+
+	@Test
 	void hiddenCombinedAcceptForwardsPositionLookToServer() throws Exception {
 		try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(777)) {
-			feedback.linker.linkSubscriptionsIn(client.controller);
-			var dispatcher = new MovementDispatcher();
-			var provider = new OneForAll<MovementDispatcher, PacketEventSubscriber, User>(dispatcher);
-			feedback.linker.linkSubscription(provider, MovementDispatcher.class.getMethod(
-				"receiveFinalMovement", User.class, MutablePlayerMovement.class, Cancellable.class
-			));
+			client.linkMovementForwarding(feedback);
 			var movement = client.user.meta().movement();
 			var target = new Position(5, 72, 0);
 			var view = new Rotation(90, 15);
@@ -554,6 +654,32 @@ class NativeTeleportFeedbackTest {
 				}
 			}
 			assertEquals(PLAY, binding.connectionState());
+		}
+
+		void linkMovementForwarding(NativeFeedbackTestSupport feedback) throws Exception {
+			feedback.linker.linkSubscriptionsIn(controller);
+			var dispatcher = new MovementDispatcher();
+			var field = MovementDispatcher.class.getDeclaredField("teleportController");
+			field.setAccessible(true);
+			field.set(dispatcher, controller);
+			var provider = new OneForAll<MovementDispatcher, PacketEventSubscriber, User>(dispatcher);
+			feedback.linker.linkSubscription(provider, MovementDispatcher.class.getMethod(
+				"classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
+			feedback.linker.linkSubscription(provider, MovementDispatcher.class.getMethod(
+				"filterMovement", User.class, MutablePlayerMovement.class, Cancellable.class));
+			feedback.linker.linkSubscription(provider, MovementDispatcher.class.getMethod(
+				"receiveFinalMovement", User.class, MutablePlayerMovement.class, Cancellable.class));
+		}
+
+		MutableTeleportAcceptPacket forwardSplitReply(int id, PlayerPositionLookPacket reply) {
+			user.meta().movement().expectServerTeleport(OptionalInt.of(id));
+			MutableTeleportAcceptPacket accept = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, protocol);
+			accept.setTeleportId(id);
+			assertTrue(channel.writeInbound(encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+			readInbound(PacketType.Client.TELEPORT_ACCEPT);
+			assertTrue(channel.writeInbound(encode(PacketType.Client.POSITION_LOOK, reply)));
+			readInbound(PacketType.Client.POSITION_LOOK);
+			return accept;
 		}
 
 		void enterConfiguration() {

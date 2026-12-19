@@ -601,23 +601,74 @@ final class PlayerTimeClientTickEndTest {
       assertSustainedTimerFlags(Math.round(TICK_NANOS / 1.05));
     }
 
+    @Test
+    void explicitFlyingPacketsCatchUpAfterAStallButStillFlagSpeedup() throws Exception {
+      joinOnOneEight();
+      runTicks(10, TICK_NANOS);
+      stallWhileHandlingPackets(6);
+      assertEquals(18, statistics.totalProcessed());
+      assertEquals(0, statistics.totalFails());
+      assertTrue(client.teleports.isEmpty());
+      assertSustainedTimerFlags(Math.round(TICK_NANOS / 1.05));
+    }
+
+    @Test
+    void explicitFlyingCannotSpendMoreThanTheHeartbeatAdvance() throws Exception {
+      joinOnOneEight();
+      applyHeartbeat(client, 3);
+      for (int i = 0; i < 3; i++) {
+        sendTick();
+      }
+      assertEquals(3, statistics.totalPasses());
+      sendTick();
+      assertEquals(1, statistics.totalFails());
+      assertTrue(client.user.meta().movement().invalidMovement);
+    }
+
+    @Test
+    void riderLookClearsOneEightCatchUpBeforeDismount() throws Exception {
+      joinOnOneEight();
+      applyHeartbeat(client, 3);
+      var movement = client.user.meta().movement();
+      movement.restoreRecordedVehicle(new Entity(99, null, false));
+      sendTick();
+      movement.restoreRecordedVehicle(null);
+      sendTick();
+      assertEquals(1, statistics.totalProcessed());
+      assertEquals(1, statistics.totalFails());
+    }
+
+    private void joinOnOneEight() throws Exception {
+      client.close();
+      client = new Client(47);
+      timer = startTimer(client);
+    }
+
+    private void sendTick() {
+      if (client.protocol == 47) {
+        check.receiveMovement(client.user);
+      } else {
+        client.receiveClientTickEnd();
+      }
+    }
+
     private void stallWhileHandlingPackets(int missed) {
       // This frame already owed one tick when packet processing stalled.
       long frame = now + TICK_NANOS;
       handleRepliesAt(frame + missed * TICK_NANOS);
-      client.receiveClientTickEnd();
+      sendTick();
 
       // The next frame processes another reply before running at most ten missed ticks.
       long beforeReply = timer.time;
       handleRepliesAt(now + TimeUnit.MILLISECONDS.toNanos(10));
       assertTrue(timer.time > beforeReply, "The acknowledgement must advance the timer");
       for (int i = 0; i < Math.min(missed, 10); i++) {
-        client.receiveClientTickEnd();
+        sendTick();
       }
 
       // Resume on the original tick schedule.
       handleRepliesAt(frame + (missed + 1) * TICK_NANOS);
-      client.receiveClientTickEnd();
+      sendTick();
     }
 
     @Test
@@ -652,7 +703,7 @@ final class PlayerTimeClientTickEndTest {
     private void runTicks(int ticks, long interval) {
       for (int i = 0; i < ticks; i++) {
         handleRepliesAt(now + interval);
-        client.receiveClientTickEnd();
+        sendTick();
       }
     }
 

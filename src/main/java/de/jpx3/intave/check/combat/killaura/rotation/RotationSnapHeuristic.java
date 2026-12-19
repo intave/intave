@@ -35,6 +35,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 
 import java.util.concurrent.atomic.AtomicLong;
 
+import static de.jpx3.intave.check.movement.environment.MoveMetric.BLOCK_PLACEMENT;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
@@ -92,17 +93,18 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
 
   @OnReceive(stage = AFTER, priority = EARLY)
   public void receiveMovementPacket(User user, PlayerMovement packet) {
-    if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) return;
-    RotationSnapHeuristicMeta meta = metaOf(user);
-    if (user.meta().movement().serverRotationReply) {
+    MovementMetadata movementData = user.meta().movement();
+    MovementMetadata.IgnoredMovement reason = movementData.ignoredMovement(packet);
+    if (reason == MovementMetadata.IgnoredMovement.SERVER_ROTATION) {
       // The client immediately echoes a server turn. Start the next comparison at that new view.
-      prepareNextTick(meta, 0, user);
+      prepareNextTick(metaOf(user), 0, user);
       return;
     }
+    if (reason != null || packet.isVehicleMove()) return;
+    RotationSnapHeuristicMeta meta = metaOf(user);
     if (packet.hasRotation()) meta.rotationPacketCounter++;
-    if (user.meta().movement().isRiderLook(packet)) return;
+    if (movementData.isRiderLook(packet)) return;
     Player player = user.player();
-    MovementMetadata movementData = user.meta().movement();
 
     if (movementData.ticksPast(TELEPORT) == 0) {
       return;
@@ -209,7 +211,9 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
       handleConfidence(user, (int) vl, "violation.snapped", details);
     }
 
-    if (liteFlag) {
+    // Turning while changing strafe keys also happens during ordinary movement.
+    // Use the same placement window as AngleSnap, with the Bukkit event as a fallback.
+    if (liteFlag && (movementData.ticksPast(BLOCK_PLACEMENT) < 20 || wasRecent(meta.lastBlockPlace.get()))) {
       String details = "yaw: " + MathHelper.formatDouble(meta.yawMotions[0], 2);
       int addedViolationLevel = 30;
       handleConfidence(user, addedViolationLevel, "violation.scaffoldSnap", details);

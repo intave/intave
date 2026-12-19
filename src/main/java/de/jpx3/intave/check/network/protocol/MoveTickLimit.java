@@ -15,14 +15,11 @@ import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
-import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
-import de.jpx3.intave.packet.contract.immutable.ClientboundPlayerRotationPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutableTeleportAcceptPacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
-import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.user.User;
 import org.bukkit.event.Cancellable;
 
@@ -33,7 +30,6 @@ import static de.jpx3.intave.packet.ListenerPriority.FIRST;
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.MUTABLE;
-import static de.jpx3.intave.packet.contract.PacketType.Client.LOOK;
 import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
 
@@ -41,18 +37,10 @@ public final class MoveTickLimit extends PlayerCheckPart<Protocol> {
   private final int violationLevel;
   private int movementPacketsSinceTickEnd;
   private long pendingPositionPacketNumber;
-  private ClientboundPlayerRotationPacket expectedRotation;
 
   public MoveTickLimit(User user, Protocol parentCheck) {
     super(user, parentCheck);
     this.violationLevel = parentCheck.configuration().settings().intBy("packet-order-vl", 5);
-  }
-
-  @OnSend(stage = AFTER)
-  public void sentRotation(User user, ClientboundPlayerRotationPacket packet, PacketSendEvent event) {
-    if (violationLevel == 0) return;
-    // Both feedback markers and the rotation are handled together on the vanilla client thread.
-    Modules.feedback().doubleSynchronize(user, event, () -> expectedRotation = packet, () -> expectedRotation = null);
   }
 
   @OnReceive(stage = MUTABLE, priority = FIRST)
@@ -64,18 +52,11 @@ public final class MoveTickLimit extends PlayerCheckPart<Protocol> {
       cancellable.setCancelled(true);
       return;
     }
-    ClientboundPlayerRotationPacket rotation = expectedRotation;
-    expectedRotation = null;
     if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) {
       return;
     }
-    if (Boolean.FALSE.equals(packet.onGround()) && Boolean.FALSE.equals(packet.horizontalCollision())) {
-      if (event.packetId() == LOOK && rotation != null && rotation.matchesReply(packet.rotation())) {
-        user.meta().movement().serverRotationReply = true;
-        return;
-      }
-      if (event.packetId() == POSITION_LOOK && handleTeleportPosition(user, event.incomingPacketNumber())) return;
-    }
+    if (event.packetId() == POSITION_LOOK && Boolean.FALSE.equals(packet.onGround())
+      && Boolean.FALSE.equals(packet.horizontalCollision()) && handleTeleportPosition(user, event.incomingPacketNumber())) return;
     if (countMovement(user)) cancellable.setCancelled(true);
   }
 
@@ -128,6 +109,5 @@ public final class MoveTickLimit extends PlayerCheckPart<Protocol> {
   public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
     countUnconfirmedPosition(user);
     movementPacketsSinceTickEnd = 0;
-    expectedRotation = null;
   }
 }

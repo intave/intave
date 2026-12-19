@@ -21,12 +21,17 @@ import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.player.InventoryTracker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
+import de.jpx3.intave.packet.PacketDirection;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.immutable.OpenScreenPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.MinecraftKey;
@@ -49,9 +54,12 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CLIENT_TICK_END;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CLOSE_WINDOW;
@@ -100,6 +108,148 @@ final class InventoryClickPacketTest {
       click(user, 0, 9, PICKUP, "apple");
       assertEquals(List.of(3, 4, 5), history.stream().map(entry -> (int) ((double[]) entry)[0]).toList());
     }
+  }
+
+  @Test
+  void swappingBackOnTheSameSlotDoesNotMeasureCursorTravel() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      openChest(user, 1);
+      click(user, 1, 45, PICKUP, "stone");
+      for (int i = 0; i < 16; i++) {
+        int slot = i % 2 == 0 ? 19 : 25;
+        // Swap the held stone for an apple, then restore both stacks without moving.
+        clock.addAndGet(400);
+        click(user, 1, slot, PICKUP, "apple");
+        clock.addAndGet(i % 2 == 0 ? 350 : 407);
+        click(user, 1, slot, PICKUP, "stone");
+      }
+      closeChest(user, 1);
+      assertEquals(0, reports.get());
+      assertEquals(16, history.size());
+      assertEquals(0.4, ((double[]) history.get(1))[1], 1e-6, "Time from the last click in the slot");
+    });
+  }
+
+  @FunctionalInterface
+  private interface CursorScenario {
+    void run(User user, AtomicLong clock, List<?> history, AtomicInteger reports);
+  }
+
+  private void withCursorReports(CursorScenario scenario) throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+    var clock = new AtomicLong(10_000);
+    var analyzer = new RegrDelayAnalyzer(check, clock::get);
+    linker.linkSubscriptionsIn(analyzer);
+    var server = field(Bukkit.class, "server");
+    var previous = server.get(null);
+    var reports = new AtomicInteger();
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.register(new ViolationProcessor());
+      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
+        (proxy, method, args) -> {
+          if (method.getName().equals("getPlayer")) reports.incrementAndGet();
+          return null;
+        }));
+      User user = user(47);
+      var history = (List<?>) field(RegrDelayAnalyzer.ClickDelayMeta.class, "slotTime").get(analyzer.metaOf(user));
+      scenario.run(user, clock, history, reports);
+    } finally {
+      server.set(null, previous);
+    }
+  }
+
+  @Test
+  void equalTravelDistancesDoNotImplyIgnoredDistanceOnClose() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      repeatChestSwaps(user, clock, 5, 50, 400);
+      assertEquals(31, history.size());
+      closeChest(user, 1);
+      assertEquals(0, reports.get());
+    });
+  }
+
+  @Test
+  void equalDiagonalMovesDoNotTriggerDistanceChecks() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      repeatChestSwaps(user, clock, 10, 20, 400);
+      closeChest(user, 1);
+      assertEquals(0, reports.get());
+    });
+  }
+
+  @Test
+  void differentTravelDistancesStillAllowDelayRegression() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      // Five slots on the first move and two thereafter, at nearly identical delays.
+      repeatChestSwaps(user, clock, 5, 23, 400);
+      closeChest(user, 1);
+      assertEquals(1, reports.get(), "The distance check should still flag");
+    });
+  }
+
+  @Test
+  void equalTravelDistancesStillAllowExcessiveSpeedDetection() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      repeatChestSwaps(user, clock, 5, 50, 150);
+      closeChest(user, 1);
+      assertEquals(1, reports.get(), "Only the independent speed check should flag");
+    });
+  }
+
+  private void repeatChestSwaps(User user, AtomicLong clock, int first, int second, int delay) {
+    openChest(user, 1);
+    // Pick up stone, then alternate between two occupied slots, swapping the held stack each time.
+    String[] items = {"stone", "apple", "dirt"};
+    click(user, 1, 0, PICKUP, items[0]);
+    for (int i = 1; i <= 31; i++) {
+      clock.addAndGet(delay + i % 2 * 20);
+      click(user, 1, i % 2 == 1 ? first : second, PICKUP, items[i % items.length]);
+    }
+  }
+
+  @Test
+  void firstClicksInSeparateChestsDoNotMeasureCursorTravel() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      int[] slots = {19, 27, 16, 30, 53, 0, 7, 25};
+      int[] delays = {599, 741, 2149, 956, 667, 968, 786, 303};
+      for (int id = 1; id <= 31; id++) {
+        clock.addAndGet(1500);
+        openChest(user, id);
+        clock.addAndGet(delays[id % delays.length]);
+        click(user, id, slots[id % slots.length], QUICK_MOVE, "stone");
+        closeChest(user, id);
+      }
+      assertEquals(0, reports.get());
+      assertTrue(history.isEmpty());
+
+      openChest(user, 32);
+      click(user, 32, 19, PICKUP, "stone");
+      clock.addAndGet(100);
+      click(user, 32, 27, PICKUP, "apple");
+      assertEquals(1, history.size(), "A second click in the same chest provides a real distance");
+      for (int i = 0; i < 30; i++) {
+        clock.addAndGet(100);
+        click(user, 32, slots[i % slots.length], PICKUP, i % 2 == 0 ? "stone" : "apple");
+      }
+      closeChest(user, 32);
+      assertTrue(reports.get() > 0, "Uniform timing across varying distances should still flag");
+    });
+  }
+
+  private void openChest(User user, int id) {
+    OpenScreenPacket open = roundTrip(PacketDirection.CLIENTBOUND, PacketType.Server.OPEN_WINDOW, 47, out -> {
+      out.writeByte(id);
+      VARINT_STRING.encode(out, "minecraft:chest");
+      VARINT_STRING.encode(out, "\"Chest\"");
+      out.writeByte(54);
+    });
+    var sent = PacketEventBus.dispatch(new PacketSendEvent(user, open));
+    PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, sent.get(1)));
+  }
+
+  private void closeChest(User user, int id) {
+    var close = roundTrip(SERVERBOUND, CLOSE_WINDOW, 47, out -> out.writeByte(id));
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, close));
   }
 
   @Test

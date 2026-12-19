@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.network.protocol;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckConfiguration;
 import de.jpx3.intave.check.network.Protocol;
@@ -134,8 +135,10 @@ abstract class ProtocolPacketTestBase {
       case "getMainHand" -> throw new AssertionError("Settings must come from the client packet");
       default -> null;
     });
+    var cache = BlockCaches.emptyCache();
     return UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
       case "protocolVersion" -> protocol;
+      case "blockCache" -> cache;
       case "binding" -> binding;
       default -> null;
     });

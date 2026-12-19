@@ -109,6 +109,30 @@ final class PlayerTimeFeedbackTest {
   }
 
   @Test
+  void missingBindingDoesNotInterruptOtherHeartbeats() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport(); var existing = new Client(777); var client = new Client(777)) {
+      var check = linkPlayerTime(feedback);
+      // Reproduce an open connection without Intave handlers, as at plugin enable.
+      existing.binding.close();
+      assertTrue(existing.channel.isActive());
+      for (Client target : new Client[]{existing, client}) {
+        var timer = (PlayerTime.PlayerTimeMeta) target.user.checkMetadata(PlayerTime.PlayerTimeMeta.class);
+        check.sendHeartbeat(target.user, timer, 100);
+      }
+      assertNull(existing.channel.readOutbound());
+      assertEquals(0, existing.user.meta().connection().feedbackQueue().size());
+      assertFalse(client.receive(client.readFeedback()));
+
+      try (Binding restored = Binding.bind(existing.channel)) {
+        existing.initializePlay(restored);
+        var timer = (PlayerTime.PlayerTimeMeta) existing.user.checkMetadata(PlayerTime.PlayerTimeMeta.class);
+        check.sendHeartbeat(existing.user, timer, 200);
+        assertFalse(existing.receive(existing.readFeedback()));
+      }
+    }
+  }
+
+  @Test
   void heartbeatWaitsForTheClientToFinishConfiguration() throws Exception {
     int protocol = 776; // 26.2 client on a 1.8.8 server
     try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(protocol)) {
@@ -229,17 +253,25 @@ final class PlayerTimeFeedbackTest {
         default -> null;
       });
       User delegate = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
-        case "binding" -> binding;
+        case "binding" -> Binding.of(channel);
         case "protocolVersion" -> protocol;
         default -> null;
       });
       interactions = (Interaction.InteractionMeta) delegate.checkMetadata(Interaction.InteractionMeta.class);
       user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class}, (proxy, method, args) -> {
+        // Keep lookup failures visible without a reflection wrapper.
+        if (method.getName().equals("binding")) {
+          return delegate.binding();
+        }
         if (method.getName().equals("checkMetadata") && args[0] == Interaction.InteractionMeta.class) {
           raytraceVisits++;
         }
         return method.invoke(delegate, args);
       });
+      initializePlay(binding);
+    }
+
+    void initializePlay(Binding binding) throws ReflectiveOperationException {
       setField(Binding.class, binding, "user", user);
       setField(Binding.class, binding, "protocolVersion", protocol);
       setField(Binding.class, binding, "connectionState", PLAY);

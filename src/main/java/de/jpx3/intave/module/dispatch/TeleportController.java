@@ -16,6 +16,7 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
@@ -26,7 +27,9 @@ import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
+import de.jpx3.intave.packet.contract.immutable.PlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerTeleportPacket;
+import de.jpx3.intave.packet.contract.immutable.TeleportAcceptPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
@@ -220,17 +223,38 @@ public class TeleportController implements PacketEventSubscriber {
 		// A retry still confirms Intave's recovery even when the native server has
 		// consumed this ID already. Forwarding it twice would disconnect the player.
 		if (!forwardToServer && !movementData.serverReceivedPositionThisTick) {
-			movementData.serverReceivedPositionThisTick = true;
+			movementData.serverReceivedPositionThisTick = tracksServerPositions(user.meta().protocol());
 			forwardTeleportMovement(user, acceptedState);
 		}
 		return forwardToServer;
 	}
 
+	private boolean tracksServerPositions(ProtocolMetadata protocol) {
+		// Pre-1.21.2 clients have no tick-end packet here to reset the guard.
+		return protocol.sendsClientTickEnd() && MinecraftVersions.VER26_3.atOrAbove();
+	}
+
+	boolean isTranslatedTeleportReply(MovementMetadata movement, PlayerMovement packet) {
+		return movement.awaitingTranslatedTeleportPosition && packet instanceof PlayerPositionLookPacket;
+	}
+
+	@OnReceive(stage = AFTER, priority = LAST, cancellationPolicy = DONT_RECEIVE_CANCELLED)
+	public void observeForwardedTeleportAccept(User user, TeleportAcceptPacket packet) {
+		// ViaBackwards folds the next forwarded POSITION_LOOK into this ID. For hidden
+		// corrections and retries it sees no ID, so the reply is ordinary movement.
+		if (!packet.hasPositionAndRotation() && tracksServerPositions(user.meta().protocol())) {
+			user.meta().movement().awaitingTranslatedTeleportPosition = true;
+		}
+	}
+
 	@OnReceive(stage = AFTER, priority = LAST, cancellationPolicy = DONT_RECEIVE_CANCELLED)
 	public void observeForwardedMovement(User user, PlayerMovement packet) {
-		if (user.meta().protocol().teleportAcceptIncludesPositionAndRotation()
-			&& !packet.isVehicleMove() && packet.hasPosition()) {
-			user.meta().movement().serverReceivedPositionThisTick = true;
+		if (packet.isVehicleMove() || !packet.hasPosition()) return;
+		MovementMetadata movement = user.meta().movement();
+		if (isTranslatedTeleportReply(movement, packet)) {
+			movement.awaitingTranslatedTeleportPosition = false;
+		} else if (tracksServerPositions(user.meta().protocol())) {
+			movement.serverReceivedPositionThisTick = true;
 		}
 	}
 
