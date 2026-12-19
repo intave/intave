@@ -16,7 +16,6 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
 import de.jpx3.intave.cleanup.GarbageCollector;
-import de.jpx3.intave.cleanup.StartupTasks;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.klass.trace.Caller;
 import de.jpx3.intave.klass.trace.PluginInvocation;
@@ -37,11 +36,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.player.*;
-import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.PluginManager;
 
 import static de.jpx3.intave.IntaveControl.DISALLOW_ALL_BLOCK_PLACEMENTS_WITH_EVENT;
 import static org.bukkit.event.EventPriority.LOWEST;
@@ -51,29 +47,6 @@ import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_NOUPDATE;
 import static de.jpx3.intave.user.permission.IntavePermissions.NOTICES_SYSTEM;
 
 public final class MiscBukkitEvents extends Module {
-  private static final String GRIM_AC = "GrimAC";
-
-  @Override
-  public void enable() {
-    StartupTasks.add(this::disableGrimIfEnabled);
-  }
-
-  @BukkitEventSubscription
-  public void on(PluginEnableEvent event) {
-    if (GRIM_AC.equals(event.getPlugin().getName())) {
-      // Let Bukkit finish enabling the plugin before disabling it.
-      Synchronizer.synchronizeGlobal(this::disableGrimIfEnabled);
-    }
-  }
-
-  private void disableGrimIfEnabled() {
-    PluginManager plugins = Bukkit.getPluginManager();
-    Plugin grim = plugins.getPlugin(GRIM_AC);
-    if (grim != null && GRIM_AC.equals(grim.getName()) && grim.isEnabled()) {
-      plugin.logger().warn("Disabling GrimAC because it is incompatible with Intave");
-      plugins.disablePlugin(grim);
-    }
-  }
 
   @BukkitEventSubscription
   public void on(PlayerJoinEvent join) {
