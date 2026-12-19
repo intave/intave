@@ -39,7 +39,7 @@ public final class WindowSetSlotWirePacket {
 			Protocol764.class, Protocol765.class, Protocol766.class, Protocol767.class,
 			Protocol768.class, Protocol769.class, Protocol770.class, Protocol771.class,
 			Protocol772.class, Protocol773.class, Protocol774.class, Protocol775.class,
-			Protocol776.class, Protocol777.class, Protocol778.class
+			Protocol776.class, Protocol777.class, Protocol778.class, Protocol779.class
 		));
 	}
 
@@ -573,7 +573,20 @@ public final class WindowSetSlotWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 778;
+			return protocol == 778;
+		}
+	}
+
+	static final class Protocol779 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol779> STREAM_CODEC = codec(779, Protocol779::new);
+
+		Protocol779() {
+			super(779);
+		}
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol >= 779;
 		}
 	}
 }

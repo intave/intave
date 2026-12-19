@@ -88,7 +88,8 @@ final class ModernWindowClickPayloadTest {
 
 	@Test
 	void exposesEveryTransmittedHashAndRemovalWithTheExactVersionRegistry() {
-		for (int protocol : IntStream.rangeClosed(770, 778).toArray()) {
+		for (int protocol : ItemRegistry.supportedProtocolVersions()) {
+			if (protocol < 770) continue;
 			HashedWindowClickPacket packet = roundTrip(SERVERBOUND, WINDOW_CLICK, protocol, input -> {
 				header(input, protocol);
 				input.writeByte(2).writeShort(12);
@@ -187,7 +188,8 @@ final class ModernWindowClickPayloadTest {
 
 	@Test
 	void everyVersionSelectsItsOwnItemRegistryForPredictions() {
-		for (int protocol : IntStream.rangeClosed(755, 778).toArray()) {
+		for (int protocol : ItemRegistry.supportedProtocolVersions()) {
+			if (protocol < 755) continue;
 			ItemRegistry.forProtocol(protocol).itemIds().forEach((type, id) -> {
 				if (type.equals(MinecraftKey.withDefaultNamespace("air"))) return;
 				WindowClickHeaderPacket packet = roundTrip(SERVERBOUND, WINDOW_CLICK, protocol, input -> {

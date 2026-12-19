@@ -1741,6 +1741,71 @@ final class BindingTest {
   }
 
   @Test
+  void tracksLoginAckBeforeViaMovesTheLegacyDecompressor() {
+    for (int protocol : new int[]{778, 779}) {
+      for (int threshold : new int[]{256, 16, 0}) {
+        EmbeddedChannel channel = channelWithViaCodecs();
+        try (Binding binding = bindAndHandshake(channel, protocol)) {
+          sendFramedLoginSuccess(channel, binding, threshold);
+          receive(channel, packet(binding, PacketType.Client.OPTIONS_APPLIED));
+          assertEquals(ConnectionState.LOGIN, binding.connectionState());
+
+          // Legacy servers install decompression after Via. Via moves it on the first read.
+          channel.pipeline().remove("via-compression-options");
+          channel.pipeline().addAfter("via-decoder", "decompress", decompressor());
+          receive(channel, compressionEnvelope(packet(binding, PacketType.Client.LOGIN_ACK), threshold == 0));
+          assertEquals(ConnectionState.CONFIGURATION, binding.connectionState());
+          assertTraffic(binding, PacketType.Client.LOGIN_ACK, 1, 1);
+
+          channel.pipeline().remove("decompress");
+          channel.pipeline().addBefore("via-decoder", "decompress", decompressor());
+          send(channel, packet(binding, PacketType.Server.FINISH_CONFIGURATION));
+          receive(channel, compressionEnvelope(packet(binding, PacketType.Client.FINISH_CONFIGURATION), threshold == 0));
+          assertEquals(ConnectionState.PLAY, binding.connectionState());
+          assertTraffic(binding, PacketType.Client.FINISH_CONFIGURATION, 1, 1);
+        } finally {
+          channel.finishAndReleaseAll();
+        }
+      }
+    }
+  }
+
+  @Test
+  void doesNotUnwrapLoginAckAfterViaHasMovedDecompression() {
+    EmbeddedChannel channel = channelWithViaCodecs();
+    try (Binding binding = bindAndHandshake(channel, 779)) {
+      send(channel, packet(binding, PacketType.Server.APPLY_OPTIONS).writeByte(2));
+      receive(channel, packet(binding, PacketType.Client.OPTIONS_APPLIED));
+      channel.pipeline().addBefore("via-decoder", "decompress", decompressor());
+      receive(channel, compressionEnvelope(compressionEnvelope(packet(binding, PacketType.Client.LOGIN_ACK))));
+      assertEquals(ConnectionState.LOGIN, binding.connectionState());
+      receive(channel, compressionEnvelope(packet(binding, PacketType.Client.LOGIN_ACK)));
+      assertEquals(ConnectionState.CONFIGURATION, binding.connectionState());
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  void onlyInspectsTheFirstFrameAfterViaAppliesOptions() {
+    EmbeddedChannel channel = channelWithViaCodecs();
+    try (Binding binding = bindAndHandshake(channel, 779)) {
+      receive(channel, packet(binding, PacketType.Client.OPTIONS_APPLIED));
+      channel.pipeline().addAfter("via-decoder", "decompress", new ChannelInboundHandlerAdapter());
+      ByteBuf malformed = compressionEnvelope(packet(binding, PacketType.Client.LOGIN_ACK).writeByte(0));
+      byte[] expected = ByteBufUtil.getBytes(malformed);
+      assertTrue(channel.writeInbound(malformed));
+      assertPacketBytes(expected, channel.readInbound());
+      assertEquals(ConnectionState.LOGIN, binding.connectionState());
+
+      receive(channel, compressionEnvelope(packet(binding, PacketType.Client.LOGIN_ACK)));
+      assertEquals(ConnectionState.LOGIN, binding.connectionState());
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
   void tracksViaBackwardsFramedLoginBeforePaperEnablesCompression() {
     for (int threshold : new int[]{256, 16, 0}) {
       EmbeddedChannel channel = channelWithViaCodecs();
@@ -1817,14 +1882,23 @@ final class BindingTest {
   private static void sendFramedLoginSuccess(EmbeddedChannel channel, Binding binding, int threshold) {
     ByteBuf setup = packet(binding, PacketType.Server.SET_COMPRESSION);
     ByteBufStreamCodecs.VARINT.encode(setup, threshold);
-    send(channel, setup);
 
     // The payload is opaque to the binding. Pad it to exercise compression independently of the ACK.
     ByteBuf success = packet(binding, PacketType.Server.SUCCESS).writeZero(32);
     int size = success.readableBytes();
     ByteBuf outgoing = compressionEnvelope(success, size >= threshold);
     byte[] expected = ByteBufUtil.getBytes(outgoing);
-    assertTrue(channel.writeOutbound(outgoing));
+    if (binding.protocolVersion() >= 778) {
+      // Via sends all three frames before the sender can move back next to via-encoder.
+      channel.pipeline().addBefore("via-encoder", "via-compression-options", new ChannelOutboundHandlerAdapter());
+      ByteBuf options = packet(binding, PacketType.Server.APPLY_OPTIONS).writeByte(2);
+      assertTrue(channel.writeOutbound(setup, options, outgoing));
+      release(channel.readOutbound());
+      release(channel.readOutbound());
+    } else {
+      send(channel, setup);
+      assertTrue(channel.writeOutbound(outgoing));
+    }
     assertPacketBytes(expected, channel.readOutbound());
     assertTraffic(binding, PacketType.Server.SUCCESS, 1, size);
   }

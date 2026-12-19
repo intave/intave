@@ -48,7 +48,7 @@ class ProtocolVersionFallbackTest {
       @Override
       public InputStream read() {
         return new InputStream() {
-          private final InputStream prefix = new ByteArrayInputStream("up to 779 is 26.5\n".getBytes(UTF_8));
+          private final InputStream prefix = new ByteArrayInputStream("up to 780 is 26.5\n".getBytes(UTF_8));
 
           @Override
           public int read() throws IOException {
@@ -78,10 +78,10 @@ class ProtocolVersionFallbackTest {
   @Test
   void prefersMappingsFromTheServiceOrCache() {
     MemoryResource downloaded = new MemoryResource();
-    downloaded.write("up to 777 is 26.3\nup to 779 is 26.5\n");
+    downloaded.write("up to 777 is 26.3\nup to 780 is 26.5\n");
     ProtocolVersionRanges ranges = ProtocolVersionConverter.loadRanges(() -> downloaded);
-    assertEquals("26.5", ranges.byProtocolVersion(779));
-    assertEquals(779, ranges.nearestProtocolVersion("26.5"));
+    assertEquals("26.5", ranges.byProtocolVersion(780));
+    assertEquals(780, ranges.nearestProtocolVersion("26.5"));
   }
 
   @Test
@@ -111,7 +111,7 @@ class ProtocolVersionFallbackTest {
   @Test
   void remoteExplicitReleasesOverrideBundledDeclarations() {
     MemoryResource downloaded = new MemoryResource();
-    downloaded.write("up to 778 is 26.4\nrelease 1234 is 26.3\n");
+    downloaded.write("up to 779 is 26.4.1\nrelease 1234 is 26.3\n");
     assertEquals(1234, exact(ProtocolVersionConverter.loadRanges(() -> downloaded), "26.3"));
   }
 
@@ -129,7 +129,7 @@ class ProtocolVersionFallbackTest {
       "release 1234 is 26.3.0.1", "release 1234 is 26.3-rc-3",
       "release 1234 is 26.3\nrelease 1235 is 26.3"}) {
       MemoryResource downloaded = new MemoryResource();
-      downloaded.write("up to 778 is 26.4\n" + declaration + "\n");
+      downloaded.write("up to 779 is 26.4.1\n" + declaration + "\n");
       assertBundledMappings(ProtocolVersionConverter.loadRanges(() -> downloaded));
     }
   }
@@ -140,6 +140,8 @@ class ProtocolVersionFallbackTest {
 
   private static void assertBundledMappings(ProtocolVersionRanges ranges) {
     assertEquals(770, exact(ranges, "1.21.5"));
+    assertEquals(779, exact(ranges, "26.4.1"));
+    assertEquals("26.4.1", ranges.byProtocolVersion(779));
     assertEquals(778, exact(ranges, "26.4"));
     assertEquals("26.4", ranges.byProtocolVersion(778));
     assertEquals(777, exact(ranges, "26.3"));

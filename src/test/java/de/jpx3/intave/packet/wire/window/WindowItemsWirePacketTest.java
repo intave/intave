@@ -56,6 +56,7 @@ final class WindowItemsWirePacketTest {
 			List<ItemStack> items = packet.items();
 			assertEquals(3, items.size());
 			assertEquals(STONE, items.get(0).type());
+			if (protocol >= 766) assertEquals(protocol, items.get(0).protocol());
 			assertEquals(2, items.get(0).amount());
 			assertNull(items.get(1));
 			assertEquals(4, items.get(2).amount());
@@ -70,7 +71,8 @@ final class WindowItemsWirePacketTest {
 
 	@Test
 	void emptyCursorIsKnownFrom1171AndEnchantmentsEndAtTheNextSlot() {
-		for (int protocol = 766; protocol <= 778; protocol++) {
+		for (int protocol : registry(CLIENTBOUND).supportedProtocolVersions()) {
+			if (protocol < 766) continue;
 			final int version = protocol;
 			WindowBulkItemsPacket packet = roundTrip(CLIENTBOUND, WINDOW_ITEMS, protocol, out -> {
 				header(out, version, 2);

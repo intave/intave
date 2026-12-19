@@ -487,7 +487,7 @@ public final class WindowClickWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol == 778;
+			return protocol == 778 || protocol == 779;
 		}
 	}
 }

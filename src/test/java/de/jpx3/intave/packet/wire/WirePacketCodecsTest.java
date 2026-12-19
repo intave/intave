@@ -94,6 +94,21 @@ final class WirePacketCodecsTest {
 	}
 
 	@Test
+	void protocol779CoversEveryTrackedPacketFrom778() {
+		for (PacketDirection direction : PacketDirection.values()) {
+			PacketTypeRegistry<?> registry = registry(direction);
+			for (ConnectionState state : ConnectionState.values()) {
+				assertEquals(registry.packetIds(state, 778), registry.packetIds(state, 779));
+				registry.packetIds(state, 778).forEach((type, id) -> {
+					if (WirePackets.packetIdKnown(direction, state, id, 778)) {
+						assertTrue(WirePackets.packetIdKnown(direction, state, id, 779), type::registryName);
+					}
+				});
+			}
+		}
+	}
+
+	@Test
 	void protocolVariantsAreHiddenAndTheirHoldersAreNotPackets() throws ReflectiveOperationException {
 		List<Class<? extends Packet>> catalog = WirePacketCatalog.packetClasses();
 		assertEquals(catalog.size(), new HashSet<>(catalog).size(), "Each implementation is registered once");

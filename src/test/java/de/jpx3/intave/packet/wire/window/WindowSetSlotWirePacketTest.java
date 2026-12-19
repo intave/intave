@@ -53,6 +53,7 @@ final class WindowSetSlotWirePacketTest {
 					} else {
 						ItemStack item = packet.item();
 						assertEquals(STONE, item.type());
+						if (protocol >= 766) assertEquals(protocol, item.protocol());
 						assertEquals(amount, item.amount());
 						item.setAmount(8);
 						assertEquals(amount, packet.item().amount());

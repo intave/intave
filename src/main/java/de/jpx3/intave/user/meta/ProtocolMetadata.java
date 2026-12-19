@@ -24,6 +24,7 @@ import org.bukkit.entity.Player;
 import static de.jpx3.intave.entity.position.RotationTarget.*;
 
 public final class ProtocolMetadata {
+  public static final int VER_26_4_1 = 779;
   public static final int VER_26_4 = 778;
   public static int VER_26_3 = 777; // 26.3
   public static int VER_26_2 = 776; // 26.2

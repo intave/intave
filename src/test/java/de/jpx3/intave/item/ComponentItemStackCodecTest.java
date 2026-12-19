@@ -33,9 +33,12 @@ final class ComponentItemStackCodecTest {
 
 	@Test
 	void decodesAndReencodesFixturesProducedByVanillaComponentCodecs() throws IOException {
-		for (int protocol = 767; protocol <= 778; protocol++) {
+		for (int protocol : ItemComponentTypeRegistry.supportedProtocolVersions()) {
+			if (protocol < 767) continue;
 			StreamCodec<ByteBuf, ByteBuf, ItemStack> codec = ItemStack.codecFor(protocol);
-			InputStream resource = getClass().getResourceAsStream("/item-components/" + protocol + ".tsv");
+			// 26.4.1 uses the same component encodings as 26.4.
+			int fixture = protocol == 779 ? 778 : protocol;
+			InputStream resource = getClass().getResourceAsStream("/item-components/" + fixture + ".tsv");
 			assertNotNull(resource);
 			int count = 0;
 			Set<MinecraftKey> coveredTypes = new HashSet<>();

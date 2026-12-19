@@ -526,6 +526,7 @@ val paperRunConfigs = mapOf(
   Pair("26.2", 25),
   Pair("26.3", 25),
   Pair("26.4", 25),
+  Pair("26.4.1", 25),
 )
 
 // CI reads the same version list used to register the native server test tasks.
@@ -612,6 +613,7 @@ val mcpRebornClientConfigs = mapOf(
   mcpClient("26.2", "727d72ffc66bcdf1a8c16ee92b120db2eaa46e26", "20260616.103818", mcpJvm25),
   mcpClient("26.3", "04f64be1b49cd74a7aa5ee646dd2abcb7dc24c68", "20260918.230105", mcpJvm25),
   mcpClient("26.4", "ae3eabe7be50eb66e1b39379b95598871d10b495", "20261208.100910", mcpJvm25),
+  mcpClient("26.4.1", "ae3eabe7be50eb66e1b39379b95598871d10b495", "20261217.124356", mcpJvm25),
 )
 
 run {

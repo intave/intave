@@ -29,7 +29,7 @@ final class LocateFileCompilerTest {
       assertEquals(1, mappings.size(), "The bundled resource must retain the chunk lookup mapping");
       MethodLocation mapping = mappings.get(0);
       assertEquals("getChunkForLighting(II)RLightChunk;", mapping.target());
-      for (String version : List.of("26.1.1", "26.2", "26.3")) {
+      for (String version : List.of("26.1.1", "26.2", "26.3", "26.4", "26.4.1")) {
         assertTrue(mapping.matchesVersion(new MinecraftVersion(version)), version);
       }
     }

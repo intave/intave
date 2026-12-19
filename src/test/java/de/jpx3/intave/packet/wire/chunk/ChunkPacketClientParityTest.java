@@ -82,7 +82,7 @@ final class ChunkPacketClientParityTest {
 		new Client("26.1.2", 775),
 		new Client("26.2", 776),
 		new Client("26.3", 777),
-		new Client("26.4", 778)
+		new Client("26.4", 778, 779)
 	);
 
 	@TestFactory

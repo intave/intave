@@ -92,7 +92,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     if (session != user || protocol != user.protocolVersion()) {
       reset(user);
     }
-    if (waitingForLoad || protocol < VER_1_21_11 || protocol > VER_26_4) {
+    if (waitingForLoad || protocol < VER_1_21_11 || protocol > VER_26_4_1) {
       return;
     }
     // The first marker after a transition only establishes a boundary.

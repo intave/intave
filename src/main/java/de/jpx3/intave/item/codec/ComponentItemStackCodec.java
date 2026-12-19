@@ -56,7 +56,7 @@ public final class ComponentItemStackCodec implements StreamCodec<ByteBuf, ByteB
 	}
 
 	public ComponentItemStackCodec(int protocol, boolean delimitedComponents) {
-		if (protocol < 766 || protocol > 778)
+		if (!ItemComponentTypeRegistry.supportedProtocolVersions().contains(protocol))
 			throw new IllegalArgumentException("Unsupported component item protocol " + protocol);
 		this.protocol = protocol;
 		this.delimitedComponents = delimitedComponents;

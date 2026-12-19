@@ -53,6 +53,7 @@ import java.util.function.Supplier;
 import static de.jpx3.intave.packet.ConnectionState.*;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4;
 
 public final class Binding implements AutoCloseable {
 	private static final String RECEIVE_HANDLER_NAME = "intave-decoder";
@@ -323,6 +324,9 @@ public final class Binding implements AutoCloseable {
 			int packetId = connectionState == HANDSHAKING ? observedPacketId(message) : readPacketId(SERVERBOUND, message);
 			PacketType.Client type = PacketTypeRegistries.serverbound().typeOf(connectionState, packetId, trafficProtocol(connectionState));
 			recordPacket(type, message.readableBytes());
+			if (type == PacketType.Client.OPTIONS_APPLIED && channel.pipeline().context("via-decoder") != null) {
+				pendingFramedLogin = PacketType.Client.LOGIN_ACK;
+			}
 			if (this.connectionState == HANDSHAKING) {
 				// The binding itself consumes the handshake to negotiate the protocol and connection state.
 				HandshakePacket handshake;
@@ -427,7 +431,7 @@ public final class Binding implements AutoCloseable {
 	private List<ByteBuf> processPacketSend(ByteBuf message) {
 		int packetId = readPacketId(CLIENTBOUND, message);
 		PacketType.Server type = PacketTypeRegistries.clientbound().typeOf(connectionState, packetId, trafficProtocol(connectionState));
-		if (connectionState == LOGIN && type == PacketType.Server.SET_COMPRESSION && protocolVersion < 778
+		if (connectionState == LOGIN && type == PacketType.Server.SET_COMPRESSION && protocolVersion < VER_26_4
 			&& channel.pipeline().context("via-encoder") != null) {
 			pendingFramedLogin = PacketType.Server.SUCCESS;
 		}
@@ -476,15 +480,14 @@ public final class Binding implements AutoCloseable {
 		}
 	}
 
-	// ViaBackwards frames login success and its acknowledgement before Paper 26.4
-	// installs compression. Leave both frames intact for Via.
+	// Inspect only the expected login frame. Via still needs the original envelope.
 	private boolean consumeLoginFrame(ByteBuf frame, PacketType expected) {
 		if (pendingFramedLogin != expected) {
 			return false;
 		}
 		pendingFramedLogin = null;
 		boolean ack = expected == PacketType.Client.LOGIN_ACK;
-		if (channel.pipeline().context(ack ? "decompress" : "compress") != null) {
+		if (!hasLoginEnvelope(ack)) {
 			return false;
 		}
 		byte[] packet;
@@ -500,6 +503,19 @@ public final class Binding implements AutoCloseable {
 		}
 		recordPacket(expected, packet.length);
 		return true;
+	}
+
+	private boolean hasLoginEnvelope(boolean acknowledgement) {
+		ChannelPipeline pipeline = channel.pipeline();
+		if (acknowledgement && protocolVersion >= VER_26_4) {
+			// Legacy servers install decompression after Via. Via moves it on the first
+			// read, so our receiver still sees the envelope on that acknowledgement.
+			List<String> names = pipeline.names();
+			int via = names.indexOf("via-decoder");
+			return via >= 0 && via < names.indexOf("decompress");
+		}
+		// Via can frame login success (and older clients' ACKs) before the server installs compression.
+		return pipeline.context(acknowledgement ? "decompress" : "compress") == null;
 	}
 
 	boolean isBundleDelimiter(ByteBuf packet) {
@@ -583,7 +599,16 @@ public final class Binding implements AutoCloseable {
 
 	void recordClientboundFrame(ConnectionState state, ByteBuf packet) {
 		int id = observedPacketId(packet);
-		recordPacket(PacketTypeRegistries.clientbound().typeOf(state, id, trafficProtocol(state)), packet.readableBytes());
+		PacketType.Server type = PacketTypeRegistries.clientbound().typeOf(state, id, trafficProtocol(state));
+		// Via may send APPLY_OPTIONS and framed SUCCESS together while the sender is being repositioned.
+		if (state == LOGIN && protocolVersion >= VER_26_4 && channel.pipeline().context("via-compression-options") != null) {
+			if (type == PacketType.Server.APPLY_OPTIONS) {
+				pendingFramedLogin = PacketType.Server.SUCCESS;
+			} else if (consumeLoginFrame(packet, PacketType.Server.SUCCESS)) {
+				return;
+			}
+		}
+		recordPacket(type, packet.readableBytes());
 	}
 
 	void recordPacket(PacketType type, int bytes) {

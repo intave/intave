@@ -24,7 +24,7 @@ public final class SetCursorItemWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Arrays.asList(Protocol768.class, Protocol769.class, Protocol770.class, Protocol771.class, Protocol772.class,
-			Protocol773.class, Protocol774.class, Protocol775.class, Protocol776.class, Protocol777.class, Protocol778.class);
+			Protocol773.class, Protocol774.class, Protocol775.class, Protocol776.class, Protocol777.class, Protocol778.class, Protocol779.class);
 	}
 
 	static abstract class Base extends SlotItemWirePacket implements SetCursorItemPacket {
@@ -140,7 +140,16 @@ public final class SetCursorItemWirePacket {
 
 		@Override
 		public boolean appliesTo(int protocol) {
-			return protocol >= 778;
+			return protocol == 778;
+		}
+	}
+
+	static final class Protocol779 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol779> STREAM_CODEC = codec(779, Protocol779::new);
+
+		@Override
+		public boolean appliesTo(int protocol) {
+			return protocol >= 779;
 		}
 	}
 }

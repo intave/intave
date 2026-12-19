@@ -177,7 +177,7 @@ public final class ItemStack implements Itemlike {
 			// The only vanilla entity type tag containing players, introduced in 1.21.9.
 			return clientProtocol >= 773 && MinecraftKey.parse(tag.string()).fullKey().equals("minecraft:cannot_be_pushed_onto_boats");
 		}
-		// Entity IDs on the item wire, from registry/entity_ids for 1.21.5 through 26.4.
+		// Entity IDs on the item wire, from registry/entity_ids for 1.21.5 through 26.4.1.
 		int index = protocol - 770;
 		if (index < 0 || index >= EquipmentDefaults.PLAYER_IDS.length) return false;
 		for (ItemComponentValue id : allowed.field("ids").elements()) {
@@ -303,7 +303,7 @@ public final class ItemStack implements Itemlike {
 	}
 
 	private static final class EquipmentDefaults {
-		private static final int[] PLAYER_IDS = {148, 149, 149, 151, 155, 155, 156, 159, 161};
+		private static final int[] PLAYER_IDS = {148, 149, 149, 151, 155, 155, 156, 159, 161, 161};
 		// Extracted from the vanilla item component exports for 1.21.2 through 26.3.
 		// Saddle gained an equippable default in protocol 770, when its slot ID was introduced.
 		private static final Map<String, Map<String, Integer>> VALUES = decodeFromString(

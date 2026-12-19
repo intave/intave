@@ -49,7 +49,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   @Test
   void constraintsReportOnlyTheFirstConflictOfACompleteTickOnEachClientLayout() {
     MinecraftVersion.setCurrent(VER1_8_0);
-    for (int protocol = 774; protocol <= 778; protocol++) {
+    for (int protocol = 774; protocol <= 779; protocol++) {
       var user = user(protocol);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);
@@ -81,12 +81,12 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       assertTrue(diagnostics.isEmpty());
       linker.removeSubscriptionsOf(constraints);
     }
-    assertEquals(5, reports);
+    assertEquals(6, reports);
   }
 
   @Test
   void constraintsKeepCorrectionAlternativesOnlyBeforeGameplay() {
-    for (int protocol = 774; protocol <= 778; protocol++) {
+    for (int protocol = 774; protocol <= 779; protocol++) {
       var user = user(protocol);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);
@@ -283,7 +283,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
 
   @Test
   void constraintsEnforcePerTickFlightAndJumpLimitsOnEveryProfile() {
-    for (int protocol = 774; protocol <= 778; protocol++) {
+    for (int protocol = 774; protocol <= 779; protocol++) {
       var user = user(protocol);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);
@@ -375,7 +375,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
 
   @Test
   void constraintsRequirePerAttackAnimationsAndAllowQueuedClicks() {
-    for (int protocol = 774; protocol <= 778; protocol++) {
+    for (int protocol = 774; protocol <= 779; protocol++) {
       var user = user(protocol);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);

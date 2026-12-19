@@ -31,13 +31,18 @@ import java.util.UUID;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.registry;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class BlockDisplayWirePacketTest {
+  private static final List<Integer> DISPLAY_PROTOCOLS = registry(CLIENTBOUND).supportedProtocolVersions().stream()
+    .filter(protocol -> protocol >= 762)
+    .toList();
+
   @Test
   void followingPanelsAndLabelsInterpolateOverOneTickWhereSupported() {
-    for (int protocol = 762; protocol <= 778; protocol++) {
+    for (int protocol : DISPLAY_PROTOCOLS) {
       ByteBuf buf = Unpooled.buffer();
       try {
         var spawn = (EntitySpawnData) EntitySpawnWirePacket.textDisplay(protocol, -7, UUID.randomUUID(), Position.of(0, 64, 0));
@@ -60,7 +65,7 @@ class BlockDisplayWirePacketTest {
 
   @Test
   void flatPanelPixelsCoverTheSameRectangleAcrossTextDisplayVersions() {
-    for (int protocol = 762; protocol <= 778; protocol++) {
+    for (int protocol : DISPLAY_PROTOCOLS) {
       ByteBuf buf = Unpooled.buffer();
       try {
         WirePackets.encodePacket(PLAY, EntityMetadataWirePacket.billboardRectangle(protocol, -7, 0xff8b8b8b,
@@ -101,7 +106,7 @@ class BlockDisplayWirePacketTest {
 
   @Test
   void writesTheGuiModelWithTheTrackedItemAndItsMetadataAcrossDisplayProtocols() {
-    for (int protocol = 762; protocol <= 778; protocol++) {
+    for (int protocol : DISPLAY_PROTOCOLS) {
       var stack = new ItemStack(MinecraftKey.withDefaultNamespace("player_head"), 13, protocol);
       stack.setSkullOwnerName("InventoryTest");
       ByteBuf buf = Unpooled.buffer();
@@ -160,7 +165,7 @@ class BlockDisplayWirePacketTest {
   @Test
   void writesReadableBillboardTextForEveryDisplayProtocol() {
     String text = "oak_stairs\nfacing=east, half=bottom";
-    for (int protocol = 762; protocol <= 778; protocol++) {
+    for (int protocol : DISPLAY_PROTOCOLS) {
       ByteBuf buf = Unpooled.buffer();
       try {
         WirePackets.encodePacket(PLAY, EntitySpawnWirePacket.textDisplay(protocol, -99, UUID.randomUUID(), Position.of(1, 2, 3)), protocol, buf);

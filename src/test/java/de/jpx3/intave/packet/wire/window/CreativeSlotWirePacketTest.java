@@ -80,6 +80,7 @@ final class CreativeSlotWirePacketTest {
 			});
 			assertEquals(-1, drop.slot());
 			assertEquals(STONE, drop.item().type());
+			if (protocol >= 766) assertEquals(protocol, drop.item().protocol());
 			assertEquals(3, drop.item().amount());
 			if (protocol >= 766) assertEquals(300, drop.item().components().get(DAMAGE).number().intValue());
 		}

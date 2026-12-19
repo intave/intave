@@ -107,7 +107,7 @@ public final class ExplosionWirePacket {
 		@Override
 		public void setDefaultEffects(int protocol) {
 			markMutated();
-			if (!appliesTo(protocol) || protocol > 778) {
+			if (!appliesTo(protocol) || protocol > 779) {
 				throw new IllegalArgumentException("Unsupported explosion effects protocol: " + protocol);
 			}
 			if (protocol < 765) return;

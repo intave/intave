@@ -50,7 +50,7 @@ final class ElytraEquipTest {
 
   @Test
   void ordinaryEnchantmentsAllowSwappingStartingIn1_19_4() {
-    for (int protocol : new int[]{761, 762, 763, 764, 765, 766, 767, 768, 774, 777, 778}) {
+    for (int protocol : new int[]{761, 762, 763, 764, 765, 766, 767, 768, 774, 777, 778, 779}) {
       var armor = new ItemStack(CHESTPLATE, 1, protocol);
       armor.setEnchantments(ItemEnchantments.of(Map.of(MinecraftKey.withDefaultNamespace("protection"), 4)));
       assertSwap(armor, false, protocol >= 762);
@@ -60,7 +60,7 @@ final class ElytraEquipTest {
 
   @Test
   void creativeBypassesBindingOnlySince1_20_2() {
-    for (int protocol : new int[]{762, 763, 764, 766, 767, 768, 774, 778}) {
+    for (int protocol : new int[]{762, 763, 764, 766, 767, 768, 774, 778, 779}) {
       var armor = new ItemStack(CHESTPLATE, 1, protocol);
       armor.setEnchantments(ItemEnchantments.of(Map.of(BINDING, 1)));
       assertSwap(armor, false, false);
@@ -78,7 +78,7 @@ final class ElytraEquipTest {
 
   @Test
   void comparesComponentsExactlyAndCountsOnlyBefore1_21_2() {
-    for (int protocol : new int[]{766, 767, 768, 774, 778}) {
+    for (int protocol : new int[]{766, 767, 768, 774, 778, 779}) {
       var held = new ItemStack(ELYTRA, 1, protocol);
       assertFalse(inventory(held, held.copy()).predictElytraEquip(protocol, MAIN_HAND, false, false));
       assertEquals(protocol < 768, inventory(held, held.copyWithAmount(2)).predictElytraEquip(protocol, MAIN_HAND, false, false));
@@ -116,7 +116,9 @@ final class ElytraEquipTest {
   void allowedEntitiesAreCheckedSince1_21_5UsingClientPlayerIds() {
     var denied = ItemComponentValue.fields(Map.of("ids", ItemComponentValue.list(List.of(ItemComponentValue.of(0)))));
     assertTrue(inventory(custom(769, 3, true, denied), null).predictElytraEquip(769, MAIN_HAND, false, false));
-    var versions = List.of("1.21.5", "1.21.6", "1.21.8", "1.21.10", "1.21.11", "26.1.2", "26.2", "26.3", "26.4");
+    // Protocols 778 and 779 share the 26.4 entity table.
+    var versions = List.of("1.21.5", "1.21.6", "1.21.8", "1.21.10", "1.21.11",
+      "26.1.2", "26.2", "26.3", "26.4", "26.4");
     for (int protocol : ItemRegistry.supportedProtocolVersions()) {
       if (protocol < 770) continue;
       var player = ItemComponentValue.of(playerId(versions.get(protocol - 770)));

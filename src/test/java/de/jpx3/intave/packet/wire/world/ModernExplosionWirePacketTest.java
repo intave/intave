@@ -141,18 +141,21 @@ class ModernExplosionWirePacketTest {
 
 	@Test
 	void explosionEffectsAndAdditiveKnockbackTravelSeparatelyIn26_4() {
-		ExplosionWirePacket.Protocol778 explosion = roundTrip(CLIENTBOUND, PacketType.Server.EXPLOSION, 778, output ->
-			output.writeDouble(1).writeDouble(2).writeDouble(3).writeFloat(4).writeInt(5)
-				.writeBoolean(true).writeByte(11).writeBoolean(false).writeByte(0));
-		assertFalse(explosion.hasMotion());
-		assertThrows(IllegalArgumentException.class, () -> explosion.setMotion(new Motion(1, 2, 3)));
-		AddEntityMotionPacket knockback = roundTrip(CLIENTBOUND, PacketType.Server.ADD_ENTITY_MOTION, 778, output -> {
-			ByteBufStreamCodecs.VARINT.encode(output, 300);
-			Motion.LOW_PRECISION_STREAM_CODEC.encode(output, new Motion(-0.25, 1, 0.5));
-		});
-		assertEquals(300, knockback.entityId());
-		assertEquals(1, knockback.motion().motionY(), 0.001);
-		assertEquals(-0.25, knockback.motion().motionX(), 0.001);
+		for (int protocol : new int[]{778, 779}) {
+			ExplosionWirePacket.Protocol778 explosion = roundTrip(CLIENTBOUND, PacketType.Server.EXPLOSION, protocol, output ->
+				output.writeDouble(1).writeDouble(2).writeDouble(3).writeFloat(4).writeInt(5)
+					.writeBoolean(true).writeByte(11).writeBoolean(false).writeByte(0));
+			explosion.setDefaultEffects(protocol);
+			assertFalse(explosion.hasMotion());
+			assertThrows(IllegalArgumentException.class, () -> explosion.setMotion(new Motion(1, 2, 3)));
+			AddEntityMotionPacket knockback = roundTrip(CLIENTBOUND, PacketType.Server.ADD_ENTITY_MOTION, protocol, output -> {
+				ByteBufStreamCodecs.VARINT.encode(output, 300);
+				Motion.LOW_PRECISION_STREAM_CODEC.encode(output, new Motion(-0.25, 1, 0.5));
+			});
+			assertEquals(300, knockback.entityId());
+			assertEquals(1, knockback.motion().motionY(), 0.001);
+			assertEquals(-0.25, knockback.motion().motionX(), 0.001);
+		}
 	}
 
 	@Test
