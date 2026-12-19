@@ -251,13 +251,19 @@ final class PlayerTimeClientTickEndTest {
 
   @Test
   void delaysMoreFrequentAwayFromPlayersAreNotEntityAligned() throws Exception {
-    replayApproach(false);
+    replayApproach(false, false);
     assertEquals(0, reports);
-    replayApproach(true);
+    replayApproach(true, false);
     assertEquals(1, reports);
   }
 
-  private void replayApproach(boolean delayedNearTarget) throws Exception {
+  @Test
+  void delayedStepAwayAfterAHitIsNotAnEntityApproach() throws Exception {
+    replayApproach(true, true);
+    assertEquals(0, reports);
+  }
+
+  private void replayApproach(boolean delayedNearTarget, boolean backAwayAfterHit) throws Exception {
     var blink = new MicroBlink(timerCheck, () -> TimeUnit.NANOSECONDS.toMillis(now));
     feedback.linker.linkSubscriptionsIn(blink);
     try (var client = new Client(777)) {
@@ -272,11 +278,18 @@ final class PlayerTimeClientTickEndTest {
           MutableAttackEntityPacket attack = WirePackets.createPlayPacket(PacketType.Client.ATTACK_ENTITY, 777);
           attack.setEntityId(42);
           assertTrue(client.receive(new PacketReceiveEvent(client.user, attack)));
+          if (backAwayAfterHit) {
+            // TimerWallGameTest: hit while stopped at the wall, then walk backwards with Speed II.
+            for (int i = 0; i < 4; i++) {
+              now += TICK_NANOS;
+              client.receiveClientTickEnd();
+            }
+          }
         }
         if (tick == 80 || (tick >= 40) == delayedNearTarget) {
           now += TimeUnit.MILLISECONDS.toNanos(tick % 2 == 0 ? 30 : -30);
         }
-        combatStep(client, blink, 0.22);
+        combatStep(client, blink, tick == 80 && backAwayAfterHit ? -0.137 : 0.22);
       }
     } finally {
       feedback.linker.removeSubscriptionsOf(blink);

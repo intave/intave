@@ -12,9 +12,11 @@
 package de.jpx3.intave.block.access;
 
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
+import de.jpx3.intave.klass.rewrite.PatchyTranslateParameters;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import net.minecraft.server.v1_8_R3.BlockSnow;
 import net.minecraft.server.v1_8_R3.IBlockData;
 import net.minecraft.server.v1_8_R3.WorldServer;
 import org.bukkit.Material;
@@ -68,6 +70,18 @@ public final class v8BlockAccessor implements BlockAccessor {
     net.minecraft.server.v1_8_R3.BlockPosition blockposition = new net.minecraft.server.v1_8_R3.BlockPosition(blockPosition.getX(), blockPosition.getY(), blockPosition.getZ());
     User user = UserRepository.userOf(player);
     IBlockData rawVariant = (IBlockData) VolatileBlockAccess.rawVariantAccess(user, world, blockPosition);
+    return replacementPlace(worldServer, blockposition, rawVariant);
+  }
+
+  @PatchyAutoTranslation
+  @PatchyTranslateParameters
+  private boolean replacementPlace(
+    WorldServer worldServer, net.minecraft.server.v1_8_R3.BlockPosition blockposition, IBlockData rawVariant
+  ) {
+    // BlockSnow.a reads layers from the live world, which may no longer match the player's block.
+    if (rawVariant.getBlock() instanceof BlockSnow) {
+      return rawVariant.get(BlockSnow.LAYERS) == 1;
+    }
     return rawVariant.getBlock().a(worldServer, blockposition);
   }
 }

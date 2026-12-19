@@ -43,6 +43,7 @@ import static de.jpx3.intave.IntaveControl.DISALLOW_ALL_BLOCK_PLACEMENTS_WITH_EV
 import static org.bukkit.event.EventPriority.LOWEST;
 import static org.bukkit.event.EventPriority.MONITOR;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.ADMIN;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_NOUPDATE;
 import static de.jpx3.intave.user.permission.IntavePermissions.NOTICES_SYSTEM;
 
@@ -64,6 +65,9 @@ public final class MiscBukkitEvents extends Module {
   }
 
   private void sendSystemNotices(Player player, User user) {
+    if (player.hasPermission(ADMIN) && Bukkit.getPluginManager().isPluginEnabled("GrimAC")) {
+      user.sendTranslatedMessage("notice.grim");
+    }
     String invalidConfigurationFile = plugin.invalidConfigurationFile();
     if (invalidConfigurationFile != null) {
       user.sendTranslatedMessage("notice.config", invalidConfigurationFile);

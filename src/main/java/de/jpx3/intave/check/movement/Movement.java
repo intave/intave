@@ -362,6 +362,7 @@ public final class Movement extends Check {
     Player player = user.player();
     MetadataBundle meta = user.meta();
     boolean spectator = player.getGameMode() == GameMode.SPECTATOR;
+    boolean bypass = user.trustFactor().atLeast(TrustFactor.BYPASS);
 
     MovementMetadata movementData = meta.movement();
     InventoryMetadata inventory = meta.inventory();
@@ -629,7 +630,7 @@ public final class Movement extends Check {
     boolean boundingBoxIntersectionLast = Collision.present(user, movementData, verifiedBoundingBox);
     boolean boundingBoxIntersectionCurrent = Collision.present(user, movementData, currentBoundingBox);
     boolean movedIntoBlock = !boundingBoxIntersectionLast && boundingBoxIntersectionCurrent;
-    if (boundingBoxIntersectionCurrent && !spectator) {
+    if (boundingBoxIntersectionCurrent && !spectator && !bypass) {
       List<BoundingBox> intersectionBoundingBoxesCurrent = Collision.__INVALID__resolveBoxes__OnlyForBoxIntersectionChecks__(user, currentBoundingBox);
       if (movedIntoBlock && !intersectionBoundingBoxesCurrent.isEmpty()) {
         movementData.invalidMovement = true;
@@ -890,7 +891,7 @@ public final class Movement extends Check {
         setback = true;
       }
 
-      if (user.trustFactor().atLeast(TrustFactor.BYPASS)) {
+      if (bypass) {
         setback = false;
       }
 
