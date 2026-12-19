@@ -30,7 +30,8 @@ public final class DurationTranslator {
     if (major >= limit) return first;
     String second = language.quantity("duration." + minorUnit, minor);
     if (major == 0) return second;
-    if (language == Language.SIMPLIFIED_CHINESE || language == Language.TRADITIONAL_CHINESE) {
+    if (language == Language.JAPANESE) return first + second;
+    if (language == Language.SIMPLIFIED_CHINESE || language == Language.TRADITIONAL_CHINESE || language == Language.VIETNAMESE) {
       return first + " " + second;
     }
     return language.text("list.and", first, second);

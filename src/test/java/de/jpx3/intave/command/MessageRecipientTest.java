@@ -122,8 +122,42 @@ final class MessageRecipientTest {
     for (String locale : List.of("fr", "fr_FR", "FR-ca", "fr_CH", "fra", "fra_FR", "fre_BE")) {
       assertSame(Language.FRENCH, Language.forLocale(locale), locale);
     }
-    for (String locale : List.of("got_de", "ba_ru", "en_IN", "bn_IN")) {
+    for (String locale : List.of("got_de", "ba_ru", "en_IN", "zz_ZZ")) {
       assertSame(Language.ENGLISH, Language.forLocale(locale), locale);
+    }
+  }
+
+  @Test
+  void matchesRegionalVariantsAndLanguageAliases() {
+    for (String locale : List.of("es", "es_es", "ES-MX", "spa")) {
+      assertSame(Language.SPANISH, Language.forLocale(locale), locale);
+    }
+    for (String locale : List.of("bn", "bn_IN", "ben")) {
+      assertSame(Language.BENGALI, Language.forLocale(locale), locale);
+    }
+    for (String locale : List.of("pt", "pt-PT", "por")) {
+      assertSame(Language.PORTUGUESE, Language.forLocale(locale), locale);
+    }
+    for (String locale : List.of("id", "in_ID", "ind")) {
+      assertSame(Language.INDONESIAN, Language.forLocale(locale), locale);
+    }
+    for (String locale : List.of("ur", "ur-IN", "urd")) {
+      assertSame(Language.URDU, Language.forLocale(locale), locale);
+    }
+    for (String locale : List.of("ja", "JA-jp", "jpn")) {
+      assertSame(Language.JAPANESE, Language.forLocale(locale), locale);
+    }
+    for (String locale : List.of("pcm", "PCM-ng", "pcm_Latn_NG")) {
+      assertSame(Language.NIGERIAN_PIDGIN, Language.forLocale(locale), locale);
+    }
+    for (String locale : List.of("mr", "mr-Deva-IN", "mar")) {
+      assertSame(Language.MARATHI, Language.forLocale(locale), locale);
+    }
+    for (String locale : List.of("vi", "vi-VN", "vie")) {
+      assertSame(Language.VIETNAMESE, Language.forLocale(locale), locale);
+    }
+    for (String locale : List.of("te", "te-IN", "tel")) {
+      assertSame(Language.TELUGU, Language.forLocale(locale), locale);
     }
   }
 
@@ -165,6 +199,16 @@ final class MessageRecipientTest {
 
   @Test
   void formatsTimeInTheRecipientsLanguage() {
+    assertEquals("1時間2分", DurationTranslator.translateMinutes(62 * 60_000, Language.JAPANESE));
+    assertEquals("2 minit ago", DurationTranslator.ago(120_000, Language.NIGERIAN_PIDGIN, true));
+    assertEquals("एक तास आणि 2 मिनिटे", DurationTranslator.translateMinutes(62 * 60_000, Language.MARATHI));
+    assertEquals("1 giờ 2 phút", DurationTranslator.translateMinutes(62 * 60_000, Language.VIETNAMESE));
+    assertEquals("2 గంటల క్రితం", DurationTranslator.ago(7_200_000, Language.TELUGU, true));
+    assertEquals("una hora y 2 minutos", DurationTranslator.translateMinutes(62 * 60_000, Language.SPANISH));
+    assertEquals("এক মিনিট আগে", DurationTranslator.ago(60_000, Language.BENGALI, true));
+    assertEquals("há 2 dias", DurationTranslator.ago(2 * 86_400_000, Language.PORTUGUESE, true));
+    assertEquals("satu jam dan 2 menit", DurationTranslator.translateMinutes(62 * 60_000, Language.INDONESIAN));
+    assertEquals("2 گھنٹے پہلے", DurationTranslator.ago(7_200_000, Language.URDU, true));
     assertEquals("एक मिनट पहले", DurationTranslator.ago(60_000, Language.HINDI, true));
     assertEquals("2 நிமிடங்களுக்கு முன்பு", DurationTranslator.ago(120_000, Language.TAMIL, true));
     assertEquals("2 ಗಂಟೆಗಳ ಹಿಂದೆ", DurationTranslator.ago(7_200_000, Language.KANNADA, true));
@@ -197,7 +241,7 @@ final class MessageRecipientTest {
   @Test
   void formattingPreservesInsertedValuesAndUsesEnglishForUnsupportedLocales() {
     assertSame(Language.GERMAN, Language.forLocale("de"));
-    for (String locale : new String[]{null, "", "default", "barley", "en_US", "es_es"}) {
+    for (String locale : new String[]{null, "", "default", "barley", "en_US", "zz_zz"}) {
       assertSame(Language.ENGLISH, Language.forLocale(locale));
     }
     String value = "C:\\logs\\$1{prefix}{1}.ptr";
@@ -299,6 +343,16 @@ final class MessageRecipientTest {
         Map.entry("nds_de", "So faken dorbi wesen: 3"),
         Map.entry("sxu", "So ofd schon da gewesn: 3"),
         Map.entry("fr_ca", "Connexions : 3"),
+        Map.entry("es_mx", "Conexiones: 3"),
+        Map.entry("bn_in", "মোট সংযোগ: 3"),
+        Map.entry("pt_br", "Entradas: 3"),
+        Map.entry("id_id", "Jumlah masuk: 3"),
+        Map.entry("ur_pk", "کل شمولیتیں: 3"),
+        Map.entry("ja_jp", "参加回数：3"),
+        Map.entry("pcm_ng", "Times wey player don join: 3"),
+        Map.entry("mr_in", "प्रवेशांची संख्या: 3"),
+        Map.entry("vi_vn", "Số lần tham gia: 3"),
+        Map.entry("te_in", "చేరిన సార్లు: 3"),
         Map.entry("pl_pl", "Liczba dołączeń: 3"),
         Map.entry("hi_in", "कुल कनेक्शन: 3"),
         Map.entry("ta_in", "இணைந்த முறைகள்: 3"),

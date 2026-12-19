@@ -227,12 +227,13 @@ public final class Cloud {
 		return target != null && target.active();
 	}
 
-	public void collectException(Throwable failure) {
+	public boolean collectException(Throwable failure) {
 		CloudConfig config = cloudConfig;
 		// Exception messages and their cause chains may contain player data.
 		if (!shuttingDown && config != null && config.isEnabled() && config.privacy() == PrivacyMode.BEST_DETECTION) {
-			exceptions.collect(failure, System.currentTimeMillis());
+			return exceptions.collect(failure, System.currentTimeMillis());
 		}
+		return false;
 	}
 
 	public void sendPlayerPacket(

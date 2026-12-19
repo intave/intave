@@ -248,9 +248,6 @@ public final class ViolationProcessor extends Module {
     User user = UserRepository.userOf(player);
     LongTermViolationStorage violationStorage = user.storageOf(LongTermViolationStorage.class);
     violationStorage.noteViolation(violationContext);
-//    if (violation.checkClass() == Cloud.class) {
-//      return;
-//    }
     String checkName = violation.check().name().toLowerCase(Locale.ROOT);
     String threshold = violation.threshold();
     String message = violation.message();

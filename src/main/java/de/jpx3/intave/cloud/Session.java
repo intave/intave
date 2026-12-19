@@ -745,9 +745,8 @@ public final class Session {
 	}
 
 	private boolean packetSupported(Packet<Serverbound> packet) {
-		boolean supported = !protocol.packetIdsKnownFor(SERVERBOUND)
+		return !protocol.packetIdsKnownFor(SERVERBOUND)
 			|| protocol.packetAvailable(SERVERBOUND, packet.name());
-		return supported;
 	}
 
 	private static Identity identityOf(User user) {
@@ -764,9 +763,22 @@ public final class Session {
 
 	private static ServerboundPlayerLogin playerLogin(User user, long requestedId) {
 		return new ServerboundPlayerLogin(
-			identityOf(user), requestedId, user.protocolVersion(),
+			identityOf(user), requestedId, loginProtocolVersion(user),
 			MinecraftVersion.current().toStringCompact()
 		);
+	}
+
+	private static int loginProtocolVersion(User user) {
+		try {
+			return user.protocolVersion();
+		} catch (IllegalStateException noBinding) {
+			// Players already online at enable can have protocol metadata without a captured handshake.
+			int protocol = user.meta().protocol().protocolVersion();
+			if (protocol <= 0 || protocol == ProtocolMetadata.VER_INVALID) {
+				throw noBinding;
+			}
+			return protocol;
+		}
 	}
 
 	private void notifyShutdownSubscribers() {

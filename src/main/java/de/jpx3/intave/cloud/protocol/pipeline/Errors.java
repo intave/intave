@@ -11,11 +11,14 @@
 
 package de.jpx3.intave.cloud.protocol.pipeline;
 
+import ac.intave.cloud.protocol.pipeline.Batching;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.cloud.Session;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.handler.timeout.ReadTimeoutException;
+
+import java.io.IOException;
 
 public final class Errors extends ChannelInboundHandlerAdapter {
   private final Session session;
@@ -32,7 +35,11 @@ public final class Errors extends ChannelInboundHandlerAdapter {
       session.recordCloseReason("Network pipeline failed (" + Session.describeFailure(throwable)
         + ", handlers: " + context.pipeline().names() + ")");
     }
-    context.close().addListener(closeFuture -> {
+    // Batching.close flushes pending writes. After a socket error, let channelInactive
+    // fail their promises instead of attempting another write to the broken transport.
+    ChannelHandlerContext batching = throwable instanceof IOException ? context.pipeline().context(Batching.class) : null;
+    ChannelHandlerContext closeFrom = batching != null ? batching : context;
+    closeFrom.close().addListener(closeFuture -> {
       if (!closeFuture.isSuccess()) {
         IntaveLogger.logger().error(
           "[Cloud] Failed to close the broken cloud connection: "

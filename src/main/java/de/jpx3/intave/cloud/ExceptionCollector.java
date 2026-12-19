@@ -27,7 +27,7 @@ final class ExceptionCollector {
 
   private final Map<List<String>, ServerboundExceptionReport> pending = new LinkedHashMap<>();
 
-  void collect(Throwable failure, long timestamp) {
+  boolean collect(Throwable failure, long timestamp) {
     // Snapshot the failure without retaining the throwable or its cause chain across reconnects.
     String type = failure.getClass().getName();
     String message;
@@ -37,22 +37,24 @@ final class ExceptionCollector {
       trace = limit(Throwables.getStackTraceAsString(failure), MAX_TRACE_LENGTH);
     } catch (RuntimeException ignored) {
       // Custom throwable formatters must not interrupt local logging.
-      return;
+      return false;
     }
     List<String> key = Arrays.asList(type, message, trace);
     synchronized (pending) {
       ServerboundExceptionReport previous = pending.get(key);
       if (previous == null) {
-        if (pending.size() < MAX_REPORTS) {
-          pending.put(key, new ServerboundExceptionReport(type, message, trace, 1, timestamp, timestamp));
+        if (pending.size() >= MAX_REPORTS) {
+          return false;
         }
-        return;
+        pending.put(key, new ServerboundExceptionReport(type, message, trace, 1, timestamp, timestamp));
+        return true;
       }
       int count = previous.count() == Integer.MAX_VALUE ? Integer.MAX_VALUE : previous.count() + 1;
       pending.put(key, new ServerboundExceptionReport(
         previous.exceptionClass(), previous.message(), previous.stackTrace(), count,
         Math.min(previous.firstOccurrence(), timestamp), Math.max(previous.lastOccurrence(), timestamp)
       ));
+      return true;
     }
   }
 

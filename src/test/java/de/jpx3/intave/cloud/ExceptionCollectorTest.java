@@ -60,7 +60,8 @@ final class ExceptionCollectorTest {
     for (int i = 0; i < 150; i++) {
       exceptions.collect(new RuntimeException("other " + i), 2);
     }
-    exceptions.collect(first, 3);
+    assertFalse(exceptions.collect(new RuntimeException("overflow"), 3));
+    assertTrue(exceptions.collect(first, 3));
     var reports = exceptions.drain();
     assertEquals(128, reports.size());
     assertEquals(2, reports.get(0).count());
@@ -129,13 +130,13 @@ final class ExceptionCollectorTest {
   void heartbeatAndShutdownSendOnlyPendingReportsAfterNegotiation() throws ReflectiveOperationException {
     var cloud = new Cloud();
     cloud.configInit(new YamlConfiguration());
-    cloud.collectException(new RuntimeException("disabled"));
+    assertFalse(cloud.collectException(new RuntimeException("disabled")));
     setField(cloud.config(), "connectionSettings", CloudTokenFixture.token("localhost", 1234));
     setField(cloud.config(), "privacyMode", PrivacyMode.HIGHEST_PRIVACY);
-    cloud.collectException(new RuntimeException("private"));
+    assertFalse(cloud.collectException(new RuntimeException("private")));
     setField(cloud.config(), "privacyMode", PrivacyMode.BEST_DETECTION);
     var failure = new RuntimeException("offline");
-    cloud.collectException(failure);
+    assertTrue(cloud.collectException(failure));
     var session = new Session(null, new ObjectStore(), Runnable::run);
     var channel = new EmbeddedChannel();
     try {

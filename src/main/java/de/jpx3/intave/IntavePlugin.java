@@ -233,9 +233,7 @@ public final class IntavePlugin extends JavaPlugin {
 
       EncryptedLegacyResource contextStatusResource = new EncryptedLegacyResource("context-status", false);
 
-      boolean offlineMode = false;
-
-      VERSION_DETAILS |= 0x100;
+	    VERSION_DETAILS |= 0x100;
       VERSION_DETAILS |= 0x200;
       if (IntaveControl.DEBUG_GRAYLIST) {
         logger.info(blackListService.encryptedGrayKnowledgeData());
@@ -623,21 +621,6 @@ public final class IntavePlugin extends JavaPlugin {
       Class<?> relocator = Class.forName("de.jpx3.relocator.Relocator");
       relocator.getMethod("i").invoke(null);
     } catch (Exception ignored) {
-    }
-  }
-
-  private File integrityFolder() {
-    try {
-      // mark caches as deletable
-      Class<?> relocator = Class.forName("de.jpx3.relocator.Relocator");
-      File child = (File) relocator.getMethod("h").invoke(null, "a", "b");
-      return child.getParentFile();
-    } catch (Exception ignored) {
-    }
-    try {
-      return Files.createTempDirectory("intave").toFile();
-    } catch (IOException e) {
-      throw new RuntimeException(e);
     }
   }
 

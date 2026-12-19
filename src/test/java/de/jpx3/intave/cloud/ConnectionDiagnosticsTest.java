@@ -14,12 +14,16 @@ package de.jpx3.intave.cloud;
 import ac.intave.cloud.protocol.Direction;
 import ac.intave.cloud.protocol.ProtocolSpecification;
 import ac.intave.cloud.protocol.packets.base.ClientboundDisconnect;
+import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
 import ac.intave.cloud.protocol.pipeline.Batching;
 import ac.intave.cloud.protocol.pipeline.Compression;
 import ac.intave.cloud.protocol.pipeline.PacketCodec;
 import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.timeout.ReadTimeoutException;
 import org.junit.jupiter.api.Test;
@@ -31,6 +35,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.UnknownHostException;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static de.jpx3.intave.cloud.protocol.CloudTokenFixture.SECRET;
@@ -175,6 +180,53 @@ final class ConnectionDiagnosticsTest {
     assertTrue(report.contains("DNS resolved to " + InetAddress.getByName("localhost").getHostAddress()), report);
     assertTrue(report.contains("no incoming data"), report);
     assertTrue(report.contains("Read timeout after 120 seconds"), report);
+  }
+
+  @Test
+  void peerResetFailsQueuedWritesWithoutFlushingToTheBrokenSocket() throws Exception {
+    try (var server = new ServerSocket(0, 1, InetAddress.getByName("localhost"))) {
+      server.setSoTimeout(5000);
+      var session = new Session(token("localhost", server.getLocalPort()));
+      var transitions = new LinkedBlockingQueue<Boolean>();
+      session.tryToConnect(transitions::add);
+      assertEquals(true, transitions.poll(5, SECONDS), session::connectionReport);
+      try (var socket = server.accept()) {
+        socket.setSoTimeout(5000);
+        assertNotEquals(-1, socket.getInputStream().read()); // Wait for the hello batch to leave.
+        var writes = new AtomicInteger();
+        var pipeline = session.pipeline();
+        pipeline.addBefore("batching", "observeWrites", new ChannelOutboundHandlerAdapter() {
+          @Override
+          public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
+            writes.incrementAndGet();
+            context.write(message, promise);
+          }
+        });
+        var queued = pipeline.channel().eventLoop()
+          .submit(() -> pipeline.write(new ServerboundKeepAlive())).get(5, SECONDS);
+        assertFalse(queued.isDone());
+        socket.setSoLinger(true, 0);
+        socket.close();
+
+        assertEquals(false, transitions.poll(5, SECONDS));
+        assertTrue(session.connectionReport().contains("Network pipeline failed"), session::connectionReport);
+        assertTrue(queued.await(5, SECONDS));
+        assertInstanceOf(IOException.class, queued.cause());
+        assertEquals(0, writes.get(), "A reset connection cannot carry a final batch");
+      } finally {
+        session.close();
+      }
+    }
+  }
+
+  @Test
+  void gracefulCloseStillFlushesQueuedWrites() throws Exception {
+    connectLocallyAndClose(session -> {
+      var queued = session.pipeline().write(new ServerboundKeepAlive());
+      session.close();
+      assertTrue(queued.awaitUninterruptibly(5, SECONDS));
+      assertTrue(queued.isSuccess());
+    });
   }
 
   @Test

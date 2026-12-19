@@ -41,6 +41,7 @@ import de.jpx3.intave.module.player.StorageLoader;
 import de.jpx3.intave.module.tracker.player.SettingsTracker;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.payload.PayloadInWirePacket;
 import de.jpx3.intave.user.User;
@@ -78,6 +79,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
 
 import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
@@ -91,6 +93,7 @@ final class CloudPlayerTest {
   private final EmbeddedChannel channel = new EmbeddedChannel(new StandardClientRetriever(session));
   private final UUID uuid = UUID.randomUUID();
   private final MetadataBundle metadata = new MetadataBundle(null, null);
+  private IntSupplier playerProtocol = () -> 771;
   private PlayerStorage storage = Storages.emptyPlayerStorageFor(uuid);
   private boolean loaded;
   private boolean receivesAlerts;
@@ -128,7 +131,7 @@ final class CloudPlayerTest {
       case "receives" -> channels.active((MessageChannel) args[0]) && player.hasPermission(((MessageChannel) args[0]).permission());
       case "player" -> player;
       case "hasPlayer" -> true;
-      case "protocolVersion" -> 771;
+      case "protocolVersion" -> playerProtocol.getAsInt();
       case "sendMessage" -> messages.add((String) args[0]);
       case "mainStorage" -> storage;
       case "storageLoaded" -> loaded;
@@ -393,11 +396,64 @@ final class CloudPlayerTest {
   }
 
   @Test
+  void playerOnlineBeforeInjectionCanRegisterAndLoadStorage() throws ReflectiveOperationException {
+    var client = new EmbeddedChannel();
+    try {
+      withCloudLogin(() -> {
+        playerProtocol = () -> Binding.of(client).protocolVersion();
+        metadata.protocol().setProtocolVersion(47);
+        assertTrue(client.isActive());
+        session.announceUser(user);
+        var login = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+        assertEquals(47, login.playerVersion());
+
+        var loader = new StorageLoader();
+        loader.setStorageGateway(new CloudStorageGateaway(cloud));
+        loader.requestStorageFor(player);
+        assertNull(channel.readOutbound());
+        channel.writeInbound(new ClientboundSetPlayerId(login.identity(), PLAYER_ID));
+        assertMetadata(PLAYER_ID, "Unknown", "Unknown");
+        var get = assertInstanceOf(ServerboundPlayerStoreGet.class, channel.readOutbound());
+        assertEquals(PLAYER_ID, get.playerId());
+        channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, get.key(), null));
+        assertTrue(loaded);
+
+        session.clarifyUnknownPlayerId(user, PLAYER_ID);
+        assertEquals(47, assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound()).playerVersion());
+        assertMetadata(PLAYER_ID, "Unknown", "Unknown");
+      });
+    } finally {
+      client.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  void missingBindingAndUnknownProtocolLeaveLoginRetryable() throws ReflectiveOperationException {
+    var client = new EmbeddedChannel();
+    try {
+      withCloudLogin(() -> {
+        playerProtocol = () -> Binding.of(client).protocolVersion();
+        metadata.protocol().setProtocolVersion(-1);
+        assertThrows(IllegalStateException.class, () -> session.announceUser(user));
+        assertNull(channel.readOutbound());
+
+        playerProtocol = () -> 771;
+        session.announceUser(user);
+        assertEquals(771, assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound()).playerVersion());
+      });
+    } finally {
+      client.finishAndReleaseAll();
+    }
+  }
+
+  @Test
   void eachLoginSendsLatestMetadataOnceAfterIdAssignment() throws ReflectiveOperationException {
     withCloudLogin(() -> {
+      metadata.protocol().setProtocolVersion(47);
       for (long id : List.of(PLAYER_ID, PLAYER_ID + 1)) {
         session.announceUser(user);
         var login = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+        assertEquals(771, login.playerVersion());
         if (id == PLAYER_ID) {
           metadata.protocol().setClientBrand("vanilla");
           metadata.protocol().setLocale("de_de");

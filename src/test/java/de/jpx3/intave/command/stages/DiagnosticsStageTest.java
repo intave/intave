@@ -11,25 +11,93 @@
 
 package de.jpx3.intave.command.stages;
 
+import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.cleanup.GarbageCollector;
+import de.jpx3.intave.cloud.Cloud;
+import de.jpx3.intave.cloud.ObjectStore;
+import de.jpx3.intave.cloud.Session;
+import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.MetadataBundle;
+import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.junit.jupiter.api.Test;
+import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
+import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_MODIFY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class DiagnosticsStageTest {
   private final DiagnosticsStage diagnostics = new DiagnosticsStage(null, null);
+
+  @Test
+  void exceptionSimulationRequiresModifyPermissionForPlayers() {
+    assertTrue(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY), "").contains("simexception"));
+    assertFalse(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_VIEW), "").contains("simexception"));
+  }
+
+  @Test
+  void consoleCanQueueOneIdentifiableTestReportWhenCloudReportingIsEnabled() throws ReflectiveOperationException {
+    var plugin = (IntavePlugin) ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
+    var cloud = new Cloud();
+    cloud.configInit(new YamlConfiguration());
+    setField(plugin, "cloud", cloud);
+    var stage = new DiagnosticsStage(null, plugin);
+    var messages = new ArrayList<String>();
+    var console = (ConsoleCommandSender) Proxy.newProxyInstance(ConsoleCommandSender.class.getClassLoader(),
+      new Class<?>[]{ConsoleCommandSender.class}, (proxy, method, args) -> {
+        if (!method.getName().equals("sendMessage")) throw new AssertionError(method);
+        messages.add((String) args[0]);
+        return null;
+      });
+
+    stage.execute(console, "simexception");
+    assertEquals(List.of(Language.ENGLISH.text("simexception.failed")), messages);
+    setField(cloud.config(), "connectionSettings", CloudTokenFixture.token("localhost", 1234));
+    var session = new Session(null, new ObjectStore(), Runnable::run);
+    var channel = new EmbeddedChannel();
+    try {
+      setField(cloud, "session", session);
+      setField(session, "channel", channel);
+      session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("EXCEPTION_REPORT"));
+      session.markStarted();
+      stage.execute(console, "simexception");
+      assertEquals(Language.ENGLISH.text("simexception.queued"), messages.get(1));
+      var heartbeat = Cloud.class.getDeclaredMethod("heartbeat");
+      heartbeat.setAccessible(true);
+      heartbeat.invoke(cloud);
+      var report = assertInstanceOf(ServerboundExceptionReport.class, channel.readOutbound());
+      assertEquals(DiagnosticsStage.class.getName() + "$SimulatedException", report.exceptionClass());
+      assertTrue(report.message().contains("/intave diagnostics simexception"));
+      assertTrue(report.stackTrace().contains("DiagnosticsStage.simulateException"));
+      assertEquals(1, report.count());
+      assertNull(channel.readOutbound());
+    } finally {
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  private static void setField(Object owner, String name, Object value) throws ReflectiveOperationException {
+    var field = owner.getClass().getDeclaredField(name);
+    field.setAccessible(true);
+    field.set(owner, value);
+  }
 
   @Test
   void blockBreakToggleRequiresAnAuthorizedPlayer() {

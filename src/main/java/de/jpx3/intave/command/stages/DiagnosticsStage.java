@@ -26,6 +26,7 @@ import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.cleanup.GarbageCollector;
+import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.Optional;
 import de.jpx3.intave.command.SubCommand;
@@ -694,6 +695,24 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   )
   public void simulateNoFeedback(User user) {
     Modules.feedback().simulateNoFeedback(user);
+  }
+
+  @SubCommand(
+    selectors = "simexception",
+    usage = "",
+    description = "help.simexception",
+    permission = COMMAND_DIAGNOSTICS_MODIFY
+  )
+  public void simulateException(MessageRecipient sender) {
+    Cloud cloud = plugin.cloud();
+    boolean queued = cloud != null && cloud.collectException(new SimulatedException());
+    sender.sendTranslatedMessage(queued ? "simexception.queued" : "simexception.failed");
+  }
+
+  private static final class SimulatedException extends Exception {
+    private SimulatedException() {
+      super("Intentional cloud reporting test from /intave diagnostics simexception");
+    }
   }
 
   @SubCommand(
