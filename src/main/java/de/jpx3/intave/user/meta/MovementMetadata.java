@@ -192,7 +192,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   private IgnoredMovement ignoredMovement;
   private long movementReceivedAt;
   private Rotation itemUseFacing;
-  private boolean tickHadPosition;
+  public boolean tickHadPosition;
   private boolean tickHadRotation;
   private static final int TELEPORT_RESEND_TIMEOUT_TICKS = 40;
   public volatile int teleportResendCountdown = Integer.MAX_VALUE;

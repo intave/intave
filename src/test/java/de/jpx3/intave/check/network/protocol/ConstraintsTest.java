@@ -255,7 +255,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   }
 
   @Test
-  void constraintsAlwaysAddOnePointToTheExperimentalThreshold() {
+  void constraintsAddTenPointsToTheDefaultThreshold() {
     var user = user(778);
     var constraints = new Constraints(user, check);
     linker.linkSubscriptionsIn(constraints);
@@ -263,21 +263,22 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
     receive(user, PLAYER_INPUT);
     receive(user, PUNCH);
     var commands = new MemoryConfiguration();
-    commands.set("1", "kick test");
+    commands.set("10", "kick test");
     check.configuration().setSettings(Map.of("thresholds", commands));
     var violation = constraints.buildViolation(user);
-    assertEquals("experimental", violation.threshold());
+    assertEquals("thresholds", violation.threshold());
     assertEquals("sent unexpected packet", violation.message());
-    assertEquals("experimental check, PUNCH after INPUT on 778, out of order or repeated", violation.details());
-    assertEquals(1, violation.addedViolationPoints());
-    assertFalse(check.configuration().settings().defaultThresholds().isEmpty());
-    assertTrue(check.configuration().settings().thresholdsBy(violation.threshold()).isEmpty());
+    assertEquals("PUNCH after INPUT on 778, out of order or repeated", violation.details());
+    assertEquals(10, violation.addedViolationPoints());
+    assertEquals(List.of("kick test"), check.configuration().settings().thresholdsBy(violation.threshold()).get(10));
 
-    check.configuration().setSettings(Map.of("thresholds", commands, "experimental", commands));
+    var experimental = new MemoryConfiguration();
+    experimental.set("10", "warn test");
+    check.configuration().setSettings(Map.of("thresholds", commands, "experimental", experimental));
     var configured = constraints.buildViolation(user);
-    assertEquals(1, configured.addedViolationPoints());
-    assertEquals("experimental", configured.threshold());
-    assertEquals(List.of("kick test"), check.configuration().settings().thresholdsBy(configured.threshold()).get(1));
+    assertEquals(10, configured.addedViolationPoints());
+    assertEquals("thresholds", configured.threshold());
+    assertEquals(List.of("kick test"), check.configuration().settings().thresholdsBy(configured.threshold()).get(10));
     endWithConflict(user, "unexpected=PUNCH");
   }
 

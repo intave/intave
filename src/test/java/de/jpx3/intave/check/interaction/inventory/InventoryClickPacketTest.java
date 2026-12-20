@@ -352,6 +352,52 @@ final class InventoryClickPacketTest {
   }
 
   @Test
+  void chestClickBeforeTheNextInputTickDoesNotUseTheApproachStep() throws Exception {
+    linker.linkSubscriptionsIn(new MovementDispatcher());
+    withWalkingCheck(closes -> {
+      for (int protocol : new int[]{774, 776, 777}) {
+        User user = user(protocol);
+        var movement = user.meta().movement();
+        input(user, Input.none().withKeysSetTo(1, 0, false, false, false));
+        movement.keyForward = movement.input.forward();
+        movement.setVerifiedLastPosition(new Position(0, 64, 0), "approaching the chest");
+        movement.updateMovement(new Position(0, 64, 0.21570754), movement.rotation());
+        movement.recordTickMovement(true, false);
+        tickEnd(user);
+
+        var inventory = user.meta().inventory().playerInventory();
+        var menu = inventory.recordMenuOpen(1, MinecraftKey.withDefaultNamespace("generic_9x3"));
+        assertTrue(menu.acknowledgeOpen());
+        user.meta().inventory().updateInventoryOpenState(true);
+        var contents = new HashMap<Integer, ItemStack>();
+        for (int slot = 0; slot < 63; slot++) contents.put(slot, null);
+        contents.put(22, new ItemStack(MinecraftKey.withDefaultNamespace("apple"), 1, protocol));
+        inventory.update(protocol, 1, true, contents, false, null).run();
+
+        // ChestFirstFrameGameTest sends a right-click before the next player input releases W.
+        assertEquals(1, movement.input.forward());
+        assertTrue(inventory.acceptsMenuClick(protocol, 1, 22));
+        int before = closes.size();
+        assertFalse(click(user, 1, 22, PICKUP, "apple", false, 1).isCancelled());
+        assertEquals(before, closes.size());
+
+        // A new step with W held belongs to the open menu, even before its first tick end.
+        movement.setVerifiedLastPosition(movement.position(), "chest open");
+        movement.updateMovement(new Position(0, 64, 0.43), movement.rotation());
+        movement.recordTickMovement(true, false);
+        assertTrue(click(user, 1, 22, PICKUP, "apple", false, 1).isCancelled());
+        assertEquals(before + 1, closes.size());
+
+        // A later contents refresh must not restart the exemption.
+        tickEnd(user);
+        inventory.update(protocol, 1, true, contents, false, null).run();
+        assertTrue(click(user, 1, 22, PICKUP, "apple", false, 1).isCancelled());
+        assertEquals(before + 2, closes.size());
+      }
+    });
+  }
+
+  @Test
   void checksStrafingWithAndWithoutFullInputPackets() throws Exception {
     linker.linkSubscriptionsIn(new MovementDispatcher());
     withWalkingCheck(closes -> {
@@ -538,13 +584,19 @@ final class InventoryClickPacketTest {
   }
 
   private static PacketReceiveEvent click(User user, int container, int slot, WindowClickType type, String itemName, boolean cancelled) {
+    return click(user, container, slot, type, itemName, cancelled, 0);
+  }
+
+  private static PacketReceiveEvent click(
+    User user, int container, int slot, WindowClickType type, String itemName, boolean cancelled, int button
+  ) {
     int protocol = user.protocolVersion();
     MinecraftKey item = itemName == null ? null : MinecraftKey.withDefaultNamespace(itemName);
     WindowClickHeaderPacket packet = roundTrip(SERVERBOUND, WINDOW_CLICK, protocol, out -> {
       if (protocol >= 768) VARINT.encode(out, container);
       else out.writeByte(container);
       if (protocol >= 756) VARINT.encode(out, 0);
-      out.writeShort(slot).writeByte(0);
+      out.writeShort(slot).writeByte(button);
       if (protocol < 755) out.writeShort(0);
       if (protocol < 107) out.writeByte(type.ordinal());
       else VARINT.encode(out, type.ordinal());

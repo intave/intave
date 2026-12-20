@@ -113,7 +113,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
           limit = 70;
         }
         boolean lagging = timeDifference > limit;
-        boolean nearEntity = false;//lagEntityAligned(user);
+        boolean nearEntity = false;
 
         for (Double value : distancesToEntities(user).values()) {
           if (value < 3.0) {
@@ -122,14 +122,9 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
           }
         }
 
-        if (timeDifference > 70) {
-//          System.out.println(timeDifference + "/" + limit + "ms, aligned: " + nearEntity);
-        }
-
         ContingencyTable table = meta.lagToCombatTable;
-        if (lagging && pastAttack < 1000) {
-//          System.out.println("Lagging: " + timeDifference + "ms, near entity: " + nearEntity);
-//          user.player().sendMessage("Lagging: " + timeDifference + "/"+limit+"ms, near entity: " + nearEntity);
+        // A delayed retreat still belongs in the history, but only a delayed approach can confirm it.
+        if (nearEntity && lagging && pastAttack < 1000) {
           // Chi-square is unsigned. Delays more common away from entities are the opposite pattern.
           if (table.conditionalProbabilityOf(0, 0) > table.conditionalProbabilityOf(0, 1)
             && table.chi2() > 15) {
@@ -172,7 +167,9 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
 
         }
 
-        if (timeDifference > 70 && lagEntityAligned(user) && probability < 0.000001) {
+        // Both timing rules share a violation level. One gap should only count once.
+        boolean delayedApproach = timeDifference > 70 && probability < 0.000001 && lagEntityAligned(user);
+        if (delayedApproach) {
           meta.violationLevel += 1.5;
 //          System.out.println("VL: " + meta.violationLevel);
           if (meta.violationLevel > 5) {
@@ -210,7 +207,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
 //      }
 
       // The upper bound applies to the whole movement interval, even if a shorter stall occurred within it.
-      if (probability < 0.000001 && timeDifference > 150 && now - meta.lastMovement < 400
+      if (!delayedApproach && probability < 0.000001 && timeDifference > 150 && now - meta.lastMovement < 400
           && pastAttack < 1250 && movement.ticksPast(TELEPORT) > 5) {
         if (++meta.violationLevel > 5) {
           Map<String, String> granular = new HashMap<>();

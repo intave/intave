@@ -26,6 +26,8 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.event.Cancellable;
 
+import static de.jpx3.intave.check.movement.environment.MoveMetric.INVENTORY_OPEN;
+
 public final class OnMoveCheck extends CheckPart<Inventory> {
   public OnMoveCheck(Inventory parentCheck) {
     super(parentCheck);
@@ -40,6 +42,13 @@ public final class OnMoveCheck extends CheckPart<Inventory> {
     }
 
     MovementMetadata movementData = user.meta().movement();
+    // A chest can open between client ticks. Only the step before the menu opened is stale.
+    if (packet.containerId() > 0 && user.meta().protocol().sendsClientTickEnd()
+      && user.meta().inventory().inventoryOpen() && movementData.ticks(INVENTORY_OPEN) == 0
+      && !movementData.tickHadPosition) {
+      return;
+    }
+
     int keyForward = movementData.keyForward;
     int keyStrafe = movementData.keyStrafe;
 

@@ -231,6 +231,39 @@ final class PlayerTimeClientTickEndTest {
   }
 
   @Test
+  void aDelayedCombatApproachContributesOnlyOnceToTheSharedLevel() throws Exception {
+    var blink = new MicroBlink(timerCheck, () -> TimeUnit.NANOSECONDS.toMillis(now));
+    feedback.linker.linkSubscriptionsIn(blink);
+    try (var client = new Client(777)) {
+      var movement = client.user.meta().movement();
+      movement.setPast(TELEPORT, 100);
+      var type = new EntityTypeData("iron_golem", HitboxSize.of(1.4f, 2.7f), 0, true, 0);
+      var target = new Entity(42, type, false);
+      client.user.meta().connection().tracedEntities().add(target);
+      double step = 0.21586;
+      for (int tick = 0; tick < 200; tick++) combatStep(client, blink, step);
+      target.setPosition(0, 64, movement.positionZ + 3.27);
+
+      // CombatApproachGameTest measured 224-243 ms gaps at 3.27-3.41 blocks from a golem.
+      for (int hit = 1; hit <= 4; hit++) {
+        if (hit > 1) {
+          for (int tick = 0; tick < 23; tick++) combatStep(client, blink, -step);
+          for (int tick = 0; tick < 22; tick++) combatStep(client, blink, step);
+        }
+        now += TimeUnit.MILLISECONDS.toNanos(175);
+        MutableAttackEntityPacket attack = WirePackets.createPlayPacket(PacketType.Client.ATTACK_ENTITY, 777);
+        attack.setEntityId(42);
+        assertTrue(client.receive(new PacketReceiveEvent(client.user, attack)));
+        combatStep(client, blink, step);
+        // Three approaches stay below the threshold. A fourth still generates one report.
+        assertEquals(hit == 4 ? 1 : 0, reports, "hit " + hit);
+      }
+    } finally {
+      feedback.linker.removeSubscriptionsOf(blink);
+    }
+  }
+
+  @Test
   void steadyTickEndsAtAWallDoNotLookLikeCombatLag() throws Exception {
     replayWallStops(5, 0);
     assertEquals(0, reports);
@@ -251,19 +284,25 @@ final class PlayerTimeClientTickEndTest {
 
   @Test
   void delaysMoreFrequentAwayFromPlayersAreNotEntityAligned() throws Exception {
-    replayApproach(false, false);
+    replayApproach(false, 0, 0.22);
     assertEquals(0, reports);
-    replayApproach(true, false);
+    replayApproach(true, 0, 0.22);
     assertEquals(1, reports);
   }
 
   @Test
   void delayedStepAwayAfterAHitIsNotAnEntityApproach() throws Exception {
-    replayApproach(true, true);
-    assertEquals(0, reports);
+    // Cover the original four-tick pause and the five ticks observed in TimerWallGameTest.
+    for (int stationaryTicks : new int[]{4, 5}) {
+      reports = 0;
+      replayApproach(true, stationaryTicks, -0.137);
+      assertEquals(0, reports, "retreat after " + stationaryTicks + " stationary ticks");
+      replayApproach(true, stationaryTicks, 0.137);
+      assertEquals(1, reports, "approach after " + stationaryTicks + " stationary ticks");
+    }
   }
 
-  private void replayApproach(boolean delayedNearTarget, boolean backAwayAfterHit) throws Exception {
+  private void replayApproach(boolean delayedNearTarget, int stationaryTicks, double postHitStepZ) throws Exception {
     var blink = new MicroBlink(timerCheck, () -> TimeUnit.NANOSECONDS.toMillis(now));
     feedback.linker.linkSubscriptionsIn(blink);
     try (var client = new Client(777)) {
@@ -278,18 +317,15 @@ final class PlayerTimeClientTickEndTest {
           MutableAttackEntityPacket attack = WirePackets.createPlayPacket(PacketType.Client.ATTACK_ENTITY, 777);
           attack.setEntityId(42);
           assertTrue(client.receive(new PacketReceiveEvent(client.user, attack)));
-          if (backAwayAfterHit) {
-            // TimerWallGameTest: hit while stopped at the wall, then walk backwards with Speed II.
-            for (int i = 0; i < 4; i++) {
-              now += TICK_NANOS;
-              client.receiveClientTickEnd();
-            }
+          for (int i = 0; i < stationaryTicks; i++) {
+            now += TICK_NANOS;
+            client.receiveClientTickEnd();
           }
         }
         if (tick == 80 || (tick >= 40) == delayedNearTarget) {
           now += TimeUnit.MILLISECONDS.toNanos(tick % 2 == 0 ? 30 : -30);
         }
-        combatStep(client, blink, tick == 80 && backAwayAfterHit ? -0.137 : 0.22);
+        combatStep(client, blink, tick == 80 ? postHitStepZ : 0.22);
       }
     } finally {
       feedback.linker.removeSubscriptionsOf(blink);
