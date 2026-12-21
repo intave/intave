@@ -185,7 +185,7 @@ public final class MovementMetadata implements SimulationEnvironment {
 
   public volatile boolean awaitTeleport = false, awaitOutgoingTeleport = false;
   public int outgoingTeleportCountdown = 5;
-  public enum IgnoredMovement { FORWARD, CANCEL, RESET_POSITION, SERVER_ROTATION }
+  public enum IgnoredMovement { FORWARD, CANCEL, RESET_POSITION, SERVER_ROTATION, PASSENGER_POSITION }
 
   // Forwarded replies and item-use syncs still have to be excluded by later observers.
   private PlayerMovement ignoredMove;
@@ -200,6 +200,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public AtomicReference<Deque<Teleport>> pendingTeleports = new AtomicReference<>(new ElasticRingDeque<>(16));
   public final Map<Long, Teleport> expectedTeleportPositionReplies = new LinkedHashMap<>();
   public long splitTeleportAcceptPacketNumber;
+  public @Nullable Position expectedPassengerPosition;
   public boolean awaitingTranslatedTeleportPosition;
   public boolean serverReceivedPositionThisTick;
   public volatile boolean inRecovery;
@@ -250,6 +251,8 @@ public final class MovementMetadata implements SimulationEnvironment {
   private boolean swimming;
   // Vehicle
   private Entity vehicle;
+  private final Rotation boatRotation = Rotation.zero();
+  private @Nullable Position expectedBoatTeleportEcho;
   private boolean vehicleCanBeRidden;
   private double attachMoveDistance;
   // Flight disallow protection
@@ -563,7 +566,10 @@ public final class MovementMetadata implements SimulationEnvironment {
   public void recordRiderPosition(@Nullable Rotation vehicleRotation) {
     lastRiderPosition = riderPosition;
     riderPosition = null;
-    if (vehicleRotation != null && vehicle != null && vehicle.horseAttachment() != null) {
+    if (vehicleRotation == null || vehicle == null) return;
+    if (isInBoat()) {
+      setBoatRotation(vehicleRotation);
+    } else if (vehicle.horseAttachment() != null) {
       riderPosition = vehicle.horseAttachment().riderPosition(position(), vehicleRotation.yaw(), pose(),
         (float) playerScale());
     }
@@ -1179,6 +1185,19 @@ public final class MovementMetadata implements SimulationEnvironment {
 
   public boolean isInVehicle() {
     return vehicle != null;
+  }
+
+  public boolean isInBoat() {
+    return vehicle != null && vehicle.hasTypeData() && vehicle.typeData().isBoat();
+  }
+
+  public Rotation boatRotation() {
+    return boatRotation.copy();
+  }
+
+  private void setBoatRotation(Rotation rotation) {
+    boatRotation.setYaw(rotation.yaw());
+    boatRotation.setPitch(rotation.pitch());
   }
 
   public Entity vehicle() {
@@ -1885,12 +1904,55 @@ public final class MovementMetadata implements SimulationEnvironment {
     clearPostTickMotionCandidates();
   }
 
-  public void setVehicle(Entity ridingEntity) {
+  public void applyTeleportMovement(PositionMoveRotation target, @Nullable Boolean onGround) {
+    double distance = MathHelper.resolveHorizontalDistance(
+      verifiedLastPositionX, verifiedLastPositionZ, target.position().getX(), target.position().getZ()
+    );
+    target.applyPositionAndMotionTo(this);
+    activeTick(TELEPORT);
+    if (distance > 20) {
+      activeTick(LONG_TELEPORT);
+    }
+    if (onGround != null) {
+      this.onGround = onGround;
+      setLastOnGround(onGround);
+    }
+  }
+
+  public void beginBoatTeleport(PositionMoveRotation target, boolean onGround) {
+    applyTeleportMovement(target, onGround);
+    // The boat turns independently of the driver's view.
+    setBoatRotation(target.rotation());
+    setVerifiedPosition(target.position());
+    expectedBoatTeleportEcho = target.position();
+  }
+
+  public void endBoatTeleport() {
+    expectedBoatTeleportEcho = null;
+  }
+
+  // A snap can echo its destination once, before the next driving tick.
+  public boolean consumeBoatTeleportEcho(Position position) {
+    if (expectedBoatTeleportEcho == null) return false;
+    boolean matches = expectedBoatTeleportEcho.equals(position);
+    endBoatTeleport();
+    return matches;
+  }
+
+  private void changeVehicle(@Nullable Entity vehicle) {
+    this.vehicle = vehicle;
+    boatRotation.setYaw(0);
+    boatRotation.setPitch(0);
+    endBoatTeleport();
+    expectedPassengerPosition = null;
     riderPosition = lastRiderPosition = null;
+  }
+
+  public void setVehicle(Entity ridingEntity) {
     activeTick(VEHICLE_ATTACHMENT);
     this.invalidVehiclePositionTicks = 0;
     this.attachMoveDistance = ridingEntity.distanceTo(lastPosition().toBukkitVec());
-    this.vehicle = ridingEntity;
+    changeVehicle(ridingEntity);
 
     String entityName = ridingEntity.entityName();
     List<String> rideableVehicleNames = Arrays.asList("Boat", "Minecart", "Pig", "Horse", "Camel", "Llama");
@@ -1906,8 +1968,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void restoreRecordedVehicle(@Nullable Entity ridingEntity) {
-    riderPosition = lastRiderPosition = null;
-    this.vehicle = ridingEntity;
+    changeVehicle(ridingEntity);
     if (ridingEntity == null || !ridingEntity.hasTypeData()) {
       this.vehicleCanBeRidden = false;
       return;
@@ -1944,8 +2005,7 @@ public final class MovementMetadata implements SimulationEnvironment {
       user.sendMessage(IntavePlugin.prefix() + "Unmounting " + vehicle.entityName() + " for " + reason.toLowerCase() + " " + (positionReset ? "(with position reset)" : ""));
     }
     activeTick(VEHICLE_DETACHMENT);
-    this.vehicle = null;
-    riderPosition = lastRiderPosition = null;
+    changeVehicle(null);
   }
 
   private void resetPositionAfterDismount(String reason, int vehicleId) {
@@ -2175,6 +2235,13 @@ public final class MovementMetadata implements SimulationEnvironment {
     } finally {
       lock.unlock();
     }
+  }
+
+  // Called for the queue head while holding the feedback and teleport lock.
+  public void completePendingTeleport() {
+    Teleport teleport = pendingTeleports.get().removeFirst();
+    teleport.accept();
+    completeRecovery(teleport);
   }
 
   public boolean completeRecovery(Teleport teleport) {

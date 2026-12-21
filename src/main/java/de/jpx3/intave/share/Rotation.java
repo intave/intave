@@ -111,8 +111,8 @@ public final class Rotation implements Serializable {
 
 	public Rotation filtered(Set<Relative> relativeSet) {
 		return new Rotation(
-			relativeSet.contains(Relative.X_ROT) ? yaw : 0,
-			relativeSet.contains(Relative.Y_ROT) ? pitch : 0
+			relativeSet.contains(Relative.Y_ROT) ? yaw : 0,
+			relativeSet.contains(Relative.X_ROT) ? pitch : 0
 		);
 	}
 

@@ -69,6 +69,11 @@ public final class PositionMoveRotation {
   }
 
   public void applyTo(SimulationEnvironment environment) {
+    applyPositionAndMotionTo(environment);
+    environment.setRotation(rotation);
+  }
+
+  public void applyPositionAndMotionTo(SimulationEnvironment environment) {
     environment.setPosition(position);
     environment.setLastPosition(position);
     environment.setVerifiedLastPosition(position, "verified");
@@ -77,7 +82,6 @@ public final class PositionMoveRotation {
     // A teleport replaces the motion from the preceding tick. Otherwise the
     // previous-post-tick brancher can restore that motion on the next move.
     environment.clearPostTickMotionCandidates();
-    environment.setRotation(rotation);
   }
 
   public PositionMoveRotation merge(PositionMoveRotation change, Set<Relative> relativeSet) {

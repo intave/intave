@@ -26,6 +26,7 @@ public final class Teleport {
 	private final Set<Relative> relativeSet;
 	private volatile boolean allowed = false;
 	private volatile boolean accepted = false;
+	private boolean serverRequested;
 	private LegacyMotionPacket legacyMotionPacket = LegacyMotionPacket.NONE;
 	private Boolean simulatedOnGround;
 
@@ -46,6 +47,20 @@ public final class Teleport {
 
 	public OptionalInt id() {
 		return id;
+	}
+
+	public void markServerRequested() {
+		serverRequested = true;
+	}
+
+	public boolean isServerRequested() {
+		return serverRequested;
+	}
+
+	public Teleport retryAt(PositionMoveRotation destination, Boolean onGround, boolean positionIncludesMotion) {
+		Teleport retry = of(uniqueId, id, destination, EnumSet.noneOf(Relative.class), onGround, positionIncludesMotion);
+		retry.serverRequested = serverRequested;
+		return retry;
 	}
 
 	public boolean matchesId(int id) {

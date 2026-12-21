@@ -283,6 +283,13 @@ public final class MovementDispatcher extends Module {
     }
 
     movement.recoverPendingTeleport();
+    if (movement.expectedPassengerPosition != null) {
+      if (teleportController.isPassengerPositionReply(user, packet, event.incomingPacketNumber())) {
+        movement.ignoreMovement(packet, IgnoredMovement.PASSENGER_POSITION);
+        return;
+      }
+      movement.expectedPassengerPosition = null;
+    }
     boolean positionLook = !packet.isVehicleMove() && position != null && rotation != null;
     if (positionLook && !Boolean.TRUE.equals(packet.horizontalCollision())
       && teleportController.confirmTeleport(user, position, rotation, Boolean.TRUE.equals(packet.onGround()))) {
@@ -307,6 +314,11 @@ public final class MovementDispatcher extends Module {
       return;
     }
 
+    if (packet.isVehicleMove() && movement.consumeBoatTeleportEcho(position)
+      && teleportController.forwardMovementPackets(user)) {
+      movement.ignoreMovement(packet, IgnoredMovement.FORWARD);
+      return;
+    }
     if (expectedRotation != null && packet instanceof PlayerLookPacket && rotation != null
       && Boolean.FALSE.equals(packet.onGround()) && Boolean.FALSE.equals(packet.horizontalCollision())
       && expectedRotation.matchesReply(rotation)) {
@@ -358,6 +370,9 @@ public final class MovementDispatcher extends Module {
     IgnoredMovement reason = movement.ignoredMovement(packet);
     if (reason == IgnoredMovement.CANCEL) {
       cancellable.setCancelled(true);
+    } else if (reason == IgnoredMovement.PASSENGER_POSITION) {
+      packet.setPosition(movement.expectedPassengerPosition);
+      movement.expectedPassengerPosition = null;
     } else if (reason == IgnoredMovement.RESET_POSITION) {
       packet.setPosition(movement.verifiedLastPosition());
     }

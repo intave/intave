@@ -17,15 +17,16 @@ import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.nayoro.SampleTypes;
+import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityTeleportPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.immutable.PlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerTeleportPacket;
@@ -39,10 +40,12 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket.TeleportChange;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import io.netty.channel.ChannelFuture;
@@ -57,9 +60,8 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.UnaryOperator;
 
-import static de.jpx3.intave.check.movement.environment.MoveMetric.LONG_TELEPORT;
-import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.module.feedback.FeedbackOptions.SELF_SYNCHRONIZATION;
 import static de.jpx3.intave.packet.CancellationPolicy.DONT_RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
@@ -100,6 +102,7 @@ public class TeleportController implements PacketEventSubscriber {
 			long teleportSequence = movementData.teleportSequence;
 			movementData.teleportSequence = teleportSequence + 1;
 			Teleport teleport = packet.snapshotTeleport(teleportSequence);
+			teleport.markServerRequested();
 			movementData.expectServerTeleport(teleport.id());
 
 			if (IntaveControl.DEBUG_TELEPORT_PACKET_STACKTRACE) {
@@ -137,6 +140,29 @@ public class TeleportController implements PacketEventSubscriber {
 		}
 	}
 
+	@OnSend(stage = AFTER, priority = LAST, cancellationPolicy = DONT_RECEIVE_CANCELLED)
+	public void onBoatTeleport(User user, EntityTeleportPacket packet, PacketSendEvent event) {
+		if (!(packet instanceof TeleportChange)) return;
+		ConnectionMetadata connection = user.meta().connection();
+		Entity boat = connection.entityBy(packet.entityId());
+		if (boat == null || !boat.hasTypeData() || !boat.typeData().isBoat()) return;
+
+		TeleportChange teleport = (TeleportChange) packet;
+		UnaryOperator<PositionMoveRotation> change = teleport.snapshotChange();
+		boolean onGround = teleport.onGround();
+		MovementMetadata movement = user.meta().movement();
+		Modules.feedback().doubleSynchronize(user, event, () -> {
+			// Mount changes and any in-flight driving packets precede this feedback.
+			if (movement.vehicle() != boat || connection.entityBy(boat.entityId()) != boat
+				|| connection.isSecondaryPassenger(boat.entityId(), user.player().getEntityId())) {
+				return;
+			}
+			PositionMoveRotation current = new PositionMoveRotation(
+				movement.verifiedLastPosition(), movement.mutableBaseMotionCopy(), movement.boatRotation());
+			movement.beginBoatTeleport(change.apply(current), onGround);
+		}, movement::endBoatTeleport, SELF_SYNCHRONIZATION);
+	}
+
 	@OnReceive
 	public void receiveTeleportAccept(User user, Cancellable cancellable, MutableTeleportAcceptPacket packet, PacketReceiveEvent event) {
 		if (cancellable.isCancelled()) {
@@ -153,10 +179,26 @@ public class TeleportController implements PacketEventSubscriber {
 	// Called with the feedback and teleport lock held when the client can respond to this transmission.
 	private void expectPositionReply(User user, Teleport teleport) {
 		ProtocolMetadata protocol = user.meta().protocol();
-		if (protocol.sendsClientTickEnd() && !protocol.teleportAcceptIncludesPositionAndRotation() && teleport.id().isPresent()) {
-			// A retry reopens one reply for the same logical teleport.
-			user.meta().movement().expectedTeleportPositionReplies.put(teleport.uniqueId(), teleport);
+		if (!protocol.sendsClientTickEnd() || protocol.teleportAcceptIncludesPositionAndRotation() || !teleport.id().isPresent()) {
+			return;
 		}
+		MovementMetadata movement = user.meta().movement();
+		// A retry reopens one reply for the same logical teleport.
+		movement.expectedTeleportPositionReplies.put(teleport.uniqueId(), teleport);
+		// 1.21.2 and 1.21.3 send the position before the ID.
+		if (user.protocolVersion() == VER_1_21_2 && isBoatPassengerTeleport(user, teleport)) {
+			movement.expectedPassengerPosition = expectedDestination(movement, teleport).position();
+		}
+	}
+
+	private boolean isBoatPassengerTeleport(User user, Teleport teleport) {
+		return teleport.isServerRequested() && user.protocolVersion() >= VER_1_21_2 && user.meta().movement().isInBoat();
+	}
+
+	boolean isPassengerPositionReply(User user, PlayerMovement packet, long packetNumber) {
+		return packet instanceof PlayerPositionLookPacket && Boolean.FALSE.equals(packet.onGround())
+			&& Boolean.FALSE.equals(packet.horizontalCollision())
+			&& (user.protocolVersion() == VER_1_21_2 || packetNumber == user.meta().movement().splitTeleportAcceptPacketNumber + 1);
 	}
 
 	private void recordSplitAcknowledgement(User user, int id, long packetNumber) {
@@ -189,10 +231,10 @@ public class TeleportController implements PacketEventSubscriber {
 			return false;
 		}
 		MovementMetadata movementData = user.meta().movement();
-		if (acceptedState == null || !user.meta().protocol().teleportAcceptIncludesPositionAndRotation()) {
+		boolean split = acceptedState == null || !user.meta().protocol().teleportAcceptIncludesPositionAndRotation();
+		if (split) {
 			movementData.lastTeleportAcceptId = teleportId;
 			movementData.sentTeleportIdBefore = true;
-			return movementData.acknowledgeServerTeleport(teleportId);
 		}
 
 		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
@@ -202,14 +244,24 @@ public class TeleportController implements PacketEventSubscriber {
 		try {
 			Teleport first = movementData.pendingTeleports.get().peekFirst();
 			if (first == null || !first.id().isPresent() || !first.canConfirm(teleportId)) {
-				return movementData.acknowledgeLateServerTeleport(teleportId, acceptedState.position());
+				return split ? movementData.acknowledgeServerTeleport(teleportId)
+					: movementData.acknowledgeLateServerTeleport(teleportId, acceptedState.position());
 			}
-			PositionMoveRotation expected = expectedDestination(movementData, first);
 			forwardToServer = movementData.acknowledgeServerTeleport(teleportId);
-			if (!expected.position().isWithin(acceptedState.position(), Teleport.CONFIRMATION_TOLERANCE)) {
-				// Passengers can report their previous position. The server processes the
-				// coordinates as movement, so acknowledge only the server's destination.
-				// Keep the original teleport pending until the client actually arrives.
+			boolean passenger = isBoatPassengerTeleport(user, first);
+			if (passenger) {
+				// Riders acknowledge POSITION without moving. ENTITY_TELEPORT moves the boat.
+				movementData.completePendingTeleport();
+				if (split) {
+					movementData.expectedPassengerPosition = user.protocolVersion() == VER_1_21_2
+						? null : expectedDestination(movementData, first).position();
+				}
+			}
+			if (split) return forwardToServer;
+
+			PositionMoveRotation expected = expectedDestination(movementData, first);
+			if (passenger || !expected.position().isWithin(acceptedState.position(), Teleport.CONFIRMATION_TOLERANCE)) {
+				// The server processes the reply as movement. Never forward an unverified position.
 				if (forwardToServer) {
 					packet.setPositionAndRotation(acceptedState.withPosition(expected.position()));
 				}
@@ -458,24 +510,11 @@ public class TeleportController implements PacketEventSubscriber {
 	private void applyPendingTeleport(
 		MovementMetadata movement, Teleport teleport, PositionMoveRotation destination, Rotation rotation
 	) {
-		double horizontalDistance = MathHelper.resolveHorizontalDistance(
-			movement.verifiedLastPositionX(), movement.verifiedLastPositionZ(), destination.position().getX(), destination.position().getZ()
-		);
-		movement.pendingTeleports.get().removeFirst();
-		teleport.accept();
-		destination.applyTo(movement);
+		movement.applyTeleportMovement(destination, teleport.simulatedOnGround());
 		movement.discardVelocityBefore(teleport.uniqueId());
 		movement.setRotation(rotation);
 		movement.setLastRotation(rotation);
-		movement.activeTick(TELEPORT);
-		if (horizontalDistance > 20) {
-			movement.activeTick(LONG_TELEPORT);
-		}
-		if (teleport.simulatedOnGround() != null) {
-			movement.onGround = teleport.simulatedOnGround();
-			movement.setLastOnGround(teleport.simulatedOnGround());
-		}
-		movement.completeRecovery(teleport);
+		movement.completePendingTeleport();
 	}
 
 	private void applyServerDestination(MovementMetadata movement, Teleport teleport) {
@@ -525,9 +564,7 @@ public class TeleportController implements PacketEventSubscriber {
 			// this transmission instance, not to the logical request or packet ID.
 			target = new PositionMoveRotation(target.position(),
 				movementData.preserveVelocity(target.motion(), latest.uniqueId()), target.rotation());
-			Teleport retry = Teleport.of(latest.uniqueId(), latest.id(), target,
-				EnumSet.noneOf(Relative.class), onGround, user.protocolVersion() >= VER_1_21_2);
-			sendTeleport(user, retry);
+			sendTeleport(user, latest.retryAt(target, onGround, user.protocolVersion() >= VER_1_21_2));
 		} finally {
 			lock.unlock();
 		}
@@ -639,6 +676,7 @@ public class TeleportController implements PacketEventSubscriber {
 		MovementMetadata movement = user.meta().movement();
 		user.meta().connection().feedbackAndTeleportLock.lock();
 		try {
+			movement.expectedPassengerPosition = null;
 			if (user.trustFactor() == TrustFactor.BYPASS) {
 				// A translated client may acknowledge the teleport after this feedback.
 				if (movement.pendingTeleports.get().peekFirst() == teleport) {

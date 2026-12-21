@@ -21,6 +21,7 @@ import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Relative;
 import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
@@ -184,7 +185,12 @@ public final class EntityPositionWirePacket {
 		}
 	}
 
-	static final class Protocol768 extends Base implements MutableEntityTeleportPacket, EntityPositionPath.AbsoluteMovement {
+	public interface TeleportChange {
+		UnaryOperator<PositionMoveRotation> snapshotChange();
+		boolean onGround();
+	}
+
+	static final class Protocol768 extends Base implements MutableEntityTeleportPacket, EntityPositionPath.AbsoluteMovement, TeleportChange {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Base::entityId,
@@ -226,6 +232,19 @@ public final class EntityPositionWirePacket {
 			return flags;
 		}
 
+		private Set<Relative> snapshotFlags() {
+			Set<Relative> relative = EnumSet.noneOf(Relative.class);
+			relative.addAll(flags);
+			return relative;
+		}
+
+		@Override
+		public UnaryOperator<PositionMoveRotation> snapshotChange() {
+			PositionMoveRotation change = new PositionMoveRotation(Position.mutableCopy(position), motion.copy(), rotation.copy());
+			Set<Relative> relative = snapshotFlags();
+			return current -> current.merge(change, relative);
+		}
+
 		@Override
 		public boolean hasRelativePosition() {
 			return flags.contains(Relative.X) || flags.contains(Relative.Y) || flags.contains(Relative.Z);
@@ -239,8 +258,7 @@ public final class EntityPositionWirePacket {
 		@Override
 		public UnaryOperator<Position> snapshotPositionUpdate() {
 			Position offset = position.immutable();
-			Set<Relative> relative = EnumSet.noneOf(Relative.class);
-			relative.addAll(flags);
+			Set<Relative> relative = snapshotFlags();
 			return base -> base.filtered(relative).add(offset);
 		}
 
