@@ -159,6 +159,45 @@ final class InventoryClickPacketTest {
   }
 
   @Test
+  void readingAnItemDoesNotCreateAnArtificialTwoSecondCursorMove() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      openChest(user, 1);
+      // Vanilla 1.8.9 Container.slotClick returns the previous contents of the clicked slot.
+      // Keep swapping the held stack with unlike stacks in the same row of the chest.
+      int[] slots = {18, 19, 22, 21};
+      String[] items = {"stone", "apple", "dirt", "sand", "coal"};
+      click(user, 1, 0, PICKUP, items[0]);
+      for (int i = 0; i < 32; i++) {
+        int pause = i == 9 ? 3000 : 0;
+        clock.addAndGet(pause + (i % 2 == 1 ? 300 : 370) + (i * 43 % 91));
+        click(user, 1, slots[i % slots.length], PICKUP, items[(i + 1) % items.length]);
+      }
+      closeChest(user, 1);
+      assertEquals(0, reports.get());
+      assertEquals(31, history.size(), "Only consecutive movements within the measured interval");
+      assertEquals(0.436, ((double[]) history.get(9))[1], 1e-6, "Use the click after the pause as the new start");
+    });
+  }
+
+  @Test
+  void longPausesKeepTheLastSlotAndAnyPendingQuickMove() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      openChest(user, 1);
+      click(user, 1, 0, PICKUP, "stone");
+      clock.addAndGet(2000);
+      click(user, 1, 1, QUICK_MOVE, "apple");
+      clock.addAndGet(2001);
+      click(user, 1, 2, PICKUP, "dirt");
+      clock.addAndGet(320);
+      click(user, 1, 3, QUICK_MOVE, "sand");
+      closeChest(user, 1);
+      assertEquals(2, history.size());
+      assertEquals(2, ((double[]) history.get(0))[1], 1e-6);
+      assertEquals(0.32, ((double[]) history.get(1))[1], 1e-6);
+    });
+  }
+
+  @Test
   void equalTravelDistancesDoNotImplyIgnoredDistanceOnClose() throws Exception {
     withCursorReports((user, clock, history, reports) -> {
       repeatChestSwaps(user, clock, 5, 50, 400);

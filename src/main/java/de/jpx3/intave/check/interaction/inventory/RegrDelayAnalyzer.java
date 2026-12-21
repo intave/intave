@@ -104,11 +104,15 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
       meta.quickMoveTick = tick;
       meta.quickMoveContainerId = packet.containerId();
     }
-    // A repeat click restarts the delay for the next move but measures no cursor travel.
-    if (slot != meta.lastSlot && slot != -999 && meta.lastSlot != -999 && meta.lastClickedTimestamp != 0
+    long now = millis.getAsLong();
+    long elapsed = now - meta.lastClickedTimestamp;
+    // A repeat click or a pause beyond the two-second sampling window starts a new move.
+    // Counting the pause as two seconds of cursor travel can invert the distance correlation.
+    if (meta.lastClickedTimestamp != 0 && elapsed >= 0 && elapsed <= 2000
+      && slot != meta.lastSlot && slot != -999 && meta.lastSlot != -999
       && !AIR.equals(itemType) && click != WindowClickType.SWAP && click != WindowClickType.QUICK_CRAFT
       && (!itemType.equals(meta.lastClickedItemType) || click == WindowClickType.THROW || click == WindowClickType.QUICK_MOVE)) {
-      double[] sample = clickSample(meta, slot);
+      double[] sample = clickSample(meta, slot, elapsed);
       if (primaryQuickMove) {
         // Even the first slot in the batch can be selected by the client's loop.
         meta.pendingQuickMove = sample;
@@ -118,7 +122,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
     }
     meta.lastSlot = slot;
     meta.lastClickedItemType = itemType;
-    meta.lastClickedTimestamp = millis.getAsLong();
+    meta.lastClickedTimestamp = now;
   }
 
   @OnReceive
@@ -443,12 +447,9 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
     meta.slotTime.add(new double[]{slot, sample[1]});
   }
 
-  private double[] clickSample(ClickDelayMeta meta, int slot) {
+  private double[] clickSample(ClickDelayMeta meta, int slot, long elapsed) {
     double distance = distanceBetween(slot, meta.lastSlot);
-    double time = (millis.getAsLong() - meta.lastClickedTimestamp) / 1000d;
-    if (time > 2) {
-      time = 2;
-    }
+    double time = elapsed / 1000d;
     if (time == 0) {
       time = 0.01;
     }
