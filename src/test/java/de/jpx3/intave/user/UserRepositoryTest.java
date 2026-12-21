@@ -13,10 +13,13 @@ package de.jpx3.intave.user;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.module.linker.bukkit.OneBukkitEventForOne;
 import org.bukkit.entity.Player;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -24,6 +27,30 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UserRepositoryTest {
+
+  @Test
+  void perPlayerBlockPlacementOnlyReachesThePlacingUser() {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+    Player placer = player(UUID.randomUUID());
+    Player other = player(UUID.randomUUID());
+    User owner = user(placer, new AtomicInteger());
+    UserRepository.manuallyRegisterUser(placer, owner);
+    UserRepository.manuallyRegisterUser(other, user(other, new AtomicInteger()));
+    try {
+      var listeners = new OneBukkitEventForOne<User, User>(user -> user);
+      var visited = new ArrayList<User>();
+      listeners.apply(new BlockPlaceEvent(null, null, null, null, placer, true), visited::add);
+      assertEquals(1, visited.size());
+      assertSame(owner, visited.get(0));
+      visited.clear();
+      Player unknown = player(UUID.randomUUID());
+      listeners.apply(new BlockPlaceEvent(null, null, null, null, unknown, true), visited::add);
+      assertTrue(visited.isEmpty());
+    } finally {
+      UserRepository.unregisterUser(other);
+      UserRepository.unregisterUser(placer);
+    }
+  }
 
   @Test
   void resolvesAndRemovesUsersThroughAnEqualUuidInstance() {
@@ -80,7 +107,7 @@ class UserRepositoryTest {
       new Class<?>[]{Player.class},
       (proxy, method, arguments) -> switch (method.getName()) {
         case "getUniqueId" -> id;
-        case "getEntityId" -> 1;
+        case "getEntityId" -> id.hashCode();
         default -> null;
       }
     );

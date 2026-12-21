@@ -8,6 +8,7 @@ import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.inventory.InventoryInteractEvent;
 import org.bukkit.event.player.PlayerEvent;
 
@@ -45,6 +46,13 @@ public class OneBukkitEventForOne<T extends LISTENER, LISTENER> implements Subsc
     if (event instanceof PlayerEvent) {
       User user = UserRepository.userOf(((PlayerEvent) event).getPlayer());
       consumer.accept(supplier.apply(user));
+      return;
+    } else if (event instanceof BlockPlaceEvent) {
+      // BlockPlaceEvent extends BlockEvent, but its check state belongs to the placer.
+      User user = UserRepository.userOf(((BlockPlaceEvent) event).getPlayer());
+      if (user != UserRepository.fallback()) {
+        consumer.accept(supplier.apply(user));
+      }
       return;
     } else if (event instanceof InventoryInteractEvent) {
       HumanEntity human = ((InventoryInteractEvent) event).getWhoClicked();

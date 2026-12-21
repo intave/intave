@@ -28,6 +28,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.util.Vector;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -48,9 +50,9 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 	// violation processor confirms that the player crossed a sustained threshold.
 	private static final double PREVENTION_VL = 20;
 	private final int rotationLimit;
-	private final List<RotationSample> rotationHistory = new CopyOnWriteArrayList<>();
+	private final List<RotationSample> rotationHistory = Collections.synchronizedList(new ArrayList<>());
 	private final List<PlacedBlock> placementHistory = new CopyOnWriteArrayList<>();
-	private long lastBlockPlacement;
+	private volatile long lastBlockPlacement;
 	private long denyPlacementRequest;
 
 	public RotationSpeed(User user, Scaffold parentCheck) {
@@ -93,9 +95,7 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 		}
 
 		boolean placedBelow = place.getBlock().getY() < player.getLocation().getBlockY();
-		boolean enoughBlockSamples = placementHistory.size() >= MIN_ACTIVATION_DATA;
-
-		if (placedBelow && enoughBlockSamples && isBridgeCreation(placementHistory)) {
+		if (placedBelow && isBridgeCreation(placementHistory)) {
 			// Sum only the current window. A count-only history could combine
 			// multiple legitimate bridging sequences into one violation.
 			double rotationSum = rotationSum(rotationHistory, now);
@@ -140,22 +140,27 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 	static void recordRotation(List<RotationSample> history, float movement, long now) {
 		// Time expiry defines the activity window; the count cap is a defensive
 		// memory bound for clients sending unusually many look packets.
-		discardExpiredRotations(history, now);
-		if (history.size() >= MAX_ROTATION_SAMPLES) {
-			history.remove(0);
+		// A placement can consume the history while a movement packet arrives.
+		synchronized (history) {
+			discardExpiredRotations(history, now);
+			if (history.size() >= MAX_ROTATION_SAMPLES) {
+				history.remove(0);
+			}
+			history.add(new RotationSample(movement, now));
 		}
-		history.add(new RotationSample(movement, now));
 	}
 
 	static double rotationSum(List<RotationSample> history, long now) {
 		// Prune at read time because a placement may occur without another look
 		// packet that would otherwise trigger recordRotation().
-		discardExpiredRotations(history, now);
-		double sum = 0.0;
-		for (RotationSample sample : history) {
-			sum += sample.movement;
+		synchronized (history) {
+			discardExpiredRotations(history, now);
+			double sum = 0.0;
+			for (RotationSample sample : history) {
+				sum += sample.movement;
+			}
+			return sum;
 		}
-		return sum;
 	}
 
 	private static void discardExpiredRotations(List<RotationSample> history, long now) {
@@ -163,26 +168,22 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 		history.removeIf(sample -> sample.timestamp < cutoff);
 	}
 
-	private boolean isBridgeCreation(List<PlacedBlock> blocks) {
-		// we check for two things:
-		// 1) the player placed these blocks against each other (with a few exceptions)
-		// 2) the blocks are placed (roughly) horizontally
-
+	static boolean isBridgeCreation(List<PlacedBlock> blocks) {
+		// Count pairs and samples from the same copy-on-write iterator snapshot.
 		int placedAgainstHorizontallyCount = 0;
-		int connections = blocks.size() - 1;
-
-		for (int i = connections; i > 0; i--) {
-			PlacedBlock current = blocks.get(i);
-			PlacedBlock next = blocks.get(i - 1);
-
-			boolean placedAgainst = current.placedAgainstPosition.distance(next.position) == 0;
-			boolean placedHorizontally = current.position.getBlockY() == next.position.getBlockY();
-
-			if (placedAgainst && placedHorizontally) {
-				placedAgainstHorizontallyCount++;
+		int connections = 0;
+		PlacedBlock previous = null;
+		for (PlacedBlock current : blocks) {
+			if (previous != null) {
+				connections++;
+				if (current.placedAgainstPosition.distance(previous.position) == 0
+					&& current.position.getBlockY() == previous.position.getBlockY()) {
+					placedAgainstHorizontallyCount++;
+				}
 			}
+			previous = current;
 		}
-		return (double) placedAgainstHorizontallyCount / (double) connections > 0.3;
+		return connections >= MIN_ACTIVATION_DATA - 1 && (double) placedAgainstHorizontallyCount / connections > 0.3;
 	}
 
 	public static class PlacedBlock {

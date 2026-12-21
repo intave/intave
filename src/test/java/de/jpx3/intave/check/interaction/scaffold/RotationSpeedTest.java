@@ -11,16 +11,75 @@
 
 package de.jpx3.intave.check.interaction.scaffold;
 
+import org.bukkit.util.Vector;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// Regression coverage for the semantic five-second activity window and the
-// independent defensive 100-sample memory bound.
 class RotationSpeedTest {
+  @Test
+  void bridgeScanSurvivesEvictionOfTheOldestPlacement() {
+    // Simulate another placement evicting the oldest block as the scan starts.
+    List<RotationSpeed.PlacedBlock> history = new CopyOnWriteArrayList<>() {
+      @Override
+      public RotationSpeed.PlacedBlock get(int index) {
+        if (size() == 12) {
+          remove(0);
+        }
+        return super.get(index);
+      }
+
+      @Override
+      public Iterator<RotationSpeed.PlacedBlock> iterator() {
+        Iterator<RotationSpeed.PlacedBlock> snapshot = super.iterator();
+        if (size() == 12) {
+          remove(0);
+        }
+        return snapshot;
+      }
+    };
+    for (int x = 0; x < 12; x++) {
+      history.add(placement(x));
+    }
+    assertTrue(RotationSpeed.isBridgeCreation(history));
+    assertEquals(11, history.size());
+  }
+
+  @Test
+  void bridgeRequiresFourSamplesAndMoreThanThirtyPercentConnectedPairs() {
+    List<RotationSpeed.PlacedBlock> history = new ArrayList<>();
+    for (int x = 0; x < 3; x++) {
+      history.add(placement(x));
+    }
+    assertFalse(RotationSpeed.isBridgeCreation(history));
+    history.add(placement(3));
+    assertTrue(RotationSpeed.isBridgeCreation(history));
+    for (int x = 4; x < 11; x++) {
+      history.add(placement(x * 2));
+    }
+    assertFalse(RotationSpeed.isBridgeCreation(history));
+  }
+
+  @Test
+  void verticalStackIsNotABridge() {
+    List<RotationSpeed.PlacedBlock> history = new ArrayList<>();
+    for (int y = 64; y < 68; y++) {
+      history.add(new RotationSpeed.PlacedBlock(new Vector(0, y, 0), new Vector(0, y - 1, 0)));
+    }
+    assertFalse(RotationSpeed.isBridgeCreation(history));
+  }
+
+  private static RotationSpeed.PlacedBlock placement(int x) {
+    return new RotationSpeed.PlacedBlock(new Vector(x, 64, 0), new Vector(x - 1, 64, 0));
+  }
+
   @Test
   void ignoresSamplesOutsideTheRotationWindow() {
     List<RotationSpeed.RotationSample> history = new ArrayList<>();
