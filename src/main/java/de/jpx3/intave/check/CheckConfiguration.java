@@ -219,6 +219,9 @@ public final class CheckConfiguration {
       if ("scaffold".equals(configurationKey) && "thresholds".equals(key)) {
         return "cloud-thresholds.on-premise";
       }
+      if ("autoclicker".equals(configurationKey) && "spear-swap.thresholds".equals(key)) {
+        return "thresholds";
+      }
       return null;
     }
 

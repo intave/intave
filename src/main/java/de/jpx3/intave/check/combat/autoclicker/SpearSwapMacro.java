@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.combat.autoclicker;
 
+import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.module.Modules;
@@ -24,6 +25,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
 
 /**
  * Detects macros that swap to a spear, jab and swap back at once.
@@ -31,20 +33,29 @@ import static de.jpx3.intave.packet.ListenerStage.BEFORE;
  * so a slot change never follows a jab before the tick ends.
  */
 public final class SpearSwapMacro extends MetaCheckPart<Autoclicker, SpearSwapMacro.SpearSwapMeta> {
+  private static final String THRESHOLD_KEY = "spear-swap.thresholds";
+  private static final double VL_DEDUCTION_PER_SECOND = 16 / 60d;
+  private final CheckViolationLevelDecrementer decrementer;
+
   public SpearSwapMacro(Autoclicker parentCheck) {
     super(parentCheck, SpearSwapMeta.class);
+    decrementer = new CheckViolationLevelDecrementer(parentCheck, THRESHOLD_KEY, VL_DEDUCTION_PER_SECOND);
   }
 
   @OnReceive(stage = BEFORE)
   public void receiveDig(User user, BlockDigPacket packet) {
-    if (packet.action() == PlayerDigAction.STAB) {
+    if (user.protocolVersion() >= VER_1_21_11 && packet.action() == PlayerDigAction.STAB) {
       metaOf(user).jabbed = true;
     }
   }
 
   @OnReceive(stage = BEFORE)
   public void receiveTickEnd(User user, ClientTickEndPacket packet) {
+    if (user.protocolVersion() < VER_1_21_11) {
+      return;
+    }
     metaOf(user).jabbed = false;
+    decrementer.decrement(user, VL_DEDUCTION_PER_SECOND / 20);
   }
 
   @OnReceive(stage = BEFORE)
@@ -54,11 +65,13 @@ public final class SpearSwapMacro extends MetaCheckPart<Autoclicker, SpearSwapMa
       return;
     }
     meta.jabbed = false;
+    Modules.tracker().packetLogging().logSystemMessage(user, () ->
+      "Spear Swap protocol=" + user.protocolVersion() + " slot=" + packet.slot() + " after=STAB");
     Violation violation = Violation.builderFor(Autoclicker.class)
-      .withCustomThreshold("spear-swap.thresholds")
+      .withCustomThreshold(THRESHOLD_KEY)
       .forUser(user)
       .withTranslatedMessage("violation.spearSwap")
-      .withDetails("swapped back in the same tick")
+      .withDetails("slot " + packet.slot() + " after STAB in the same tick")
       .withVL(3)
       .build();
     Modules.violationProcessor().processViolation(violation);

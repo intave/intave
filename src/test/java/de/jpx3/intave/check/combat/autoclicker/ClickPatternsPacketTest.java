@@ -19,6 +19,7 @@ import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
+import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
@@ -403,7 +404,26 @@ final class ClickPatternsPacketTest {
         }
         assertEquals(before + 20, reports.get(), "protocol " + protocol);
       }
+
+      // Clients before 1.21.11 have no spear jab.
+      User user = user(773);
+      int before = reports.get();
+      jab(user);
+      selectSlot(user, 0);
+      assertEquals(before, reports.get());
     });
+  }
+
+  @Test
+  void spearSwapViolationsDecayByTheMinute() {
+    linker.linkSubscriptionsIn(new SpearSwapMacro(parent));
+    User user = user(774);
+    var levels = user.meta().violationLevel().violationLevel.computeIfAbsent("autoclicker", key -> new HashMap<>());
+    levels.put("thresholds", 20d);
+    levels.put("spear-swap.thresholds", 20d);
+    for (int tick = 0; tick < 20 * 60; tick++) receive(user, CLIENT_TICK_END);
+    assertEquals(4, levels.get("spear-swap.thresholds"), 1e-6);
+    assertEquals(20, levels.get("thresholds"));
   }
 
   private static void jab(User user) {
@@ -432,6 +452,7 @@ final class ClickPatternsPacketTest {
     var reports = new AtomicInteger();
     try (var modules = new NativeFeedbackTestSupport()) {
       modules.register(new ViolationProcessor());
+      modules.register(new PacketLogging());
       // The violation processor looks up an offline player once per report.
       server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
         (proxy, method, args) -> {
