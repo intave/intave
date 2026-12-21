@@ -121,10 +121,7 @@ public final class DesyncWatchdog extends Module {
                 " nocheck=" + positionBundle.prefilteredPendingPosition() +
                 " server=" + positionBundle.serverPosition()
             );
-            boolean teleported = player.teleport(location);
-            logging.logSystemMessage(user, () ->
-              "TELEPORT ACTION RESULT source=DESYNC_WATCHDOG accepted=" + teleported
-            );
+            teleport(user, location, logging);
           });
         }
       }
@@ -132,6 +129,16 @@ public final class DesyncWatchdog extends Module {
       violationCounter.set(0);
     }
     userLocalDesyncHistory.get(user).add(positionBundle);
+  }
+
+  private static void teleport(User user, Location location, PacketLogging logging) {
+    Tasks.teleportOnEntityRegion(user.player(), location).whenComplete((accepted, failure) -> {
+      if (failure != null) {
+        IntaveLogger.logger().error("Desync watchdog teleport failed", failure);
+        return;
+      }
+      logging.logSystemMessage(user, () -> "TELEPORT ACTION RESULT source=DESYNC_WATCHDOG accepted=" + accepted);
+    });
   }
 
   private boolean teleportPending(User user) {

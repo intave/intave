@@ -19,6 +19,7 @@ import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.user.User;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.scheduler.BukkitScheduler;
@@ -34,6 +35,7 @@ public final class Synchronizer {
     Entity.class
   );
   private static final Method IS_GLOBAL_TICK_THREAD = foliaApiMethod("isGlobalTickThread");
+  private static final Method OWNS_LOCATION = foliaApiMethod("isOwnedByCurrentRegion", Location.class);
   private static Executor synchronizationExecutor;
 
   public static void setup() {
@@ -115,6 +117,17 @@ public final class Synchronizer {
       throw new IllegalStateException("Unable to determine the entity's owning region", exception);
     } catch (ReflectiveOperationException exception) {
       throw new IllegalStateException("Unable to determine the entity's owning region", exception);
+    }
+  }
+
+  public static boolean isOwnedByCurrentRegion(Location location) {
+    if (!Tasks.isFoliaServer()) {
+      return true;
+    }
+    try {
+      return (boolean) OWNS_LOCATION.invoke(null, location);
+    } catch (ReflectiveOperationException exception) {
+      throw new IllegalStateException("Unable to determine the block's owning region", exception);
     }
   }
 

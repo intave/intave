@@ -30,6 +30,7 @@ import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
 import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.module.actionbar.DisplayType;
@@ -600,8 +601,10 @@ public interface User extends MessageRecipient {
     }
   }
 
-  /** Sends the loaded block's state in this client's protocol. Call on the Bukkit thread. */
+  /** Sends the loaded block's state from the owning region or Bukkit's main thread. */
   default boolean sendBlockUpdate(Location location) {
+    // A queued refresh may outlive a region change. Even a loaded chunk can belong to another thread.
+    if (!Synchronizer.isOwnedByCurrentRegion(location)) return false;
     if (!VolatileBlockAccess.isInLoadedChunk(location.getWorld(), location.getBlockX(), location.getBlockZ())) return false;
     int serverStateId = BlockAccess.global().wireStateId(VolatileBlockAccess.blockAccess(location));
     int protocol = binding().protocolVersion();

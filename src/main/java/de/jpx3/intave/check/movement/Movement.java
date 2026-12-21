@@ -36,6 +36,7 @@ import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator;
 import de.jpx3.intave.check.movement.evaluation.EvaluationTag;
+import de.jpx3.intave.check.movement.evaluation.NearbyBlockRefresh;
 import de.jpx3.intave.check.movement.evaluation.SimulationEvaluator;
 import de.jpx3.intave.check.movement.search.RedoSimulationSearch;
 import de.jpx3.intave.check.movement.search.SimulationSearch;
@@ -1229,13 +1230,10 @@ public final class Movement extends Check {
       return;
     }
     BoundingBox box = BoundingBox.fromPosition(user, user.meta().movement(), x, y, z).grow(1.2);
-    Player player = user.player();
     List<Position> positions = Collision.collectCollidingPositions(user, box, 16, Collectors.toList());
-    Synchronizer.synchronize(user, () -> {
-      for (Position position : positions) {
-        user.sendBlockUpdate(position.toLocation(player.getWorld()));
-      }
-    });
+    if (!positions.isEmpty()) {
+      Synchronizer.synchronize(user, new NearbyBlockRefresh(user.player(), positions));
+    }
   }
 
   private void checkNoSlowdownState(User user, TickSearch search, boolean physicsFlag) {
