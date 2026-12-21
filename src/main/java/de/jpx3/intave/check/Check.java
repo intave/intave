@@ -147,6 +147,10 @@ public abstract class Check implements EventProcessor {
     return plugin.trustFactorService().trustFactorSetting(checkKey, player);
   }
 
+  /** Called for every accepted violation, including those below the prevention threshold. */
+  public void onViolation(User user) {
+  }
+
   /**
    * Apply a change to the base statistics and all other statistics of abstract categories.
    *

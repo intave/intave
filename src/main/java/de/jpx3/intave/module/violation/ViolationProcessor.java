@@ -98,6 +98,9 @@ public final class ViolationProcessor extends Module {
     }
     fillInVLContext(violationContext);
     processViolationEvent(violationContext);
+    if (!violationContext.completed()) {
+      check.onViolation(user);
+    }
     if (exceedsSpamLimit(violationContext, user.meta().violationLevel(), System.currentTimeMillis())) {
       user.kick("You are sending too many packets :[");
     }

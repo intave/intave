@@ -99,7 +99,6 @@ public final class Movement extends Check {
   private final boolean highToleranceMode;
   private final boolean resetItemUsage;
   private final boolean closeInventory;
-  private final boolean closeInventorySilentMode;
   private final boolean refreshNearbyBlocks;
 
   public Movement() {
@@ -108,29 +107,10 @@ public final class Movement extends Check {
 
     CheckSettings settings = configuration().settings();
     this.highToleranceMode = settings.boolBy("high-tolerance", false);
-    if (settings.has("on-detection")) {
-      this.resetItemUsage = settings.boolBy("on-detection.reset-item-usage", true);
-      String inventoryCloseMode;
-      try {
-        inventoryCloseMode = settings.stringBy("on-detection.close-inventory", "true");
-      } catch (Exception exception) {
-        inventoryCloseMode = settings.boolBy("on-detection.close-inventory", true) ? "true" : "false";
-      }
-      this.closeInventory = inventoryCloseMode.equalsIgnoreCase("true") || inventoryCloseMode.equalsIgnoreCase("silent");
-      this.closeInventorySilentMode = inventoryCloseMode.equalsIgnoreCase("silent");
-      this.refreshNearbyBlocks = settings.boolBy("on-detection.refresh-nearby-blocks", true);
-    } else {
-      this.resetItemUsage = settings.boolBy("reset-item-usage", true);
-      String inventoryCloseMode;
-      try {
-        inventoryCloseMode = settings.stringBy("inventory-close-mode", "true");
-      } catch (Exception exception) {
-        inventoryCloseMode = settings.boolBy("inventory-close-mode", true) ? "true" : "false";
-      }
-      this.closeInventory = inventoryCloseMode.equalsIgnoreCase("true") || inventoryCloseMode.equalsIgnoreCase("silent");
-      this.closeInventorySilentMode = inventoryCloseMode.equalsIgnoreCase("silent");
-      this.refreshNearbyBlocks = settings.boolBy("refresh-nearby-blocks-on-detection", true);
-    }
+    boolean grouped = settings.has("on-detection");
+    this.resetItemUsage = settings.boolBy(grouped ? "on-detection.reset-item-usage" : "reset-item-usage", true);
+    this.closeInventory = readCloseInventory(settings, grouped ? "on-detection.close-inventory" : "inventory-close-mode");
+    this.refreshNearbyBlocks = settings.boolBy(grouped ? "on-detection.refresh-nearby-blocks" : "refresh-nearby-blocks-on-detection", true);
 
     boolean detectNoSlowdown = settings.boolBy("enforce-item-slowdown", true);
     this.simulationEvaluator = new DefaultSimulationEvaluator();
@@ -141,6 +121,22 @@ public final class Movement extends Check {
     this.simulationSearch = search;
 
     setDefaultMitigationStrategy(MitigationStrategy.CAREFUL);
+  }
+
+  private boolean readCloseInventory(CheckSettings settings, String key) {
+    try {
+      String mode = settings.stringBy(key, "true");
+      return "true".equalsIgnoreCase(mode) || "silent".equalsIgnoreCase(mode);
+    } catch (ClassCastException ignored) {
+      return settings.boolBy(key, true);
+    }
+  }
+
+  @Override
+  public void onViolation(User user) {
+    if (closeInventory && user.meta().inventory().inventoryOpen()) {
+      Synchronizer.synchronize(user, user.player()::closeInventory);
+    }
   }
 
   @DispatchTarget
@@ -836,9 +832,6 @@ public final class Movement extends Check {
         case SILENT:
           setback = false;
           manualOverrideDistance = 1.5;
-          if (violationLevelAfter > 20 && closeInventorySilentMode && user.meta().inventory().inventoryOpen()) {
-            player.closeInventory();
-          }
           break;
       }
 
@@ -1412,10 +1405,6 @@ public final class Movement extends Check {
 
   public boolean highToleranceMode() {
     return highToleranceMode;
-  }
-
-  public boolean closeInventoryOnDetection() {
-    return closeInventory;
   }
 
   public boolean refreshNearbyBlocksOnDetection() {
