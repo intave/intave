@@ -44,6 +44,21 @@ final class EffectTypeRegistry {
 		for (int i = 0; i < count; i++) keys.add(MinecraftKey.withDefaultNamespace(NAMES[i]));
 	}
 
+	private EffectTypeRegistry(EffectTypeRegistry source) {
+		firstId = source.firstId;
+		keys.addAll(source.keys);
+	}
+
+	EffectTypeRegistry forRemovals() {
+		// Servers can clear effects outside the vanilla table. Preserve each unsigned
+		// byte ID across rewrites without aliasing a tracked Minecraft effect.
+		EffectTypeRegistry removals = new EffectTypeRegistry(this);
+		for (int id = firstId + keys.size(); id <= 0xff; id++) {
+			removals.keys.add(new MinecraftKey("intave", "unmapped_effect/" + id));
+		}
+		return removals;
+	}
+
 	StreamCodec<ByteBuf, ByteBuf, MinecraftKey> codec(StreamCodec<ByteBuf, ByteBuf, Integer> ids) {
 		return ids.beforeAndAfter(this::keyById, this::idOf);
 	}

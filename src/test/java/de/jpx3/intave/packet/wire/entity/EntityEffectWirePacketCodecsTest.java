@@ -33,6 +33,58 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class EntityEffectWirePacketCodecsTest {
 	@Test
+	void unmappedRemovalSurvivesForwardingAndEntityIdChanges() {
+		for (int protocol : new int[]{5, 47, 758, 764, 777, 778, 779}) {
+			for (int id : new int[]{41, 128, 255}) {
+				MutableRemoveEntityEffectPacket packet = roundTrip(CLIENTBOUND, REMOVE_ENTITY_EFFECT, protocol,
+					b -> writeRemoval(b, protocol, 7, id));
+				assertNotEquals("minecraft", packet.effectType().namespace());
+				assertFalse(packet.couldHaveBeenMutated());
+				packet.setEntityId(300);
+				assertRemovalPayload(packet, protocol, 300, id);
+				packet.setEffectType(MinecraftKey.withDefaultNamespace("speed"));
+				assertRemovalPayload(packet, protocol, 300, protocol >= 764 ? 0 : 1);
+			}
+		}
+	}
+
+	@Test
+	void removalRespectsRegistryBoundariesAndRejectsMalformedIds() {
+		RemoveEntityEffectPacket before = roundTrip(CLIENTBOUND, REMOVE_ENTITY_EFFECT, 777,
+			b -> writeRemoval(b, 777, 7, 40));
+		assertNotEquals("minecraft", before.effectType().namespace());
+		RemoveEntityEffectPacket after = roundTrip(CLIENTBOUND, REMOVE_ENTITY_EFFECT, 778,
+			b -> writeRemoval(b, 778, 7, 40));
+		assertEquals(MinecraftKey.withDefaultNamespace("freezing"), after.effectType());
+		for (int id : new int[]{-1, 256, Integer.MAX_VALUE}) {
+			assertThrows(IllegalArgumentException.class, () -> roundTrip(CLIENTBOUND, REMOVE_ENTITY_EFFECT,
+				779, b -> writeRemoval(b, 779, 7, id)));
+		}
+		assertThrows(IllegalArgumentException.class, () -> roundTrip(CLIENTBOUND, REMOVE_ENTITY_EFFECT,
+			47, b -> writeRemoval(b, 47, 7, 0)));
+		assertThrows(IllegalArgumentException.class, () -> roundTrip(CLIENTBOUND, ENTITY_EFFECT,
+			779, b -> writeEffect(b, 779, 7, 255, 1, 20, false)));
+	}
+
+	private static void writeRemoval(ByteBuf b, int protocol, int entity, int id) {
+		if (protocol == 5) b.writeInt(entity);
+		else VARINT.encode(b, entity);
+		writeEffectId(b, protocol, id);
+	}
+
+	private static void assertRemovalPayload(RemoveEntityEffectPacket packet, int protocol, int entity, int id) {
+		ByteBuf expected = Unpooled.buffer(), actual = Unpooled.buffer();
+		try {
+			writeRemoval(expected, protocol, entity, id);
+			encodePayload(packet, actual);
+			assertEquals(expected, actual);
+		} finally {
+			expected.release();
+			actual.release();
+		}
+	}
+
+	@Test
 	void movementEffectsRoundTripInEveryRegisteredProtocol() {
 		String[] names = {"speed", "slowness", "jump_boost"};
 		int[] legacyIds = {1, 2, 8};

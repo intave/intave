@@ -34,8 +34,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.*;
 
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_EFFECT;
 import static de.jpx3.intave.packet.contract.PacketType.Server.REMOVE_ENTITY_EFFECT;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class EffectTrackerTest {
@@ -176,6 +179,22 @@ final class EffectTrackerTest {
       h.acknowledgeNext();
       assertFalse(effects.has(type));
     }
+  }
+
+  @Test
+  void unmappedRemovalCannotClearAnActiveMovementEffect() {
+    Harness h = client(777);
+    h.send(ENTITY_EFFECT, h.effect("speed", 2, 100), false);
+    h.acknowledgeNext();
+    MutableRemoveEntityEffectPacket removal = roundTrip(CLIENTBOUND, REMOVE_ENTITY_EFFECT, 777, buffer -> {
+      VARINT.encode(buffer, h.user.player().getEntityId());
+      VARINT.encode(buffer, 255);
+    });
+    h.send(REMOVE_ENTITY_EFFECT, removal, false);
+    h.acknowledgeNext();
+    var effects = h.user.meta().abilities().potions();
+    assertEquals(Set.of(Effect.SPEED), effects.keys());
+    assertEquals(3, effects.speed().level());
   }
 
   @Test

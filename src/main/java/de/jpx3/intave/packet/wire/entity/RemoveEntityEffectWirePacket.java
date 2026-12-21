@@ -32,6 +32,10 @@ public final class RemoveEntityEffectWirePacket {
 	}
 
 	static abstract class Base extends AbstractMutable implements MutableRemoveEntityEffectPacket {
+		static final EffectTypeRegistry LEGACY = EffectTypeRegistry.LEGACY.forRemovals();
+		static final EffectTypeRegistry MODERN = EffectTypeRegistry.MODERN.forRemovals();
+		static final EffectTypeRegistry V26_4 = EffectTypeRegistry.V26_4.forRemovals();
+
 		private int entityId;
 		private MinecraftKey effectType;
 
@@ -70,7 +74,7 @@ public final class RemoveEntityEffectWirePacket {
 	static final class Protocol5 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.compound(
 			ByteBufStreamCodecs.INTEGER, Protocol5::entityId,
-			EffectTypeRegistry.LEGACY.codec(ByteBufStreamCodecs.UNSIGNED_BYTE), Protocol5::effectType,
+			LEGACY.codec(ByteBufStreamCodecs.UNSIGNED_BYTE), Protocol5::effectType,
 			Protocol5::new
 		);
 
@@ -90,7 +94,7 @@ public final class RemoveEntityEffectWirePacket {
 	static final class Protocol47 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC = StreamCodec.compound(
 			ByteBufStreamCodecs.VARINT, Protocol47::entityId,
-			EffectTypeRegistry.LEGACY.codec(ByteBufStreamCodecs.UNSIGNED_BYTE), Protocol47::effectType,
+			LEGACY.codec(ByteBufStreamCodecs.UNSIGNED_BYTE), Protocol47::effectType,
 			Protocol47::new
 		);
 
@@ -110,7 +114,7 @@ public final class RemoveEntityEffectWirePacket {
 	static final class Protocol758 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol758> STREAM_CODEC = StreamCodec.compound(
 			ByteBufStreamCodecs.VARINT, Protocol758::entityId,
-			EffectTypeRegistry.LEGACY.codec(ByteBufStreamCodecs.VARINT), Protocol758::effectType,
+			LEGACY.codec(ByteBufStreamCodecs.VARINT), Protocol758::effectType,
 			Protocol758::new
 		);
 
@@ -130,7 +134,7 @@ public final class RemoveEntityEffectWirePacket {
 	static final class Protocol764 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol764> STREAM_CODEC = StreamCodec.compound(
 			ByteBufStreamCodecs.VARINT, Protocol764::entityId,
-			EffectTypeRegistry.MODERN.codec(ByteBufStreamCodecs.VARINT), Protocol764::effectType,
+			MODERN.codec(ByteBufStreamCodecs.VARINT), Protocol764::effectType,
 			Protocol764::new
 		);
 
@@ -150,7 +154,7 @@ public final class RemoveEntityEffectWirePacket {
 	static final class Protocol778 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = StreamCodec.compound(
 			ByteBufStreamCodecs.VARINT, Protocol778::entityId,
-			EffectTypeRegistry.V26_4.codec(ByteBufStreamCodecs.VARINT), Protocol778::effectType,
+			V26_4.codec(ByteBufStreamCodecs.VARINT), Protocol778::effectType,
 			Protocol778::new
 		);
 
