@@ -43,6 +43,7 @@ public enum Language {
   HINDI(ENGLISH, "hi_IN", "hi", "hin"),
   BENGALI(ENGLISH, "bn_BD", "bn", "ben"),
   URDU(ENGLISH, "ur_PK", "ur", "urd"),
+  PERSIAN(ENGLISH, "fa_IR", "fa", "fas", "per", "pes"),
   MARATHI(ENGLISH, "mr_IN", "mr", "mar"),
   TELUGU(ENGLISH, "te_IN", "te", "tel"),
   TAMIL(ENGLISH, "ta_IN", "ta", "tam"),

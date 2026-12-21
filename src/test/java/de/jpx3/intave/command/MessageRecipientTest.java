@@ -144,6 +144,9 @@ final class MessageRecipientTest {
     for (String locale : List.of("ur", "ur-IN", "urd")) {
       assertSame(Language.URDU, Language.forLocale(locale), locale);
     }
+    for (String locale : List.of("fa", "fa_ir", "FA-IR", "fa-Arab-IR", "fa_AF", "fas", "per", "pes_IR")) {
+      assertSame(Language.PERSIAN, Language.forLocale(locale), locale);
+    }
     for (String locale : List.of("ja", "JA-jp", "jpn")) {
       assertSame(Language.JAPANESE, Language.forLocale(locale), locale);
     }
@@ -209,6 +212,8 @@ final class MessageRecipientTest {
     assertEquals("há 2 dias", DurationTranslator.ago(2 * 86_400_000, Language.PORTUGUESE, true));
     assertEquals("satu jam dan 2 menit", DurationTranslator.translateMinutes(62 * 60_000, Language.INDONESIAN));
     assertEquals("2 گھنٹے پہلے", DurationTranslator.ago(7_200_000, Language.URDU, true));
+    assertEquals("یک ساعت و 2 دقیقه", DurationTranslator.translateMinutes(62 * 60_000, Language.PERSIAN));
+    assertEquals("2 ساعت پیش", DurationTranslator.ago(7_200_000, Language.PERSIAN, true));
     assertEquals("एक मिनट पहले", DurationTranslator.ago(60_000, Language.HINDI, true));
     assertEquals("2 நிமிடங்களுக்கு முன்பு", DurationTranslator.ago(120_000, Language.TAMIL, true));
     assertEquals("2 ಗಂಟೆಗಳ ಹಿಂದೆ", DurationTranslator.ago(7_200_000, Language.KANNADA, true));
@@ -348,6 +353,7 @@ final class MessageRecipientTest {
         Map.entry("pt_br", "Entradas: 3"),
         Map.entry("id_id", "Jumlah masuk: 3"),
         Map.entry("ur_pk", "کل شمولیتیں: 3"),
+        Map.entry("fa_ir", "تعداد ورودها: 3"),
         Map.entry("ja_jp", "参加回数：3"),
         Map.entry("pcm_ng", "Times wey player don join: 3"),
         Map.entry("mr_in", "प्रवेशांची संख्या: 3"),

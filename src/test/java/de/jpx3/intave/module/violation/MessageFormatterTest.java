@@ -25,6 +25,7 @@ import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.text.Bidi;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.UUID;
 
@@ -33,23 +34,33 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class MessageFormatterTest {
+  private static final EnumSet<Language> RTL_LAYOUT_LANGUAGES = EnumSet.of(Language.ARABIC, Language.PERSIAN);
+
   @Test
-  void arabicVerboseKeepsThePlayerRightOfTheMessageAndTheLevelChangeLeftToRight() {
+  void rtlVerboseKeepsThePlayerRightOfTheMessageAndTheLevelChangeLeftToRight() {
     var config = YamlConfiguration.loadConfiguration(new InputStreamReader(
       getClass().getResourceAsStream("/advanced.yml"), StandardCharsets.UTF_8));
     var mode = ViolationOutputMode.FINE;
-    for (Language language : Language.values()) {
-      if (language != Language.ARABIC) assertEquals(config.getString("layout.verbose"), mode.layout(config, language, "[Intave]"));
+    for (Language language : EnumSet.complementOf(RTL_LAYOUT_LANGUAGES)) {
+      assertEquals(config.getString("layout.verbose"), mode.layout(config, language, "[Intave]"));
     }
     String layout = mode.layout(config, Language.ARABIC, "[Intave]");
+    assertEquals(layout, mode.layout(config, Language.PERSIAN, "[Intave]"));
     config.set("layout.verbose-rtl", null);
-    assertEquals(layout, mode.layout(config, Language.ARABIC, "[Intave]"));
-    String message = Language.ARABIC.text("violation.movement");
-    String trust = Language.ARABIC.text("trust.red");
+    for (Language language : RTL_LAYOUT_LANGUAGES) {
+      assertEquals(layout, mode.layout(config, language, "[Intave]"));
+      assertRightToLeftOrder(config, language);
+    }
+  }
+
+  private static void assertRightToLeftOrder(YamlConfiguration config, Language language) {
+    var mode = ViolationOutputMode.FINE;
+    String message = language.text("violation.movement");
+    String trust = language.text("trust.red");
     for (String prefix : new String[] {"§c[Intave]", "§c[أمان]", ""}) {
       for (String details : new String[] {"", "dx=0.1"}) {
         var violation = new ViolationPlaceholderContext("Movement", message, details, 1, 3);
-        String output = Placeholders.replacePlaceholders(mode.layout(config, Language.ARABIC, prefix), violation,
+        String output = Placeholders.replacePlaceholders(mode.layout(config, language, prefix), violation,
           () -> Map.of("prefix", prefix, "player", "ValuePatcher", "trust-color", "§c" + trust));
         String plain = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', output)).trim().replace("  ", " ");
         String rendered = visualOrder(plain);
@@ -74,7 +85,7 @@ class MessageFormatterTest {
   }
 
   @Test
-  void customVerboseLayoutsArePreservedUnlessAnArabicOverrideIsConfigured() {
+  void customVerboseLayoutsArePreservedUnlessAnRtlOverrideIsConfigured() {
     var simple = Resources.memoryResource();
     var advanced = Resources.memoryResource();
     simple.write("verbose: '%name% %message%'\nverbose-rtl: '%message% &c%name%'");
@@ -82,10 +93,14 @@ class MessageFormatterTest {
     new SimpleToAdvancedConfigConverter(simple, advanced, Resources.resourceFromJarOrBuild("ctvs.mx")).convert();
     var config = YamlConfiguration.loadConfiguration(new InputStreamReader(advanced.read(), StandardCharsets.UTF_8));
     var mode = ViolationOutputMode.FINE;
-    assertEquals("%message% &c%name%", mode.layout(config, Language.ARABIC, ""));
+    for (Language language : RTL_LAYOUT_LANGUAGES) {
+      assertEquals("%message% &c%name%", mode.layout(config, language, ""));
+    }
     assertEquals("%name% %message%", mode.layout(config, Language.ENGLISH, ""));
     config.set("layout.verbose-rtl", "");
-    assertEquals("%name% %message%", mode.layout(config, Language.ARABIC, ""));
+    for (Language language : RTL_LAYOUT_LANGUAGES) {
+      assertEquals("%name% %message%", mode.layout(config, language, ""));
+    }
   }
 
   @Test

@@ -25,14 +25,14 @@ public enum ViolationOutputMode {
   String layout(ConfigurationSection settings, Language language, String prefix) {
     String path = "layout." + layoutPath;
     String layout = settings.getString(path);
-    if (language != Language.ARABIC) return layout;
+    if (language != Language.ARABIC && language != Language.PERSIAN) return layout;
 
     String override = settings.getString(path + "-rtl", "");
     if (!override.trim().isEmpty()) return override;
     if (!DEFAULT_VERBOSE.equals(layout)) return layout;
 
     // Minecraft uses the first strong character on the line. Without a Latin prefix,
-    // start with the Arabic trust label so the player name doesn't set the direction.
+    // start with the translated trust label so the player name doesn't set the direction.
     boolean leftToRight = new Bidi(ChatColor.stripColor(prefix), Bidi.DIRECTION_DEFAULT_RIGHT_TO_LEFT).baseIsLeftToRight();
     String body = leftToRight ? "&7{message} &c{player}&7/{trust-color}&7" : "{trust-color}&7/&c{player}&7 {message}";
     // VL keeps the numbers and the arrow together even when details are empty.
