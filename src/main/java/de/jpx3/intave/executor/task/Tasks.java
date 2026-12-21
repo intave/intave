@@ -67,6 +67,10 @@ public final class Tasks {
     SCHEDULER.startUserSync(task, user);
   }
 
+  public static void nextEntityTick(Entity entity, Runnable action) {
+    SCHEDULER.startEntitySync(delayed(action, 1), entity);
+  }
+
   static void startRegionSync(Task task, World world, int chunkX, int chunkZ) {
     SCHEDULER.startRegionSync(task, world, chunkX, chunkZ);
   }

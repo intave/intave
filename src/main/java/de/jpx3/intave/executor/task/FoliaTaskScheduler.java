@@ -116,8 +116,13 @@ final class FoliaTaskScheduler implements TaskScheduler {
 
   @Override
   public void startUserSync(Task task, User user) {
+    startEntitySync(task, user.player());
+  }
+
+  @Override
+  public void startEntitySync(Task task, Entity entity) {
     ensureNotRunning(task);
-    EntityScheduler scheduler = ENTITY_SCHEDULER.apply(user.player());
+    EntityScheduler scheduler = ENTITY_SCHEDULER.apply(entity);
     if (scheduler == null) {
       startSync(task);
       return;
