@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.world.raytrace;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.math.SinusCache;
@@ -19,6 +20,7 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.MovingObjectPosition;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -35,7 +37,7 @@ import org.bukkit.entity.Player;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.SNEAKING;
 
 public final class Raytracing {
-	private static final Raytracer RAYTRACER = new UniversalRaytracer();
+  private static final UniversalRaytracer RAYTRACER = new UniversalRaytracer();
   private static final boolean[] PESSIMISTIC_BOOLEAN_ORDER = new boolean[]{false, true};
 
   public static float reachDistanceOf(Player player) {
@@ -76,6 +78,12 @@ public final class Raytracing {
       return fallback;
     }
     return abilities.blockInteractionRange();
+  }
+
+  public static @Nullable MovingObjectPosition targetedBlock(User user, Position eyes) {
+    RawVector3d look = RawVector3d.fromBukkit(user.meta().movement().lookVector());
+    Position end = eyes.add(look.scale(blockReachDistanceOf(user)));
+    return RAYTRACER.raytraceLoaded(user, eyes, end);
   }
 
   /**

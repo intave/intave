@@ -100,6 +100,13 @@ final class DiagnosticsStageTest {
   }
 
   @Test
+  void fakeGhostBlockRequiresAnAuthorizedPlayer() {
+    assertTrue(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY), "").contains("fakeghostblock"));
+    assertFalse(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_VIEW), "").contains("fakeghostblock"));
+    assertFalse(diagnostics.tabComplete(sender(ConsoleCommandSender.class, COMMAND_DIAGNOSTICS_MODIFY), "").contains("fakeghostblock"));
+  }
+
+  @Test
   void blockBreakToggleRequiresAnAuthorizedPlayer() {
     Player modifier = sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY);
     Player viewer = sender(Player.class, COMMAND_DIAGNOSTICS_VIEW);

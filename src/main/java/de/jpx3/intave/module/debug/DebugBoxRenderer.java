@@ -13,6 +13,7 @@ package de.jpx3.intave.module.debug;
 
 import com.google.common.collect.MapMaker;
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.block.Material;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
@@ -21,14 +22,20 @@ import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.ConfigurationAckPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
@@ -36,12 +43,14 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.world.Particles;
+import de.jpx3.intave.world.raytrace.Raytracing;
 import io.netty.channel.EventLoop;
 import org.bukkit.ChatColor;
 import org.bukkit.event.Cancellable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
@@ -55,6 +64,10 @@ public final class DebugBoxRenderer extends Module {
   private static final MinecraftKey SELF = MinecraftKey.withDefaultNamespace("lime_concrete");
   private static final MinecraftKey ENTITY = MinecraftKey.withDefaultNamespace("light_blue_concrete");
   private static final MinecraftKey COLLISION = MinecraftKey.withDefaultNamespace("orange_concrete");
+  private static final Material[] GHOST_BLOCKS = {
+    Material.DIAMOND_BLOCK, Material.GOLD_BLOCK, Material.EMERALD_BLOCK, Material.LAPIS_BLOCK,
+    Material.REDSTONE_BLOCK, Material.IRON_BLOCK, Material.COAL_BLOCK
+  };
   private static final int MAX_ENTITY_WIREFRAMES = 8;
   private static final int BLOCK_CACHE_RADIUS = 16;
   // Weak identity keys keep reconnects separate and release sessions that disconnect with debug enabled.
@@ -235,6 +248,33 @@ public final class DebugBoxRenderer extends Module {
       if (enabled && user.receives(DEBUG_PACKETS) && user.binding().isActivePlayConnection()) {
         viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).sortPacketTraffic(sort);
       }
+    });
+  }
+
+  public void showFakeGhostBlock(User user) {
+    user.binding().executeOnEventLoop(() -> {
+      if (!enabled || !user.binding().isActivePlayConnection()) return;
+      MovementMetadata movement = user.meta().movement();
+      Position eyes = movement.position().add(0, movement.eyeHeight(), 0);
+      MovingObjectPosition hit = Raytracing.targetedBlock(user, eyes);
+      if (hit == null) {
+        user.sendTranslatedMessage("ghostblock.miss");
+        return;
+      }
+
+      BlockPosition position = hit.getBlockPos();
+      String original = user.blockCache().typeAt(position).name();
+      Material replacement;
+      do {
+        replacement = GHOST_BLOCKS[ThreadLocalRandom.current().nextInt(GHOST_BLOCKS.length)];
+      } while (replacement.name().equals(original));
+
+      int protocol = user.protocolVersion();
+      int stateId = BlockStates.stateOf(protocol, replacement.key(), Collections.emptyMap()).id();
+      MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(PacketType.Server.BLOCK_CHANGE, protocol);
+      packet.setBlockUpdate(new BlockUpdate(position, stateId));
+      // Keep the ghost block out of Intave's block cache.
+      PacketSender.sendSilently(user, packet);
     });
   }
 

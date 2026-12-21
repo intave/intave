@@ -18,6 +18,7 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.FluidResolver;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.command.TypeTranslators;
 import de.jpx3.intave.command.stages.BaseStage;
@@ -44,6 +45,7 @@ import de.jpx3.intave.packet.contract.immutable.PlayerInfoPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerInfoRemovePacket;
 import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.contract.immutable.SetActionBarTextPacket;
+import de.jpx3.intave.packet.contract.immutable.SingleBlockChangePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerActionPacket;
@@ -63,6 +65,7 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import io.netty.buffer.ByteBuf;
@@ -1610,6 +1613,60 @@ class DebugBoxRendererTest {
       assertEquals(protocol >= 773, json.contains("block/cyan_concrete"));
       assertEquals(protocol >= 773, json.contains("item/water_bucket"));
       assertEquals(protocol >= 774, json.contains("minecraft:items"));
+    }
+  }
+
+  @Test
+  void fakeGhostBlockSilentlyChangesOnlyTheTargetedBlockForTheViewer() throws Exception {
+    var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
+      case "getMinHeight" -> 0;
+      case "getMaxHeight" -> 256;
+      case "isChunkLoaded" -> true;
+      default -> null;
+    });
+    var player = FakePlayerFactory.createPlayer((name, args) -> name.equals("getWorld") ? world : null);
+    var cache = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63);
+    var renderer = new DebugBoxRenderer();
+    renderer.enable();
+    var events = new ArrayList<Packet>();
+    var listener = PacketEventBus.addListener(event -> events.add(event.packet()), Server.BLOCK_CHANGE);
+    try (var modules = new NativeFeedbackTestSupport(); var other = new Viewer()) {
+      for (int protocol : List.of(47, 777)) {
+        try (var viewer = new Viewer(protocol)) {
+          var messages = new ArrayList<String>();
+          var user = debugUser(viewer.user, player, cache, messages::add);
+          var boundUser = Binding.class.getDeclaredField("user");
+          boundUser.setAccessible(true);
+          boundUser.set(viewer.binding, user);
+          viewer.meta.protocol().setProtocolVersion(protocol);
+          viewer.meta.movement().setPosition(2.5, 64, 3.5);
+          viewer.meta.movement().setRotation(0, 90);
+
+          renderer.showFakeGhostBlock(user);
+          var packet = assertInstanceOf(SingleBlockChangePacket.class, read(viewer.wire, protocol));
+          assertEquals(new BlockPosition(2, 63, 3), packet.blockPosition());
+          var material = BlockStates.materialOf(protocol, packet.blockUpdate().stateId());
+          assertFalse(material.isAir());
+          assertNotEquals(cache.typeAt(packet.blockPosition()).name(), material.name());
+          assertTrue(events.isEmpty());
+          assertTrue(messages.isEmpty());
+          assertNull(viewer.wire.readOutbound());
+          assertNull(other.wire.readOutbound());
+
+          viewer.meta.movement().setRotation(0, -90);
+          renderer.showFakeGhostBlock(user);
+          assertNull(viewer.wire.readOutbound());
+          assertEquals(List.of(Language.ENGLISH.text("ghostblock.miss")), messages);
+
+          // Check that the same packet sent normally reaches the listener.
+          assertTrue(viewer.binding.send(packet).isSuccess());
+          assertEquals(1, events.size());
+          events.clear();
+        }
+      }
+    } finally {
+      PacketEventBus.removeListener(listener);
+      renderer.disable();
     }
   }
 

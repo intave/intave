@@ -236,6 +236,16 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   }
 
   @SubCommand(
+    selectors = "fakeghostblock",
+    usage = "",
+    description = "help.fakeghostblock",
+    permission = COMMAND_DIAGNOSTICS_MODIFY
+  )
+  public void fakeGhostBlockCommand(User user) {
+    Modules.debugBoxes().showFakeGhostBlock(user);
+  }
+
+  @SubCommand(
     selectors = "turtle",
     usage = "",
     description = "help.turtle",

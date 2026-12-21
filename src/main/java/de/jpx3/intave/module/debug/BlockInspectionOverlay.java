@@ -22,7 +22,6 @@ import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.world.raytrace.Raytracing;
-import de.jpx3.intave.world.raytrace.UniversalRaytracer;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -33,7 +32,6 @@ import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
 
 /** The block under one viewer's crosshair, sampled on their connection event loop. */
 final class BlockInspectionOverlay implements DebugOverlay.Ticking {
-  private static final UniversalRaytracer RAYTRACER = new UniversalRaytracer();
   private static final MinecraftKey HIT_MATERIAL = MinecraftKey.withDefaultNamespace("gold_block");
   private static final float HIT_SIZE = 1f / 16;
   private final ShapeLayer collisions = new ShapeLayer("orange_concrete", 1f / 64);
@@ -51,9 +49,8 @@ final class BlockInspectionOverlay implements DebugOverlay.Ticking {
     ticksUntilSample = displays ? 1 : 3;
     MovementMetadata movement = user.meta().movement();
     Position eyes = movement.position().add(0, movement.eyeHeight(), 0);
-    Position end = eyes.add(RawVector3d.fromBukkit(movement.lookVector()).scale(Raytracing.blockReachDistanceOf(user)));
     BlockCache cache = user.blockCache();
-    MovingObjectPosition hit = RAYTRACER.raytraceLoaded(user, eyes, end);
+    MovingObjectPosition hit = Raytracing.targetedBlock(user, eyes);
     if (hit == null) {
       if (label != null) {
         destroy.accept(entityIds().toArray());
