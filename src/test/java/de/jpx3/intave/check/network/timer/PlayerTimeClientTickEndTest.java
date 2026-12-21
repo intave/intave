@@ -85,6 +85,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class PlayerTimeClientTickEndTest {
   private static final long TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
+  private static final long MAX_LEAD_NANOS = TimeUnit.MILLISECONDS.toNanos(49);
   private static final int PASSENGER_TICKS = 101;
 
   private NativeFeedbackTestSupport feedback;
@@ -597,6 +598,7 @@ final class PlayerTimeClientTickEndTest {
     private Client client;
     private PlayerTime.PlayerTimeMeta timer;
     private long nextHeartbeat;
+    private double stepZ = 0.21586;
 
     @BeforeEach
     void join() throws Exception {
@@ -662,6 +664,188 @@ final class PlayerTimeClientTickEndTest {
     }
 
     @Test
+    void walkingOnOneSixteenDoesNotPayTwiceForTicksAfterAStall() throws Exception {
+      assertOneSixteenStall(0.21586);
+    }
+
+    @Test
+    void smallStepsAfterTheSameStallUseTheSameClock() throws Exception {
+      assertOneSixteenStall(0.065);
+    }
+
+    @Test
+    void turningInPlaceAfterTheSameStallUsesTheSameClock() throws Exception {
+      assertOneSixteenStall(0);
+    }
+
+    private void assertOneSixteenStall(double displacement) throws Exception {
+      stepZ = displacement;
+      warmUpOneSixteen();
+      stallWhileHandlingPackets(6);
+      assertEquals(18, statistics.totalProcessed());
+      assertEquals(0, statistics.totalFails());
+      assertTrue(client.teleports.isEmpty());
+      assertSustainedTimerFlags(Math.round(TICK_NANOS / 1.05));
+    }
+
+    @Test
+    void aGapWithRegularRepliesCannotBeSpentAsCatchUp() throws Exception {
+      warmUpOneSixteen();
+      // No movements for 350 ms, but every heartbeat was answered on schedule.
+      for (int i = 0; i < 7; i++) handleRepliesAt(now + TICK_NANOS);
+      assertNoSparseCatchUp();
+    }
+
+    @Test
+    void delayedRepliesBeforeJoinConfirmationCannotCoverLaterTicks() throws Exception {
+      warmUpOneSixteen();
+      timer.gameJoinReceived = false;
+      handleRepliesAt(now + 7 * TICK_NANOS);
+      timer.gameJoinReceived = true;
+      assertNoSparseCatchUp();
+    }
+
+    private void assertNoSparseCatchUp() {
+      sendTick();
+      flushHeartbeat();
+      assertEquals(TimeUnit.MILLISECONDS.toNanos(110), now - timer.time);
+      for (int i = 0; i < 3; i++) sendTick();
+      assertEquals(0, statistics.totalFails());
+      sendTick();
+      assertEquals(1, statistics.totalFails(), "Only 110 ms and the 49 ms tolerance");
+    }
+
+    @Test
+    void unrelatedFeedbackDoesNotCreateCatchUpBetweenRegularReplies() throws Exception {
+      assertRecoveredTime(0, 2);
+    }
+
+    @Test
+    void oneNanosecondShortOfATickCannotCoverAnotherTick() throws Exception {
+      assertRecoveredTime(TICK_NANOS - 1, 2);
+    }
+
+    @Test
+    void recoveringFiftyMillisecondsCoversExactlyOneMoreTick() throws Exception {
+      assertRecoveredTime(TICK_NANOS, 3);
+    }
+
+    private void assertRecoveredTime(long delayedBy, int expectedTicks) throws Exception {
+      warmUpOneSixteen();
+      // Leave 51 ms on the clock. With 49 ms tolerance that covers exactly two ticks.
+      nextHeartbeat = now - TimeUnit.MILLISECONDS.toNanos(1);
+      long start = now;
+      handleRepliesAt(start + TICK_NANOS + delayedBy);
+      for (int i = 2; i <= 7; i++) handleRepliesAt(start + i * TICK_NANOS);
+      // Another transaction completes the last heartbeat before the movement arrives.
+      flushHeartbeat();
+      sendTick();
+      // Apply the latched limit through the next real heartbeat and its follow-up.
+      check.sendHeartbeat(client.user, timer, now);
+      assertFalse(client.receive(client.readFeedback()));
+      flushHeartbeat();
+      assertEquals(TimeUnit.MILLISECONDS.toNanos(51), now - timer.time);
+      for (int i = 0; i < expectedTicks; i++) sendTick();
+      assertEquals(0, statistics.totalFails());
+      sendTick();
+      assertEquals(1, statistics.totalFails());
+    }
+
+    @Test
+    void sparseCatchUpUsesTheLatestReplyEvenWhileItsLimitIsDeferred() throws Exception {
+      warmUpOneSixteen();
+      // One omitted stationary tick leaves the clock one interval behind.
+      handleRepliesAt(now + TICK_NANOS);
+      runTicks(4, TICK_NANOS);
+      long start = now;
+      assertEquals(TICK_NANOS, start - timer.time);
+
+      // A frame due at 50 ms stalls in packet processing. Replies for 90 through
+      // 240 ms arrive at 290 ms, but only the 190 ms limit has been released.
+      handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(60));
+      handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(290));
+      now += TimeUnit.MILLISECONDS.toNanos(12);
+      sendTick();
+      assertEquals(start + TimeUnit.MILLISECONDS.toNanos(190), timer.limitToBeApplied);
+      handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(310));
+      for (int i = 0; i < 5; i++) sendTick();
+      handleRepliesAt(start + 7 * TICK_NANOS);
+      sendTick();
+      assertEquals(0, statistics.totalFails());
+      sendTick();
+      assertEquals(1, statistics.totalFails(), "The deferred reply cannot pay for an eighth tick");
+    }
+
+    @Test
+    void twoSparseTicksBeforeTheNextReplyKeepOnlyOneBatchOfCatchUp() throws Exception {
+      warmUpOneSixteen();
+      // Two ticks were already due when the client started processing packets.
+      handleRepliesAt(now + 7 * TICK_NANOS);
+      sendTick();
+      sendTick();
+      long limit = timer.limitToBeApplied;
+      handleRepliesAt(now + TimeUnit.MILLISECONDS.toNanos(10));
+      assertEquals(limit, timer.time);
+      for (int i = 0; i < 5; i++) sendTick();
+      assertEquals(0, statistics.totalFails());
+      now += TimeUnit.MILLISECONDS.toNanos(40);
+      sendTick();
+      assertEquals(0, statistics.totalFails());
+      sendTick();
+      assertEquals(1, statistics.totalFails(), "A second movement must not duplicate the correction");
+    }
+
+    @Test
+    void aBatchCannotCoverMoreThanTheObservedGap() throws Exception {
+      warmUpOneSixteen();
+      handleRepliesAt(now + 4 * TICK_NANOS);
+      sendTick();
+      long beforeReply = timer.time;
+      flushHeartbeat();
+      assertTrue(timer.time > beforeReply);
+      for (int i = 0; i < 3; i++) sendTick();
+      assertEquals(0, statistics.totalFails());
+      sendTick();
+      assertEquals(1, statistics.totalFails(), "No extra tick beyond the observed gap");
+    }
+
+    @Test
+    void aSingleHeartbeatCannotCoverAnExtraLook() throws Exception {
+      warmUpOneSixteen();
+      now += 4 * TICK_NANOS;
+      sendTick();
+      acknowledgeLimit(client, now);
+      client.user.meta().movement().updateMovement(0, 0, 0, 10, 0, false, true);
+      check.receiveMovement(client.user);
+      assertEquals(1, statistics.totalFails());
+    }
+
+    @Test
+    void aLongSilenceAloneCannotCoverExtraTicks() throws Exception {
+      warmUpOneSixteen();
+      now += 12 * TICK_NANOS;
+      sendTick();
+      acknowledgeLimit(client, now);
+      sendTick();
+      assertEquals(1, statistics.totalFails());
+    }
+
+    @Test
+    void feedbackBeyondTheLatestTickCannotFundABurst() throws Exception {
+      warmUpOneSixteen();
+      applyHeartbeat(client, 3);
+      sendTick();
+      assertEquals(1, statistics.totalFails());
+    }
+
+    private void warmUpOneSixteen() throws Exception {
+      client.close();
+      client = new Client(754);
+      timer = startTimer(client);
+      runTicks(10, TICK_NANOS);
+    }
+
+    @Test
     void explicitFlyingCannotSpendMoreThanTheHeartbeatAdvance() throws Exception {
       joinOnOneEight();
       applyHeartbeat(client, 3);
@@ -694,7 +878,13 @@ final class PlayerTimeClientTickEndTest {
     }
 
     private void sendTick() {
-      if (client.protocol == 47) {
+      if (client.protocol == 754) {
+        // 1.16.5 sends position above 0.03 blocks or a look when only rotation changes.
+        var movement = client.user.meta().movement();
+        movement.setVerifiedLastPosition(movement.position(), "previous step");
+        movement.updateMovement(0, 64, movement.positionZ + stepZ, movement.rotationYaw + 1, 0, stepZ != 0, stepZ == 0);
+        check.receiveMovement(client.user);
+      } else if (client.protocol == 47) {
         check.receiveMovement(client.user);
       } else {
         client.receiveClientTickEnd();
@@ -756,6 +946,11 @@ final class PlayerTimeClientTickEndTest {
       }
     }
 
+    private void flushHeartbeat() {
+      Modules.feedback().synchronize(client.user, () -> {});
+      assertFalse(client.receive(client.readFeedback()));
+    }
+
     private void handleRepliesAt(long frameTime) {
       // Server heartbeats are 50 ms apart, sent 10 ms before a nominal tick with 20 ms RTT.
       now = frameTime;
@@ -795,9 +990,26 @@ final class PlayerTimeClientTickEndTest {
     }
 
     @Test
+    void onlyALeadBeyondFortyNineMillisecondsFlags() {
+      now += TimeUnit.MILLISECONDS.toNanos(1);
+      sendTick();
+      assertEquals(MAX_LEAD_NANOS, timer.time - now);
+      assertEquals(0, statistics.totalFails());
+
+      now += TICK_NANOS - 1;
+      sendTick();
+      assertEquals(1, statistics.totalFails());
+    }
+
+    @Test
+    void anExtraTickWithNoElapsedTimeStillFlags() {
+      assertNextTickFlags();
+    }
+
+    @Test
     void splittingAClockAdvanceCannotIncreaseTheNumberOfAcceptedTicks() {
-      // Check both sides of every tick boundary with the normal 40 ms lead tolerance.
-      long tolerance = TimeUnit.MILLISECONDS.toNanos(40);
+      // Check both sides of every tick boundary with the normal lead tolerance.
+      long tolerance = MAX_LEAD_NANOS;
       int cases = 0;
       for (int ticks = 1; ticks <= 14; ticks++) {
         for (long offset = -1; offset <= 1; offset++) {
@@ -826,9 +1038,19 @@ final class PlayerTimeClientTickEndTest {
 
     @Test
     void everyAcceptedTickIsBackedByElapsedTimeAcrossIrregularFrames() {
+      assertTicksBackedByElapsedTime();
+    }
+
+    @Test
+    void sparseMovementOnIrregularFramesCannotGainExtraTicks() throws Exception {
+      warmUpOneSixteen();
+      assertTicksBackedByElapsedTime();
+    }
+
+    private void assertTicksBackedByElapsedTime() {
       SplittableRandom random = new SplittableRandom(303);
       long start = now;
-      long tolerance = TimeUnit.MILLISECONDS.toNanos(40);
+      long tolerance = MAX_LEAD_NANOS;
       long accounted = 0;
       for (int frame = 0; frame < 512; frame++) {
         long elapsed = random.nextLong(1, 13 * TICK_NANOS);
@@ -837,7 +1059,7 @@ final class PlayerTimeClientTickEndTest {
         for (int i = 0; i < ticks; i++) {
           long passes = statistics.totalPasses();
           long flags = statistics.totalFails();
-          client.receiveClientTickEnd();
+          sendTick();
           accounted += TICK_NANOS;
           if (statistics.totalPasses() > passes) {
             assertTrue(accounted <= now - start + tolerance, "Excess game time at frame " + frame);
@@ -886,14 +1108,39 @@ final class PlayerTimeClientTickEndTest {
     }
 
     @Test
-    void aSecondAdjustmentCannotExtendTheFirstOneIndefinitely() {
+    void aSecondAdjustmentNeitherExtendsTheFirstNorExpiresWithIt() {
       applyHeartbeat(client, 8);
       runTicks(18, TICK_NANOS);
       applyHeartbeat(client, 1);
+      client.receiveClientTickEnd(); // Use 50 ms from the older advance first.
       runTicks(1, TICK_NANOS);
-      // The first adjustment is now one second old. At most the new tick could be covered.
+      // The remaining 350 ms expired. The new 50 ms adjustment is only one tick old.
       client.receiveClientTickEnd();
+      assertEquals(0, statistics.totalFails());
       assertNextTickFlags();
+    }
+
+    @Test
+    void aNewStallAfterIdleGetsItsOwnCatchUpWindow() throws Exception {
+      warmUpOneSixteen();
+      long start = now;
+      handleRepliesAt(start + 7 * TICK_NANOS);
+      sendTick();
+      handleRepliesAt(now + TimeUnit.MILLISECONDS.toNanos(10));
+      // The first adjustment was made at 360 ms. Resume normal ticks up to 950 ms.
+      handleRepliesAt(start + 8 * TICK_NANOS);
+      sendTick();
+      runTicks(11, TICK_NANOS);
+
+      // Stall in packet processing again. The older adjustment expires at 1360 ms,
+      // just as the client sends the seven remaining ticks due since 950 ms.
+      handleRepliesAt(start + 26 * TICK_NANOS);
+      sendTick();
+      handleRepliesAt(now + TimeUnit.MILLISECONDS.toNanos(10));
+      handleRepliesAt(now + TICK_NANOS);
+      for (int i = 0; i < 7; i++) sendTick();
+      assertEquals(0, statistics.totalFails());
+      assertSustainedTimerFlags(Math.round(TICK_NANOS / 1.05));
     }
 
     @Test
@@ -954,7 +1201,7 @@ final class PlayerTimeClientTickEndTest {
       runTicks(20, TICK_NANOS);
       assertEquals(0, statistics.totalProcessed());
       client.user.meta().abilities().setGameMode(GameMode.SURVIVAL);
-      // The applied heartbeat lags by 160 ms. Four ticks take us to the 40 ms threshold.
+      // With the applied heartbeat 160 ms behind, four ticks fit but a fifth must flag.
       for (int tick = 0; tick < 4; tick++) {
         client.receiveClientTickEnd();
       }
