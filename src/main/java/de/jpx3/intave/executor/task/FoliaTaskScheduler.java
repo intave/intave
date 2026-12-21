@@ -22,15 +22,13 @@ import org.bukkit.entity.Entity;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-final class FoliaTaskScheduler implements TaskScheduler {
+final class FoliaTaskScheduler extends TaskScheduler<ScheduledTask> {
   private static final AsyncScheduler ASYNC_SCHEDULER;
   private static final GlobalRegionScheduler GLOBAL_SCHEDULER;
   private static final RegionScheduler REGION_SCHEDULER;
@@ -65,8 +63,6 @@ final class FoliaTaskScheduler implements TaskScheduler {
     }
   }
 
-  private final Map<Task, ScheduledTask> scheduledTasks = new ConcurrentHashMap<>();
-
   @SuppressWarnings("unchecked")
   static CompletableFuture<Boolean> teleport(Entity entity, Location target) {
     try {
@@ -87,177 +83,86 @@ final class FoliaTaskScheduler implements TaskScheduler {
   }
 
   @Override
-  public void startSync(Task task) {
-    ensureNotRunning(task);
-    ScheduledTask scheduledTask;
-    if (task.period() >= 1) {
-      scheduledTask = GLOBAL_SCHEDULER.runAtFixedRate(
-        IntavePlugin.singletonInstance(), ignored -> runTask(task), Math.max(1, task.delay()), task.period()
-      );
-    } else if (task.delay() == 0) {
-      AtomicBoolean completed = new AtomicBoolean();
-      scheduledTask = GLOBAL_SCHEDULER.run(
-        IntavePlugin.singletonInstance(), ignored -> runOneShot(task, ignored, completed)
-      );
-      rememberOneShot(task, scheduledTask, completed);
-      return;
-    } else {
-      AtomicBoolean completed = new AtomicBoolean();
-      scheduledTask = GLOBAL_SCHEDULER.runDelayed(
-        IntavePlugin.singletonInstance(), ignored -> runOneShot(task, ignored, completed), task.delay()
-      );
-      rememberOneShot(task, scheduledTask, completed);
-      return;
-    }
-    if (scheduledTask != null) {
-      scheduledTasks.put(task, scheduledTask);
-    }
+  void startSync(Task task) {
+    IntavePlugin plugin = IntavePlugin.singletonInstance();
+    schedule(task, run -> {
+      Consumer<ScheduledTask> callback = ignored -> run.run();
+      if (task.period() > 0) {
+        return GLOBAL_SCHEDULER.runAtFixedRate(plugin, callback, Math.max(1, task.delay()), task.period());
+      }
+      return task.delay() == 0
+        ? GLOBAL_SCHEDULER.run(plugin, callback)
+        : GLOBAL_SCHEDULER.runDelayed(plugin, callback, task.delay());
+    });
   }
 
   @Override
-  public void startUserSync(Task task, User user) {
+  void startUserSync(Task task, User user) {
     startEntitySync(task, user.player());
   }
 
   @Override
-  public void startEntitySync(Task task, Entity entity) {
-    ensureNotRunning(task);
-    EntityScheduler scheduler = ENTITY_SCHEDULER.apply(entity);
-    if (scheduler == null) {
-      startSync(task);
-      return;
-    }
-    ScheduledTask scheduledTask;
-    if (task.period() >= 1) {
-      scheduledTask = scheduler.runAtFixedRate(
-        IntavePlugin.singletonInstance(), ignored -> runTask(task), null, Math.max(1, task.delay()), task.period()
-      );
-    } else if (task.delay() == 0) {
-      AtomicBoolean completed = new AtomicBoolean();
-      scheduledTask = scheduler.run(
-        IntavePlugin.singletonInstance(), ignored -> runOneShot(task, ignored, completed), null
-      );
-      rememberOneShot(task, scheduledTask, completed);
-      return;
-    } else {
-      AtomicBoolean completed = new AtomicBoolean();
-      scheduledTask = scheduler.runDelayed(
-        IntavePlugin.singletonInstance(), ignored -> runOneShot(task, ignored, completed), null, task.delay()
-      );
-      rememberOneShot(task, scheduledTask, completed);
-      return;
-    }
-    if (scheduledTask != null) {
-      scheduledTasks.put(task, scheduledTask);
-    }
+  void startEntitySync(Task task, Entity entity) {
+    IntavePlugin plugin = IntavePlugin.singletonInstance();
+    Tasks.submitWhileEnabled(plugin, () -> {
+      EntityScheduler scheduler = ENTITY_SCHEDULER.apply(entity);
+      if (scheduler == null) {
+        startSync(task);
+        return;
+      }
+      schedule(task, run -> {
+        Consumer<ScheduledTask> callback = ignored -> run.run();
+        if (task.period() > 0) {
+          return scheduler.runAtFixedRate(plugin, callback, null, Math.max(1, task.delay()), task.period());
+        }
+        return task.delay() == 0
+          ? scheduler.run(plugin, callback, null)
+          : scheduler.runDelayed(plugin, callback, null, task.delay());
+      });
+    });
   }
 
   @Override
-  public void startRegionSync(Task task, World world, int chunkX, int chunkZ) {
-    ensureNotRunning(task);
-    ScheduledTask scheduledTask;
-    if (task.period() >= 1) {
-      scheduledTask = REGION_SCHEDULER.runAtFixedRate(
-        IntavePlugin.singletonInstance(), world, chunkX, chunkZ,
-        ignored -> runTask(task), Math.max(1, task.delay()), task.period()
-      );
-    } else if (task.delay() == 0) {
-      AtomicBoolean completed = new AtomicBoolean();
-      scheduledTask = REGION_SCHEDULER.run(
-        IntavePlugin.singletonInstance(), world, chunkX, chunkZ,
-        ignored -> runOneShot(task, ignored, completed)
-      );
-      rememberOneShot(task, scheduledTask, completed);
-      return;
-    } else {
-      AtomicBoolean completed = new AtomicBoolean();
-      scheduledTask = REGION_SCHEDULER.runDelayed(
-        IntavePlugin.singletonInstance(), world, chunkX, chunkZ,
-        ignored -> runOneShot(task, ignored, completed), task.delay()
-      );
-      rememberOneShot(task, scheduledTask, completed);
-      return;
-    }
-    if (scheduledTask != null) {
-      scheduledTasks.put(task, scheduledTask);
-    }
+  void startRegionSync(Task task, World world, int chunkX, int chunkZ) {
+    IntavePlugin plugin = IntavePlugin.singletonInstance();
+    schedule(task, run -> {
+      Consumer<ScheduledTask> callback = ignored -> run.run();
+      if (task.period() > 0) {
+        return REGION_SCHEDULER.runAtFixedRate(plugin, world, chunkX, chunkZ, callback, Math.max(1, task.delay()), task.period());
+      }
+      return task.delay() == 0
+        ? REGION_SCHEDULER.run(plugin, world, chunkX, chunkZ, callback)
+        : REGION_SCHEDULER.runDelayed(plugin, world, chunkX, chunkZ, callback, task.delay());
+    });
   }
 
   @Override
-  public void startAsync(Task task) {
-    ensureNotRunning(task);
-    ScheduledTask scheduledTask;
-    if (task.period() >= 1) {
-      scheduledTask = ASYNC_SCHEDULER.runAtFixedRate(
-        IntavePlugin.singletonInstance(), ignored -> runTask(task),
-        Math.max(1, task.delay()) * 50L, task.period() * 50L, TimeUnit.MILLISECONDS
-      );
-    } else if (task.delay() == 0) {
-      AtomicBoolean completed = new AtomicBoolean();
-      scheduledTask = ASYNC_SCHEDULER.runNow(
-        IntavePlugin.singletonInstance(), ignored -> runOneShot(task, ignored, completed)
-      );
-      rememberOneShot(task, scheduledTask, completed);
-      return;
-    } else {
-      AtomicBoolean completed = new AtomicBoolean();
-      scheduledTask = ASYNC_SCHEDULER.runDelayed(
-        IntavePlugin.singletonInstance(), ignored -> runOneShot(task, ignored, completed),
-        task.delay() * 50L, TimeUnit.MILLISECONDS
-      );
-      rememberOneShot(task, scheduledTask, completed);
-      return;
-    }
-    scheduledTasks.put(task, scheduledTask);
+  void startAsync(Task task) {
+    IntavePlugin plugin = IntavePlugin.singletonInstance();
+    schedule(task, run -> {
+      Consumer<ScheduledTask> callback = ignored -> run.run();
+      if (task.period() > 0) {
+        return ASYNC_SCHEDULER.runAtFixedRate(plugin, callback,
+          Math.max(1, task.delay()) * 50L, task.period() * 50L, TimeUnit.MILLISECONDS);
+      }
+      return task.delay() == 0
+        ? ASYNC_SCHEDULER.runNow(plugin, callback)
+        : ASYNC_SCHEDULER.runDelayed(plugin, callback, task.delay() * 50L, TimeUnit.MILLISECONDS);
+    });
   }
 
   @Override
-  public void stop(Task task) {
-    ScheduledTask scheduledTask = scheduledTasks.remove(task);
-    if (scheduledTask != null) {
-      scheduledTask.cancel();
-    }
+  void cancel(ScheduledTask handle) {
+    handle.cancel();
   }
 
   @Override
-  public void stopAll() {
-    for (ScheduledTask task : scheduledTasks.values()) {
-      task.cancel();
-    }
-    scheduledTasks.clear();
-  }
-
-  private void ensureNotRunning(Task task) {
-    if (scheduledTasks.containsKey(task)) {
-      throw new IllegalStateException("Task is already running: " + task.name());
-    }
-  }
-
-  private void runOneShot(Task task, ScheduledTask scheduledTask, AtomicBoolean completed) {
-    try {
-      runTask(task);
-    } finally {
-      completed.set(true);
-      scheduledTasks.remove(task, scheduledTask);
-    }
-  }
-
-  private void runTask(Task task) {
+  void runTask(Task task) {
     try {
       task.run();
     } catch (RuntimeException | Error throwable) {
       IntaveLogger.logger().error("Failed to execute scheduled task " + task.name(), throwable);
       throw throwable;
-    }
-  }
-
-  private void rememberOneShot(Task task, ScheduledTask scheduledTask, AtomicBoolean completed) {
-    if (scheduledTask == null) {
-      return;
-    }
-    scheduledTasks.put(task, scheduledTask);
-    if (completed.get()) {
-      scheduledTasks.remove(task, scheduledTask);
     }
   }
 }

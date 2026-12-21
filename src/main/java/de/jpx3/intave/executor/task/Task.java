@@ -19,28 +19,28 @@ public interface Task {
   }
 
   default Task startAsync() {
-    Tasks.startAsync(this);
+    Tasks.SCHEDULER.startAsync(this);
     return this;
   }
 
   @Deprecated
   default Task startSync() {
-    Tasks.startSync(this);
+    Tasks.SCHEDULER.startSync(this);
     return this;
   }
 
   default Task startUserSync(User user) {
-    Tasks.startUserSync(this, user);
+    Tasks.SCHEDULER.startUserSync(this, user);
     return this;
   }
 
   default Task startRegionSync(World world, int chunkX, int chunkZ) {
-    Tasks.startRegionSync(this, world, chunkX, chunkZ);
+    Tasks.SCHEDULER.startRegionSync(this, world, chunkX, chunkZ);
     return this;
   }
 
   default Task cancel() {
-    Tasks.stop(this);
+    Tasks.SCHEDULER.stop(this);
     return this;
   }
 }

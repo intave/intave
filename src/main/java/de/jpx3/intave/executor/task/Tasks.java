@@ -13,17 +13,17 @@ package de.jpx3.intave.executor.task;
 
 import de.jpx3.intave.cleanup.ShutdownTasks;
 import de.jpx3.intave.executor.Synchronizer;
-import de.jpx3.intave.user.User;
 import org.bukkit.Location;
-import org.bukkit.World;
 import org.bukkit.entity.Entity;
+import org.bukkit.plugin.IllegalPluginAccessException;
+import org.bukkit.plugin.Plugin;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 public final class Tasks {
   private static final boolean FOLIA_SERVER = detectFoliaServer();
-  private static final TaskScheduler SCHEDULER = FOLIA_SERVER
+  static final TaskScheduler<?> SCHEDULER = FOLIA_SERVER
     ? new FoliaTaskScheduler()
     : new BukkitTaskScheduler();
 
@@ -59,28 +59,18 @@ public final class Tasks {
     ShutdownTasks.add(SCHEDULER::stopAll);
   }
 
-  static void startSync(Task task) {
-    SCHEDULER.startSync(task);
-  }
-
-  static void startUserSync(Task task, User user) {
-    SCHEDULER.startUserSync(task, user);
+  static void submitWhileEnabled(Plugin plugin, Runnable submission) {
+    if (!plugin.isEnabled()) return;
+    try {
+      submission.run();
+    } catch (IllegalPluginAccessException rejected) {
+      // An async producer can race plugin disable between our check and Folia's.
+      if (plugin.isEnabled()) throw rejected;
+    }
   }
 
   public static void nextEntityTick(Entity entity, Runnable action) {
     SCHEDULER.startEntitySync(delayed(action, 1), entity);
-  }
-
-  static void startRegionSync(Task task, World world, int chunkX, int chunkZ) {
-    SCHEDULER.startRegionSync(task, world, chunkX, chunkZ);
-  }
-
-  static void startAsync(Task task) {
-    SCHEDULER.startAsync(task);
-  }
-
-  static void stop(Task task) {
-    SCHEDULER.stop(task);
   }
 
   public static boolean isFoliaServer() {
