@@ -14,12 +14,15 @@ package de.jpx3.intave.check.interaction.breakspeed;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.access.BlockAccessor;
+import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.Check;
+import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.CivbreakHeuristic;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
+import de.jpx3.intave.check.interaction.raytrace.InteractionEmulator;
 import de.jpx3.intave.check.interaction.raytrace.InteractionType;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
@@ -31,6 +34,7 @@ import de.jpx3.intave.packet.contract.immutable.BlockChangedAckPacket;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.SingleBlockChangePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
@@ -42,10 +46,14 @@ import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerDigAction;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.world.permission.BlockBreakPermissionCheck;
+import de.jpx3.intave.world.permission.WorldPermission;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -81,6 +89,7 @@ final class BreakSpeedPacketTest {
   private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
   private final Queue<Runnable> scheduled = new ArrayDeque<>();
   private final EmbeddedChannel channel = new EmbeddedChannel();
+  private final MockFullBlockStaticPlane blocks = new MockFullBlockStaticPlane();
   private Binding binding;
   private int inventoryUpdates;
   private boolean loaded = true;
@@ -270,6 +279,75 @@ final class BreakSpeedPacketTest {
       }
       assertEquals(starts.length, round);
     }
+  }
+
+  @Test
+  void delayedTickBeforeTheMiningStartStillExplainsTheShortDelivery() throws Exception {
+    blockDamage = 8f / 3f / 30f; // A diamond pickaxe needs twelve damage ticks on deepslate.
+    for (int protocol : new int[]{774, 777}) {
+      // QueuedMiningGameTest: the first packet released from the backlog is a tick end.
+      assertEquals(0, queuedMiningBalance(protocol, 530, 1, 16, 372));
+      assertEquals(0, queuedMiningBalance(protocol, 290, 2, 11, 360));
+      assertEquals(1, queuedMiningBalance(protocol, 289, 2, 11, 360), "one millisecond short");
+      assertEquals(1, queuedMiningBalance(protocol, 530, 1, 10, 372), "one damage tick short");
+      assertEquals(1, queuedMiningBalance(protocol, 480, 9, 11, 360), "backlog spent before START");
+    }
+  }
+
+  private double queuedMiningBalance(int protocol, int gap, int queuedTicks, int breakTicks, int duration) throws Exception {
+    User user = miningUser(protocol);
+    for (int i = 0; i < 10; i++) miningTick(user);
+    nowMillis += gap;
+    for (int i = 0; i < queuedTicks; i++) movement(user, CLIENT_TICK_END, false);
+    dig(user, START_DESTROY_BLOCK, false);
+    long start = nowMillis;
+    for (int i = 0; i < breakTicks; i++) {
+      nowMillis = start + Math.max(0, duration - (breakTicks - i) * 50);
+      movement(user, CLIENT_TICK_END, false);
+    }
+    nowMillis = start + duration;
+    dig(user, STOP_DESTROY_BLOCK, false);
+    return completion.metaOf(user).balance;
+  }
+
+  @Test
+  void aSettledTickOrAnAbortedBreakCannotFundAnotherStart() throws Exception {
+    blockDamage = 8f / 3f / 30f;
+    for (boolean abort : new boolean[]{false, true}) {
+      User user = miningUser(777);
+      for (int i = 0; i < 10; i++) miningTick(user);
+      nowMillis += 530;
+      movement(user, CLIENT_TICK_END, false);
+      if (abort) {
+        dig(user, START_DESTROY_BLOCK, false);
+        dig(user, ABORT_DESTROY_BLOCK, false);
+      } else {
+        miningTick(user);
+      }
+      dig(user, START_DESTROY_BLOCK, false);
+      for (int i = 0; i < 11; i++) movement(user, CLIENT_TICK_END, false);
+      nowMillis += 372;
+      dig(user, STOP_DESTROY_BLOCK, false);
+      assertEquals(1, completion.metaOf(user).balance);
+    }
+  }
+
+  @Test
+  void aSlightlyFastClockCannotCarryAnOldStallIntoLaterMining() throws Exception {
+    blockDamage = 8f / 3f / 30f;
+    User user = miningUser(777);
+    miningTick(user);
+    nowMillis += 530;
+    movement(user, CLIENT_TICK_END, false);
+    for (int i = 0; i < 10; i++) {
+      nowMillis += 49;
+      movement(user, CLIENT_TICK_END, false);
+    }
+    dig(user, START_DESTROY_BLOCK, false);
+    for (int i = 0; i < 11; i++) movement(user, CLIENT_TICK_END, false);
+    nowMillis += 372;
+    dig(user, STOP_DESTROY_BLOCK, false);
+    assertEquals(1, completion.metaOf(user).balance);
   }
 
   @Test
@@ -494,10 +572,8 @@ final class BreakSpeedPacketTest {
 
   @Test
   void nativeStopCancellationClearsOtherChecksMiningStateBeforeTheNextPacket() throws Exception {
-    var raytrace = enabledCheck(Interaction.class);
-    field(MetaCheck.class, "metaClass").set(raytrace, Interaction.InteractionMeta.class);
+    linkInteraction();
     var civbreak = new CivbreakHeuristic(enabledCheck(Killaura.class));
-    linker.linkSubscriptionsIn(raytrace);
     linker.linkSubscriptionsIn(civbreak);
     MinecraftVersion.setCurrent(VER1_8_0);
     User user = user(47);
@@ -535,17 +611,14 @@ final class BreakSpeedPacketTest {
   }
 
   @Test
-  @SuppressWarnings("unchecked")
-  void heldMiningStartKeepsItsActionAndAcknowledgesOnlyTheClientSequence() throws Exception {
-    var raytrace = enabledCheck(Interaction.class);
-    field(MetaCheck.class, "metaClass").set(raytrace, Interaction.InteractionMeta.class);
-    linker.linkSubscriptionsIn(raytrace);
+  void heldMiningStartLeavesAcknowledgementToTheServerAndKeepsItsAction() throws Exception {
+    linkInteraction();
     var civbreak = new CivbreakHeuristic(enabledCheck(Killaura.class));
     linker.linkSubscriptionsIn(civbreak);
     for (int protocol : new int[]{47, 477, 759, 777}) {
       User user = user(protocol);
       var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
-      var pending = (List<BlockInteraction>) field(meta.getClass(), "interactionList").get(meta);
+      var pending = pendingInteractions(meta);
       pending.add(new BlockInteraction(0, null, user.player().getWorld(), user.player(), TARGET, 1, InteractionType.START_BREAK,
         null, null, null, START_DESTROY_BLOCK, 0, 0, 0, -1));
       meta.remainingBlockStart = 1;
@@ -561,17 +634,7 @@ final class BreakSpeedPacketTest {
       assertTrue(meta.isBreakingBlock);
       assertTrue(field(CivbreakHeuristic.CivbreakMeta.class, "isMining").getBoolean(civbreak.metaOf(user)));
       assertEquals(2, pending.size());
-      if (protocol >= 759) {
-        ByteBuf bytes = channel.readOutbound();
-        assertNotNull(bytes);
-        try {
-          BlockChangedAckPacket ack = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
-          assertEquals(83, ack.sequenceNumber().getAsInt());
-        } finally {
-          bytes.release();
-        }
-      }
-      assertNull(channel.readOutbound());
+      assertNull(channel.readOutbound(), "A held action is still predicted by the client");
 
       start.setAction(STOP_DESTROY_BLOCK);
       start.setBlockPosition(BlockPosition.ORIGIN);
@@ -582,6 +645,7 @@ final class BreakSpeedPacketTest {
       if (retarget) held.replay(corrected, Direction.WEST);
       else held.replay();
       held.replay();
+      assertNull(channel.readOutbound(), "The server will acknowledge the replay");
       ByteBuf bytes = channel.readInbound();
       assertNotNull(bytes);
       try {
@@ -595,6 +659,113 @@ final class BreakSpeedPacketTest {
       }
       assertNull(channel.readInbound());
     }
+  }
+
+  @Test
+  void instantBreakBeforeTheLookPacketKeepsItsPredictionUntilTheServerResponds() throws Exception {
+    Interaction check = linkInteraction();
+    User user = user(777);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    Field permission = field(WorldPermission.class, "blockBreakPermissionCheck");
+    Object previous = permission.get(null);
+    try {
+      permission.set(null, (BlockBreakPermissionCheck) (player, block) -> true);
+      blockDamage = 1;
+      blocks.horizontalFill(63);
+      var movement = user.meta().movement();
+      movement.positionX = movement.lastPositionX = 0.5;
+      movement.positionY = movement.lastPositionY = 64;
+      movement.positionZ = movement.lastPositionZ = 0.5;
+      movement.setVerifiedPosition(movement.position());
+      movement.setRotation(0, 0);
+      BlockPosition target = new BlockPosition(0, 63, 2);
+      MutableBlockDigPacket dig = roundTrip(SERVERBOUND, BLOCK_DIG, 777, out -> {
+        out.writeByte(0);
+        BlockPosition.WIRE_STREAM_CODEC.encode(out, target);
+        out.writeByte(Direction.UP.getIndex()).writeByte(83);
+      });
+      var event = new PacketReceiveEvent(user, dig);
+      PacketEventBus.dispatch(event);
+      assertTrue(event.isCancelled());
+      assertNull(channel.readInbound());
+      assertNull(channel.readOutbound());
+
+      // The next look confirms the click. An earlier ack would restore the mined block.
+      movement.setRotation(0, 45);
+      assertTrue(check.receiveMovement(user));
+      ByteBuf bytes = channel.readInbound();
+      assertNotNull(bytes);
+      try {
+        BlockDigPacket replay = WirePackets.decodeServerboundPacket(PLAY, 777, bytes);
+        assertEquals(target, replay.blockPosition());
+        assertEquals(83, replay.sequenceNumber().getAsInt());
+      } finally {
+        bytes.release();
+      }
+      assertFalse(check.receiveMovement(user));
+      assertNull(channel.readInbound());
+      assertNull(channel.readOutbound());
+    } finally {
+      permission.set(null, previous);
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void missedPlacementAcknowledgesOnlyTheWireSequenceAfterTheFinalRaytrace() throws Exception {
+    Interaction check = linkInteraction();
+    for (int protocol : new int[]{758, 759, 777}) {
+      User user = user(protocol);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        MutableUseItemOnPacket packet = WirePackets.createPlayPacket(USE_ITEM_ON, protocol);
+        packet.setBlockPosition(TARGET);
+        packet.setDirection(Direction.UP);
+        packet.setHitPosition(new RawVector3d(0.5, 1, 0.5));
+        if (protocol >= 759) packet.setSequenceNumber(83);
+        // Start after placement classification, which requires a live Bukkit material registry.
+        var held = new BlockInteraction(0, null, user.player().getWorld(), user.player(), TARGET,
+          Direction.UP.getIndex(), InteractionType.PLACE, Material.DIRT, null, packet.hand(), null,
+          0.5f, 1, 0.5f, packet.sequenceNumber().orElse(-1));
+        held.holdPlacement(binding, packet);
+        var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
+        pendingInteractions(meta).add(held);
+        assertNull(channel.readOutbound());
+        assertTrue(check.receiveMovement(user));
+        assertFalse(check.receiveMovement(user));
+        held.replay();
+        assertNull(channel.readInbound());
+        if (protocol >= 759) {
+          ByteBuf bytes = channel.readOutbound();
+          assertNotNull(bytes);
+          try {
+            BlockChangedAckPacket ack = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, bytes);
+            assertEquals(83, ack.sequenceNumber().getAsInt());
+          } finally {
+            bytes.release();
+          }
+        }
+        assertNull(channel.readOutbound());
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private List<BlockInteraction> pendingInteractions(Interaction.InteractionMeta meta) throws Exception {
+    return (List<BlockInteraction>) field(meta.getClass(), "interactionList").get(meta);
+  }
+
+  private Interaction linkInteraction() throws Exception {
+    var check = enabledCheck(Interaction.class);
+    field(MetaCheck.class, "metaClass").set(check, Interaction.InteractionMeta.class);
+    field(Check.class, "configurationKey").set(check, "interaction");
+    field(Interaction.class, "decrementer").set(check, new CheckViolationLevelDecrementer(check, 1));
+    field(Interaction.class, "interactionEmulator").set(check, ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(InteractionEmulator.class, Object.class.getConstructor()).newInstance());
+    linker.linkSubscriptionsIn(check);
+    return check;
   }
 
   private int ticks(User user) throws Exception {
@@ -665,6 +836,7 @@ final class BreakSpeedPacketTest {
     });
     User user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
       case "binding" -> binding;
+      case "blockCache" -> blocks;
       case "protocolVersion" -> protocol;
       case "latency" -> 0;
       default -> null;

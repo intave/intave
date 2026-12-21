@@ -40,7 +40,8 @@ import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class CompletionDurationCheck extends MetaCheckPart<Interaction, CompletionDurationCheck.BreakSpeedFinishMeta> {
   // Match the ten-tick catch-up limit used by PlayerTime.
-  private static final long MAX_START_DELAY_MILLIS = 10 * 50L;
+  private static final int MAX_CATCH_UP_TICKS = 10;
+  private static final long MAX_START_DELAY_MILLIS = MAX_CATCH_UP_TICKS * 50L;
   private static final MinecraftKey HASTE = MinecraftKey.withDefaultNamespace("haste");
   private final LongSupplier millis;
 
@@ -60,7 +61,11 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     }
     BreakSpeedFinishMeta meta = metaOf(user);
     if (packet instanceof ClientTickEndPacket) {
-      meta.lastTickEndMillis = millis.getAsLong();
+      long now = millis.getAsLong();
+      meta.queuedDelayMillis = meta.breakProcess ? 0 : remainingDelay(meta, now);
+      if (now - meta.lastTickEndMillis >= 50L) meta.queuedTickEnds = 0;
+      meta.queuedTickEnds = meta.queuedDelayMillis > 0 ? meta.queuedTickEnds + 1 : 0;
+      meta.lastTickEndMillis = now;
       if (meta.breakProcess) {
         meta.breakTickEnds++;
         if (meta.startHaste.level() > 0 && user.meta().abilities().potions().get(HASTE) == meta.startHaste) {
@@ -87,10 +92,8 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
         meta.breakProcess = true;
         meta.breakProcessStartTime = millis.getAsLong();
         meta.breakTickEnds = 0;
-        // A delayed START can arrive with several queued ticks. Only the gap beyond
-        // one normal interval since the preceding explicit tick can explain that delay.
-        meta.startDelayMillis = meta.lastTickEndMillis == 0 ? 0
-          : MathHelper.minmax(0L, meta.breakProcessStartTime - meta.lastTickEndMillis - 50L, MAX_START_DELAY_MILLIS);
+        meta.startDelayMillis = remainingDelay(meta, meta.breakProcessStartTime);
+        meta.queuedDelayMillis = 0;
         meta.curBlockDamageMP = blockDamage;
         meta.targetBlockPosition = blockPosition;
         meta.startHaste = user.meta().abilities().potions().get(HASTE);
@@ -142,6 +145,20 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     return requiredTicks;
   }
 
+  private long remainingDelay(BreakSpeedFinishMeta meta, long now) {
+    if (meta.lastTickEndMillis == 0 || now < meta.lastTickEndMillis) {
+      return 0;
+    }
+    // A delivery backlog can start with tick ends before START. Each compressed interval
+    // uses up part of that delay. A normally spaced tick ends the previous backlog.
+    long interval = now - meta.lastTickEndMillis;
+    if (interval >= 50L) {
+      return Math.min(interval - 50L, MAX_START_DELAY_MILLIS);
+    }
+    if (meta.queuedTickEnds >= MAX_CATCH_UP_TICKS) return 0;
+    return Math.max(0L, meta.queuedDelayMillis - (50L - interval));
+  }
+
   private int resolveDamageTicks(float blockDamage, float boostedDamage, int hasteTicks) {
     if (blockDamage == 0) {
       return 0;
@@ -184,6 +201,8 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     public boolean breakProcess;
     public long breakProcessStartTime;
     private long lastTickEndMillis;
+    private long queuedDelayMillis;
+    private int queuedTickEnds;
     private long startDelayMillis;
     private int breakTickEnds;
     public double balance;

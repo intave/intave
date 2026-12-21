@@ -27,6 +27,7 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.OptionalInt;
 import java.util.function.BiConsumer;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
@@ -128,6 +129,13 @@ public final class BlockInteraction {
     BiConsumer<BlockPosition, Direction> held = replay;
     replay = null;
     if (held != null) held.accept(position, direction);
+  }
+
+  /** Returns the client sequence only when a held packet was never replayed. */
+  public OptionalInt discardHeldPacket() {
+    if (replay == null) return OptionalInt.empty();
+    replay = null;
+    return sequenceNumber < 0 ? OptionalInt.empty() : OptionalInt.of(sequenceNumber);
   }
 
   public InteractionType type() {

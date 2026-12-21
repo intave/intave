@@ -126,8 +126,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     AbilityMetadata abilityMetadata = meta.abilities();
     InventoryMetadata inventory = meta.inventory();
     OptionalInt wireSequence = packet.sequenceNumber();
-    int sequence = wireSequence.orElseGet(() -> meta.connection().simulatedBlockAckNum++);
-    inventory.lastBlockSequenceNumber = sequence;
+    inventory.lastBlockSequenceNumber = wireSequence.orElseGet(() -> meta.connection().simulatedBlockAckNum++);
 
     BlockPosition blockPosition = packet.blockPosition();
     if (blockPosition == null || movementData.isInVehicle()) {
@@ -216,7 +215,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
           ? heldItem
           : inventory.offhandItem(),
         handSlot, null, facingX, facingY, facingZ,
-        sequence
+        wireSequence.orElse(-1)
       );
 
     boolean placementIs113Speculative = type == PLACE && meta.protocol().aquaticUpdate();
@@ -263,9 +262,6 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
           && !ItemProperties.isPotion(interaction.itemTypeInHand());
         if (!usable || type == EMPTY_INTERACT) {
           interaction.holdPlacement(user.binding(), event.packet());
-          if (enumDirection != 255) {
-	          wireSequence.ifPresent(value -> acknowledgeBlockChange(user, value));
-          }
           cancellable.setCancelled(true);
         } else {
           interaction.doNotSendPacket();
@@ -404,7 +400,6 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
         interaction.holdBreak(user.binding(), packet);
         interactionMeta.interactionList.add(interaction);
         cancellable.setCancelled(true);
-        sequence.ifPresent(value -> acknowledgeBlockChange(user, value));
         if (type == START_BREAK) {
           interactionMeta.remainingBlockStart++;
         }
@@ -442,6 +437,9 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     playerLocationmdf.setYaw(movementData.lastRotationYaw);
     for (BlockInteraction interaction : interactionList) {
       processInteraction(interaction, playerLocation.clone(), playerLocationmdf.clone());
+      // An acknowledgement ends the client's prediction. Replays keep their sequence so
+      // the server can send the block update first. Only dropped packets need our reply.
+      interaction.discardHeldPacket().ifPresent(sequence -> acknowledgeBlockChange(user, sequence));
     }
     interactionList.clear();
     return true;
