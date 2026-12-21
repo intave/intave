@@ -24,6 +24,7 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -374,6 +375,47 @@ final class ClickPatternsPacketTest {
       }
       assertEquals(0, reports.get());
     });
+  }
+
+  @Test
+  void slotChangesAfterASpearJabReportOnlyBeforeTheTickEnds() throws Exception {
+    linker.linkSubscriptionsIn(new SpearSwapMacro(parent));
+    withReportCounter(reports -> {
+      for (int protocol = 774; protocol <= 779; protocol++) {
+        User user = user(protocol);
+        int before = reports.get();
+        // The fastest manual swap: to the spear in the tick of the jab, back right after it.
+        for (int swap = 0; swap < 20; swap++) {
+          selectSlot(user, 1);
+          selectSlot(user, 8);
+          jab(user);
+          receive(user, CLIENT_TICK_END);
+          selectSlot(user, 0);
+          receive(user, CLIENT_TICK_END);
+        }
+        assertEquals(before, reports.get(), "protocol " + protocol);
+
+        for (int swap = 0; swap < 20; swap++) {
+          selectSlot(user, 8);
+          jab(user);
+          selectSlot(user, 0);
+          receive(user, CLIENT_TICK_END);
+        }
+        assertEquals(before + 20, reports.get(), "protocol " + protocol);
+      }
+    });
+  }
+
+  private static void jab(User user) {
+    MutableBlockDigPacket stab = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
+    stab.setAction(PlayerDigAction.STAB);
+    receive(user, BLOCK_DIG, stab);
+  }
+
+  private static void selectSlot(User user, int index) {
+    MutableHeldItemSlotInPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, user.protocolVersion());
+    slot.setSlot(index);
+    receive(user, HELD_ITEM_SLOT_IN, slot);
   }
 
   private static void mining(User user, PlayerDigAction action) {
