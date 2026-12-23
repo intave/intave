@@ -18,17 +18,26 @@ import org.jetbrains.annotations.NotNull;
 import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.function.IntSupplier;
 
 public final class ManualBufferedOutputStream extends FilterOutputStream {
   private byte[] buffer;
-  private int flushThreshold;
+  private final IntSupplier flushThreshold;
   private int position;
   private boolean closed;
 
   public ManualBufferedOutputStream(OutputStream out, int bufferSize) {
+    this(out, () -> bufferSize);
+  }
+
+  public ManualBufferedOutputStream(OutputStream out, IntSupplier flushThreshold) {
     super(out);
     this.buffer = new byte[8192];
-    this.flushThreshold = bufferSize;
+    this.flushThreshold = flushThreshold;
+  }
+
+  public int flushThreshold() {
+    return flushThreshold.getAsInt();
   }
 
   @Override
@@ -63,7 +72,7 @@ public final class ManualBufferedOutputStream extends FilterOutputStream {
   @Override
   public synchronized void flush() {
     try {
-      if (position < flushThreshold) {
+      if (position < flushThreshold()) {
         return;
       }
       out.write(buffer, 0, position);

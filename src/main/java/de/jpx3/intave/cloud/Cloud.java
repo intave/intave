@@ -169,6 +169,9 @@ public final class Cloud {
 		if (session != null && session != target) {
 			return;
 		}
+		if (session == target && !shuttingDown) {
+			Modules.nayoro().resetSamplingBufferSizes();
+		}
 		session = null;
 		if (shuttingDown) {
 			return;

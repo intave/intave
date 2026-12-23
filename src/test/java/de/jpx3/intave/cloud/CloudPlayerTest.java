@@ -30,6 +30,7 @@ import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerPermissions;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreGet;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreSet;
+import ac.intave.cloud.protocol.packets.sampling.ClientboundSetSamplingBufferSize;
 import ac.intave.cloud.protocol.packets.sampling.ServerboundPassSample;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.google.gson.JsonObject;
@@ -44,6 +45,8 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.command.PlayerInfoCompletion;
 import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.nayoro.Nayoro;
+import de.jpx3.intave.module.nayoro.OperationalMode;
 import de.jpx3.intave.module.player.StorageLoader;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
@@ -691,6 +694,45 @@ final class CloudPlayerTest {
     assertEquals("physics", report.check());
     assertEquals("thresholds", report.threshold());
     assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void bufferPacketsChangeAnOpenRecordingWithoutLosingDataOrRestartingIt() throws Exception {
+    var singleton = field(IntavePlugin.class, "singletonInstance");
+    var previous = singleton.get(null);
+    try (var modules = new NativeFeedbackTestSupport()) {
+      singleton.set(null, pluginWithCloud());
+      var nayoro = new Nayoro();
+      modules.register(nayoro);
+      var id = UUID.randomUUID();
+      try (var output = nayoro.writeStreamFor(player, null, OperationalMode.CLOUD_TRANSMISSION, id)) {
+        output.write(new byte[1024]);
+        output.flush();
+        assertNull(channel.readOutbound());
+        channel.writeInbound(new ClientboundSetSamplingBufferSize(PLAYER_ID, 1024));
+        output.flush();
+        var first = assertInstanceOf(ServerboundPassSample.class, channel.readOutbound());
+        assertEquals(id, first.transmissionId());
+        assertEquals(0, first.sampleSubIndex());
+        assertEquals(1024, first.data().remaining());
+        channel.writeInbound(new ClientboundSetSamplingBufferSize(PLAYER_ID, 8192));
+        output.write(new byte[1024]);
+        output.flush();
+        assertNull(channel.readOutbound());
+        output.write(new byte[7168]);
+        output.flush();
+        var next = assertInstanceOf(ServerboundPassSample.class, channel.readOutbound());
+        assertEquals(id, next.transmissionId());
+        assertEquals(1, next.sampleSubIndex());
+        assertEquals(8192, next.data().remaining());
+      }
+      var end = assertInstanceOf(ServerboundPassSample.class, channel.readOutbound());
+      assertEquals(2, end.sampleSubIndex());
+      assertFalse(end.data().hasRemaining());
+      assertNull(channel.readOutbound());
+    } finally {
+      singleton.set(null, previous);
+    }
   }
 
   @Test

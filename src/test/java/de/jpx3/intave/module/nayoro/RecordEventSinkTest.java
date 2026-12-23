@@ -20,9 +20,11 @@ import ac.intave.samples.share.Block;
 import ac.intave.samples.share.BlockPosition;
 import ac.intave.samples.share.BlockUpdate;
 import ac.intave.samples.share.BoundingBox;
+import de.jpx3.intave.module.nayoro.stream.ManualBufferedOutputStream;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.lang.reflect.Field;
@@ -33,6 +35,20 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class RecordEventSinkTest {
+  @Test
+  void watchedRecordingFlushesTheWriterBeforeTheNormalMovementInterval() throws Exception {
+    ByteArrayOutputStream destination = new ByteArrayOutputStream();
+    ManualBufferedOutputStream output = new ManualBufferedOutputStream(destination, 1024);
+    try (RecordEventSink sink = new RecordEventSink(null, output)) {
+      initializeWriter(sink, output);
+      byte[] payload = new byte[2048];
+      new java.util.Random(1).nextBytes(payload);
+      String value = java.util.Base64.getEncoder().encodeToString(payload);
+      sink.visitAny(new PropertiesEvent(Collections.singletonMap("test", value)));
+      assertTrue(destination.size() >= 1024);
+    }
+  }
+
   @Test
   void ignoresEventsDeliveredAfterClose() throws Exception {
     ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -98,10 +114,10 @@ final class RecordEventSinkTest {
     return updates;
   }
 
-  private static void initializeWriter(RecordEventSink sink, ByteArrayOutputStream output) throws Exception {
+  private static void initializeWriter(RecordEventSink sink, OutputStream output) throws Exception {
     Field writer = RecordEventSink.class.getDeclaredField("writer");
     writer.setAccessible(true);
-    writer.set(sink, new JsonWriter(output));
+    writer.set(sink, RecordEventSink.openWriter(output));
 
     Field setup = RecordEventSink.class.getDeclaredField("setup");
     setup.setAccessible(true);

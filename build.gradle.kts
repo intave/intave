@@ -289,7 +289,7 @@ bukkit {
     node("alert.receive", "Receive staff alerts.")
     node("alert.send", "Send staff alerts.")
     node("command.version", "View the installed Intave version.")
-    node("command.info", "Inspect a player's protocol, latency, trust and playtime.")
+    node("command.info", "Look up online and offline players on this network.")
     node("command.cps", "Watch a player's click rate.")
     node("command.history", "Read a player's violation history.")
     node("command.violations", "Receive verbose violation output.")

@@ -62,7 +62,9 @@ public final class ElytraInput extends PlayerCheckPart<Protocol> {
 
   @OnReceive(stage = BEFORE)
   public void command(PlayerActionPacket packet) {
-    if (packet.playerAction() == PlayerAction.START_FALL_FLYING) requested = true;
+    if (packet.playerAction() == PlayerAction.START_FALL_FLYING) {
+	    requested = true;
+    }
   }
 
   @OnReceive(stage = BEFORE)
@@ -76,12 +78,18 @@ public final class ElytraInput extends PlayerCheckPart<Protocol> {
     // An absent input keeps the last reported keys. Never infer them across a load.
     Input before = previous;
     previous = current;
-    if (!requested) return;
+    if (!requested) {
+	    return;
+    }
     requested = false;
     if (before == null || current == null || user.protocolVersion() < VER_1_21_2
       || user.protocolVersion() > VER_26_4_1 || user.isDead() || user.isDeadOnServer()
-      || user.meta().abilities().ignoringMovementPackets() || user.meta().movement().inRecovery) return;
-    if (!before.jumpKey() && current.jumpKey()) return;
+      || user.meta().abilities().ignoringMovementPackets() || user.meta().movement().inRecovery) {
+	    return;
+    }
+    if (!before.jumpKey() && current.jumpKey()) {
+	    return;
+    }
 
     Modules.violationProcessor().processViolation(buildViolation(user, before.jumpKey(), current.jumpKey()));
   }

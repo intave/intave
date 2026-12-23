@@ -201,8 +201,9 @@ public final class FeedbackReceiver extends Module {
         Violation violation = Violation.builderFor(Protocol.class)
           .forUser(user)
           .withTranslatedMessage("violation.bundleTicks")
+          .withCustomThreshold("experimental") // experimental for now
           .withDetails("group: " + reply.groupId() + ", position: " + reply.position())
-          .withVL(0) // we debug for now
+          .withVL(1) // we debug for now
           .build();
         Modules.violationProcessor().processViolation(violation);
       } /*else*/

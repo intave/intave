@@ -170,7 +170,9 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   public void receiveAccept(TeleportAcceptPacket packet) {
     // 1.21.2 and 1.21.3 send the position before the teleport ID.
     if (protocol == VER_1_21_2) {
-      if (order.acceptPositionFirstTeleport()) formerVehicleReplies++;
+      if (order.acceptPositionFirstTeleport()) {
+	      formerVehicleReplies++;
+      }
       return;
     }
     order.observe(Action.TELEPORT_ACCEPT);
@@ -187,27 +189,37 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receivePick(PickItemPacket packet) {
     // In 1.21.2/3 only non-creative block picks send the inventory slot request.
-    if (order.active()) order.targetBlock(Action.PICK, null, null);
+    if (order.active()) {
+	    order.targetBlock(Action.PICK, null, null);
+    }
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveBlockPick(PickItemFromBlockPacket packet) {
-    if (order.active()) order.targetBlock(Action.PICK, packet.blockPosition(), null);
+    if (order.active()) {
+	    order.targetBlock(Action.PICK, packet.blockPosition(), null);
+    }
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveEntityPick(PickItemFromEntityPacket packet) {
-    if (order.active()) order.targetEntity(Action.PICK, packet.entityId());
+    if (order.active()) {
+	    order.targetEntity(Action.PICK, packet.entityId());
+    }
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveSpectate(SpectateEntityPacket packet) {
-    if (order.active()) order.targetEntity(Action.SPECTATE, packet.entityId());
+    if (order.active()) {
+	    order.targetEntity(Action.SPECTATE, packet.entityId());
+    }
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveSpectatorAction(SpectatorActionPacket packet) {
-    if (!order.active()) return;
+    if (!order.active()) {
+	    return;
+    }
     OptionalInt target = packet.spectateEntityId();
     if (target.isPresent()) {
       order.targetEntity(Action.SPECTATE, target.getAsInt());
@@ -323,7 +335,9 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   }
 
   private boolean startsMining(BlockPosition position) {
-    if (!order.canEstimateMiningTool() || position == null || instantBuildPossible() || missingBlock(position)) return false;
+    if (!order.canEstimateMiningTool() || position == null || instantBuildPossible() || missingBlock(position)) {
+	    return false;
+    }
     // A landing can be visible on the client before its movement reaches the server.
     float groundProgress = MiningSpeed.damage(session, position, true);
     return groundProgress >= 0.0F && groundProgress < 1.0F;
@@ -331,18 +345,22 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   private void checkMiningTarget() {
     BlockPosition position = order.miningBlock();
-    if (position != null && (instantBuildPossible() || missingBlock(position))) order.clearMining();
+    if (position != null && (instantBuildPossible() || missingBlock(position))) {
+	    order.clearMining();
+    }
   }
 
   private boolean missingBlock(BlockPosition position) {
     Material type = VolatileBlockAccess.typeAccess(session, position);
-    return type == null || type == Material.AIR || type.name().equals("CAVE_AIR") || type.name().equals("VOID_AIR");
+    return type == Material.AIR || type.name().equals("CAVE_AIR") || type.name().equals("VOID_AIR");
   }
 
   @OnSend(state = PLAY, stage = AFTER)
   public void sendBlockUpdates(BlockUpdates packet) {
     BlockPosition target = order.miningBlock();
-    if (target == null) return;
+    if (target == null) {
+	    return;
+    }
     for (BlockUpdate update : packet.blockUpdates()) {
       if (target.equals(update.position())) {
         order.clearMining();
@@ -354,7 +372,9 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   @OnSend(state = PLAY, stage = AFTER)
   public void sendChunk(ChunkAddressed packet) {
     BlockPosition target = order.miningBlock();
-    if (target == null || !(packet instanceof ChunkLoad || packet instanceof UnloadChunkPacket)) return;
+    if (target == null || !(packet instanceof ChunkLoad || packet instanceof UnloadChunkPacket)) {
+	    return;
+    }
     for (int i = 0; i < packet.chunkCount(); i++) {
       if (packet.chunkX(i) == (target.getX() >> 4) && packet.chunkZ(i) == (target.getZ() >> 4)) {
         order.clearMining();
@@ -428,8 +448,11 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveMenu(WindowAddressed packet) {
-    if (packet instanceof WindowClickHeaderPacket) order.click((WindowClickHeaderPacket) packet);
-    else order.observe(Action.MENU);
+    if (packet instanceof WindowClickHeaderPacket) {
+	    order.click((WindowClickHeaderPacket) packet);
+    } else {
+	    order.observe(Action.MENU);
+    }
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
@@ -482,11 +505,17 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   }
 
   private void receivedFeedback(KeyGenerator generator, Packet packet) {
-    if (!order.awaitingKeepAliveFeedback() && vehicleReplies == 0 && formerVehicleReplies == 0) return;
+    if (!order.awaitingKeepAliveFeedback() && vehicleReplies == 0 && formerVehicleReplies == 0) {
+	    return;
+    }
     Long key = generator.keyFromPacket(packet);
-    if (key == null) return;
+    if (key == null) {
+	    return;
+    }
     FeedbackRequest<?> request = session.meta().connection().feedbackQueue().peek(generator, key, null);
-    if (request == null) return;
+    if (request == null) {
+	    return;
+    }
     long sentAt = request.requestedAsNanos();
     order.receivedFeedback(sentAt);
     // Both handlers run on the client thread. Receipt of a later request
@@ -499,14 +528,18 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnSend(state = PLAY, stage = AFTER)
   public void sendVehicleCorrection(ClientboundVehicleMovePacket packet) {
-    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) return;
+    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) {
+	    return;
+    }
     vehicleReplies++;
     lastVehicleCorrection = System.nanoTime();
   }
 
   @OnSend(state = PLAY, stage = AFTER)
   public void sendMount(User user, MountEntityPacket packet) {
-    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) return;
+    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) {
+	    return;
+    }
     int playerId = user.player().getEntityId();
     for (int passenger : packet.copyPassengerIds()) {
       if (passenger == playerId) {
@@ -515,26 +548,42 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
         return;
       }
     }
-    if (sentVehicle != null && sentVehicle == packet.entityId()) sentVehicle = null;
+    if (sentVehicle != null && sentVehicle == packet.entityId()) {
+	    sentVehicle = null;
+    }
   }
 
   @OnSend(state = PLAY, stage = AFTER)
   public void sendSpawn(EntitySpawnPacket packet) {
-    if (removedVehicle != null && removedVehicle == packet.entityId()) removedVehicle = null;
+    if (removedVehicle != null && removedVehicle == packet.entityId()) {
+	    removedVehicle = null;
+    }
   }
 
   private boolean playerRides(User user, int entityId) {
     Entity vehicle = user.meta().movement().vehicle();
-    if (vehicle != null && vehicle.entityId() == entityId) return true;
+    if (vehicle != null && vehicle.entityId() == entityId) {
+	    return true;
+    }
     Integer id = sentVehicle;
-    if (id == null && vehicle != null) id = vehicle.entityId();
-    if (id == null) return false;
-    if (id == entityId) return true;
+    if (id == null && vehicle != null) {
+	    id = vehicle.entityId();
+    }
+    if (id == null) {
+	    return false;
+    }
+    if (id == entityId) {
+	    return true;
+    }
     id = user.meta().connection().vehicleOf(id);
-    if (id == null) return false;
+    if (id == null) {
+	    return false;
+    }
     Set<Integer> visited = new HashSet<>();
     while (id != null && visited.add(id)) {
-      if (id == entityId) return true;
+      if (id == entityId) {
+	      return true;
+      }
       id = user.meta().connection().vehicleOf(id);
     }
     return false;
@@ -542,11 +591,15 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnSend(state = PLAY, stage = AFTER)
   public void sendRemoval(User user, EntityDestroyPacket packet) {
-    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) return;
+    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) {
+	    return;
+    }
     for (int i = 0; i < packet.entityCount(); i++) {
       int id = packet.entityId(i);
       if (playerRides(user, id)) {
-        if (protocol < VER_26_3) removedVehicle = id;
+        if (protocol < VER_26_3) {
+	        removedVehicle = id;
+        }
         sentVehicle = null;
       }
     }
@@ -556,7 +609,9 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   public void sendEntityTeleport(User user, EntityTeleportPacket packet) {
     // Through 26.2 handleTeleportEntity can move the player without an
     // acceptance ID when the entity was the player's removed vehicle.
-    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) return;
+    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) {
+	    return;
+    }
     if (protocol < VER_26_3 && removedVehicle != null && packet.entityId() == removedVehicle) {
       formerVehicleReplies++;
       lastVehicleCorrection = System.nanoTime();
@@ -568,13 +623,17 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveMovement(User user, PlayerMovement packet) {
-    if (!order.active()) return;
+    if (!order.active()) {
+	    return;
+    }
     MovementMetadata.IgnoredMovement ignored = user.meta().movement().ignoredMovement(packet);
     if (packet.isVehicleMove()) {
       // The echo carries the vehicle's current pose, which can differ from the requested pose.
       // Regular rider movement follows rotation and does not consume an outstanding reply.
       boolean reply = order.canReceiveCorrection() && (vehicleReplies > 0 || ignored != null);
-      if (reply && vehicleReplies > 0) vehicleReplies--;
+      if (reply && vehicleReplies > 0) {
+	      vehicleReplies--;
+      }
       order.observe(reply ? Action.VEHICLE_REPLY : Action.VEHICLE);
       return;
     }
@@ -587,7 +646,9 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
       order.observe(reply ? Action.LOOK_REPLY : Action.LOOK);
     } else if (possibleReply && protocol < VER_26_3) {
       boolean reply = order.canReceiveCorrection() && formerVehicleReplies > 0;
-      if (order.positionLook(reply)) formerVehicleReplies--;
+      if (order.positionLook(reply)) {
+	      formerVehicleReplies--;
+      }
     } else {
       order.observe(Action.MOVE);
     }

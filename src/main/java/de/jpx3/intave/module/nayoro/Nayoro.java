@@ -190,13 +190,21 @@ public final class Nayoro extends Module {
     return eventSinks.get(user);
   }
 
-  private final static int DEFAULT_CLOUD_TRANSMISSION_BUFFER_SIZE = 1024 * 8;
+  static final int DEFAULT_CLOUD_TRANSMISSION_BUFFER_SIZE = 1024 * 8;
 
   public void setSamplingBufferSize(User user, int bufferSize) {
     if (bufferSize <= 0) {
       throw new IllegalArgumentException("Sampling buffer size must be positive");
     }
-    samplingBufferSizes.put(user.id(), bufferSize);
+    if (bufferSize == DEFAULT_CLOUD_TRANSMISSION_BUFFER_SIZE) {
+      samplingBufferSizes.remove(user.id());
+    } else {
+      samplingBufferSizes.put(user.id(), bufferSize);
+    }
+  }
+
+  public void resetSamplingBufferSizes() {
+    samplingBufferSizes.clear();
   }
 
   public OutputStream writeStreamFor(
@@ -211,6 +219,7 @@ public final class Nayoro extends Module {
         };
 
       case CLOUD_TRANSMISSION:
+        UUID playerId = player.getUniqueId();
         return new ManualBufferedOutputStream(new OutputStream() {
           private final AtomicInteger sampleSubIndex = new AtomicInteger(0);
 
@@ -247,7 +256,7 @@ public final class Nayoro extends Module {
             IntavePlugin plugin = IntavePlugin.singletonInstance();
             plugin.cloud().completeSampleTransmission(player, transmissionId, sampleSubIndex.get());
           }
-        }, samplingBufferSizes.getOrDefault(player.getUniqueId(), DEFAULT_CLOUD_TRANSMISSION_BUFFER_SIZE));
+        }, () -> samplingBufferSizes.getOrDefault(playerId, DEFAULT_CLOUD_TRANSMISSION_BUFFER_SIZE));
       case LOCAL_STORAGE:
         return sample.resource().writeStream();
       default:

@@ -17,6 +17,7 @@ import ac.intave.samples.share.BlockUpdate;
 import ac.intave.samples.share.Classifier;
 import com.github.luben.zstd.ZstdOutputStream;
 import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.module.nayoro.stream.ManualBufferedOutputStream;
 import de.jpx3.intave.module.nayoro.stream.PeriodicFlushOutputStream;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -37,9 +38,11 @@ import java.util.concurrent.locks.ReentrantLock;
 final class RecordEventSink extends EventSink {
   private static final int LIVE_COMPRESSION_LEVEL = 6;
   private static final int COMPRESSION_FLUSH_THRESHOLD = 128 * 1024;
+  private static final long LIVE_FLUSH_INTERVAL_MILLIS = 250;
 
   private final long startedAt = System.currentTimeMillis();
   private long lastEventAt = startedAt;
+  private long nextFlushCheck;
   private final Environment environment;
   private final OutputStream output;
   private JsonWriter writer;
@@ -183,6 +186,15 @@ final class RecordEventSink extends EventSink {
       event.withOffset(Math.max(0, now - lastEventAt));
       lastEventAt = now;
       writer.visitAny(event);
+      // Push the JSON and open Zstd frame through to the smaller cloud buffer while watched.
+      if (now >= nextFlushCheck && output instanceof ManualBufferedOutputStream) {
+        nextFlushCheck = now + LIVE_FLUSH_INTERVAL_MILLIS;
+        if (((ManualBufferedOutputStream) output).flushThreshold() < Nayoro.DEFAULT_CLOUD_TRANSMISSION_BUFFER_SIZE) {
+          writer.flush();
+        }
+      }
+    } catch (IOException exception) {
+      throw new IllegalStateException("Could not flush live recording", exception);
     } finally {
       writeLock.unlock();
     }
