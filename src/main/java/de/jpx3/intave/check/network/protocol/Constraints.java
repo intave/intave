@@ -11,24 +11,39 @@
 
 package de.jpx3.intave.check.network.protocol;
 
+import de.jpx3.intave.block.mining.MiningSpeed;
+import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.check.network.protocol.constraints.ClientTickOrder;
 import de.jpx3.intave.check.network.protocol.constraints.ClientTickOrder.Action;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.FeedbackRequest;
+import de.jpx3.intave.module.feedback.key.KeyGenerator;
+import de.jpx3.intave.module.feedback.key.KeyGenerators;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.violation.Violation;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.share.EntityUseAction;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.AbilityMetadata;
+import de.jpx3.intave.user.meta.MovementMetadata;
+import org.bukkit.Material;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.Set;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
@@ -36,15 +51,23 @@ import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
 
 public final class Constraints extends PlayerCheckPart<Protocol> {
+  private static final int WAIT_FOR_PLAYER_LOADED = -1;
+  private static final int CLIENT_LOAD_TIMEOUT_TICKS = 60;
+
   private User session;
   private int protocol;
   private long tick;
-  private boolean waitingForLoad;
+  private int remainingLoadTicks;
   private final ClientTickOrder order = new ClientTickOrder();
   private Input lastInput;
   private PlayerAction lastSprint;
   private boolean hasPrediction;
   private int prediction;
+  private Integer sentVehicle;
+  private Integer removedVehicle;
+  private long vehicleReplies;
+  private long formerVehicleReplies;
+  private long lastVehicleCorrection;
 
   public Constraints(User user, Protocol parentCheck) {
     super(user, parentCheck);
@@ -62,7 +85,12 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   private void beginLoad(User user) {
     reset(user);
-    waitingForLoad = true;
+    // 1.21.2–3 have no PlayerLoaded. 1.21.4–10 can resume without sending it.
+    if (protocol >= VER_1_21_11) {
+      remainingLoadTicks = WAIT_FOR_PLAYER_LOADED;
+    } else if (protocol >= VER_1_21_4) {
+      remainingLoadTicks = CLIENT_LOAD_TIMEOUT_TICKS;
+    }
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
@@ -74,16 +102,20 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     session = user;
     protocol = user == null ? 0 : user.protocolVersion();
     tick = 0;
-    waitingForLoad = false;
-    order.reset(false);
+    remainingLoadTicks = 0;
+    order.reset(0);
     lastInput = null;
     lastSprint = null;
     hasPrediction = false;
+    sentVehicle = null;
+    removedVehicle = null;
+    vehicleReplies = 0;
+    formerVehicleReplies = 0;
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveLoaded(PlayerLoadedPacket packet) {
-    waitingForLoad = false;
+    remainingLoadTicks = 0;
     order.observe(Action.PLAYER_LOADED);
   }
 
@@ -92,7 +124,13 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     if (session != user || protocol != user.protocolVersion()) {
       reset(user);
     }
-    if (waitingForLoad || protocol < VER_1_21_11 || protocol > VER_26_4_1) {
+    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) {
+      return;
+    }
+    if (remainingLoadTicks > 0) {
+      remainingLoadTicks--;
+    }
+    if (remainingLoadTicks != 0) {
       return;
     }
     // The first marker after a transition only establishes a boundary.
@@ -101,7 +139,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 	    report(user);
     }
     tick++;
-    order.reset(true);
+    order.reset(protocol);
   }
 
   private void report(User user) {
@@ -130,9 +168,14 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveAccept(TeleportAcceptPacket packet) {
+    // 1.21.2 and 1.21.3 send the position before the teleport ID.
+    if (protocol == VER_1_21_2) {
+      if (order.acceptPositionFirstTeleport()) formerVehicleReplies++;
+      return;
+    }
     order.observe(Action.TELEPORT_ACCEPT);
     if (protocol < VER_26_3) {
-	    order.expect(Action.POSITION_LOOK_OR_REPLY);
+      order.expect(Action.POSITION_LOOK_OR_REPLY);
     }
   }
 
@@ -142,19 +185,62 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
+  public void receivePick(PickItemPacket packet) {
+    // In 1.21.2/3 only non-creative block picks send the inventory slot request.
+    if (order.active()) order.targetBlock(Action.PICK, null, null);
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveBlockPick(PickItemFromBlockPacket packet) {
+    if (order.active()) order.targetBlock(Action.PICK, packet.blockPosition(), null);
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveEntityPick(PickItemFromEntityPacket packet) {
+    if (order.active()) order.targetEntity(Action.PICK, packet.entityId());
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveSpectate(SpectateEntityPacket packet) {
+    if (order.active()) order.targetEntity(Action.SPECTATE, packet.entityId());
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveSpectatorAction(SpectatorActionPacket packet) {
+    if (!order.active()) return;
+    OptionalInt target = packet.spectateEntityId();
+    if (target.isPresent()) {
+      order.targetEntity(Action.SPECTATE, target.getAsInt());
+    } else {
+      order.spectateWithoutEntity();
+    }
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveInteraction(EntityInteraction packet) {
     if (!order.active()) {
-	    return;
+      return;
     }
+    // The standalone attack packet introduced in 26.1 has no shift field.
+    Boolean secondary = packet instanceof EntityUsePacket ? ((EntityUsePacket) packet).secondary() : null;
     if (packet.action() == EntityUseAction.ATTACK) {
-      order.targetEntity(Action.ATTACK, packet.entityId(), packet.hand());
-      // 774 also uses ATTACK for spectators, without a mandatory swing.
-      if (protocol >= VER_26_1_1) {
-	      order.expect(protocol >= VER_26_3 ? Action.PUNCH : Action.SWING);
+      order.targetEntity(Action.ATTACK, packet.entityId(), packet.hand(), secondary);
+      // Only 1.21.11 uses ATTACK for spectators without sending a swing.
+      if (protocol != VER_1_21_11 || !session.meta().abilities().inGameModeIncludePending(GameMode.SPECTATOR)) {
+        order.expect(protocol >= VER_26_3 ? Action.PUNCH : Action.SWING);
       }
     } else {
       Action action = packet.action() == EntityUseAction.INTERACT_AT ? Action.INTERACT_AT : Action.INTERACT;
-      order.targetEntity(action, packet.entityId(), packet.hand());
+      checkMiningTarget();
+      order.targetEntity(action, packet.entityId(), packet.hand(), secondary);
+      if (action == Action.INTERACT_AT && protocol < VER_26_1_1) {
+        // Only ArmorStand overrides Entity.interactAt and can consume the click.
+        Entity entity = session.meta().connection().entityBy(packet.entityId());
+        if (entity != null && entity.clientSynchronized && entity.hasTypeData()
+          && !(entity instanceof Entity.Destroyed) && !entity.typeData().isArmorStand()) {
+          order.expect(Action.INTERACT);
+        }
+      }
     }
   }
 
@@ -170,11 +256,12 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     if (!order.active()) {
 	    return;
     }
+    checkMiningTarget();
     Action action = packet.isDirectItemUseRequest() ? Action.USE_ITEM : Action.USE_ITEM_ON;
     if (action == Action.USE_ITEM) {
-      order.observe(action);
+      order.useItem(packet.hand(), session.meta().inventory().playerInventory());
     } else {
-      order.targetBlock(action, packet.blockPosition(), packet.direction());
+      order.useOnBlock(packet.blockPosition(), packet.direction(), packet.hand());
     }
     predict(action, packet.sequenceNumber());
   }
@@ -191,11 +278,10 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     }
     if (dig == PlayerDigAction.START_DESTROY_BLOCK || dig == PlayerDigAction.STOP_DESTROY_BLOCK) {
       Action action = dig == PlayerDigAction.START_DESTROY_BLOCK ? Action.START_DESTROY : Action.STOP_DESTROY;
-      order.targetBlock(action, packet.blockPosition(), packet.direction());
+      BlockPosition position = packet.blockPosition();
+      checkMiningTarget();
+      order.destroy(action, position, packet.direction(), action == Action.START_DESTROY && startsMining(position));
       predict(action, packet.sequenceNumber());
-      if (protocol >= VER_26_3) {
-	      order.expect(Action.PUNCH);
-      }
       return;
     }
     if (packet.sequenceNumber().orElse(0) != 0) {
@@ -206,18 +292,74 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
       case DROP_ITEM:
       case DROP_ALL_ITEMS: order.observe(Action.DROP); break;
       case STAB:
+        if (protocol < VER_1_21_11) {
+          order.reject(Action.STAB, "stab requires 1.21.11");
+          break;
+        }
         order.observe(Action.STAB);
         if (protocol < VER_26_3) {
 	        order.expect(Action.SWING);
         }
         break;
       case RELEASE_USE_ITEM: order.observe(Action.RELEASE); break;
-      case ABORT_DESTROY_BLOCK: order.abort(packet.direction()); break;
-      case CHANGE_DESTROY_DIRECTION:
-        order.targetBlock(Action.CHANGE_DIRECTION, packet.blockPosition(), packet.direction());
-        order.expect(Action.PUNCH);
+      case CANCEL_USE_ITEM:
+        // pauseGame runs outside handleKeybinds, before the next game tick.
+        order.observe(Action.CANCEL_USE);
         break;
-      // CANCEL_USE_ITEM can originate outside gameplay input.
+      case ABORT_DESTROY_BLOCK:
+        order.destroy(Action.ABORT, packet.blockPosition(), packet.direction(), false);
+        break;
+      case CHANGE_DESTROY_DIRECTION:
+        order.destroy(Action.CHANGE_DIRECTION, packet.blockPosition(), packet.direction(), false);
+        break;
+    }
+  }
+
+  private boolean instantBuildPossible() {
+    AbilityMetadata abilities = session.meta().abilities();
+    // Since 1.21.5 startDestroyBlock uses the instabuild ability independently of the game mode.
+    return abilities.ignoringMovementPackets() || abilities.inGameModeIncludePending(GameMode.CREATIVE)
+      || (protocol < VER_1_21_5 ? abilities.inGameMode(GameMode.NOT_SET) : abilities.mayHaveInfiniteMaterials());
+  }
+
+  private boolean startsMining(BlockPosition position) {
+    if (!order.canEstimateMiningTool() || position == null || instantBuildPossible() || missingBlock(position)) return false;
+    // A landing can be visible on the client before its movement reaches the server.
+    float groundProgress = MiningSpeed.damage(session, position, true);
+    return groundProgress >= 0.0F && groundProgress < 1.0F;
+  }
+
+  private void checkMiningTarget() {
+    BlockPosition position = order.miningBlock();
+    if (position != null && (instantBuildPossible() || missingBlock(position))) order.clearMining();
+  }
+
+  private boolean missingBlock(BlockPosition position) {
+    Material type = VolatileBlockAccess.typeAccess(session, position);
+    return type == null || type == Material.AIR || type.name().equals("CAVE_AIR") || type.name().equals("VOID_AIR");
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendBlockUpdates(BlockUpdates packet) {
+    BlockPosition target = order.miningBlock();
+    if (target == null) return;
+    for (BlockUpdate update : packet.blockUpdates()) {
+      if (target.equals(update.position())) {
+        order.clearMining();
+        return;
+      }
+    }
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendChunk(ChunkAddressed packet) {
+    BlockPosition target = order.miningBlock();
+    if (target == null || !(packet instanceof ChunkLoad || packet instanceof UnloadChunkPacket)) return;
+    for (int i = 0; i < packet.chunkCount(); i++) {
+      if (packet.chunkX(i) == (target.getX() >> 4) && packet.chunkZ(i) == (target.getZ() >> 4)) {
+        order.clearMining();
+        return;
+      }
     }
   }
 
@@ -242,7 +384,13 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 	    return;
     }
     PlayerAction command = packet.playerAction();
+    // Through 1.21.5 the client sends shift changes just before its input packet.
+    if (command.isSneakRelated()) {
+      order.observe(Action.SNEAK);
+      return;
+    }
     switch (command) {
+      case STOP_SLEEPING: order.observe(Action.LEAVE_BED); break;
       case OPEN_INVENTORY: order.observe(Action.OPEN_INVENTORY); break;
       case START_FALL_FLYING: order.observe(Action.FALL_FLYING); break;
       case START_RIDING_JUMP: order.observe(Action.RIDING_JUMP); break;
@@ -279,24 +427,169 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
-  public void receiveClick(WindowClickHeaderPacket packet) {
-    order.click(packet);
+  public void receiveMenu(WindowAddressed packet) {
+    if (packet instanceof WindowClickHeaderPacket) order.click((WindowClickHeaderPacket) packet);
+    else order.observe(Action.MENU);
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
-  public void receiveMovement(PlayerMovement packet) {
+  public void receiveCreativeSlot(CreativeSlotPacket packet) {
+    order.observe(Action.CREATIVE_SLOT);
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveText(Textual packet) {
+    order.observe(Action.TEXT);
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveSign(SignUpdatePacket packet) {
+    order.observe(Action.SIGN);
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveSettings(ClientSettingsPacket packet) {
+    order.observe(Action.SETTINGS);
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveClientCommand(ClientCommandPacket packet) {
+    order.observe(Action.CLIENT_COMMAND);
+  }
+
+  // Both replies are scheduled on the client thread. Keepalive, chunk batch
+  // acknowledgements and resource pack status can arrive independently.
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receivePong(PongPacket packet) {
+    order.observe(Action.PONG);
+    receivedFeedback(KeyGenerators.PING, packet);
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveCookie(CookieResponsePacket packet) {
+    order.observe(Action.COOKIE);
+    receivedFeedback(KeyGenerators.COOKIE, packet);
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendKeepAlive(KeepAliveOutPacket packet) {
+    order.sentKeepAlive(packet.id());
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveKeepAlive(KeepAliveInPacket packet) {
+    order.receivedKeepAlive(packet.id());
+  }
+
+  private void receivedFeedback(KeyGenerator generator, Packet packet) {
+    if (!order.awaitingKeepAliveFeedback() && vehicleReplies == 0 && formerVehicleReplies == 0) return;
+    Long key = generator.keyFromPacket(packet);
+    if (key == null) return;
+    FeedbackRequest<?> request = session.meta().connection().feedbackQueue().peek(generator, key, null);
+    if (request == null) return;
+    long sentAt = request.requestedAsNanos();
+    order.receivedFeedback(sentAt);
+    // Both handlers run on the client thread. Receipt of a later request
+    // retires any vehicle corrections the client processed without replying.
+    if (sentAt - lastVehicleCorrection > 0) {
+      vehicleReplies = 0;
+      formerVehicleReplies = 0;
+    }
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendVehicleCorrection(ClientboundVehicleMovePacket packet) {
+    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) return;
+    vehicleReplies++;
+    lastVehicleCorrection = System.nanoTime();
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendMount(User user, MountEntityPacket packet) {
+    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) return;
+    int playerId = user.player().getEntityId();
+    for (int passenger : packet.copyPassengerIds()) {
+      if (passenger == playerId) {
+        sentVehicle = packet.entityId();
+        removedVehicle = null;
+        return;
+      }
+    }
+    if (sentVehicle != null && sentVehicle == packet.entityId()) sentVehicle = null;
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendSpawn(EntitySpawnPacket packet) {
+    if (removedVehicle != null && removedVehicle == packet.entityId()) removedVehicle = null;
+  }
+
+  private boolean playerRides(User user, int entityId) {
+    Entity vehicle = user.meta().movement().vehicle();
+    if (vehicle != null && vehicle.entityId() == entityId) return true;
+    Integer id = sentVehicle;
+    if (id == null && vehicle != null) id = vehicle.entityId();
+    if (id == null) return false;
+    if (id == entityId) return true;
+    id = user.meta().connection().vehicleOf(id);
+    if (id == null) return false;
+    Set<Integer> visited = new HashSet<>();
+    while (id != null && visited.add(id)) {
+      if (id == entityId) return true;
+      id = user.meta().connection().vehicleOf(id);
+    }
+    return false;
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendRemoval(User user, EntityDestroyPacket packet) {
+    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) return;
+    for (int i = 0; i < packet.entityCount(); i++) {
+      int id = packet.entityId(i);
+      if (playerRides(user, id)) {
+        if (protocol < VER_26_3) removedVehicle = id;
+        sentVehicle = null;
+      }
+    }
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendEntityTeleport(User user, EntityTeleportPacket packet) {
+    // Through 26.2 handleTeleportEntity can move the player without an
+    // acceptance ID when the entity was the player's removed vehicle.
+    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) return;
+    if (protocol < VER_26_3 && removedVehicle != null && packet.entityId() == removedVehicle) {
+      formerVehicleReplies++;
+      lastVehicleCorrection = System.nanoTime();
+    } else if (playerRides(user, packet.entityId())) {
+      vehicleReplies++;
+      lastVehicleCorrection = System.nanoTime();
+    }
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveMovement(User user, PlayerMovement packet) {
+    if (!order.active()) return;
+    MovementMetadata.IgnoredMovement ignored = user.meta().movement().ignoredMovement(packet);
     if (packet.isVehicleMove()) {
-      order.observe(Action.VEHICLE);
+      // The echo carries the vehicle's current pose, which can differ from the requested pose.
+      // Regular rider movement follows rotation and does not consume an outstanding reply.
+      boolean reply = order.canReceiveCorrection() && (vehicleReplies > 0 || ignored != null);
+      if (reply && vehicleReplies > 0) vehicleReplies--;
+      order.observe(reply ? Action.VEHICLE_REPLY : Action.VEHICLE);
       return;
     }
-    // A correction can have both flags clear. Keep both origins until one is ruled out.
+    // The flags alone are also common for normal airborne movement.
     boolean possibleReply = packet.hasRotation() && !Boolean.TRUE.equals(packet.onGround())
       && !Boolean.TRUE.equals(packet.horizontalCollision());
     if (packet.hasRotation() && !packet.hasPosition()) {
-      order.observe(possibleReply ? Action.LOOK_OR_REPLY : Action.LOOK);
+      // MovementDispatcher matches the rotation against the server turn and its feedback markers.
+      boolean reply = possibleReply && ignored == MovementMetadata.IgnoredMovement.SERVER_ROTATION;
+      order.observe(reply ? Action.LOOK_REPLY : Action.LOOK);
+    } else if (possibleReply && protocol < VER_26_3) {
+      boolean reply = order.canReceiveCorrection() && formerVehicleReplies > 0;
+      if (order.positionLook(reply)) formerVehicleReplies--;
     } else {
-      // From 26.3 the accept carries the pose and the former-vehicle fallback is silent.
-      order.observe(possibleReply && protocol < VER_26_3 ? Action.POSITION_LOOK_OR_REPLY : Action.MOVE);
+      order.observe(Action.MOVE);
     }
   }
 }

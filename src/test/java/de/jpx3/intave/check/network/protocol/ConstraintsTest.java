@@ -12,18 +12,36 @@
 package de.jpx3.intave.check.network.protocol;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.player.attribute.AttributeType;
+import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.item.ItemComponentPatch;
+import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.immutable.PickItemFromBlockPacket;
+import de.jpx3.intave.packet.contract.immutable.PickItemFromEntityPacket;
+import de.jpx3.intave.packet.contract.immutable.SpectatorActionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableAbilityInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableArmAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableAttackEntityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityDestroyPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityTeleportPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableMountEntityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerActionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerInputPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableTeleportAcceptPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUnloadChunkPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -32,24 +50,35 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.MovementMetadata;
+import org.bukkit.Material;
 import org.bukkit.configuration.MemoryConfiguration;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import static de.jpx3.intave.adapter.MinecraftVersions.VER1_8_0;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
+import static de.jpx3.intave.share.PlayerHand.MAIN_HAND;
+import static de.jpx3.intave.share.PlayerHand.OFF_HAND;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ConstraintsTest extends ProtocolPacketTestBase {
+  private static final int FIRST_PROTOCOL = 768;
+  private static final int LAST_PROTOCOL = 779;
+
   @Test
   void constraintsReportOnlyTheFirstConflictOfACompleteTickOnEachClientLayout() {
     MinecraftVersion.setCurrent(VER1_8_0);
-    for (int protocol = 774; protocol <= 779; protocol++) {
+    for (int protocol = FIRST_PROTOCOL; protocol <= LAST_PROTOCOL; protocol++) {
       var user = user(protocol);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);
@@ -59,6 +88,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       receive(user, CLIENT_TICK_END);
       attack(user);
       receive(user, protocol >= 777 ? PUNCH : ARM_ANIMATION);
+      interact(user, MAIN_HAND);
       receive(user, USE_ITEM);
       receive(user, PLAYER_INPUT);
       receive(user, CLIENT_TICK_END);
@@ -81,21 +111,25 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       assertTrue(diagnostics.isEmpty());
       linker.removeSubscriptionsOf(constraints);
     }
-    assertEquals(6, reports);
+    assertEquals(LAST_PROTOCOL - FIRST_PROTOCOL + 1, reports);
   }
 
   @Test
   void constraintsKeepCorrectionAlternativesOnlyBeforeGameplay() {
-    for (int protocol = 774; protocol <= 779; protocol++) {
+    for (int protocol = FIRST_PROTOCOL; protocol <= LAST_PROTOCOL; protocol++) {
       var user = user(protocol);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);
       receive(user, CLIENT_TICK_END);
       MutableTeleportAcceptPacket accept = packet(user, TELEPORT_ACCEPT);
       if (protocol >= 777) accept.setPositionAndRotation(new PositionAndRotation(0, 64, 0, 0, 0));
+      if (protocol == 768) receive(user, POSITION_LOOK);
       receive(user, TELEPORT_ACCEPT, accept);
-      if (protocol < 777) receive(user, POSITION_LOOK);
-      receive(user, LOOK);
+      if (protocol >= 769 && protocol < 777) receive(user, POSITION_LOOK);
+      MutablePlayerLookPacket turn = packet(user, LOOK);
+      user.meta().movement().ignoreMovement(turn, MovementMetadata.IgnoredMovement.SERVER_ROTATION);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, turn));
+      PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(PacketType.Server.VEHICLE_MOVE, protocol)));
       receive(user, VEHICLE_MOVE);
       attack(user);
       animate(user);
@@ -108,22 +142,115 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       attack(user);
       animate(user);
       receive(user, CLIENT_TICK_END);
-      assertEquals(protocol >= 777 ? 1 : 0, diagnostics.size());
-      diagnostics.clear();
+      assertEquals(1, diagnostics.size());
+      assertTrue(diagnostics.remove(0).contains("unexpected=ATTACK"));
 
       MutablePlayerLookPacket grounded = packet(user, LOOK);
       grounded.setOnGround(true);
       receive(user, LOOK, grounded);
       attack(user);
-      receive(user, CLIENT_TICK_END);
-      receive(user, PLAYER_LOADED);
+      animate(user);
+      endWithConflict(user, "after=LOOK unexpected=ATTACK");
+      receive(user, protocol == 768 ? HELD_ITEM_SLOT_IN : PLAYER_LOADED);
       receive(user, LOOK);
       attack(user);
-      receive(user, CLIENT_TICK_END);
-      assertEquals(2, diagnostics.size());
-      diagnostics.clear();
+      animate(user);
+      endWithConflict(user, "after=LOOK unexpected=ATTACK");
+
+      if (protocol < 777) {
+        acknowledge(user, 31);
+        endWithConflict(user, "missing POSITION_LOOK_OR_REPLY");
+      }
       linker.removeSubscriptionsOf(constraints);
     }
+  }
+
+  @Test
+  void constraintsRequireEachPositionFirstTeleportToHaveItsOwnReply() {
+    var user = monitor(768);
+    receive(user, POSITION_LOOK);
+    acknowledge(user, 31);
+    receive(user, POSITION_LOOK);
+    acknowledge(user, 32);
+    receive(user, POSITION);
+    receive(user, CLIENT_TICK_END);
+    assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+    receive(user, POSITION_LOOK);
+    acknowledge(user, 33);
+    acknowledge(user, 34);
+    endWithConflict(user, "after=TELEPORT_ACCEPT unexpected=TELEPORT_ACCEPT");
+    acknowledge(user, 35);
+    receive(user, POSITION_LOOK);
+    endWithConflict(user, "after=TICK_START unexpected=TELEPORT_ACCEPT");
+  }
+
+  @Test
+  void eachVehicleCorrectionAllowsOneEarlyReply() {
+    forEachProfile(user -> {
+      for (int i = 0; i < 2; i++) {
+        PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(PacketType.Server.VEHICLE_MOVE, user.protocolVersion())));
+      }
+      receive(user, LOOK); // Ordinary riding movement can precede both responses.
+      receive(user, VEHICLE_MOVE);
+      receive(user, CLIENT_TICK_END);
+      receive(user, VEHICLE_MOVE);
+      receive(user, VEHICLE_MOVE);
+      attack(user);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      receive(user, VEHICLE_MOVE);
+      endWithConflict(user, "unexpected=VEHICLE");
+
+      mount(user, 42);
+      teleportEntity(user, 42);
+      receive(user, VEHICLE_MOVE);
+      receive(user, CLIENT_TICK_END);
+      teleportEntity(user, 51);
+      receive(user, VEHICLE_MOVE);
+      endWithConflict(user, "unexpected=VEHICLE");
+    });
+  }
+
+  @Test
+  void removedVehiclePositionRepliesFollowTheClientProtocol() {
+    forEachProfile(user -> {
+      mount(user, 42);
+      MutableEntityDestroyPacket remove = WirePackets.createPlayPacket(PacketType.Server.ENTITY_DESTROY, user.protocolVersion());
+      remove.setEntityIds(new int[]{42});
+      PacketEventBus.dispatch(new PacketSendEvent(user, remove));
+      teleportEntity(user, 42);
+      if (user.protocolVersion() < 777) {
+        // A regular player teleport can be pending alongside the former-vehicle correction.
+        if (user.protocolVersion() == 768) receive(user, POSITION_LOOK);
+        acknowledge(user, 11);
+        if (user.protocolVersion() > 768) receive(user, POSITION_LOOK);
+      }
+      receive(user, POSITION_LOOK);
+      attack(user);
+      animate(user);
+      if (user.protocolVersion() < 777) receive(user, CLIENT_TICK_END);
+      else endWithConflict(user, "unexpected=ATTACK");
+      mount(user, 55);
+      teleportEntity(user, 42);
+      receive(user, POSITION_LOOK);
+      attack(user);
+      animate(user);
+      endWithConflict(user, "unexpected=ATTACK");
+    });
+  }
+
+  private void mount(User user, int entityId) {
+    MutableMountEntityPacket mount = WirePackets.createPlayPacket(PacketType.Server.MOUNT, user.protocolVersion());
+    mount.setEntityId(entityId);
+    mount.setPassengerIds(new int[]{user.player().getEntityId()});
+    PacketEventBus.dispatch(new PacketSendEvent(user, mount));
+  }
+
+  private void teleportEntity(User user, int entityId) {
+    MutableEntityTeleportPacket teleport = WirePackets.createPlayPacket(PacketType.Server.ENTITY_TELEPORT, user.protocolVersion());
+    teleport.setEntityId(entityId);
+    PacketEventBus.dispatch(new PacketSendEvent(user, teleport));
   }
 
   @Test
@@ -178,6 +305,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
     animate(user);
     receive(user, PLAYER_INPUT);
     dig(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+    receive(user, CLIENT_TICK_END);
     dig(user, PlayerDigAction.CANCEL_USE_ITEM);
     receive(user, CLIENT_TICK_END);
     assertTrue(diagnostics.isEmpty());
@@ -234,14 +362,98 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   }
 
   @Test
-  void constraintsSkipUnverifiedProtocolsAndDoNotCarryConflictsAcrossSessions() {
-    var legacy = user(773);
-    linker.linkSubscriptionsIn(new Constraints(legacy, check));
-    receive(legacy, CLIENT_TICK_END);
-    receive(legacy, PLAYER_INPUT);
-    receive(legacy, USE_ITEM);
-    receive(legacy, CLIENT_TICK_END);
+  void constraintsResumeAfterLoginAndRespawnWithOrWithoutPlayerLoaded() {
+    for (int protocol = 768; protocol <= 773; protocol++) {
+      var user = user(protocol);
+      var constraints = new Constraints(user, check);
+      linker.linkSubscriptionsIn(constraints);
+      for (var type : List.of(PacketType.Server.LOGIN, PacketType.Server.RESPAWN)) {
+        PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(type, protocol)));
+        if (protocol >= 769) {
+          receive(user, CLIENT_TICK_END);
+          receive(user, PLAYER_INPUT);
+          attack(user);
+          receive(user, CLIENT_TICK_END);
+          receive(user, PLAYER_LOADED);
+        }
+        receive(user, PLAYER_INPUT);
+        attack(user);
+        receive(user, CLIENT_TICK_END);
+        assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+        receive(user, PLAYER_INPUT);
+        attack(user);
+        endWithConflict(user, "tick=1 after=INPUT unexpected=ATTACK");
+      }
+      linker.removeSubscriptionsOf(constraints);
+    }
+  }
+
+  @Test
+  void constraintsRespectTheLegacyPlayerLoadTimeout() {
+    for (int protocol = 769; protocol <= 774; protocol++) {
+      var user = user(protocol);
+      var constraints = new Constraints(user, check);
+      linker.linkSubscriptionsIn(constraints);
+      PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(PacketType.Server.RESPAWN, protocol)));
+      for (int tick = 1; tick < 60; tick++) receive(user, CLIENT_TICK_END);
+      receive(user, PLAYER_INPUT);
+      attack(user);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+      receive(user, PLAYER_INPUT);
+      attack(user);
+      if (protocol == 774) {
+        receive(user, CLIENT_TICK_END);
+        assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      } else {
+        endWithConflict(user, "tick=1 after=INPUT unexpected=ATTACK");
+      }
+      linker.removeSubscriptionsOf(constraints);
+    }
+  }
+
+  @Test
+  void constraintsPlaceLegacySneakChangesBeforeInput() {
+    for (int protocol = 768; protocol <= 770; protocol++) {
+      var user = user(protocol);
+      var constraints = new Constraints(user, check);
+      linker.linkSubscriptionsIn(constraints);
+      receive(user, CLIENT_TICK_END);
+      flight(user, true);
+      command(user, PlayerAction.PRESS_SHIFT_KEY);
+      MutablePlayerInputPacket input = packet(user, PLAYER_INPUT);
+      input.setInput(Input.none().withKeysSetTo(0, 0, false, true, false));
+      receive(user, PLAYER_INPUT, input);
+      receive(user, POSITION);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      receive(user, PLAYER_INPUT);
+      command(user, PlayerAction.RELEASE_SHIFT_KEY);
+      endWithConflict(user, "unexpected=SNEAK");
+      linker.removeSubscriptionsOf(constraints);
+    }
+  }
+
+  @Test
+  void constraintsSkipUnverifiedProtocolsEvenIfGivenATickMarker() {
+    var supported = user(FIRST_PROTOCOL);
+    for (int protocol : new int[]{FIRST_PROTOCOL - 1, LAST_PROTOCOL + 1}) {
+      var user = user(protocol);
+      var constraints = new Constraints(user, check);
+      // Inject decoded packets without relying on a wire layout for the unsupported protocol.
+      constraints.receiveTickEnd(user, packet(supported, CLIENT_TICK_END));
+      constraints.receiveInput(packet(supported, PLAYER_INPUT));
+      constraints.receiveUse(packet(supported, USE_ITEM));
+      constraints.receiveTickEnd(user, packet(supported, CLIENT_TICK_END));
+    }
+    assertTrue(diagnostics.isEmpty());
+  }
+
+  @Test
+  void constraintsDoNotCarryConflictsAcrossSessions() {
     var first = user(776);
+    linker.linkSubscriptionsIn(new Constraints(first, check));
     receive(first, CLIENT_TICK_END);
     receive(first, PLAYER_INPUT);
     attack(first);
@@ -284,7 +496,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
 
   @Test
   void constraintsEnforcePerTickFlightAndJumpLimitsOnEveryProfile() {
-    for (int protocol = 774; protocol <= 779; protocol++) {
+    for (int protocol = FIRST_PROTOCOL; protocol <= LAST_PROTOCOL; protocol++) {
       var user = user(protocol);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);
@@ -348,13 +560,11 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
     animate(user);
     receive(user, CLIENT_TICK_END);
     use(user, USE_ITEM_ON, Integer.MIN_VALUE);
-    MutableUseItemPacket offHand = packet(user, USE_ITEM);
-    offHand.setHand(PlayerHand.OFF_HAND);
-    offHand.setSequenceNumber(Integer.MIN_VALUE + 1);
-    receive(user, USE_ITEM, offHand);
+    use(user, USE_ITEM_ON, Integer.MIN_VALUE + 1, OFF_HAND);
+    use(user, USE_ITEM, Integer.MIN_VALUE + 2, OFF_HAND);
     receive(user, CLIENT_TICK_END);
     dig(user, PlayerDigAction.DROP_ITEM);
-    mine(user, PlayerDigAction.STOP_DESTROY_BLOCK, Direction.DOWN, Integer.MIN_VALUE + 2);
+    mine(user, PlayerDigAction.STOP_DESTROY_BLOCK, Direction.DOWN, Integer.MIN_VALUE + 3);
     animate(user);
     receive(user, CLIENT_TICK_END);
     assertTrue(diagnostics.isEmpty());
@@ -376,7 +586,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
 
   @Test
   void constraintsRequirePerAttackAnimationsAndAllowQueuedClicks() {
-    for (int protocol = 774; protocol <= 779; protocol++) {
+    for (int protocol = FIRST_PROTOCOL; protocol <= LAST_PROTOCOL; protocol++) {
       var user = user(protocol);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);
@@ -386,28 +596,27 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
         receive(user, CHUNK_BATCH_RECEIVED);
         animate(user);
       }
+      interact(user, MAIN_HAND);
       use(user, USE_ITEM, 1);
+      interact(user, MAIN_HAND);
       use(user, USE_ITEM, 2);
       receive(user, CLIENT_TICK_END);
       dig(user, PlayerDigAction.STAB);
       if (protocol <= 776) animate(user);
-      receive(user, CLIENT_TICK_END);
+      if (protocol < 774) endWithConflict(user, "unexpected=STAB");
+      else receive(user, CLIENT_TICK_END);
       assertTrue(diagnostics.isEmpty());
 
       animate(user);
       attack(user);
-      if (protocol == 774) {
-        receive(user, CLIENT_TICK_END); // Spectator attack may be silent.
-        assertTrue(diagnostics.isEmpty());
-      } else {
-        attack(user);
-        animate(user);
-        endWithConflict(user, protocol >= 777 ? "missing PUNCH" : "missing SWING");
-        attack(user);
-        endWithConflict(user, "unexpected=TICK_END");
-      }
+      attack(user);
+      animate(user);
+      endWithConflict(user, protocol >= 777 ? "missing PUNCH" : "missing SWING");
+      attack(user);
+      endWithConflict(user, "unexpected=TICK_END");
       if (protocol <= 776) {
-        dig(user, PlayerDigAction.STAB);
+        if (protocol < 774) attack(user);
+        else dig(user, PlayerDigAction.STAB);
         MutableArmAnimationPacket offhand = packet(user, ARM_ANIMATION);
         offhand.setHand(PlayerHand.OFF_HAND);
         receive(user, ARM_ANIMATION, offhand);
@@ -482,6 +691,197 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   }
 
   @Test
+  void synchronousPacketsCannotSplitARequiredPairOrFollowRegularMovement() {
+    forEachProfile(user -> {
+      for (Client type : List.of(WINDOW_CLICK, CLOSE_WINDOW, ENCHANT_ITEM, SET_CREATIVE_SLOT,
+        CLIENT_COMMAND, SETTINGS, PONG, COOKIE_RESPONSE, UPDATE_SIGN, TAB_COMPLETE_IN)) {
+        receive(user, type);
+        attack(user);
+        receive(user, type);
+        animate(user);
+        endWithConflict(user, user.protocolVersion() >= 777 ? "missing PUNCH" : "missing SWING");
+
+        receive(user, POSITION);
+        receive(user, type);
+        endWithConflict(user, "after=MOVE unexpected=");
+      }
+
+      attack(user);
+      receive(user, KEEP_ALIVE_IN);
+      receive(user, CHUNK_BATCH_RECEIVED);
+      animate(user);
+      receive(user, POSITION);
+      receive(user, KEEP_ALIVE_IN);
+      receive(user, CHUNK_BATCH_RECEIVED);
+      receive(user, CLIENT_TICK_END);
+      receive(user, LOOK);
+      receive(user, VEHICLE_MOVE);
+      command(user, PlayerAction.START_SPRINTING);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+      receive(user, LOOK);
+      receive(user, WINDOW_CLICK);
+      endWithConflict(user, "unexpected=WINDOW_CLICK");
+      receive(user, LOOK);
+      receive(user, VEHICLE_MOVE);
+      receive(user, CLOSE_WINDOW);
+      endWithConflict(user, "unexpected=MENU");
+      receive(user, VEHICLE_MOVE);
+      endWithConflict(user, "unexpected=VEHICLE");
+    });
+  }
+
+  @Test
+  void keepAliveWaitsForLaterClientThreadFeedbackAndACompleteTick() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(Modules.feedback());
+      forEachProfile(user -> {
+        sendPing(user, 7);
+        sendKeepAlive(user, 81L);
+        pong(user, 7); // The client may have received this ping before the keepalive.
+        pong(user, 123); // No matching server request.
+        receive(user, CLIENT_TICK_END);
+        receive(user, CLIENT_TICK_END);
+        sendPing(user, 8);
+        pong(user, 8);
+        receive(user, CLIENT_TICK_END);
+        keepAliveReply(user, 81L); // May have been deferred while polling window events.
+        receive(user, CLIENT_TICK_END);
+        assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+        sendKeepAlive(user, 82L);
+        sendPing(user, 9);
+        pong(user, 9);
+        keepAliveReply(user, 81L);
+        receive(user, CLIENT_TICK_END);
+        endWithConflict(user, "unexpected=KEEP_ALIVE");
+        receive(user, CLIENT_TICK_END);
+
+        sendKeepAlive(user, 83L);
+        sendPing(user, 10);
+        pong(user, 10);
+        sendKeepAlive(user, 83L); // The earlier pong cannot establish receipt of the duplicate.
+        receive(user, CLIENT_TICK_END);
+        receive(user, CLIENT_TICK_END);
+        keepAliveReply(user, 83L);
+        sendKeepAlive(user, 84L);
+        sendPing(user, 11);
+        pong(user, 11);
+        receive(user, CONFIGURATION_ACK);
+        receive(user, CLIENT_TICK_END);
+        receive(user, CLIENT_TICK_END);
+      });
+    }
+  }
+
+  private void sendKeepAlive(User user, long id) {
+    Packet packet = roundTrip(CLIENTBOUND, PacketType.Server.KEEP_ALIVE_OUT, user.protocolVersion(), out -> out.writeLong(id));
+    PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+  }
+
+  private void keepAliveReply(User user, long id) {
+    receive(user, KEEP_ALIVE_IN, roundTrip(SERVERBOUND, KEEP_ALIVE_IN, user.protocolVersion(), out -> out.writeLong(id)));
+  }
+
+  private void sendPing(User user, int id) {
+    Packet packet = roundTrip(CLIENTBOUND, PacketType.Server.PING, user.protocolVersion(), out -> out.writeInt(id));
+    PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+  }
+
+  private void pong(User user, int id) {
+    receive(user, PONG, roundTrip(SERVERBOUND, PONG, user.protocolVersion(), out -> out.writeInt(id)));
+  }
+
+  @Test
+  void synchronousPacketsCannotSplitTeleportRepliesOrQuickCraft() {
+    forEachProfile(user -> {
+      if (user.protocolVersion() == 768) {
+        receive(user, POSITION_LOOK);
+        receive(user, WINDOW_CLICK);
+        acknowledge(user, 12);
+        endWithConflict(user, "unexpected=WINDOW_CLICK");
+      } else if (user.protocolVersion() < 777) {
+        acknowledge(user, 12);
+        receive(user, PONG);
+        receive(user, POSITION_LOOK);
+        endWithConflict(user, "missing POSITION_LOOK_OR_REPLY");
+      }
+      drag(user, -999, 0);
+      drag(user, 2, 1);
+      receive(user, CLOSE_WINDOW);
+      endWithConflict(user, "interrupted quick craft");
+      drag(user, -999, 0);
+      receive(user, PLAYER_INPUT);
+      endWithConflict(user, "interrupted quick craft");
+      receive(user, POSITION);
+      drag(user, -999, 0);
+      endWithConflict(user, "unexpected=WINDOW_CLICK");
+    });
+  }
+
+  @Test
+  void wakeUpAndPauseBelongToScreenInput() {
+    forEachProfile(user -> {
+      command(user, PlayerAction.STOP_SLEEPING);
+      receive(user, HELD_ITEM_SLOT_IN);
+      receive(user, PLAYER_INPUT);
+      receive(user, CLIENT_TICK_END);
+      attack(user);
+      animate(user);
+      command(user, PlayerAction.STOP_SLEEPING);
+      endWithConflict(user, "unexpected=LEAVE_BED");
+      if (user.protocolVersion() >= 778) {
+        dig(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+        dig(user, PlayerDigAction.CANCEL_USE_ITEM);
+        receive(user, CLIENT_TICK_END);
+        use(user, USE_ITEM, 1);
+        dig(user, PlayerDigAction.CANCEL_USE_ITEM);
+        endWithConflict(user, "unexpected=CANCEL_USE");
+        receive(user, POSITION);
+        dig(user, PlayerDigAction.CANCEL_USE_ITEM);
+        endWithConflict(user, "unexpected=CANCEL_USE");
+      }
+    });
+  }
+
+  @Test
+  void downAbortIsAReplacementOrTheEndOfMiningUntilScreenChangesCanAbort() {
+    forEachProfile(user -> {
+      mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.DOWN, 0);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 1);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.DOWN, 0);
+      receive(user, PLAYER_INPUT);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+      mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.DOWN, 0);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.EAST, 2);
+      animate(user);
+      if (user.protocolVersion() < 777) endWithConflict(user, "replacement face");
+      else receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.DOWN, 0);
+      use(user, USE_ITEM_ON, 3);
+      if (user.protocolVersion() < 777) endWithConflict(user, "unexpected=USE_ITEM_ON");
+      else receive(user, CLIENT_TICK_END);
+      receive(user, POSITION);
+      dig(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+      endWithConflict(user, "unexpected=ABORT");
+      attack(user);
+      animate(user);
+      dig(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+      command(user, PlayerAction.START_SPRINTING);
+      receive(user, CLIENT_TICK_END);
+      input(user, true);
+      dig(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+      if (user.protocolVersion() < 778) endWithConflict(user, "unexpected=ABORT");
+      else receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
   void constraintsCheckQuickCraftWithinOneReleaseCallback() {
     var user = monitor(778);
     drag(user, -999, 4);
@@ -544,10 +944,581 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
     assertTrue(diagnostics.isEmpty());
     receive(user, USE_ENTITY);
     endWithConflict(user, "missing matching interact-at");
-    at.setHand(PlayerHand.OFF_HAND);
     receive(user, USE_ENTITY, at);
-    receive(user, USE_ENTITY);
+    interaction(user, EntityUseAction.INTERACT, OFF_HAND, false);
     endWithConflict(user, "missing matching interact-at");
+  }
+
+  @Test
+  void releaseDrainsClicksButStillAllowsHeldMining() {
+    forEachProfile(user -> {
+      dig(user, PlayerDigAction.RELEASE_USE_ITEM);
+      use(user, USE_ITEM, 1);
+      endWithConflict(user, "after=RELEASE unexpected=USE_ITEM");
+      dig(user, PlayerDigAction.RELEASE_USE_ITEM);
+      use(user, USE_ITEM_ON, 2);
+      endWithConflict(user, "after=RELEASE unexpected=USE_ITEM_ON");
+      dig(user, PlayerDigAction.RELEASE_USE_ITEM);
+      interact(user, MAIN_HAND);
+      endWithConflict(user, "after=RELEASE unexpected=INTERACT_AT");
+      dig(user, PlayerDigAction.RELEASE_USE_ITEM);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 3);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void rightClicksStartWithTheMainHandAndFallBackInTheSameHand() {
+    forEachProfile(user -> {
+      // The main hand may be empty when aiming at air.
+      use(user, USE_ITEM, 1, OFF_HAND);
+      receive(user, CLIENT_TICK_END);
+      for (int i = 0; i < 2; i++) {
+        interact(user, MAIN_HAND);
+        use(user, USE_ITEM, 2 + i * 2);
+        interact(user, OFF_HAND);
+        use(user, USE_ITEM, 3 + i * 2, OFF_HAND);
+      }
+      receive(user, CLIENT_TICK_END);
+      use(user, USE_ITEM_ON, 6);
+      use(user, USE_ITEM_ON, 7, OFF_HAND);
+      use(user, USE_ITEM, 8, OFF_HAND);
+      use(user, USE_ITEM_ON, 9);
+      use(user, USE_ITEM, 10);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+      interact(user, OFF_HAND);
+      endWithConflict(user, "missing main hand interaction");
+      interact(user, MAIN_HAND);
+      interact(user, OFF_HAND);
+      interact(user, OFF_HAND);
+      endWithConflict(user, "missing main hand interaction");
+      use(user, USE_ITEM_ON, 11, OFF_HAND);
+      endWithConflict(user, "missing main hand interaction");
+      use(user, USE_ITEM_ON, 12);
+      use(user, USE_ITEM, 13, OFF_HAND);
+      endWithConflict(user, "item hand changed");
+      interact(user, MAIN_HAND);
+      use(user, USE_ITEM, 14, OFF_HAND);
+      endWithConflict(user, "item hand changed");
+      interact(user, MAIN_HAND);
+      use(user, USE_ITEM, 15);
+      use(user, USE_ITEM, 16);
+      endWithConflict(user, "missing matching interaction");
+      use(user, USE_ITEM, 17);
+      interact(user, MAIN_HAND);
+      endWithConflict(user, "interaction after untargeted use");
+      use(user, USE_ITEM, 18);
+      use(user, USE_ITEM_ON, 19);
+      endWithConflict(user, "unexpected=USE_ITEM_ON");
+    });
+  }
+
+  @Test
+  void attackRequiresInteractionBeforeItemUseUnlessEntityRangeIsUncertain() {
+    forEachProfile(user -> {
+      setHotbarItem(user, 0, "stone");
+      attack(user);
+      animate(user);
+      use(user, USE_ITEM, 1);
+      endWithConflict(user, "missing matching interaction");
+      attack(user);
+      animate(user);
+      interact(user, MAIN_HAND);
+      use(user, USE_ITEM, 2);
+      receive(user, CLIENT_TICK_END);
+      receive(user, HELD_ITEM_SLOT_IN);
+      attack(user);
+      animate(user);
+      use(user, USE_ITEM, 3);
+      if (user.protocolVersion() >= 774) {
+        receive(user, CLIENT_TICK_END); // The earlier pick may have used a different item range.
+        var sword = new ItemStack(MinecraftKey.withDefaultNamespace("iron_sword"), 1, user.protocolVersion());
+        var range = ItemComponentValue.fields(Map.of("max_reach", ItemComponentValue.of(5.0F)));
+        sword.setComponents(ItemComponentPatch.EMPTY.with(MinecraftKey.withDefaultNamespace("attack_range"), range));
+        user.meta().inventory().playerInventory().update(user.protocolVersion(), 0, false, Map.of(36, sword), false, null).run();
+        attack(user);
+        animate(user);
+        use(user, USE_ITEM, 4);
+        receive(user, CLIENT_TICK_END);
+        setHotbarItem(user, 0, "iron_spear");
+        dig(user, PlayerDigAction.STAB);
+        if (user.protocolVersion() < 777) animate(user);
+        use(user, USE_ITEM, 5);
+        receive(user, CLIENT_TICK_END);
+      } else {
+        endWithConflict(user, "missing matching interaction");
+      }
+    });
+  }
+
+  @Test
+  void shiftIsConstantAcrossEntityActionsButMayChangeNextTick() {
+    forEachProfile(user -> {
+      interaction(user, EntityUseAction.INTERACT_AT, MAIN_HAND, true);
+      if (user.protocolVersion() < 775) {
+        interaction(user, EntityUseAction.INTERACT, MAIN_HAND, false);
+        endWithConflict(user, "shift changed");
+        interaction(user, EntityUseAction.ATTACK, null, false);
+        animate(user);
+        interaction(user, EntityUseAction.INTERACT_AT, MAIN_HAND, true);
+        endWithConflict(user, "shift changed");
+        interaction(user, EntityUseAction.INTERACT_AT, MAIN_HAND, true);
+        interaction(user, EntityUseAction.INTERACT, MAIN_HAND, true);
+      }
+      interaction(user, EntityUseAction.INTERACT_AT, OFF_HAND, false);
+      endWithConflict(user, "shift changed");
+      attack(user);
+      animate(user);
+      // The standalone attack packet carries no shift flag.
+      if (user.protocolVersion() >= 775) interaction(user, EntityUseAction.INTERACT_AT, MAIN_HAND, true);
+      else interact(user, MAIN_HAND);
+      receive(user, CLIENT_TICK_END);
+      interact(user, MAIN_HAND);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void legacyInteractAtRequiresFallbackOnlyForKnownNonConsumingTargets() {
+    for (int protocol = FIRST_PROTOCOL; protocol <= 774; protocol++) {
+      var user = user(protocol);
+      var constraints = new Constraints(user, check);
+      linker.linkSubscriptionsIn(constraints);
+      receive(user, CLIENT_TICK_END);
+      interaction(user, EntityUseAction.INTERACT_AT, MAIN_HAND, false);
+      receive(user, CLIENT_TICK_END); // Unknown target.
+      var type = new EntityTypeData("armor_stand", HitboxSize.of(0.5f, 1.975f), 0, true, 0);
+      var target = new Entity(0, type, false);
+      user.meta().connection().enterEntity(target);
+      interaction(user, EntityUseAction.INTERACT_AT, MAIN_HAND, false);
+      receive(user, CLIENT_TICK_END); // Armor stand consumed interactAt.
+      interact(user, MAIN_HAND); // A name tag can still pass through.
+      receive(user, CLIENT_TICK_END);
+      target.setTypeData(new EntityTypeData("player", HitboxSize.of(0.6f, 1.8f), 0, true, 0));
+      interact(user, MAIN_HAND);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      interaction(user, EntityUseAction.INTERACT_AT, MAIN_HAND, false);
+      endWithConflict(user, "missing INTERACT");
+      interaction(user, EntityUseAction.INTERACT_AT, MAIN_HAND, false);
+      interaction(user, EntityUseAction.INTERACT_AT, MAIN_HAND, false);
+      endWithConflict(user, "missing INTERACT");
+      linker.removeSubscriptionsOf(constraints);
+    }
+  }
+
+  @Test
+  void onlySpectatorsAndPendingSpectatorsMaySkipThe12111AttackSwing() {
+    var user = monitor(774);
+    var abilities = user.meta().abilities();
+    abilities.setGameMode(GameMode.SURVIVAL);
+    abilities.setPendingGameMode(GameMode.SPECTATOR);
+    attack(user);
+    receive(user, CLIENT_TICK_END);
+    abilities.setGameMode(GameMode.SPECTATOR);
+    abilities.setPendingGameMode(GameMode.SURVIVAL);
+    attack(user);
+    receive(user, CLIENT_TICK_END);
+    assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+    abilities.setGameMode(GameMode.SURVIVAL);
+    attack(user);
+    endWithConflict(user, "missing SWING");
+  }
+
+  @Test
+  void onlySlowSurvivalBreaksPreventItemUse() throws Exception {
+    forEachMiningProfile(user -> {
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 1);
+      animate(user);
+      use(user, USE_ITEM_ON, 2);
+      endWithConflict(user, "item use while mining");
+
+      user.meta().abilities().modifyBaseValue(AttributeType.BLOCK_BREAK_SPEED, 160);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 3);
+      animate(user);
+      use(user, USE_ITEM_ON, 4);
+      use(user, USE_ITEM, 5);
+      receive(user, CLIENT_TICK_END);
+
+      user.meta().abilities().modifyBaseValue(AttributeType.BLOCK_BREAK_SPEED, 1);
+      user.meta().abilities().setGameMode(GameMode.CREATIVE);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 6);
+      animate(user);
+      use(user, USE_ITEM_ON, 7);
+      receive(user, CLIENT_TICK_END);
+      user.meta().abilities().setGameMode(GameMode.SURVIVAL);
+      var grant = user.meta().abilities().recordInfiniteMaterials(true);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 8);
+      animate(user);
+      use(user, USE_ITEM_ON, 9);
+      if (user.protocolVersion() < 770) endWithConflict(user, "item use while mining");
+      else receive(user, CLIENT_TICK_END);
+      grant.run();
+    });
+  }
+
+  @Test
+  void miningPersistsUntilAbortedCompletedOrTheBlockDisappears() throws Exception {
+    forEachMiningProfile(user -> {
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 1);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      use(user, USE_ITEM, 2);
+      endWithConflict(user, "item use while mining");
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 3);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      interact(user, MAIN_HAND);
+      endWithConflict(user, "item use while mining");
+
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 4);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.DOWN, 0);
+      receive(user, CLIENT_TICK_END);
+      use(user, USE_ITEM, 5);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 6);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.STOP_DESTROY_BLOCK, Direction.WEST, 7);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      use(user, USE_ITEM, 8);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 9);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      blockType = Material.AIR;
+      use(user, USE_ITEM, 10);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void miningEvidenceExpiresWhenTheServerReplacesTheTarget() throws Exception {
+    forEachMiningProfile(user -> {
+      MutableSingleBlockChangePacket block = WirePackets.createPlayPacket(PacketType.Server.BLOCK_CHANGE, user.protocolVersion());
+      MutableUnloadChunkPacket unload = WirePackets.createPlayPacket(PacketType.Server.UNLOAD_CHUNK, user.protocolVersion());
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 1);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      block.setBlockUpdate(new BlockUpdate(new BlockPosition(0, 1, 0), 0));
+      PacketEventBus.dispatch(new PacketSendEvent(user, block));
+      unload.setChunkCoordinates(0, -1, 0);
+      PacketEventBus.dispatch(new PacketSendEvent(user, unload));
+      block.setBlockUpdate(new BlockUpdate(BlockPosition.ORIGIN, 0));
+      PacketEventBus.dispatch(new PacketSendEvent(user, block, true));
+      use(user, USE_ITEM, 2);
+      endWithConflict(user, "item use while mining");
+
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 3);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      PacketEventBus.dispatch(new PacketSendEvent(user, block));
+      use(user, USE_ITEM, 4);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 5);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      unload.setChunkCoordinates(0, 0, 0);
+      PacketEventBus.dispatch(new PacketSendEvent(user, unload));
+      use(user, USE_ITEM, 6);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void miningAllowsPendingEquipmentAndClientLanding() throws Exception {
+    forEachMiningProfile(user -> {
+      var update = user.meta().inventory().playerInventory().updateHandEquipment(MAIN_HAND, null);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 1);
+      animate(user);
+      use(user, USE_ITEM_ON, 2);
+      receive(user, CLIENT_TICK_END);
+      update.getAsBoolean();
+      assertFalse(user.player().isOnGround());
+      // Bare-handed stone takes 150 ticks. This multiplier makes it instant only after landing.
+      user.meta().abilities().modifyBaseValue(AttributeType.BLOCK_BREAK_SPEED, 160);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 3);
+      animate(user);
+      use(user, USE_ITEM_ON, 4);
+      receive(user, CLIENT_TICK_END);
+      user.meta().abilities().modifyBaseValue(AttributeType.BLOCK_BREAK_SPEED, 1);
+      dig(user, PlayerDigAction.SWAP_HELD_ITEMS);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 5);
+      animate(user);
+      use(user, USE_ITEM_ON, 6);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void aLaterSlotSyncOrAStandaloneDirectionChangeCannotProveMining() throws Exception {
+    forEachMiningProfile(user -> {
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 1);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      // gameMode.tick can be the first flush of a number key pressed before startDestroyBlock.
+      receive(user, HELD_ITEM_SLOT_IN);
+      use(user, USE_ITEM, 2);
+      receive(user, CLIENT_TICK_END);
+      if (user.protocolVersion() >= 777) {
+        mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.DOWN, 0);
+        receive(user, CLIENT_TICK_END);
+        mine(user, PlayerDigAction.CHANGE_DESTROY_DIRECTION, Direction.UP, 0);
+        animate(user);
+        receive(user, CLIENT_TICK_END);
+        use(user, USE_ITEM, 3);
+        receive(user, CLIENT_TICK_END);
+      }
+    });
+  }
+
+  @Test
+  void miningRequiresMatchingTargetsAndRestartsButAllowsToolUncertainty() throws Exception {
+    forEachMiningProfile(user -> {
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 1);
+      animate(user);
+      receive(user, HELD_ITEM_SLOT_IN);
+      use(user, USE_ITEM_ON, 2);
+      receive(user, CLIENT_TICK_END);
+
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 3);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 4);
+      animate(user);
+      endWithConflict(user, "missing mining abort");
+
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 5);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      MutableBlockDigPacket other = packet(user, BLOCK_DIG);
+      other.setAction(PlayerDigAction.ABORT_DESTROY_BLOCK);
+      other.setBlockPosition(new BlockPosition(2, 0, 0));
+      receive(user, BLOCK_DIG, other);
+      endWithConflict(user, "mining target changed");
+
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 6);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.NORTH, 0);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 7);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      if (user.protocolVersion() >= 777) {
+        mine(user, PlayerDigAction.CHANGE_DESTROY_DIRECTION, Direction.UP, 0);
+        animate(user);
+        receive(user, CLIENT_TICK_END);
+        mine(user, PlayerDigAction.CHANGE_DESTROY_DIRECTION, Direction.UP, 0);
+        animate(user);
+        endWithConflict(user, "mining direction unchanged");
+      }
+    });
+  }
+
+  @Test
+  void miningRequiresTheAnimationForTheClientLayout() {
+    forEachProfile(user -> {
+      String missing = user.protocolVersion() < 777 ? "missing SWING" : "missing PUNCH";
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.UP, 1);
+      endWithConflict(user, missing);
+      mine(user, PlayerDigAction.STOP_DESTROY_BLOCK, Direction.UP, 2);
+      endWithConflict(user, missing);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 3);
+      receive(user, CHUNK_BATCH_RECEIVED);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.STOP_DESTROY_BLOCK, Direction.DOWN, 4);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void slotSynchronizationFollowsTheClientCallSites() {
+    forEachProfile(user -> {
+      receive(user, HELD_ITEM_SLOT_IN); // gameMode.tick
+      command(user, PlayerAction.OPEN_INVENTORY);
+      receive(user, HELD_ITEM_SLOT_IN); // Number key synchronized by attack
+      attack(user);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 1);
+      animate(user);
+      receive(user, HELD_ITEM_SLOT_IN); // continueDestroyBlock checks the slot, startDestroyBlock does not.
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+      receive(user, HELD_ITEM_SLOT_IN);
+      receive(user, HELD_ITEM_SLOT_IN);
+      receive(user, HELD_ITEM_SLOT_IN);
+      endWithConflict(user, "unexpected=SLOT");
+      attack(user);
+      animate(user);
+      receive(user, HELD_ITEM_SLOT_IN);
+      endWithConflict(user, "unexpected=SLOT");
+      interact(user, MAIN_HAND);
+      receive(user, HELD_ITEM_SLOT_IN);
+      endWithConflict(user, "unexpected=SLOT");
+      dig(user, PlayerDigAction.RELEASE_USE_ITEM);
+      receive(user, HELD_ITEM_SLOT_IN);
+      endWithConflict(user, "unexpected=SLOT");
+      use(user, USE_ITEM, 2);
+      receive(user, HELD_ITEM_SLOT_IN);
+      endWithConflict(user, "unexpected=SLOT");
+      dig(user, PlayerDigAction.DROP_ITEM);
+      receive(user, HELD_ITEM_SLOT_IN);
+      if (user.protocolVersion() >= 777) endWithConflict(user, "unexpected=SLOT");
+      else receive(user, CLIENT_TICK_END);
+      use(user, USE_ITEM_ON, 3);
+      receive(user, HELD_ITEM_SLOT_IN);
+      if (user.protocolVersion() == 768) {
+        // Pick block selected a hotbar item locally before held mining.
+        mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 4);
+        animate(user);
+        receive(user, CLIENT_TICK_END);
+      } else {
+        endWithConflict(user, "unexpected=SLOT");
+      }
+    });
+  }
+
+  @Test
+  void pickSeparatesQueuedUsesFromTheSingleHeldUse() {
+    forEachProfile(user -> {
+      Client pick = user.protocolVersion() == 768 ? PICK_ITEM : PICK_ITEM_FROM_BLOCK;
+      use(user, USE_ITEM_ON, 1);
+      receive(user, pick);
+      receive(user, pick);
+      receive(user, CLIENT_TICK_END);
+      receive(user, pick);
+      use(user, USE_ITEM_ON, 2);
+      use(user, USE_ITEM, 3);
+      use(user, USE_ITEM_ON, 4, OFF_HAND);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+      use(user, USE_ITEM_ON, 5);
+      receive(user, pick);
+      use(user, USE_ITEM_ON, 6);
+      endWithConflict(user, "unexpected=USE_ITEM_ON");
+      receive(user, pick);
+      use(user, USE_ITEM_ON, 7);
+      use(user, USE_ITEM_ON, 8);
+      endWithConflict(user, "repeated held use");
+      receive(user, pick);
+      dig(user, PlayerDigAction.SWAP_HELD_ITEMS);
+      endWithConflict(user, "unexpected=SWAP");
+      dig(user, PlayerDigAction.RELEASE_USE_ITEM);
+      receive(user, pick);
+      endWithConflict(user, "unexpected=PICK");
+      command(user, PlayerAction.START_SPRINTING);
+      receive(user, pick);
+      endWithConflict(user, "unexpected=PICK");
+    });
+  }
+
+  @Test
+  void modernPickPacketsUseTheCrosshairTarget() {
+    forEachProfile(user -> {
+      int protocol = user.protocolVersion();
+      if (protocol < 769) return;
+      BlockPosition pos = new BlockPosition(-3, 62, 16);
+      PickItemFromBlockPacket block = roundTrip(SERVERBOUND, PICK_ITEM_FROM_BLOCK, protocol, out -> {
+        BlockPosition.WIRE_STREAM_CODEC.encode(out, pos);
+        out.writeBoolean(true);
+      });
+      assertTrue(block.includeData());
+      assertEquals(pos, block.blockPosition());
+      PickItemFromEntityPacket entity = roundTrip(SERVERBOUND, PICK_ITEM_FROM_ENTITY, protocol, out -> {
+        VARINT.encode(out, 314);
+        out.writeBoolean(true);
+      });
+      assertTrue(entity.includeData());
+      assertEquals(314, entity.entityId());
+      attack(user);
+      animate(user);
+      receive(user, PICK_ITEM_FROM_ENTITY);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      interact(user, MAIN_HAND);
+      receive(user, PICK_ITEM_FROM_ENTITY, entity);
+      endWithConflict(user, "entity target changed");
+      use(user, USE_ITEM_ON, 1);
+      receive(user, PICK_ITEM_FROM_BLOCK, block);
+      endWithConflict(user, "block target changed");
+      receive(user, PICK_ITEM_FROM_ENTITY);
+      attack(user);
+      endWithConflict(user, "unexpected=ATTACK");
+    });
+  }
+
+  @Test
+  void spectatorPacketsUseAttackOrderWithoutAnAnimation() {
+    forEachProfile(user -> {
+      int protocol = user.protocolVersion();
+      if (protocol < 775) return;
+      Client type = protocol == 775 ? SPECTATE_ENTITY : SPECTATOR_ACTION;
+      Packet spectate = roundTrip(SERVERBOUND, type, protocol, out -> VARINT.encode(out, protocol == 775 ? 0 : 1));
+      if (protocol >= 776) {
+        assertEquals(0, ((SpectatorActionPacket) spectate).spectateEntityId().getAsInt());
+        SpectatorActionPacket miss = roundTrip(SERVERBOUND, type, protocol, out -> VARINT.encode(out, 0));
+        assertFalse(miss.spectateEntityId().isPresent());
+        receive(user, type, miss);
+        receive(user, PICK_ITEM_FROM_BLOCK);
+        receive(user, CLIENT_TICK_END);
+        receive(user, type, miss);
+        receive(user, type, spectate);
+        endWithConflict(user, "entity target changed");
+      }
+      receive(user, type, spectate);
+      interact(user, MAIN_HAND);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      receive(user, PLAYER_INPUT);
+      receive(user, type, spectate);
+      endWithConflict(user, "unexpected=SPECTATE");
+    });
+  }
+
+  private Material blockType;
+
+  private void forEachMiningProfile(Consumer<User> scenario) throws Exception {
+    var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
+      (proxy, method, args) -> {
+        assertEquals("peekStateAt", method.getName());
+        return blockType == Material.STONE ? BlockCacheEntry.stone() : BlockCacheEntry.empty();
+      });
+    for (int protocol = FIRST_PROTOCOL; protocol <= LAST_PROTOCOL; protocol++) {
+      blockType = Material.STONE;
+      var user = user(protocol, cache);
+      user.meta().abilities().recordGameMode(GameMode.SURVIVAL).run();
+      user.meta().abilities().recordInfiniteMaterials(false).run();
+      setHotbarItem(user, 0, null);
+      var constraints = new Constraints(user, check);
+      linker.linkSubscriptionsIn(constraints);
+      receive(user, CLIENT_TICK_END);
+      scenario.accept(user);
+      assertTrue(diagnostics.isEmpty(), "client " + protocol + " " + diagnostics);
+      linker.removeSubscriptionsOf(constraints);
+    }
+  }
+
+  private void forEachProfile(Consumer<User> scenario) {
+    for (int protocol = FIRST_PROTOCOL; protocol <= LAST_PROTOCOL; protocol++) {
+      var user = user(protocol);
+      var constraints = new Constraints(user, check);
+      linker.linkSubscriptionsIn(constraints);
+      receive(user, CLIENT_TICK_END);
+      scenario.accept(user);
+      assertTrue(diagnostics.isEmpty(), "client " + protocol + " " + diagnostics);
+      linker.removeSubscriptionsOf(constraints);
+    }
   }
 
   private User monitor(int protocol) {
@@ -595,15 +1566,44 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   }
 
   private void use(User user, Client type, int sequence) {
+    use(user, type, sequence, MAIN_HAND);
+  }
+
+  private void use(User user, Client type, int sequence, PlayerHand hand) {
     if (type == USE_ITEM_ON) {
       MutableUseItemOnPacket packet = packet(user, type);
+      packet.setHand(hand);
       packet.setSequenceNumber(sequence);
       receive(user, type, packet);
     } else {
       MutableUseItemPacket packet = packet(user, type);
+      packet.setHand(hand);
       packet.setSequenceNumber(sequence);
       receive(user, type, packet);
     }
+  }
+
+  private void interact(User user, PlayerHand hand) {
+    interaction(user, EntityUseAction.INTERACT_AT, hand, false);
+    if (user.protocolVersion() < 775) interaction(user, EntityUseAction.INTERACT, hand, false);
+  }
+
+  private void interaction(User user, EntityUseAction action, PlayerHand hand, boolean secondary) {
+    int protocol = user.protocolVersion();
+    Packet packet = roundTrip(SERVERBOUND, USE_ENTITY, protocol, out -> {
+      VARINT.encode(out, 0);
+      if (protocol < 775) {
+        VARINT.encode(out, action.wireId());
+        if (action == EntityUseAction.INTERACT_AT) out.writeFloat(0).writeFloat(0).writeFloat(0);
+        if (action != EntityUseAction.ATTACK) VARINT.encode(out, hand.ordinal());
+      } else {
+        assertEquals(EntityUseAction.INTERACT_AT, action);
+        VARINT.encode(out, hand.ordinal());
+        out.writeByte(0); // Zero low-precision vector.
+      }
+      out.writeBoolean(secondary);
+    });
+    receive(user, USE_ENTITY, packet);
   }
 
   private void mine(User user, PlayerDigAction action, Direction face, int sequence) {

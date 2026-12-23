@@ -43,6 +43,7 @@ import de.jpx3.intave.module.test.record.MoveFrame;
 import de.jpx3.intave.module.test.record.MovementFrameState;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.TickRange;
+import de.jpx3.intave.module.test.record.VehicleFrame;
 import de.jpx3.intave.module.test.record.action.*;
 import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.player.ItemProperties;
@@ -719,6 +720,35 @@ final class MovementRecordingPhysicsTests {
 	}
 
 	@Test
+	void unresolvedLookPreservesMotionWhenReplayCannotSkipThePacket() {
+		var recording = MovementRecording.create(47, MinecraftVersions.VER1_8_0);
+		var user = createReplayUser(recording, new PlaybackBlockCacheView(recording), Position.of(0, 64, 0));
+		try {
+			var metadata = user.meta().movement();
+			var previous = new Motion(0, -0.1, 0);
+			metadata.setBaseMotion(previous);
+			metadata.setPostTickMotionCandidates(List.of(new PostTickSimulation(previous, false)));
+			metadata.updateMovement(null, Rotation.of(0, 5));
+			var simulator = Simulators.selectFor(metadata);
+			metadata.setSimulator(simulator);
+
+			// When no branch fits a positionless frame, replay falls back to the full search.
+			var search = new ThreeTickSimulationSearch(true);
+			var simulation = search.greedyFullTickSearch(user, metadata.mutableView(), simulator).simulation();
+			assertFalse(simulation.resultsInFlyingPacket(
+				simulation.environment(), user.meta().protocol().flyingPacketUncertaintyRadius()
+			));
+			finishPositionlessTick(user, search, simulator, metadata, simulation, previous, true, false,
+				false, new ReplayPlayerState(MovementFrameState.empty()));
+
+			assertEquals(previous, metadata.mutableBaseMotionCopy());
+			assertEquals(previous, metadata.postTickMotionCandidates().getFirst().motion());
+		} finally {
+			UserRepository.unregisterUser(user.player());
+		}
+	}
+
+	@Test
 	void recordedGroundStateIsAppliedAtClientTickBoundaries() {
 		MovementRecording recording = MovementRecording.create(
 			VER_1_21_2,
@@ -819,7 +849,10 @@ final class MovementRecordingPhysicsTests {
 		// Versioned recordings contain authoritative state for every received movement packet.
 		boolean hasPerFramePhysicalState = frames.stream()
 			.allMatch(frame -> frame.physicalPose() != null);
-		Position initialPosition = Objects.requireNonNull(firstFrame.moveTo(), "initial position cannot be null");
+		// Mounted frames include the pre-move origin, so even the first drive can be replayed.
+		boolean mountedStart = firstFrame.vehicle() != null;
+		Position initialPosition = mountedStart ? firstFrame.vehicle().start().position()
+			: Objects.requireNonNull(firstFrame.moveTo(), "initial position cannot be null");
 		Rotation initialRotation = firstFrame.rotateTo() == null ? Rotation.zero() : firstFrame.rotateTo();
 		AtomicReference<Location> currentLocation = new AtomicReference<>();
 		World world = createReplayWorld();
@@ -849,10 +882,10 @@ final class MovementRecordingPhysicsTests {
 		applyAttributesForTick(recording, user, firstPositionFrame);
 		metadata.gliding = firstFrame.gliding();
 		seedInitialMovementState(user, metadata, initialPosition, initialRotation);
-		if (replayPlayerState.explicitTickEnds) {
+		if (!mountedStart && replayPlayerState.explicitTickEnds) {
 			metadata.recordTickMovement(true, firstFrame.rotateTo() != null);
 		}
-		applyRecordedGroundBeforeTick(metadata, firstFrame.clientOnGround());
+		if (!mountedStart) applyRecordedGroundBeforeTick(metadata, firstFrame.clientOnGround());
 		if (firstFrame.physicalPose() != null) {
 			metadata.setPose(firstFrame.physicalPose());
 		}
@@ -866,10 +899,13 @@ final class MovementRecordingPhysicsTests {
 		List<String> lastMessages = new LinkedList<>();
 
 		int skippedPositionlessFrames = 0;
-		for (int tick = firstPositionFrame + 1; tick < frames.size(); tick++) {
+		for (int tick = mountedStart ? firstPositionFrame : firstPositionFrame + 1; tick < frames.size(); tick++) {
 			MoveFrame frame = frames.get(tick);
+			VehicleFrame ride = frame.vehicle();
+			MoveFrame previous = tick == firstPositionFrame ? null : frames.get(tick - 1);
+			VehicleFrame previousRide = previous == null ? null : previous.vehicle();
 			// A block entity can change ground contact after the previous packet.
-			applyRecordedGroundBeforeTick(metadata, frames.get(tick - 1).clientOnGround());
+			if (previous != null) applyRecordedGroundBeforeTick(metadata, previous.clientOnGround());
 			boolean tickingPiston = metadata.pistonTick() != PistonTick.EMPTY;
 			MovementFrameState frameState = frame.movementState();
 			if (recording.clientWireMovement()) {
@@ -878,7 +914,12 @@ final class MovementRecordingPhysicsTests {
 			}
 			Input input = frame.input();
 
-			if (frameState != null) {
+			var previousVehicle = previousRide == null ? null : metadata.vehicle();
+			if (previousVehicle != null) {
+				var connection = user.meta().connection();
+				for (int passenger : connection.sittingOn(previousVehicle.entityId())) connection.noteDismount(passenger);
+			}
+			if (frameState != null && previous != null) {
 				replayPlayerState.apply(user, frameState);
 			}
 			applyAttributesForTick(recording, user, tick);
@@ -905,14 +946,29 @@ final class MovementRecordingPhysicsTests {
 			currentLocation.set(location);
 
 			boolean hasMovement = position != null;
-			boolean hasRotation = rotation != null;
+			boolean hasRotation = rotation != null && ride == null;
 			metadata.gliding = frame.gliding();
 			applyRecordedPoseBeforeTick(user, metadata, frame.physicalPose());
+			if (ride != null) {
+				skippedPositionlessFrames = 0;
+				boolean newMount = previousVehicle == null || previousVehicle.entityId() != metadata.vehicle().entityId();
+				if (newMount) metadata.activeTick(VEHICLE_ATTACHMENT);
+				boolean takeControl = newMount || !previousRide.driving();
+				prepareMountedFrame(user, frame, takeControl, replayPlayerState.explicitTickEnds);
+				if (!ride.driving()) continue;
+			} else if (previousRide != null) {
+				skippedPositionlessFrames = 0;
+				metadata.activeTick(VEHICLE_DETACHMENT);
+				metadata.setBaseMotion(Motion.newEmpty());
+				metadata.clearPostTickMotionCandidates();
+				metadata.legacyVehicleKeyInput = false;
+			}
 			metadata.updateMovement(
 				location.getX(), location.getY(), location.getZ(),
 				location.getYaw(), location.getPitch(),
 				hasMovement, hasRotation
 			);
+			if (ride != null) metadata.recordRiderPosition(ride.rotation());
 			if (packetDrivenItemUse) {
 				applyPacketDrivenItemUseBeforePhysics(user, hasMovement);
 			}
@@ -1031,7 +1087,7 @@ final class MovementRecordingPhysicsTests {
 			applyRecordedGroundAfterMove(metadata, frame.clientOnGround());
 			finishTick(
 				user, processor, simulator, metadata,
-				hasMovement, hasRotation, packetDrivenItemUse, replayPlayerState
+				hasMovement, hasRotation, packetDrivenItemUse, replayPlayerState, ride != null
 			);
 
 			if (lastMessages.size() > 16) {
@@ -1088,7 +1144,7 @@ final class MovementRecordingPhysicsTests {
 		applyRecordedGroundAfterMove(metadata, clientOnGround);
 		finishTick(
 			user, processor, simulator, metadata,
-			false, hasRotation, packetDrivenItemUse, replayPlayerState
+			false, hasRotation, packetDrivenItemUse, replayPlayerState, false
 		);
 		if (reinterpretedAsMove) {
 			metadata.setPosition(recordedPosition);
@@ -1519,6 +1575,35 @@ final class MovementRecordingPhysicsTests {
 		metadata.lastOnGround = metadata.onGround;
 	}
 
+	private static void prepareMountedFrame(User user, MoveFrame frame, boolean takeControl, boolean explicitTickEnds) {
+		MovementMetadata movement = user.meta().movement();
+		VehicleFrame ride = frame.vehicle();
+		ride.restorePassengers(user, movement.vehicle().entityId());
+		movement.setLastRotation(movement.rotation());
+		movement.setRotation(frame.rotateTo());
+		// A mount change or server correction can change the origin between packets.
+		// Keep simulated motion across ordinary consecutive driving ticks.
+		if (!ride.driving()) {
+			// Server-controlled motion is observed, never searched as a walking displacement.
+			PositionMoveRotation.withoutMotion(frame.moveTo(), ride.start().rotation()).applyPositionAndMotionTo(movement);
+			movement.setVerifiedPosition(frame.moveTo());
+		} else if (takeControl || !ride.start().position().equals(movement.verifiedLastPosition())) {
+			ride.start().applyPositionAndMotionTo(movement);
+			applyRecordedGroundBeforeTick(movement, ride.onGround());
+		}
+		if (ride.riderOnGround() != null) {
+			movement.recordTickMovement(false, true);
+			// Before CLIENT_TICK_END, LOOK completes the tick before steering and VEHICLE_MOVE.
+			if (!explicitTickEnds) user.meta().completeClientTick();
+		}
+		if (!user.meta().protocol().sendsInputs()) {
+			movement.legacyVehicleKeyInput = ride.forward() != null || ride.driving();
+			movement.legacyVehicleForwardKey = ride.forward() == null ? frame.input().forward() : (int) (ride.forward() / 0.98F);
+			movement.legacyVehicleStrafeKey = ride.strafe() == null ? frame.input().strafe() : (int) (ride.strafe() / 0.98F);
+			movement.clientPressedJump = frame.input().jumpKey();
+		}
+	}
+
 	private static void finishTick(
 		User user,
 		SimulationSearch processor,
@@ -1527,7 +1612,8 @@ final class MovementRecordingPhysicsTests {
 		boolean hasMovement,
 		boolean hasRotation,
 		boolean packetDrivenItemUse,
-		ReplayPlayerState replayPlayerState
+		ReplayPlayerState replayPlayerState,
+		boolean vehicleMove
 	) {
 		if (hasMovement) {
 			metadata.setPostTickMotionCandidates(
@@ -1543,7 +1629,7 @@ final class MovementRecordingPhysicsTests {
 				NEARBY_COLLISION_INACCURACY,
 				ENTITY_USE
 			);
-		} else if (hasRotation || metadata.treatThisFlyPacketAsMovePacket) {
+		} else if (metadata.treatThisFlyPacketAsMovePacket) {
 			metadata.setPostTickMotionCandidates(
 				processor.afterTickMotionCandidates(
 					user, metadata, simulator,
@@ -1554,7 +1640,7 @@ final class MovementRecordingPhysicsTests {
 		}
 
 		metadata.recordTickMovement(hasMovement, hasRotation);
-		if (!replayPlayerState.explicitTickEnds) {
+		if (!replayPlayerState.explicitTickEnds && !vehicleMove) {
 			metadata.completeClientTick();
 			if (packetDrivenItemUse) {
 				replayPlayerState.applyInferredActiveItemReplacement(user);
@@ -1643,6 +1729,15 @@ final class MovementRecordingPhysicsTests {
 				formatRecordedGround(frame.clientOnGround()),
 				frame.blocks().size()
 			));
+			VehicleFrame ride = frame.vehicle();
+			if (ride != null) {
+				var entity = frame.movementState().vehicle().toEntity();
+				System.err.printf(Locale.ROOT,
+					"      vehicle=%s#%d  seat=%d  %s  vehicleRotation=%s  riderOnGround=%s  jumpCharge=%s%n",
+					entity.entityName(), entity.entityId(), ride.seatIndex(), ride.driving() ? "driving" : "passenger",
+					ride.driving() ? formatRotation(ride.rotation()) : "-", formatRecordedGround(ride.riderOnGround()),
+					ride.jumpCharge() == null ? "-" : ride.jumpCharge());
+			}
 		}
 	}
 

@@ -26,7 +26,7 @@ import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
 import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.type.BlockTypeAccess;
-import de.jpx3.intave.check.interaction.raytrace.BlockTrustChain;
+import de.jpx3.intave.check.interaction.interaction.BlockTrustChain;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.*;
 import de.jpx3.intave.check.movement.evaluation.MaskedMotionTolerance;
@@ -251,7 +251,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   private boolean swimming;
   // Vehicle
   private Entity vehicle;
-  private final Rotation boatRotation = Rotation.zero();
+  private final Rotation vehicleRotation = Rotation.zero();
   private @Nullable Position expectedBoatTeleportEcho;
   private boolean vehicleCanBeRidden;
   private double attachMoveDistance;
@@ -365,6 +365,10 @@ public final class MovementMetadata implements SimulationEnvironment {
     float newRotationYaw, float newRotationPitch,
     boolean hasMovement, boolean hasRotation
   ) {
+    // Another movement can arrive before the client's tick-end packet.
+    if (ticks(ATTACK_REDUCE_APPLIED) > 0) {
+      inactiveTick(ATTACK_REDUCE_APPLIED);
+    }
     if (!boundingBoxSetup) {
       setupDefaults();
     }
@@ -566,10 +570,11 @@ public final class MovementMetadata implements SimulationEnvironment {
   public void recordRiderPosition(@Nullable Rotation vehicleRotation) {
     lastRiderPosition = riderPosition;
     riderPosition = null;
-    if (vehicleRotation == null || vehicle == null) return;
-    if (isInBoat()) {
-      setBoatRotation(vehicleRotation);
-    } else if (vehicle.horseAttachment() != null) {
+    if (vehicleRotation == null || vehicle == null) {
+	    return;
+    }
+    setVehicleRotation(vehicleRotation);
+    if (vehicle.horseAttachment() != null) {
       riderPosition = vehicle.horseAttachment().riderPosition(position(), vehicleRotation.yaw(), pose(),
         (float) playerScale());
     }
@@ -958,12 +963,16 @@ public final class MovementMetadata implements SimulationEnvironment {
     lastSneaking = sneaking;
     if (isRealClientTick) {
       currentTick++;
-      if (riptideSpin != null && riptideSpin.expired(currentTick)) riptideSpin = null;
+      if (riptideSpin != null && riptideSpin.expired(currentTick)) {
+	      riptideSpin = null;
+      }
       tickAmbiguousUpdates.removeIf(tau -> tau.expired(this));
       if (!pistonSlimeMovements.isEmpty()) {
         pistonSlimeMovements.removeIf(movement -> movement.expired(currentTick));
       }
-      worldBorder.tick();
+      if (user.protocolVersion() >= ProtocolMetadata.VER_1_21_11) {
+	      worldBorder.tick();
+      }
     }
 
     // <tolerances>
@@ -1007,6 +1016,7 @@ public final class MovementMetadata implements SimulationEnvironment {
 
     inactiveTick(
       STEP,
+      ATTACK_REDUCE_APPLIED,
       IN_LAVA,
       VELOCITY,
       EDGE_SNEAKING,
@@ -1054,7 +1064,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     tickAmbiguousUpdates.add(update);
   }
 
-  public void trackVelocity(MotionUpdate update) {
+  public void queueVelocityUpdate(MotionUpdate update) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
     lock.lock();
     try {
@@ -1066,23 +1076,36 @@ public final class MovementMetadata implements SimulationEnvironment {
     }
   }
 
-  public Motion preserveVelocity(Motion motion, long lastTeleport) {
+  public Motion applyPendingVelocity(Motion baseMotion) {
+    return applyPendingVelocity(baseMotion, -1);
+  }
+
+  // A retry already includes earlier velocity. Consume the queue so no update is applied twice.
+  public Motion applyPendingVelocity(Motion baseMotion, long afterTeleportSequence) {
     SimulationEnvironment next = mutableView();
-    next.setBaseMotion(motion.copy());
+    next.setBaseMotion(baseMotion.copy());
     for (MotionUpdate update : pendingVelocityUpdates) {
-      if (!update.expired(this) && update.sentBeforeTeleport() > lastTeleport) update.applyTo(next);
+      if (!update.expired(this) && update.sentBeforeTeleport() > afterTeleportSequence) {
+        update.applyTo(next);
+      }
       update.corrected();
     }
     pendingVelocityUpdates.clear();
     return next.mutableBaseMotionCopy();
   }
 
-  public void discardVelocityBefore(long teleport) {
+  public void discardPendingVelocity() {
+    discardVelocityBeforeTeleport(Long.MAX_VALUE);
+  }
+
+  public void discardVelocityBeforeTeleport(long teleportSequence) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
     lock.lock();
     try {
       pendingVelocityUpdates.removeIf(update -> {
-        if (update.sentBeforeTeleport() > teleport) return false;
+        if (update.sentBeforeTeleport() > teleportSequence) {
+          return false;
+        }
         update.corrected();
         return true;
       });
@@ -1191,13 +1214,13 @@ public final class MovementMetadata implements SimulationEnvironment {
     return vehicle != null && vehicle.hasTypeData() && vehicle.typeData().isBoat();
   }
 
-  public Rotation boatRotation() {
-    return boatRotation.copy();
+  public Rotation vehicleRotation() {
+    return vehicleRotation.copy();
   }
 
-  private void setBoatRotation(Rotation rotation) {
-    boatRotation.setYaw(rotation.yaw());
-    boatRotation.setPitch(rotation.pitch());
+  private void setVehicleRotation(Rotation rotation) {
+    vehicleRotation.setYaw(rotation.yaw());
+    vehicleRotation.setPitch(rotation.pitch());
   }
 
   public Entity vehicle() {
@@ -1922,7 +1945,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public void beginBoatTeleport(PositionMoveRotation target, boolean onGround) {
     applyTeleportMovement(target, onGround);
     // The boat turns independently of the driver's view.
-    setBoatRotation(target.rotation());
+    setVehicleRotation(target.rotation());
     setVerifiedPosition(target.position());
     expectedBoatTeleportEcho = target.position();
   }
@@ -1933,16 +1956,37 @@ public final class MovementMetadata implements SimulationEnvironment {
 
   // A snap can echo its destination once, before the next driving tick.
   public boolean consumeBoatTeleportEcho(Position position) {
-    if (expectedBoatTeleportEcho == null) return false;
+    if (expectedBoatTeleportEcho == null) {
+	    return false;
+    }
     boolean matches = expectedBoatTeleportEcho.equals(position);
     endBoatTeleport();
     return matches;
   }
 
   private void changeVehicle(@Nullable Entity vehicle) {
-    this.vehicle = vehicle;
-    boatRotation.setYaw(0);
-    boatRotation.setPitch(0);
+    if (this.vehicle != vehicle) {
+      Lock lock = user.meta().connection().feedbackAndTeleportLock;
+      lock.lock();
+      try {
+        // VEHICLE_MOVE has no entity ID. Never carry a correction across a mount change.
+        Teleport first = pendingTeleports.get().peekFirst();
+        if (first != null && first.isVehicleCorrection()) {
+          pendingTeleports.get().removeFirst();
+          if (recoveryFinalTeleportSequence == first.uniqueId()) {
+	          inRecovery = false;
+          }
+        }
+        finishScheduledCorrection(recoveryGeneration);
+        this.vehicle = vehicle;
+        setSimulator(vehicle != null && !vehicle.hasTypeData() ? Simulators.PLAYER : Simulators.selectFor(this));
+        setPose(pose);
+      } finally {
+        lock.unlock();
+      }
+    }
+    vehicleRotation.setYaw(0);
+    vehicleRotation.setPitch(0);
     endBoatTeleport();
     expectedPassengerPosition = null;
     riderPosition = lastRiderPosition = null;
@@ -2009,13 +2053,17 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   private void resetPositionAfterDismount(String reason, int vehicleId) {
-    if (inRecovery || !pendingTeleports.get().isEmpty()) return;
+    if (inRecovery || !pendingTeleports.get().isEmpty()) {
+	    return;
+    }
     Location target = player.getLocation();
     if (Tasks.isFoliaServer()) {
       // Folia rejects an async teleport while the player is still a passenger.
       org.bukkit.entity.Entity mount = player.getVehicle();
       if (mount != null) {
-        if (mount.getEntityId() != vehicleId) return;
+        if (mount.getEntityId() != vehicleId) {
+	        return;
+        }
         player.leaveVehicle();
       }
     }
@@ -2071,6 +2119,9 @@ public final class MovementMetadata implements SimulationEnvironment {
   public void beginMovementPacket() {
     ignoredMove = null;
     ignoredMovement = null;
+    if (user.protocolVersion() < ProtocolMetadata.VER_1_21_11) {
+	    worldBorder.sampleTime();
+    }
     movementReceivedAt = System.currentTimeMillis();
     movementWithheldForTeleport = false;
   }
@@ -2160,7 +2211,9 @@ public final class MovementMetadata implements SimulationEnvironment {
     lock.lock();
     try {
       if (serverTeleportId.isPresent() && serverTeleportId.getAsInt() == id) {
-        if (serverTeleportAcknowledged) return false;
+        if (serverTeleportAcknowledged) {
+	        return false;
+        }
         serverTeleportAcknowledged = true;
         lateServerTeleportPosition = null;
         return true;
@@ -2193,7 +2246,9 @@ public final class MovementMetadata implements SimulationEnvironment {
     lock.lock();
     try {
       Teleport latest = pendingTeleports.get().peekLast();
-      if (!invalidMovement || inRecovery || latest == null) return;
+      if (!invalidMovement || inRecovery || latest == null) {
+	      return;
+      }
       beginRecovery();
       recoveryFinalTeleportSequence = latest.uniqueId();
     } finally {

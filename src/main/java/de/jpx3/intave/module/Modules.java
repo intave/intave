@@ -15,7 +15,6 @@ import de.jpx3.intave.cleanup.ShutdownTasks;
 import de.jpx3.intave.module.actionbar.ActionBarDisplayer;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.event.CustomEvents;
-import de.jpx3.intave.module.feedback.FeedbackAnalysis;
 import de.jpx3.intave.module.feedback.FeedbackReceiver;
 import de.jpx3.intave.module.feedback.FeedbackSender;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
@@ -97,10 +96,6 @@ public final class Modules {
   @Deprecated
   public static FeedbackReceiver feedbackReceiver() {
     return find(FeedbackReceiver.class);
-  }
-
-  public static FeedbackAnalysis feedbackAnalysis() {
-    return find(FeedbackAnalysis.class);
   }
 
   // categories

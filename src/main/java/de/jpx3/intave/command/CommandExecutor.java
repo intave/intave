@@ -68,8 +68,6 @@ public final class CommandExecutor {
       if (!permission.isEmpty()) {
         throw new IllegalStateException("Set permissions on the children of " + targetMethod);
       }
-    } else if (permission.isEmpty()) {
-      throw new IllegalStateException("Missing command permission on " + targetMethod);
     }
     Annotation[][] parameterAnnotations = targetMethod.getParameterAnnotations();
     List<Class<?>> requiredTypes = new ArrayList<>();
@@ -79,7 +77,8 @@ public final class CommandExecutor {
     for (Class<?> parameterType : targetMethod.getParameterTypes()) {
       if (i == 0) {
         senderType = parameterType;
-        if (senderType != User.class && senderType != MessageRecipient.class && senderType != CommandSender.class) {
+        if (senderType != User.class && senderType != MessageRecipient.class
+          && senderType != CommandSender.class && senderType != ConsoleCommandSender.class) {
           throw new IllegalStateException("Unsupported sender type on " + targetMethod);
         }
         i++;
@@ -97,6 +96,9 @@ public final class CommandExecutor {
       allTypes.add(parameterType);
       i++;
     }
+    if (forwardClass == null && senderType != ConsoleCommandSender.class && permission.isEmpty()) {
+      throw new IllegalStateException("Missing command permission on " + targetMethod);
+    }
     this.requiredTypes = requiredTypes.toArray(new Class<?>[0]);
     this.allTypes = allTypes.toArray(new Class<?>[0]);
   }
@@ -112,6 +114,9 @@ public final class CommandExecutor {
     if (forwardClass != null) {
       CommandStage child = forwardStage();
       return child != null && child.hasAccessibleCommand(sender);
+    }
+    if (senderType == ConsoleCommandSender.class) {
+      return sender instanceof ConsoleCommandSender;
     }
     if (senderType == User.class && !(sender instanceof Player)) {
       return false;
@@ -138,7 +143,7 @@ public final class CommandExecutor {
       return null;
     }
     List<Object> parameterTypes = new ArrayList<>();
-    parameterTypes.add(senderType == CommandSender.class ? sender : recipient);
+    parameterTypes.add(senderType == CommandSender.class || senderType == ConsoleCommandSender.class ? sender : recipient);
     int i = 0;
     for (String arg : args) {
       if (allTypes.length <= i) {

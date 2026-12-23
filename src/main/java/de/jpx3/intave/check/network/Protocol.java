@@ -27,5 +27,6 @@ public final class Protocol extends Check {
     appendPlayerCheckPart(SentSlotTwice.class);
     appendPlayerCheckPart(MoveTickLimit.class);
     appendPlayerCheckPart(Constraints.class);
+    appendPlayerCheckPart(ElytraInput.class);
   }
 }

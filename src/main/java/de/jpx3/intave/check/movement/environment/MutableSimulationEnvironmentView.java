@@ -1315,6 +1315,7 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
     inactiveTickOverride(
       STEP,
       ATTACK_REDUCE,
+      ATTACK_REDUCE_APPLIED,
       IN_LAVA,
       VELOCITY,
       EDGE_SNEAKING,

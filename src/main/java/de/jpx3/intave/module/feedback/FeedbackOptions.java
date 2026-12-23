@@ -20,6 +20,7 @@ public final class FeedbackOptions {
   public static int APPEND = 4;
 
   public static int IN_BUNDLE = 8;
+  public static final int COMPARE_BUNDLE = 1 << 4;
 
   public static int TRACER_ENTITY_IS_NEAR_IN_COMBAT = 1 << 16;
   public static int TRACER_ENTITY_IS_NEAR = 1 << 17;

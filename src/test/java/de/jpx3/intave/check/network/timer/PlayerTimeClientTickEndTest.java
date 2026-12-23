@@ -21,11 +21,15 @@ import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
+import de.jpx3.intave.module.feedback.FeedbackOptions;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.feedback.analysis.*;
 import de.jpx3.intave.module.linker.OneForAll;
+import de.jpx3.intave.module.linker.bukkit.OneBukkitEventForOne;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.MetadataTracker;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
+import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.Packet;
@@ -34,6 +38,8 @@ import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutableAttackEntityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerInputPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -42,14 +48,17 @@ import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.GameMode;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.meta.ConnectionMetadata;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -68,6 +77,7 @@ import sun.reflect.ReflectionFactory;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +87,9 @@ import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.module.feedback.analysis.FeedbackPosition.*;
+import static de.jpx3.intave.module.feedback.analysis.FeedbackStatus.*;
+import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CLIENT_TICK_END;
@@ -265,6 +278,53 @@ final class PlayerTimeClientTickEndTest {
   }
 
   @Test
+  void combatDelayUsesActualMovementIntervals() throws Exception {
+    // CombatTimingGameTest on 26.3 measured 170-172 ms gaps on retreat 10-11 ticks after a hit.
+    // At 20 Hz the 22/78 ms arrival pairs have a mean of 50 ms and deviation of 28 ms.
+    // Flooring to 20/70 shifts the mean to 45 ms and makes a 170 ms gap look too rare.
+    replayCombatDelays(28, 120);
+    assertEquals(0, reports);
+  }
+
+  @Test
+  void tighterMovementTimingStillExposesCombatDelays() throws Exception {
+    // 29/71 ms pairs used to land in the same bins and hide these 160 ms gaps.
+    replayCombatDelays(21, 110);
+    assertEquals(1, reports);
+  }
+
+  @Test
+  void longerCombatStallsStillReportWithTheSameJitter() throws Exception {
+    replayCombatDelays(28, 220);
+    assertEquals(1, reports);
+  }
+
+  private void replayCombatDelays(int jitter, int stall) throws Exception {
+    var blink = new MicroBlink(timerCheck, () -> TimeUnit.NANOSECONDS.toMillis(now));
+    feedback.linker.linkSubscriptionsIn(blink);
+    try (var client = new Client(777)) {
+      client.user.meta().movement().setPast(TELEPORT, 100);
+      int previousDelay = 0;
+      for (int tick = 0; tick < 720; tick++) {
+        if (tick >= 600 && tick % 20 == 0) {
+          MutableAttackEntityPacket attack = WirePackets.createPlayPacket(PacketType.Client.ATTACK_ENTITY, 777);
+          attack.setEntityId(42);
+          assertTrue(client.receive(new PacketReceiveEvent(client.user, attack)));
+        }
+        // Keep the 50 ms send cadence. Queued packets can arrive together, never out of order.
+        int delay = tick % 2 == 0 ? jitter : 0;
+        if (tick >= 600 && tick % 20 == 10) delay = stall;
+        delay = Math.max(delay, previousDelay - 50);
+        now += TimeUnit.MILLISECONDS.toNanos(delay - previousDelay);
+        combatStep(client, blink, -0.21586);
+        previousDelay = delay;
+      }
+    } finally {
+      feedback.linker.removeSubscriptionsOf(blink);
+    }
+  }
+
+  @Test
   void steadyTickEndsAtAWallDoNotLookLikeCombatLag() throws Exception {
     replayWallStops(5, 0);
     assertEquals(0, reports);
@@ -303,10 +363,55 @@ final class PlayerTimeClientTickEndTest {
     }
   }
 
-  private void replayApproach(boolean delayedNearTarget, int stationaryTicks, double postHitStepZ) throws Exception {
+  @Test
+  void ordinaryArrivalPairsWithinFeedbackJitterDoNotFlagAnApproach() throws Exception {
+    // At 50 ms send intervals these response times are ordered, with the last three delivered together.
+    // The delay deviation is about 48 ms. The same 80/20 ms movement pairs fit that variation.
+    replayApproach(true, 0, 0.22, 10, 60, 110, 160, 110, 60);
+    assertEquals(0, reports);
+  }
+
+  @Test
+  void constantFeedbackDoesNotLoosenTheApproachLimitOverTime() throws Exception {
+    int[] delays = new int[1600];
+    Arrays.fill(delays, 110);
+    replayApproach(true, 0, 0.22, delays);
+    assertEquals(1, reports);
+  }
+
+  @Test
+  void crossingDelayBucketEdgesDoesNotHideARealApproach() throws Exception {
+    // The true deviation is 27 ms. Rounding each reply down to a whole tick gives 35 ms.
+    replayApproach(true, 0, 0.22, 49, 99, 120, 70);
+    assertEquals(1, reports);
+  }
+
+  @Test
+  void feedbackDeviationUsesMillisecondsAndRetainsTheDelayCapAndDecay() throws Exception {
+    var connection = new ConnectionMetadata(null);
+    assertEquals(0, connection.feedbackDelayDeviationMillis());
+    connection.receivedTransactionAfter(49);
+    connection.receivedTransactionAfter(51);
+    assertEquals(1, connection.feedbackDelayDeviationMillis(), 1e-9);
+
+    var capped = new ConnectionMetadata(null);
+    capped.receivedTransactionAfter(2100);
+    capped.receivedTransactionAfter(2200);
+    assertEquals(0, capped.feedbackDelayDeviationMillis());
+    setField(ConnectionMetadata.class, capped, "lastFeedbackDecay", 0L);
+    capped.receivedTransactionAfter(1990);
+    // Each of the two capped 2000 ms replies now has weight 0.6 against one new reply.
+    assertEquals(10 * Math.sqrt(1.2) / 2.2, capped.feedbackDelayDeviationMillis(), 1e-8);
+  }
+
+  private void replayApproach(boolean delayedNearTarget, int stationaryTicks, double postHitStepZ,
+                              int... feedbackMillis) throws Exception {
     var blink = new MicroBlink(timerCheck, () -> TimeUnit.NANOSECONDS.toMillis(now));
     feedback.linker.linkSubscriptionsIn(blink);
     try (var client = new Client(777)) {
+      for (int delay : feedbackMillis) {
+        client.user.meta().connection().receivedTransactionAfter(delay);
+      }
       var type = new EntityTypeData("player", HitboxSize.of(0.6f, 1.8f), 0, true, 0);
       var target = new Entity(42, type, true);
       client.user.meta().connection().tracedEntities().add(target);
@@ -561,7 +666,7 @@ final class PlayerTimeClientTickEndTest {
     try (var client = new Client(777)) {
       var timer = metaOf(client);
       setField(Binding.class, client.binding, "connectionState", ConnectionState.CONFIGURATION);
-      client.bukkitJoin(check);
+      check.on(client.bukkitJoin());
       assertNull(client.channel.readOutbound());
       client.acknowledge(ConnectionState.CONFIGURATION, FINISH_CONFIGURATION);
 
@@ -589,6 +694,307 @@ final class PlayerTimeClientTickEndTest {
       assertEquals(1, reports);
       assertTrue(timer.inTeleport);
       assertEquals(List.of(pos), client.teleports);
+    }
+  }
+
+  @Nested
+  class VelocityBundles {
+    private final List<Violation> violations = new ArrayList<>();
+    private long sequence;
+
+    private void join(Client client) {
+      new VelocityDelay(client.user, timerCheck, violations::add).on(client.bukkitJoin());
+    }
+
+    @Test
+    void playerJoinRoutesTheThirdHitToTheProcessorEvenWithDebugOff() throws Exception {
+      var listeners = new OneBukkitEventForOne<VelocityDelay, VelocityDelay>(user -> new VelocityDelay(user, timerCheck));
+      try (var client = new Client(777)) {
+        var event = client.bukkitJoin();
+        listeners.apply(event, part -> part.on(event));
+        long delay = TimeUnit.MILLISECONDS.toNanos(80);
+        bundle(client, now, delay);
+        assertTrue(client.messages.isEmpty());
+
+        client.debugFeedback = true;
+        bundle(client, now + TimeUnit.SECONDS.toNanos(1), delay);
+        assertEquals(1, client.messages.size());
+        assertTrue(client.messages.getFirst().contains("80.00 ms"));
+        assertTrue(client.messages.getFirst().contains("2/3"));
+        assertEquals(0, reports);
+
+        client.debugFeedback = false;
+        bundle(client, now + TimeUnit.SECONDS.toNanos(2), delay);
+        assertEquals(1, reports);
+        assertEquals(1, client.messages.size());
+      }
+    }
+
+    @Test
+    void flagsOnlyTheThirdIncreaseOverFiftyMillisAndConsumesThoseHits() throws Exception {
+      try (var client = new Client(777)) {
+        join(client);
+        long start = now;
+        bundle(client, start, TICK_NANOS + 1);
+        bundle(client, start + TimeUnit.SECONDS.toNanos(10), TICK_NANOS);
+        bundle(client, start + TimeUnit.SECONDS.toNanos(30), TimeUnit.MILLISECONDS.toNanos(65));
+        assertTrue(violations.isEmpty());
+
+        bundle(client, start + TimeUnit.SECONDS.toNanos(60), TimeUnit.MILLISECONDS.toNanos(80));
+        assertEquals(1, violations.size());
+        var violation = violations.getFirst();
+        assertEquals(Timer.class, violation.checkClass());
+        assertEquals("statistics", violation.threshold());
+        assertEquals("is lagging packet-aligned", violation.message());
+        assertEquals("RTT +80.00 ms", violation.details());
+        assertTrue(violation.flagSet(DISPLAY_IN_ALL_VERBOSE_MODES));
+        assertEquals(client.user.id(), violation.playerId());
+        assertEquals(3, violation.addedViolationPoints());
+        assertEquals(List.of("RTT delta 1", "RTT delta 2", "RTT delta 3"), List.copyOf(violation.granular().keySet()));
+        assertEquals(List.of("+50.00 ms", "+65.00 ms", "+80.00 ms"), List.copyOf(violation.granular().values()));
+
+        bundle(client, start + TimeUnit.SECONDS.toNanos(61), TICK_NANOS + 1);
+        bundle(client, start + TimeUnit.SECONDS.toNanos(62), TICK_NANOS + 1);
+        assertEquals(1, violations.size());
+      }
+    }
+
+    @Test
+    void expiresOnlyOldHitsAndKeepsConnectionsSeparate() throws Exception {
+      try (var client = new Client(777); var other = new Client(777)) {
+        join(client);
+        join(other);
+        bundle(client, now, TimeUnit.MILLISECONDS.toNanos(91));
+        bundle(client, now + TimeUnit.SECONDS.toNanos(20), TimeUnit.MILLISECONDS.toNanos(61));
+        bundle(other, now + TimeUnit.SECONDS.toNanos(30), TICK_NANOS + 1);
+        bundle(client, now + TimeUnit.SECONDS.toNanos(60) + 1, TICK_NANOS + 1);
+        assertTrue(violations.isEmpty());
+        bundle(client, now + TimeUnit.SECONDS.toNanos(61), TICK_NANOS + 1);
+        assertEquals(1, violations.size());
+        assertEquals(client.user.id(), violations.getFirst().playerId());
+        assertEquals(List.of("+61.00 ms", "+50.00 ms", "+50.00 ms"), List.copyOf(violations.getFirst().granular().values()));
+      }
+    }
+
+    @Test
+    void ignoresMissingAndUnrelatedRepliesAndDelaysAfterVelocity() throws Exception {
+      try (var client = new Client(777)) {
+        join(client);
+        bundle(client, now, TICK_NANOS + 1);
+        bundle(client, now + TimeUnit.SECONDS.toNanos(1), TICK_NANOS + 1);
+        int self = client.user.player().getEntityId();
+        var source = velocity(client, self);
+        var next = velocity(client, self);
+        var stream = client.user.meta().connection().feedback();
+        long sent = now + TimeUnit.SECONDS.toNanos(2);
+        reply(stream, source, PRE_BUNDLE, sent, sent + 1, EMULATED);
+        reply(stream, source, BEFORE, sent, sent + 2 * TICK_NANOS, ACKNOWLEDGED);
+        sent += TimeUnit.SECONDS.toNanos(1);
+        reply(stream, source, PRE_BUNDLE, sent, sent + 1, ACKNOWLEDGED);
+        reply(stream, next, BEFORE, sent, sent + 2 * TICK_NANOS, ACKNOWLEDGED);
+        sent += TimeUnit.SECONDS.toNanos(1);
+        reply(stream, next, PRE_BUNDLE, sent, sent + 1, ACKNOWLEDGED);
+        reply(stream, next, BEFORE, sent, sent + 2, ACKNOWLEDGED);
+        reply(stream, next, AFTER, sent, sent + 2 * TICK_NANOS, ACKNOWLEDGED);
+        sent += TimeUnit.SECONDS.toNanos(1);
+        var other = velocity(client, self + 1);
+        reply(stream, other, PRE_BUNDLE, sent, sent + 1, ACKNOWLEDGED);
+        reply(stream, other, BEFORE, sent, sent + 2 * TICK_NANOS, ACKNOWLEDGED);
+        assertTrue(violations.isEmpty());
+        bundle(client, now + TimeUnit.SECONDS.toNanos(6), TICK_NANOS + 1);
+        assertEquals(1, violations.size());
+      }
+    }
+
+    private FeedbackSource velocity(Client client, int entityId) {
+      MutableEntityVelocityPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_VELOCITY, client.protocol);
+      packet.setEntityId(entityId);
+      packet.setMotion(new Motion(0.1, 0.3, -0.2));
+      return new FeedbackSource(sequence++, packet, true, null);
+    }
+
+    private void bundle(Client client, long arrival, long delta) {
+      var stream = client.user.meta().connection().feedback();
+      var source = velocity(client, client.user.player().getEntityId());
+      // The outside request was sent earlier. The raw reply gap exceeds the RTT change by 5 ms.
+      long sent = arrival - TimeUnit.MILLISECONDS.toNanos(120) - delta;
+      long spacing = TimeUnit.MILLISECONDS.toNanos(5);
+      reply(stream, source, PRE_BUNDLE, sent - spacing, arrival - delta - spacing, ACKNOWLEDGED);
+      reply(stream, source, BEFORE, sent, arrival, ACKNOWLEDGED);
+      reply(stream, source, AFTER, sent, arrival + 1, ACKNOWLEDGED);
+    }
+
+    private void reply(FeedbackStream stream, FeedbackSource source, FeedbackPosition position,
+                       long sent, long arrival, FeedbackStatus status) {
+      var event = new FeedbackEvent(sequence++, 0, sent, FeedbackTransport.PING, position, source, 0);
+      stream.resolved(event, status, arrival, 0);
+    }
+  }
+
+  @Nested
+  class VelocityJumps {
+    private final List<Violation> violations = new ArrayList<>();
+    private Client client;
+    private int self;
+
+    @BeforeEach
+    void join() throws Exception {
+      client = new Client(777);
+      self = client.user.player().getEntityId();
+      var jump = new VelocityJump(client.user, timerCheck, () -> now, violations::add);
+      feedback.linker.removeSubscriptionsOf(check);
+      feedback.linker.linkSubscriptionsIn(jump);
+      jump.on(client.bukkitJoin());
+    }
+
+    @AfterEach
+    void disconnect() {
+      client.close();
+    }
+
+    @Test
+    void thirdOneTickTapWithinSixtySecondsFlagsOnceInEitherPacketOrder() {
+      velocityTap();
+      now += TimeUnit.SECONDS.toNanos(30);
+      input(true);
+      velocity(self);
+      velocity(self);
+      client.receiveClientTickEnd();
+      input(false);
+      client.receiveClientTickEnd();
+      client.receiveClientTickEnd();
+      assertTrue(violations.isEmpty());
+
+      now += TimeUnit.SECONDS.toNanos(30);
+      velocity(self);
+      input(true);
+      client.receiveClientTickEnd();
+      assertTrue(violations.isEmpty());
+      input(false);
+      client.receiveClientTickEnd();
+      assertEquals(1, violations.size());
+      var violation = violations.getFirst();
+      assertEquals(Timer.class, violation.checkClass());
+      assertEquals(client.user.id(), violation.playerId());
+      assertEquals("statistics", violation.threshold());
+      assertTrue(violation.flagSet(DISPLAY_IN_ALL_VERBOSE_MODES));
+      assertEquals(3, violation.addedViolationPoints());
+
+      velocityTap();
+      velocityTap();
+      assertEquals(1, violations.size());
+      velocityTap();
+      assertEquals(2, violations.size());
+    }
+
+    @Test
+    void expiresOnlyTapsOlderThanSixtySeconds() {
+      velocityTap();
+      now += TimeUnit.SECONDS.toNanos(20);
+      velocityTap();
+      now += TimeUnit.SECONDS.toNanos(40) + 1;
+      velocityTap();
+      assertTrue(violations.isEmpty());
+
+      now += TimeUnit.SECONDS.toNanos(1);
+      velocityTap();
+      assertEquals(1, violations.size());
+    }
+
+    @Test
+    void heldJumpSilentTickAndLateReleaseDoNotMatch() {
+      velocityTap();
+      velocityTap();
+
+      input(true);
+      client.receiveClientTickEnd();
+      velocity(self);
+      client.receiveClientTickEnd();
+      input(false);
+      client.receiveClientTickEnd();
+
+      velocity(self);
+      input(true);
+      client.receiveClientTickEnd();
+      client.receiveClientTickEnd();
+      input(false);
+      client.receiveClientTickEnd();
+
+      velocity(self);
+      client.receiveClientTickEnd();
+      input(true);
+      client.receiveClientTickEnd();
+      input(false);
+      client.receiveClientTickEnd();
+      assertTrue(violations.isEmpty());
+    }
+
+    @Test
+    void ignoresOtherEntitiesAndEmulatedVelocityAcknowledgements() {
+      velocityTap();
+      velocityTap();
+
+      velocity(self + 1);
+      input(true);
+      client.receiveClientTickEnd();
+      input(false);
+      client.receiveClientTickEnd();
+
+      var late = beforeVelocity(self);
+      assertFalse(client.receive(NativeFeedbackTestSupport.queueAcknowledgement(client.user, () -> {})));
+      client.receive(late);
+      input(true);
+      client.receiveClientTickEnd();
+      input(false);
+      client.receiveClientTickEnd();
+      assertTrue(violations.isEmpty());
+    }
+
+    @Test
+    void loadBetweenPressAndReleaseDiscardsTheTap() {
+      velocityTap();
+      velocityTap();
+
+      velocity(self);
+      input(true);
+      client.receiveClientTickEnd();
+      var loaded = WirePackets.createPlayPacket(PacketType.Client.PLAYER_LOADED, client.protocol);
+      assertTrue(client.receive(new PacketReceiveEvent(client.user, loaded)));
+      input(false);
+      client.receiveClientTickEnd();
+      assertTrue(violations.isEmpty());
+
+      velocityTap();
+      assertEquals(1, violations.size());
+    }
+
+    private void velocityTap() {
+      velocity(self);
+      input(true);
+      client.receiveClientTickEnd();
+      input(false);
+      client.receiveClientTickEnd();
+    }
+
+    private void input(boolean jump) {
+      MutablePlayerInputPacket packet = WirePackets.createPlayPacket(PacketType.Client.PLAYER_INPUT, client.protocol);
+      packet.setJumping(jump);
+      assertTrue(client.receive(new PacketReceiveEvent(client.user, packet)));
+    }
+
+    private void velocity(int entityId) {
+      assertFalse(client.receive(beforeVelocity(entityId)));
+    }
+
+    private PacketReceiveEvent beforeVelocity(int entityId) {
+      MutableEntityVelocityPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_VELOCITY, client.protocol);
+      packet.setEntityId(entityId);
+      packet.setMotion(new Motion(0.1, 0.3, -0.2));
+      var event = new PacketSendEvent(client.user, packet);
+      Modules.feedback().doubleSynchronize(client.user, event, () -> {}, () -> {}, FeedbackOptions.COMPARE_BUNDLE);
+      assertFalse(client.receive(client.readFeedback()));
+      assertFalse(client.receive(NativeFeedbackTestSupport.acknowledgement(client.user, event.sendBefore().get(0))));
+      return NativeFeedbackTestSupport.acknowledgement(client.user, event.sendAfter().get(0));
     }
   }
 
@@ -1265,6 +1671,8 @@ final class PlayerTimeClientTickEndTest {
     final User user;
     final int protocol;
     final List<Position> teleports = new ArrayList<>();
+    final List<String> messages = new ArrayList<>();
+    boolean debugFeedback;
 
     Client(int protocol) throws Exception {
       this.protocol = protocol;
@@ -1289,6 +1697,13 @@ final class PlayerTimeClientTickEndTest {
         default -> null;
       });
       user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class}, (proxy, method, args) -> {
+        if (method.getName().equals("receives") && args[0] == MessageChannel.DEBUG_FEEDBACK) {
+          return debugFeedback;
+        }
+        if (method.getName().equals("sendMessage")) {
+          messages.add((String) args[0]);
+          return null;
+        }
         if (method.getName().equals("teleport") && args != null && args.length > 0) {
           if (args[0] instanceof Position position) {
             teleports.add(position);
@@ -1311,14 +1726,10 @@ final class PlayerTimeClientTickEndTest {
       }
     }
 
-    void bukkitJoin(PlayerTime check) {
+    PlayerJoinEvent bukkitJoin() {
       var player = user.player();
       UserRepository.manuallyRegisterUser(player, user);
-      try {
-        check.on(new PlayerJoinEvent(player, ""));
-      } finally {
-        UserRepository.unregisterUser(player);
-      }
+      return new PlayerJoinEvent(player, "");
     }
 
     PacketReceiveEvent sendHealthMetadata(float health) {
@@ -1366,6 +1777,7 @@ final class PlayerTimeClientTickEndTest {
 
     @Override
     public void close() {
+      UserRepository.unregisterUser(user.player());
       binding.close();
       channel.finishAndReleaseAll();
     }

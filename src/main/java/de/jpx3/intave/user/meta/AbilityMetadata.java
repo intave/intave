@@ -68,6 +68,8 @@ public final class AbilityMetadata {
   private volatile int clientProtocol;
 
   public volatile float unsynchronizedHealth;
+  public int unsynchronizedFoodLevel;
+  public float unsynchronizedSaturation;
   public volatile float health;
   public int foodLevel;
   public float saturation;
@@ -86,7 +88,6 @@ public final class AbilityMetadata {
       this.flying = player.isFlying();
       this.acknowledgedFlying = this.flying;
       this.health = (float) player.getHealth();
-      this.unsynchronizedHealth = this.health;
       this.foodLevel = player.getFoodLevel();
       this.saturation = player.getSaturation();
       this.experienceProgress = player.getExp();
@@ -101,10 +102,12 @@ public final class AbilityMetadata {
       this.allowFlying = this.flying = false;
       this.acknowledgedFlying = false;
       this.health = 20.0f;
-      this.unsynchronizedHealth = this.health;
       this.foodLevel = 20;
       this.saturation = 5.0f;
     }
+    this.unsynchronizedHealth = this.health;
+    this.unsynchronizedFoodLevel = this.foodLevel;
+    this.unsynchronizedSaturation = this.saturation;
   }
 
   public Effects potions() {
@@ -209,6 +212,18 @@ public final class AbilityMetadata {
 
   public double gravity() {
     return boundedAttributeValue(AttributeType.GRAVITY, 0.08D, -1.0D, 1.0D);
+  }
+
+  public float blockBreakSpeed() {
+    return (float) boundedAttributeValue(AttributeType.BLOCK_BREAK_SPEED, 1.0, 0.0, 1024.0);
+  }
+
+  public float miningEfficiency() {
+    return (float) boundedAttributeValue(AttributeType.MINING_EFFICIENCY, 0.0, 0.0, 1024.0);
+  }
+
+  public float submergedMiningSpeed() {
+    return (float) boundedAttributeValue(AttributeType.SUBMERGED_MINING_SPEED, 0.2, 0.0, 20.0);
   }
 
   public double stepHeight() {

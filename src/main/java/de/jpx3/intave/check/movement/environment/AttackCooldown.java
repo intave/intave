@@ -15,6 +15,8 @@ import ac.intave.samples.event.AttackEvent;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.feedback.FeedbackObserver;
+import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 
 import java.util.EnumSet;
@@ -55,6 +57,8 @@ public final class AttackCooldown {
 	private int remainingLoadTicks;
 	private int minimumTicksSinceLastAttack;
 	private int ticksSinceConfirmedReset;
+	private final PendingCountingFeedbackObserver attackSpeedUpdates = new PendingCountingFeedbackObserver();
+	private float lastStabCharge = Float.NaN;
 	private ResetCause lastReset = ResetCause.START;
 	private final EnumSet<ResetCause> possibleResets = EnumSet.noneOf(ResetCause.class);
 	private ItemStack lastItemInMainHand;
@@ -145,7 +149,28 @@ public final class AttackCooldown {
 		return strengthAfter(ticksSinceConfirmedReset, attackSpeed) > CHARGED_THRESHOLD;
 	}
 
+	public FeedbackObserver attackSpeedUpdates() {
+		return attackSpeedUpdates;
+	}
+
+	/** Capture the upper bound before STAB resets both counters, even for cancelled jabs. */
+	public void stab(double attackSpeed) {
+		boolean reliable = remainingLoadTicks == 0 && lastItemKnown && attackSpeedUpdates.pending() == 0
+			&& (lastReset == ResetCause.STAB || lastReset == ResetCause.ATTACK);
+		// startAttack tests full ticks without the half-tick damage bonus.
+		lastStabCharge = reliable ? strengthAfter(ticksSinceConfirmedReset, attackSpeed, 0.0F) : Float.NaN;
+		reset(ResetCause.STAB);
+	}
+
+	public float lastStabCharge() {
+		return lastStabCharge;
+	}
+
 	private float strengthAfter(int ticks, double attackSpeed) {
+		return strengthAfter(ticks, attackSpeed, 0.5F);
+	}
+
+	private float strengthAfter(int ticks, double attackSpeed, float partialTick) {
 		if (!Double.isFinite(attackSpeed) || attackSpeed < 0.0D) {
 			return Float.NaN;
 		}
@@ -153,7 +178,7 @@ public final class AttackCooldown {
 			return 0.0F;
 		}
 		float attackDelay = (float) (1.0D / attackSpeed * 20.0D);
-		return Math.min(((float) ticks + 0.5F) / attackDelay, 1.0F);
+		return Math.min((ticks + partialTick) / attackDelay, 1.0F);
 	}
 
 	public AttackEvent.Cooldown sample(double attackSpeed, boolean sendsTickEnd) {

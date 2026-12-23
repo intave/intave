@@ -112,10 +112,15 @@ public class StorageViolationEvents implements Storage, Iterable<StorageViolatio
 
   @Override
   public void readFrom(ByteArrayDataInput input) {
+    readFrom(input, 2);
+  }
+
+  @Override
+  public void readFrom(ByteArrayDataInput input, int storedVersion) {
     int violations = input.readInt();
     for (int i = 0; i < violations; i++) {
       StorageViolationEvent violation = new StorageViolationEvent();
-      violation.readFrom(input);
+      violation.readFrom(input, storedVersion);
       add(violation);
     }
   }

@@ -24,6 +24,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.nayoro.SampleTypes;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityTeleportPacket;
@@ -41,6 +42,7 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket.TeleportChange;
+import de.jpx3.intave.packet.wire.vehicle.ClientboundVehicleMoveWirePacket;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.MessageChannel;
@@ -49,9 +51,7 @@ import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import io.netty.channel.ChannelFuture;
-import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.event.Cancellable;
 
 import java.util.Deque;
@@ -60,6 +60,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.module.feedback.FeedbackOptions.SELF_SYNCHRONIZATION;
@@ -71,72 +72,43 @@ import static de.jpx3.intave.share.Teleport.LegacyMotionPacket.NONE;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
 
 public class TeleportController implements PacketEventSubscriber {
-	private boolean teleportFeedbackSyncEnforcement = true;
 
-	public void setup() {
-		YamlConfiguration settings = IntavePlugin.singletonInstance().settings();
-		String path = "compatibility.position-feedback-sync-enforcement";
+	@OnSend(priority = LAST, cancellationPolicy = DONT_RECEIVE_CANCELLED)
+	public void onOutgoingTeleport(User user, PlayerTeleportPacket packet, PacketSendEvent event) {
+		withTeleportLock(user, movement -> {
+			Teleport teleport = packet.snapshotTeleport(movement.teleportSequence++);
+			teleport.markServerRequested();
+			movement.expectServerTeleport(teleport.id());
+			debugServerTeleport(user, teleport);
+			applyLegacyMotionFlags(user.meta().protocol(), teleport);
 
-		Modules.linker().packetPerfect().linkSubscriptionsIn(this);
+			Modules.feedback().doubleSynchronize(
+				user, event,
+				() -> beforeTeleportTransactionReceive(user, teleport),
+				() -> afterTeleportTransactionReceive(user, teleport),
+				SELF_SYNCHRONIZATION
+			);
+			movement.trackTeleport(teleport);
+		});
+	}
 
-		boolean defaultSetting = true;
-
-		if (Bukkit.getName().contains("Airplane") || Bukkit.getName().contains("Guard")) {
-			IntavePlugin.singletonInstance().logger().info("Detected GuardSpigot server, disabling position feedback sync enforcement");
-			teleportFeedbackSyncEnforcement = false;
-		} else {
-			teleportFeedbackSyncEnforcement = settings.getBoolean(path, defaultSetting);
+	private void debugServerTeleport(User user, Teleport teleport) {
+		if (IntaveControl.DEBUG_TELEPORT_PACKET_STACKTRACE) {
+			System.out.println("Teleporting " + user.name() + " with " + teleport);
+			Thread.dumpStack();
+		}
+		if (IntaveControl.DEBUG_TELEPORT_LOCKS) {
+			IntaveLogger.logger().info("[Intave] Sent teleportation request to " + user.name());
+		}
+		if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
+			user.sendMessage(IntavePlugin.prefix() + "You were instructed to teleport to " +
+				teleport.change().position() + " as " + ChatColor.RED + " it was server-requested");
 		}
 	}
 
-	@OnSend(priority = LAST)
-	public void onOutgoingTeleport(User user, PlayerTeleportPacket packet, PacketSendEvent event) {
-		if (event.isCancelled()) {
-			return;
-		}
-		MovementMetadata movementData = user.meta().movement();
-		ProtocolMetadata protocol = user.meta().protocol();
-		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
-		try {
-			lock.lock();
-			long teleportSequence = movementData.teleportSequence;
-			movementData.teleportSequence = teleportSequence + 1;
-			Teleport teleport = packet.snapshotTeleport(teleportSequence);
-			teleport.markServerRequested();
-			movementData.expectServerTeleport(teleport.id());
-
-			if (IntaveControl.DEBUG_TELEPORT_PACKET_STACKTRACE) {
-				System.out.println("Teleporting " + user.name() + " with " + teleport);
-				Thread.dumpStack();
-			}
-
-			if (IntaveControl.DEBUG_TELEPORT_LOCKS) {
-				IntaveLogger.logger().info("[Intave] Sent teleportation request to " + user.name());
-			}
-
-			if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-				user.sendMessage(IntavePlugin.prefix() + "You were instructed to teleport to " +
-					teleport.change().position() + " as " + ChatColor.RED + " it was server-requested");
-			}
-
-			if (teleport.legacyMotionPacket() == NONE && protocol.legacyTeleportRelativeMotionBehavior()) {
-				teleport.copyRelPosFlagsToRelDeltaFlags();
-			}
-
-			if (teleportFeedbackSyncEnforcement) {
-				Modules.feedback().doubleSynchronize(
-					user, event,
-					() -> beforeTeleportTransactionReceive(user, teleport),
-					() -> afterTeleportTransactionReceive(user, teleport),
-					SELF_SYNCHRONIZATION
-				);
-			} else {
-				teleport.allow();
-				expectPositionReply(user, teleport);
-			}
-			movementData.trackTeleport(teleport);
-		} finally {
-			lock.unlock();
+	private void applyLegacyMotionFlags(ProtocolMetadata protocol, Teleport teleport) {
+		if (teleport.legacyMotionPacket() == NONE && protocol.legacyTeleportRelativeMotionBehavior()) {
+			teleport.copyRelPosFlagsToRelDeltaFlags();
 		}
 	}
 
@@ -158,20 +130,14 @@ public class TeleportController implements PacketEventSubscriber {
 				return;
 			}
 			PositionMoveRotation current = new PositionMoveRotation(
-				movement.verifiedLastPosition(), movement.mutableBaseMotionCopy(), movement.boatRotation());
+				movement.verifiedLastPosition(), movement.mutableBaseMotionCopy(), movement.vehicleRotation());
 			movement.beginBoatTeleport(change.apply(current), onGround);
 		}, movement::endBoatTeleport, SELF_SYNCHRONIZATION);
 	}
 
-	@OnReceive
+	@OnReceive(cancellationPolicy = DONT_RECEIVE_CANCELLED)
 	public void receiveTeleportAccept(User user, Cancellable cancellable, MutableTeleportAcceptPacket packet, PacketReceiveEvent event) {
-		if (cancellable.isCancelled()) {
-			return;
-		}
-		if (!packet.hasPositionAndRotation() && user.meta().protocol().sendsClientTickEnd()) {
-			recordSplitAcknowledgement(user, packet.teleportId(), event.incomingPacketNumber());
-		}
-		if (!receiveTeleportAccept(user, packet)) {
+		if (!receiveTeleportAccept(user, packet, event.incomingPacketNumber())) {
 			cancellable.setCancelled(true);
 		}
 	}
@@ -201,20 +167,19 @@ public class TeleportController implements PacketEventSubscriber {
 			&& (user.protocolVersion() == VER_1_21_2 || packetNumber == user.meta().movement().splitTeleportAcceptPacketNumber + 1);
 	}
 
-	private void recordSplitAcknowledgement(User user, int id, long packetNumber) {
+	private void recordSplitAcknowledgement(User user, TeleportAcceptPacket packet, long packetNumber) {
 		MovementMetadata movement = user.meta().movement();
-		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
-		lock.lock();
-		try {
-			for (Teleport transmission : movement.expectedTeleportPositionReplies.values()) {
-				if (transmission.matchesId(id)) {
-					movement.splitTeleportAcceptPacketNumber = packetNumber;
-					finishPositionReply(movement, transmission);
-					return;
-				}
+		int id = packet.teleportId();
+		movement.lastTeleportAcceptId = id;
+		movement.sentTeleportIdBefore = true;
+		if (packet.hasPositionAndRotation() || !user.meta().protocol().sendsClientTickEnd()) return;
+
+		for (Teleport transmission : movement.expectedTeleportPositionReplies.values()) {
+			if (transmission.matchesId(id)) {
+				movement.splitTeleportAcceptPacketNumber = packetNumber;
+				finishPositionReply(movement, transmission);
+				return;
 			}
-		} finally {
-			lock.unlock();
 		}
 	}
 
@@ -224,59 +189,57 @@ public class TeleportController implements PacketEventSubscriber {
 	}
 
 	boolean receiveTeleportAccept(User user, MutableTeleportAcceptPacket packet) {
-		int teleportId = packet.teleportId();
-		PositionAndRotation acceptedState = packet.positionAndRotation();
-		// Combined acknowledgements bypass the movement packet's finite-value check.
-		if (acceptedState != null && !acceptedState.isFinite()) {
-			return false;
-		}
-		MovementMetadata movementData = user.meta().movement();
-		boolean split = acceptedState == null || !user.meta().protocol().teleportAcceptIncludesPositionAndRotation();
-		if (split) {
-			movementData.lastTeleportAcceptId = teleportId;
-			movementData.sentTeleportIdBefore = true;
-		}
+		return receiveTeleportAccept(user, packet, 0L);
+	}
 
+	private boolean receiveTeleportAccept(User user, MutableTeleportAcceptPacket packet, long packetNumber) {
+		int id = packet.teleportId();
+		PositionAndRotation state = packet.positionAndRotation();
+		// Combined acknowledgements bypass the movement packet's finite-value check.
+		if (state != null && !state.isFinite()) return false;
+
+		MovementMetadata movement = user.meta().movement();
+		ProtocolMetadata protocol = user.meta().protocol();
 		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
 		TeleportEvent event;
 		boolean forwardToServer;
 		lock.lock();
 		try {
-			Teleport first = movementData.pendingTeleports.get().peekFirst();
-			if (first == null || !first.id().isPresent() || !first.canConfirm(teleportId)) {
-				return split ? movementData.acknowledgeServerTeleport(teleportId)
-					: movementData.acknowledgeLateServerTeleport(teleportId, acceptedState.position());
+			boolean split = state == null || !protocol.teleportAcceptIncludesPositionAndRotation();
+			if (split) recordSplitAcknowledgement(user, packet, packetNumber);
+
+			Teleport first = movement.pendingTeleports.get().peekFirst();
+			if (first == null || !first.id().isPresent() || !first.canConfirm(id)) {
+				return split ? movement.acknowledgeServerTeleport(id) : movement.acknowledgeLateServerTeleport(id, state.position());
 			}
-			forwardToServer = movementData.acknowledgeServerTeleport(teleportId);
+
+			forwardToServer = movement.acknowledgeServerTeleport(id);
 			boolean passenger = isBoatPassengerTeleport(user, first);
 			if (passenger) {
 				// Riders acknowledge POSITION without moving. ENTITY_TELEPORT moves the boat.
-				movementData.completePendingTeleport();
+				movement.completePendingTeleport();
 				if (split) {
-					movementData.expectedPassengerPosition = user.protocolVersion() == VER_1_21_2
-						? null : expectedDestination(movementData, first).position();
+					movement.expectedPassengerPosition = user.protocolVersion() == VER_1_21_2
+						? null : expectedDestination(movement, first).position();
 				}
 			}
 			if (split) return forwardToServer;
 
-			PositionMoveRotation expected = expectedDestination(movementData, first);
-			if (passenger || !expected.position().isWithin(acceptedState.position(), Teleport.CONFIRMATION_TOLERANCE)) {
+			PositionMoveRotation expected = expectedDestination(movement, first);
+			if (passenger || !expected.position().isWithin(state.position(), Teleport.CONFIRMATION_TOLERANCE)) {
 				// The server processes the reply as movement. Never forward an unverified position.
-				if (forwardToServer) {
-					packet.setPositionAndRotation(acceptedState.withPosition(expected.position()));
-				}
+				if (forwardToServer) packet.setPositionAndRotation(state.withPosition(expected.position()));
 				return forwardToServer;
 			}
-			event = acceptTeleport(user, first, expected, acceptedState.rotation());
+			event = acceptTeleport(user, first, expected, state.rotation());
 		} finally {
 			lock.unlock();
 		}
 		emitTeleport(user, event);
-		// A retry still confirms Intave's recovery even when the native server has
-		// consumed this ID already. Forwarding it twice would disconnect the player.
-		if (!forwardToServer && !movementData.serverReceivedPositionThisTick) {
-			movementData.serverReceivedPositionThisTick = tracksServerPositions(user.meta().protocol());
-			forwardTeleportMovement(user, acceptedState);
+		// A retry can confirm recovery after the server consumed the ID. Only forward the movement.
+		if (!forwardToServer && !movement.serverReceivedPositionThisTick) {
+			movement.serverReceivedPositionThisTick = tracksServerPositions(protocol);
+			forwardTeleportMovement(user, state);
 		}
 		return forwardToServer;
 	}
@@ -326,22 +289,11 @@ public class TeleportController implements PacketEventSubscriber {
 		);
 		packet.setPosition(acceptedState.position());
 		packet.setRotation(acceptedState.rotation());
-		packet.setOnGround(false);
+		packet.setOnGround(user.meta().movement().isOnGroundAt(acceptedState.position()));
 		if (protocol >= VER_1_21_2) {
 			packet.setHorizontalCollision(false);
 		}
 		binding.sendServerboundPacketSilently(packet);
-	}
-
-	public boolean setbackTeleportsAllowed(User user) {
-		MovementMetadata movementData = user.meta().movement();
-		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
-		try {
-			lock.lock();
-			return !movementData.inRecovery && movementData.pendingTeleports.get().isEmpty();
-		} finally {
-			lock.unlock();
-		}
 	}
 
 	public void movementCorrection(User user, PositionMoveRotation change) {
@@ -383,43 +335,81 @@ public class TeleportController implements PacketEventSubscriber {
 	}
 
 	void sendCorrection(User user, long recovery, PositionMoveRotation snapshot, Boolean onGround) {
-		MovementMetadata movement = user.meta().movement();
-		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
-		lock.lock();
-		try {
-			if (movement.isCorrectionQueued(recovery)) {
-				teleport(user, snapshot, Relative.RELATIVE_ROTATION, onGround, true);
+		withTeleportLock(user, movement -> {
+			try {
+				if (!movement.isCorrectionQueued(recovery) || !movement.pendingTeleports.get().isEmpty()) return;
+				// Since 1.21.2 passengers acknowledge POSITION without applying it.
+				if (user.protocolVersion() >= VER_1_21_2 && movement.isInVehicle()) {
+					sendVehicleCorrection(user, movement, snapshot, onGround);
+					return;
+				}
+
+				Motion motion = movement.applyPendingVelocity(snapshot.motion());
+				PositionMoveRotation target = new PositionMoveRotation(snapshot.position(), motion, snapshot.rotation());
+				sendPlayerTeleport(user, target, Relative.RELATIVE_ROTATION, onGround);
+			} finally {
+				movement.finishScheduledCorrection(recovery);
 			}
-		} finally {
-			movement.finishScheduledCorrection(recovery);
-			lock.unlock();
-		}
+		});
+	}
+
+	private void sendVehicleCorrection(User user, MovementMetadata movement, PositionMoveRotation snapshot, Boolean onGround) {
+		if (user.meta().connection().isSecondaryPassenger(movement.vehicle().entityId(), user.player().getEntityId())) return;
+		PositionMoveRotation target = new PositionMoveRotation(snapshot.position(), snapshot.motion(), movement.vehicleRotation());
+		sendTeleport(user, Teleport.vehicleCorrection(movement.teleportSequence++, target, onGround));
 	}
 
 	void executeOnConnection(User user, Runnable task) {
 		user.binding().executeOnEventLoop(task);
 	}
 
-	public boolean processMovementPackets(User user) {
-		MovementMetadata movementData = user.meta().movement();
+	private void withTeleportLock(User user, Consumer<MovementMetadata> action) {
 		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
+		lock.lock();
 		try {
-			lock.lock();
-			return !movementData.inRecovery;
+			action.accept(user.meta().movement());
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	public boolean processMovementPackets(User user) {
+		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
+		lock.lock();
+		try {
+			return !user.meta().movement().inRecovery;
 		} finally {
 			lock.unlock();
 		}
 	}
 
 	public boolean forwardMovementPackets(User user) {
-		if (!processMovementPackets(user)) {
-			return false;
-		}
-		MovementMetadata movementData = user.meta().movement();
+		MovementMetadata movement = user.meta().movement();
 		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
+		lock.lock();
 		try {
-			lock.lock();
-			return movementData.pendingTeleports.get().isEmpty();
+			// A pending teleport withholds delivery even when local simulation can continue.
+			return !movement.inRecovery && movement.pendingTeleports.get().isEmpty();
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	public boolean setbackTeleportsAllowed(User user) {
+		return forwardMovementPackets(user);
+	}
+
+	boolean confirmVehicleCorrection(User user, Position position, Rotation rotation) {
+		MovementMetadata movement = user.meta().movement();
+		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
+		lock.lock();
+		try {
+			Teleport first = movement.pendingTeleports.get().peekFirst();
+			// Vanilla skips the snap within 1.0E-5F but still echoes the vehicle position.
+			if (first == null || !first.isVehicleCorrection() || !first.isAllowed()
+				|| !first.change().position().isWithin(position, 1.0E-5F)) return false;
+			applyPendingTeleport(movement, first, first.change(), rotation);
+			return true;
 		} finally {
 			lock.unlock();
 		}
@@ -430,56 +420,36 @@ public class TeleportController implements PacketEventSubscriber {
 	}
 
 	boolean confirmTeleport(User user, Position sentPosition, Rotation sentRotation, boolean onGround) {
-		MovementMetadata movementData = user.meta().movement();
+		MovementMetadata movement = user.meta().movement();
 		ProtocolMetadata protocol = user.meta().protocol();
-
 		if (onGround && !protocol.isPreMinecraft8()) return false;
-		if (protocol.supportsTeleportAccepts() && !movementData.sentTeleportIdBefore) {
-			return false;
-		}
+		if (protocol.supportsTeleportAccepts() && !movement.sentTeleportIdBefore) return false;
 
 		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
-		TeleportEvent event = null;
+		TeleportEvent event;
+		lock.lock();
 		try {
-			lock.lock();
-			Deque<Teleport> teleports = movementData.pendingTeleports.get();
-			Teleport first = teleports.peekFirst();
-			if (first == null) {
-				return false;
-			}
+			Deque<Teleport> pending = movement.pendingTeleports.get();
+			Teleport first = pending.peekFirst();
+			if (first == null || first.isVehicleCorrection()) return false;
 			// Protocol 5 echoes the ground flag from the server's absolute position packet.
 			if (protocol.isPreMinecraft8() && onGround != Boolean.TRUE.equals(first.simulatedOnGround())) return false;
 
+			PositionMoveRotation expected = expectedDestination(movement, first);
+			boolean matches = first.matchesConfirmation(movement.lastTeleportAcceptId, expected.position(), sentPosition);
 			if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-//			user.sendMessage(IntavePlugin.prefix() + "Received movement packet " + reader.position() + " " + reader.rotation());
-				String overallStatus = "";
-				overallStatus += "P:"+teleports.size()+" ";
-				overallStatus += "A:"+first.isAllowed()+" ";
-				overallStatus += "V:"+first.wasAccepted()+" ";
-				overallStatus += "I:"+first.id()+" ";
-				overallStatus += "L:"+movementData.lastTeleportAcceptId+" ";
-
-				ActionBar.sendActionBar(user.player(), overallStatus);
-			}
-
-			int teleportId = movementData.lastTeleportAcceptId;
-			PositionMoveRotation expected = expectedDestination(movementData, first);
-
-			double positionOffset = expected.position().distanceTo(sentPosition);
-			float rotationOffset = expected.rotation().distanceTo(sentRotation);
-
-			if (first.matchesConfirmation(teleportId, expected.position(), sentPosition)) {
-				event = acceptTeleport(user, first, expected, sentRotation);
-			} else {
-				if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-					user.sendMessage(IntavePlugin.prefix() + "Movement did not match the teleport request (delta-position: " + positionOffset + ", delta-rotation: " + rotationOffset + ") to " + expected);
+				ActionBar.sendActionBar(user.player(), "P:" + pending.size() + " A:" + first.isAllowed()
+					+ " V:" + first.wasAccepted() + " I:" + first.id() + " L:" + movement.lastTeleportAcceptId);
+				if (!matches) {
+					user.sendMessage(IntavePlugin.prefix() + "Movement did not match the teleport request (delta-position: "
+						+ expected.position().distanceTo(sentPosition) + ", delta-rotation: "
+						+ expected.rotation().distanceTo(sentRotation) + ") to " + expected);
 				}
 			}
+			if (!matches) return false;
+			event = acceptTeleport(user, first, expected, sentRotation);
 		} finally {
 			lock.unlock();
-		}
-		if (event == null) {
-			return false;
 		}
 		emitTeleport(user, event);
 		return true;
@@ -511,9 +481,14 @@ public class TeleportController implements PacketEventSubscriber {
 		MovementMetadata movement, Teleport teleport, PositionMoveRotation destination, Rotation rotation
 	) {
 		movement.applyTeleportMovement(destination, teleport.simulatedOnGround());
-		movement.discardVelocityBefore(teleport.uniqueId());
-		movement.setRotation(rotation);
-		movement.setLastRotation(rotation);
+		if (teleport.isVehicleCorrection()) {
+			movement.setVerifiedPosition(destination.position());
+			movement.recordRiderPosition(rotation);
+		} else {
+			movement.discardVelocityBeforeTeleport(teleport.uniqueId());
+			movement.setRotation(rotation);
+			movement.setLastRotation(rotation);
+		}
 		movement.completePendingTeleport();
 	}
 
@@ -533,25 +508,20 @@ public class TeleportController implements PacketEventSubscriber {
 		if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
 			user.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Teleport resend timeout reached, clearing pending teleports.");
 		}
-		MovementMetadata movementData = user.meta().movement();
-		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
-		try {
-			lock.lock();
-			Deque<Teleport> teleports = movementData.pendingTeleports.get();
+		withTeleportLock(user, movement -> {
+			Deque<Teleport> teleports = movement.pendingTeleports.get();
 			Teleport latest = teleports.peekLast();
-			if (latest == null) {
-				return;
-			}
+			if (latest == null) return;
 			if (user.trustFactor() == TrustFactor.BYPASS) {
 				while (!teleports.isEmpty()) {
-					applyServerDestination(movementData, teleports.getFirst());
+					applyServerDestination(movement, teleports.getFirst());
 				}
 				return;
 			}
 			// Resolve the outstanding chain in send order. Replaying an older relative
 			// request can apply its offset twice or undo a newer server destination.
 			PositionMoveRotation target = new PositionMoveRotation(
-				movementData.verifiedLastPosition(), movementData.mutableBaseMotionCopy(), movementData.rotation());
+				movement.verifiedLastPosition(), movement.mutableBaseMotionCopy(), movement.rotation());
 			Boolean onGround = null;
 			for (Teleport pending : teleports) {
 				target = target.merge(pending.change(), pending.relativeSet());
@@ -563,11 +533,9 @@ public class TeleportController implements PacketEventSubscriber {
 			// require their original acknowledgement. Callback identity belongs to
 			// this transmission instance, not to the logical request or packet ID.
 			target = new PositionMoveRotation(target.position(),
-				movementData.preserveVelocity(target.motion(), latest.uniqueId()), target.rotation());
+				movement.applyPendingVelocity(target.motion(), latest.uniqueId()), target.rotation());
 			sendTeleport(user, latest.retryAt(target, onGround, user.protocolVersion() >= VER_1_21_2));
-		} finally {
-			lock.unlock();
-		}
+		});
 	}
 
 	public void teleport(User user, PositionMoveRotation change, Set<Relative> relativeSet) {
@@ -578,51 +546,44 @@ public class TeleportController implements PacketEventSubscriber {
 		);
 		Set<Relative> flags = EnumSet.noneOf(Relative.class);
 		flags.addAll(relativeSet);
-		executeOnConnection(user, () -> teleport(user, snapshot, flags, null, false));
+		executeOnConnection(user, () -> withTeleportLock(user, movement -> {
+			if (movement.pendingTeleports.get().isEmpty()) {
+				sendPlayerTeleport(user, snapshot, flags, null);
+			}
+		}));
 	}
 
-	private void teleport(User user, PositionMoveRotation change, Set<Relative> relativeSet, Boolean onGround, boolean preserveServerMotion) {
+	// Called on the connection thread with the feedback and teleport lock held.
+	private void sendPlayerTeleport(User user, PositionMoveRotation change, Set<Relative> flags, Boolean onGround) {
 		MovementMetadata movement = user.meta().movement();
-		user.meta().connection().feedbackAndTeleportLock.lock();
-		try {
-			if (!movement.pendingTeleports.get().isEmpty()) {
-				return;
-			}
-			if (preserveServerMotion) {
-				change = new PositionMoveRotation(change.position(), movement.preserveVelocity(change.motion(), -1), change.rotation());
-			}
-			// A 1.7 correction is absolute, including its rotation. Resolve it once for both the
-			// packet and the pending destination used to match the client's movement reply.
-			if (user.meta().protocol().isPreMinecraft8() && !relativeSet.isEmpty()) {
-				change = new PositionMoveRotation(movement.verifiedLastPosition(), movement.mutableBaseMotionCopy(),
-					movement.interactionFacing()).merge(change, relativeSet);
-				relativeSet = EnumSet.noneOf(Relative.class);
-			}
-			OptionalInt id = user.meta().protocol().supportsTeleportAccepts()
-				? OptionalInt.of(-ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE))
-				: OptionalInt.empty();
-			long teleportSequence = movement.teleportSequence;
-			movement.teleportSequence = teleportSequence + 1;
-			Teleport teleport = Teleport.of(
-				teleportSequence, id, change,
-				relativeSet, onGround,
-				user.protocolVersion() >= VER_1_21_2
-			);
-			if (teleport.legacyMotionPacket() == NONE
-				&& user.meta().protocol().legacyTeleportRelativeMotionBehavior()
-			) {
-				teleport.copyRelPosFlagsToRelDeltaFlags();
-			}
-			sendTeleport(user, teleport);
-		} finally {
-			user.meta().connection().feedbackAndTeleportLock.unlock();
+		ProtocolMetadata protocol = user.meta().protocol();
+		// 1.7 sends an absolute rotation. Resolve relative flags once for both the packet and its reply.
+		if (protocol.isPreMinecraft8() && !flags.isEmpty()) {
+			change = new PositionMoveRotation(movement.verifiedLastPosition(), movement.mutableBaseMotionCopy(),
+				movement.interactionFacing()).merge(change, flags);
+			flags = EnumSet.noneOf(Relative.class);
 		}
+		OptionalInt id = protocol.supportsTeleportAccepts()
+			? OptionalInt.of(-ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE))
+			: OptionalInt.empty();
+		Teleport teleport = Teleport.of(movement.teleportSequence++, id, change, flags, onGround, user.protocolVersion() >= VER_1_21_2);
+		applyLegacyMotionFlags(protocol, teleport);
+		sendTeleport(user, teleport);
+	}
+
+	private Packet teleportPacket(User user, Teleport teleport) {
+		if (teleport.isVehicleCorrection()) {
+			PositionMoveRotation target = teleport.change();
+			return new ClientboundVehicleMoveWirePacket(new PositionAndRotation(target.position(), target.rotation()));
+		}
+		MutablePlayerTeleportPacket packet = WirePackets.createPlayPacket(Server.POSITION, user.protocolVersion());
+		packet.setTeleport(teleport);
+		return packet;
 	}
 
 	void sendTeleport(User user, Teleport teleport) {
 		ChannelFuture sent = PacketSender.sendSilently(user, () -> {
-			MutablePlayerTeleportPacket packet = WirePackets.createPlayPacket(Server.POSITION, user.protocolVersion());
-			packet.setTeleport(teleport);
+			Packet packet = teleportPacket(user, teleport);
 			user.meta().movement().replacePendingTeleports(teleport);
 			Modules.feedback().synchronize(user, () -> beforeTeleportTransactionReceive(user, teleport));
 			return packet;
@@ -657,48 +618,39 @@ public class TeleportController implements PacketEventSubscriber {
 		}
 	}
 
+	// Retries can share an ID and destination. Feedback belongs to one transmission.
+	private boolean isPending(MovementMetadata movement, Teleport transmission) {
+		for (Teleport pending : movement.pendingTeleports.get()) {
+			if (pending == transmission) return true;
+		}
+		return false;
+	}
+
 	void beforeTeleportTransactionReceive(User user, Teleport teleport) {
-		MovementMetadata movement = user.meta().movement();
-		user.meta().connection().feedbackAndTeleportLock.lock();
-		try {
+		withTeleportLock(user, movement -> {
 			// A resend may already own validation while this transmission is still reaching the client.
 			expectPositionReply(user, teleport);
-			if (movement.pendingTeleports.get().stream().noneMatch(pending -> pending == teleport)) {
-				return;
-			}
-			teleport.allow();
-		} finally {
-			user.meta().connection().feedbackAndTeleportLock.unlock();
-		}
+			if (isPending(movement, teleport)) teleport.allow();
+		});
 	}
 
 	void afterTeleportTransactionReceive(User user, Teleport teleport) {
-		MovementMetadata movement = user.meta().movement();
-		user.meta().connection().feedbackAndTeleportLock.lock();
-		try {
+		withTeleportLock(user, movement -> {
 			movement.expectedPassengerPosition = null;
+			boolean isHead = movement.pendingTeleports.get().peekFirst() == teleport;
 			if (user.trustFactor() == TrustFactor.BYPASS) {
 				// A translated client may acknowledge the teleport after this feedback.
-				if (movement.pendingTeleports.get().peekFirst() == teleport) {
-					applyServerDestination(movement, teleport);
-				}
+				if (isHead) applyServerDestination(movement, teleport);
 				return;
 			}
 			finishPositionReply(movement, teleport);
-			// A confirmation or retry may have retired this request already.
-			if (movement.pendingTeleports.get().stream().noneMatch(pending -> pending == teleport)) {
-				return;
-			}
+			if (!isHead && !isPending(movement, teleport)) return;
 			if (!teleport.isAllowed()) {
 				user.kick("Severe error occurred in Intave. Please contact the server administrator.");
 				return;
 			}
 			teleport.disallow();
-			if (!teleport.wasAccepted() && movement.pendingTeleports.get().peekFirst() == teleport) {
-				onResendTimeout(user);
-			}
-		} finally {
-			user.meta().connection().feedbackAndTeleportLock.unlock();
-		}
+			if (isHead && !teleport.wasAccepted()) onResendTimeout(user);
+		});
 	}
 }

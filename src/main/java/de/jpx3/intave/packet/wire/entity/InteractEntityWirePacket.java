@@ -80,6 +80,7 @@ public class InteractEntityWirePacket extends AbstractMutable implements Mutable
 		this.hitPosition = value;
 	}
 
+	@Override
 	public boolean secondary() {
 		return secondary;
 	}

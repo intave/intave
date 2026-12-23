@@ -166,6 +166,7 @@ class NativeFeedbackTest {
 				Set<MessageChannel> channels = EnumSet.noneOf(MessageChannel.class);
 				List<String> messages = new ArrayList<>();
 				AtomicReference<BlockCacheEntry> occupiedBlock = new AtomicReference<>(BlockCacheEntry.empty());
+				AtomicReference<Binding> connection = new AtomicReference<>();
 				BlockCache cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
 					(proxy, method, args) -> method.getName().equals("peekStateAt") ? occupiedBlock.get() : method.invoke(fallback.blockCache(), args));
 				User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class}, (proxy, method, args) -> {
@@ -173,6 +174,9 @@ class NativeFeedbackTest {
 						case "player": return player;
 						case "hasPlayer": return true;
 						case "protocolVersion": return protocol;
+						case "binding":
+							if (connection.get() == null) throw new IllegalStateException("No wire connection");
+							return connection.get();
 						case "blockCache": return cache;
 						case "receives": return channels.contains(args[0]);
 						case "toggleReceive":
@@ -240,8 +244,8 @@ class NativeFeedbackTest {
 						explosion.setMotion(new Motion(0, -1, 0));
 						verifyMotionFeedback(user, explosion);
 						for (boolean nativeSend : new boolean[]{false, true}) {
-							verifyWireMotion(user, velocity, nativeSend);
-							verifyWireMotion(user, explosion, nativeSend);
+							verifyWireMotion(user, velocity, nativeSend, connection);
+							verifyWireMotion(user, explosion, nativeSend, connection);
 						}
 						if (protocol >= 768) {
 							explosion.setMotion(null);
@@ -588,13 +592,23 @@ class NativeFeedbackTest {
 	}
 
 
-	private static void verifyWireMotion(User user, Packet packet, boolean nativeSend) throws Exception {
+	private static void verifyWireMotion(User user, Packet packet, boolean nativeSend, AtomicReference<Binding> connection) throws Exception {
 		EmbeddedChannel channel = new EmbeddedChannel();
 		channel.pipeline().addLast("via-decoder", new ChannelInboundHandlerAdapter());
 		channel.pipeline().addLast("via-encoder", new ChannelOutboundHandlerAdapter());
 		try (Binding binding = Binding.bind(channel)) {
-			for (Map.Entry<String, Object> entry : Map.<String, Object>of("user", user,
-				"protocolVersion", user.protocolVersion(), "connectionState", ConnectionState.PLAY).entrySet()) {
+			connection.set(binding);
+			int protocol = user.protocolVersion();
+			boolean bundled = protocol >= 762;
+			boolean compare = bundled && packet.type() == PacketType.Server.ENTITY_VELOCITY;
+			Map<String, Object> fields = new HashMap<>(Map.of("user", user,
+				"protocolVersion", protocol, "connectionState", ConnectionState.PLAY));
+			if (bundled) {
+				var delimiter = PacketType.Server.BUNDLE_DELIMITER;
+				fields.put("bundleDelimiterId", PacketTypeRegistries.clientbound().idOf(ConnectionState.PLAY, delimiter, protocol));
+				fields.put("bundleDelimiter", WirePackets.createPlayPacket(delimiter, protocol));
+			}
+			for (Map.Entry<String, Object> entry : fields.entrySet()) {
 				Field field = Binding.class.getDeclaredField(entry.getKey());
 				field.setAccessible(true);
 				field.set(binding, entry.getValue());
@@ -608,8 +622,9 @@ class NativeFeedbackTest {
 				assertTrue(channel.writeOutbound(original));
 			}
 			assertEquals(1, user.meta().movement().pendingVelocityPackets.get());
-			assertEquals(2, user.meta().connection().feedbackQueue().size());
-			for (int index = 0; index < 3; index++) {
+			assertEquals(compare ? 3 : 2, user.meta().connection().feedbackQueue().size());
+			for (int index = compare ? -1 : 0; index < 3; index++) {
+				if (bundled && index == 0) assertDelimiter(channel, protocol);
 				ByteBuf output = channel.readOutbound();
 				assertNotNull(output);
 				try {
@@ -622,7 +637,8 @@ class NativeFeedbackTest {
 						assertEquals(((MotionUpdate) packet).motion().motionY(), ((MotionUpdate) decoded).motion().motionY(), 0.001);
 						continue;
 					}
-					assertFeedbackType(user.protocolVersion(), decoded.type(), true);
+					if (compare) assertEquals(PacketType.Server.PING, decoded.type());
+					else assertFeedbackType(protocol, decoded.type(), true);
 					PacketReceiveEvent ack = acknowledgement(user, decoded);
 					ByteBuf response = Unpooled.buffer();
 					WirePackets.encodePacket(ConnectionState.PLAY, ack.packet(), user.protocolVersion(), response);
@@ -632,12 +648,26 @@ class NativeFeedbackTest {
 					output.release();
 				}
 			}
+			if (bundled) assertDelimiter(channel, protocol);
 			if (original != null) assertEquals(0, original.refCnt());
 			assertNull(channel.readOutbound());
 			assertEquals(0, user.meta().movement().pendingVelocityPackets.get());
 			assertEquals(0, user.meta().connection().feedbackQueue().size());
 		} finally {
+			connection.set(null);
 			channel.finishAndReleaseAll();
+		}
+	}
+
+	private static void assertDelimiter(EmbeddedChannel channel, int protocol) {
+		ByteBuf bytes = channel.readOutbound();
+		assertNotNull(bytes);
+		try {
+			int id = ByteBufStreamCodecs.VARINT.decode(bytes);
+			assertEquals(PacketType.Server.BUNDLE_DELIMITER, PacketTypeRegistries.clientbound().typeOf(ConnectionState.PLAY, id, protocol));
+			assertFalse(bytes.isReadable());
+		} finally {
+			bytes.release();
 		}
 	}
 

@@ -20,6 +20,11 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.ENTITY_ACTION_IN;
 public interface PlayerActionPacket extends Packet {
 	PlayerAction playerAction();
 
+	/** Charge sent with START_RIDING_JUMP. */
+	default int jumpCharge() {
+		return 0;
+	}
+
 	@Override
 	default PacketType type() {
 		return ENTITY_ACTION_IN;

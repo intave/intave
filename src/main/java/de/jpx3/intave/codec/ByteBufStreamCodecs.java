@@ -16,6 +16,7 @@ import com.viaversion.nbt.tag.Tag;
 import de.jpx3.intave.codec.smart.ReflectionSmartCodecBuilder;
 import de.jpx3.intave.codec.smart.SmartCodecBuilder;
 import de.jpx3.intave.codec.smart.SmartCodecDecodeResult;
+import de.jpx3.intave.share.RawVector3d;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.util.ReferenceCounted;
@@ -51,10 +52,12 @@ public final class ByteBufStreamCodecs {
 	public static final StreamCodec<ByteBuf, ByteBuf, byte[]> BYTES = ByteArrayCodec.INSTANCE;
 	public static final StreamCodec<ByteBuf, ByteBuf, String> STRING = BYTES.beforeAndAfter(String::new, String::getBytes);
 	public static final StreamCodec<ByteBuf, ByteBuf, Material> MATERIAL = STRING.beforeAndAfter(ByteBufStreamCodecs::findOrThrow, Material::name);
+	public static final StreamCodec<ByteBuf, ByteBuf, RawVector3d> LOW_PRECISION_VECTOR = LowPrecisionVectorCodec.INSTANCE;
 	public static final StreamCodec<ByteBuf, ByteBuf, UUID> UUID = StreamCodec.of((buf, uuid) -> {
 		buf.writeLong(uuid.getMostSignificantBits());
 		buf.writeLong(uuid.getLeastSignificantBits());
 	}, buf -> new UUID(buf.readLong(), buf.readLong()));
+
 
 	public static <T> StreamCodec<ByteBuf, ByteBuf, List<T>> listCodecOf(StreamCodec<ByteBuf, ByteBuf, T> elementCodec) {
 		return elementCodec.toListCodec(ByteBufStreamCodecs.INTEGER);

@@ -659,6 +659,9 @@ public final class EntityTracker extends Module {
           recovery.add(target -> target.updateScale(protocol, scale));
           continue;
         }
+        if (entity.isPlayer && scale < entity.interactionScale()) {
+          Modules.feedback().synchronize(user, event, entity.retainInteractionScale());
+        }
         observeHitboxChanges(user, entity, () -> entity.updateScale(protocol, scale));
         HorsePassengerAttachment attachment = entity.horseAttachment();
         if (attachment != null) Modules.feedback().synchronize(user, event, () -> attachment.setScale(scale));

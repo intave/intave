@@ -37,6 +37,7 @@ import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.PlayerAction;
+import de.jpx3.intave.share.PlayerProfile;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
@@ -119,7 +120,7 @@ public final class DebugBoxRenderer extends Module {
   public void onOverlayTick(User user, OncePerTick packet) {
     if (!enabled || !user.meta().movement().countsAsClientTick(packet)) return;
     ViewerDisplays displays = viewers.get(user);
-    if (displays != null) displays.updateShieldBot(user);
+    if (displays != null) displays.updateBots(user);
     for (DebugOverlay.Kind kind : TICK_OVERLAYS) {
       if (user.receives(kind.channel) && kind.active(user, displays)) {
         if (displays == null) displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
@@ -212,9 +213,13 @@ public final class DebugBoxRenderer extends Module {
     if (viewers.containsKey(user)) user.binding().executeOnEventLoop(() -> clear(user, channel));
   }
 
-  public void recordFeedbackLatency(User user, long millis) {
-    if (!enabled || user.protocolVersion() < VER_1_19_4) return;
-    viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).recordFeedbackLatency(millis);
+  public void subscribeFeedback(User user, MessageChannel channel) {
+    if (channel != DEBUG_FEEDBACK && channel != DEBUG_PING) return;
+    DebugOverlay.Kind kind = channel == DEBUG_FEEDBACK ? DebugOverlay.Kind.FEEDBACK : DebugOverlay.Kind.PING;
+    user.binding().executeOnEventLoop(() -> {
+      if (!enabled || !user.receives(kind.channel) || !user.binding().isActivePlayConnection()) return;
+      viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).subscribe(user, kind);
+    });
   }
 
   public void recordBlockCacheEvent(User user, BlockPosition pos, String event) {
@@ -278,25 +283,38 @@ public final class DebugBoxRenderer extends Module {
     });
   }
 
+  public void playReplay(User user) {
+    PlayerProfile profile = ReplayAnimation.copyProfile(user.player());
+    user.binding().executeOnEventLoop(() -> {
+      if (!enabled || !user.binding().isActivePlayConnection()) return;
+      viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).playReplay(user, profile);
+    });
+  }
+
   public void toggleShieldBot(User user) {
     if (user.protocolVersion() < VER_1_9) {
       user.sendTranslatedMessage("shield.version");
       return;
     }
+    toggleBot(user, StationaryBot.Kind.SHIELD);
+  }
+
+  public void toggleAttackBot(User user) {
+    toggleBot(user, StationaryBot.Kind.ATTACK);
+  }
+
+  private void toggleBot(User user, StationaryBot.Kind kind) {
     user.binding().executeOnEventLoop(() -> {
       if (!enabled || !user.binding().isActivePlayConnection()) return;
       ViewerDisplays displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
-      if (displays.toggleShieldBot(user)) {
-        user.sendTranslatedMessage("shield.on");
-      } else {
-        user.sendTranslatedMessage("shield.off");
-        if (displays.isEmpty()) viewers.remove(user, displays);
-      }
+      boolean spawned = displays.toggleBot(user, kind);
+      user.sendTranslatedMessage(kind.messageKey + (spawned ? ".on" : ".off"));
+      if (displays.isEmpty()) viewers.remove(user, displays);
     });
   }
 
   @OnReceive(priority = LATER)
-  public void interactWithShieldBot(User user, Cancellable cancellation, EntityInteraction packet) {
+  public void interactWithBot(User user, Cancellable cancellation, EntityInteraction packet) {
     if (!enabled) return;
     ViewerDisplays displays = viewers.get(user);
     if (displays != null) displays.interact(user, cancellation, packet);

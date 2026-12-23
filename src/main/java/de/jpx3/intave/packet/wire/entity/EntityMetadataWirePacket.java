@@ -38,6 +38,21 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 public final class EntityMetadataWirePacket {
 	private EntityMetadataWirePacket() {}
 
+	public static Packet playerSkinParts(int protocol, int entityId, byte parts) {
+		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+		packet.setEntityId(entityId);
+		int index = packet.layout.fields().indexOf("player", "player_mode_customisation");
+		packet.set(index, ValueType.BYTE, out -> out.writeByte(parts));
+		return packet;
+	}
+
+	public static Packet displayTeleportDuration(int protocol, int id, int ticks) {
+		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+		packet.setEntityId(id);
+		packet.setDisplayTeleportDuration(ticks);
+		return packet;
+	}
+
 	private static Base billboard(int protocol, int id, float x, float y, float z, float sx, float sy, float sz) {
 		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
 		packet.setEntityId(id);
@@ -51,7 +66,7 @@ public final class EntityMetadataWirePacket {
 	private static Base followingBillboard(int protocol, int id, float x, float y, float z, float sx, float sy, float sz) {
 		Base packet = billboard(protocol, id, x, y, z, sx, sy, sz);
 		// 1.20.2 added position interpolation to displays. Camera-following overlays move once per client tick.
-		if (protocol >= 764) packet.set("display", "pos_rot_interpolation_duration", out -> VARINT.encode(out, 1));
+		if (protocol >= 764) packet.setDisplayTeleportDuration(1);
 		return packet;
 	}
 
@@ -103,6 +118,11 @@ public final class EntityMetadataWirePacket {
 
 	/** Flat GUI rectangle, positioned by its lower left corner in billboard space. */
 	public static Packet billboardRectangle(int protocol, int id, int argb, float left, float bottom, float z, float width, float height) {
+		return billboardRectangle(protocol, id, argb, left, bottom, z, width, height, false);
+	}
+
+	public static Packet billboardRectangle(int protocol, int id, int argb, float left, float bottom, float z,
+	                                        float width, float height, boolean seeThrough) {
 		// In TextDisplayRenderer one space is four font pixels plus one background pixel.
 		// Its quad starts two pixels left of the origin. 1.21.2 removed the last line's extra pixel.
 		float pixel = width / 5f;
@@ -110,6 +130,7 @@ public final class EntityMetadataWirePacket {
 		Base packet = followingBillboard(protocol, id, left + 2 * pixel, bottom, z, pixel / 0.025f, height / (lineHeight * 0.025f), 1f);
 		packet.setDisplayText(" ");
 		packet.set("text_display", "background_color", out -> VARINT.encode(out, argb));
+		if (seeThrough) packet.set("text_display", "style_flags", out -> out.writeByte(0x02));
 		return packet;
 	}
 
@@ -239,6 +260,10 @@ public final class EntityMetadataWirePacket {
 			copy.entries.addAll(entries);
 			copy.entityId = entityId;
 			return copy;
+		}
+
+		private void setDisplayTeleportDuration(int ticks) {
+			set("display", "pos_rot_interpolation_duration", out -> VARINT.encode(out, ticks));
 		}
 
 		private void setDisplayVector(String field, float x, float y, float z) {

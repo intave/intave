@@ -14,6 +14,7 @@ package de.jpx3.intave.check.movement.environment;
 public enum MoveMetric {
 	ALIVE,
 	ATTACK_REDUCE,
+	ATTACK_REDUCE_APPLIED,
 	BLOCK_PLACEMENT,
 	EDGE_SNEAKING,
 	EDGE_SNEAKING_TICK_GRANTS(0, 0),

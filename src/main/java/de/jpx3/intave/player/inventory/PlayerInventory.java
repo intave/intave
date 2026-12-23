@@ -30,6 +30,7 @@ import java.util.function.LongSupplier;
 public final class PlayerInventory {
 	private static final EquipmentSlot[] ARMOR_SLOTS = {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
 	private static final MinecraftKey DEPTH_STRIDER = MinecraftKey.withDefaultNamespace("depth_strider");
+	private static final MinecraftKey AQUA_AFFINITY = MinecraftKey.withDefaultNamespace("aqua_affinity");
 	private static final MinecraftKey SOUL_SPEED = MinecraftKey.withDefaultNamespace("soul_speed");
 	private static final MinecraftKey SWIFT_SNEAK = MinecraftKey.withDefaultNamespace("swift_sneak");
 	private static final MinecraftKey ARROW = MinecraftKey.withDefaultNamespace("arrow");
@@ -42,6 +43,7 @@ public final class PlayerInventory {
 	private final Menu personal;
 	private Menu sentMenu, visibleMenu;
 	private long sequence;
+	private long pendingMainHandEquipment;
 	private long visibleMenuOrder;
 	private final Map<MinecraftKey, Cooldown> cooldowns = new HashMap<>();
 	private final LongSupplier nanoTime;
@@ -66,8 +68,10 @@ public final class PlayerInventory {
 		ItemStack replacement = copy(item);
 		// OFF_HAND has a fixed address. MAIN_HAND targets the selected slot when the client applies the packet.
 		if (hand == PlayerHand.OFF_HAND) equipmentSlot(EquipmentSlot.OFF_HAND).expectUpdate(order, replacement);
+		else pendingMainHandEquipment = order;
 		return () -> {
 			synchronized (this) {
+				if (pendingMainHandEquipment == order) pendingMainHandEquipment = 0;
 				return equipmentSlot(hand.equipmentSlot()).setItem(order, replacement);
 			}
 		};
@@ -222,9 +226,20 @@ public final class PlayerInventory {
 		return equipmentSlot(slot).isKnownEmpty();
 	}
 
+	public synchronized boolean hasCertainMainHand() {
+		return pendingMainHandEquipment == 0 && equipmentSlot(EquipmentSlot.MAIN_HAND).isCertain();
+	}
+
 	public synchronized boolean hasStandardAttackRange() {
+		if (pendingMainHandEquipment != 0) return false;
 		Slot mainHand = equipmentSlot(EquipmentSlot.MAIN_HAND);
 		return mainHand.isCertain() && (mainHand.item() == null || !mainHand.item().hasAttackRange());
+	}
+
+	public synchronized float minimumStabCharge() {
+		if (pendingMainHandEquipment != 0) return 0;
+		Slot hand = equipmentSlot(EquipmentSlot.MAIN_HAND);
+		return hand.isCertain() && hand.item() != null ? hand.item().minimumStabCharge() : 0;
 	}
 
 	public synchronized boolean isKnown(int inventorySlot) {
@@ -250,6 +265,14 @@ public final class PlayerInventory {
 			level = Math.max(level, equipmentSlot(slot).enchantmentLevel(DEPTH_STRIDER));
 		}
 		return level;
+	}
+
+	public synchronized boolean mayHaveAquaAffinity() {
+		for (EquipmentSlot slot : ARMOR_SLOTS) {
+			Slot armor = equipmentSlot(slot);
+			if (!armor.isCertain() || armor.enchantmentLevel(AQUA_AFFINITY) > 0) return true;
+		}
+		return false;
 	}
 
 	public synchronized int soulSpeedLevel() {

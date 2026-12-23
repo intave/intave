@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.network.protocol;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckConfiguration;
@@ -127,15 +128,18 @@ abstract class ProtocolPacketTestBase {
   }
 
   User user(int protocol) {
+    return user(protocol, BlockCaches.emptyCache());
+  }
+
+  User user(int protocol, BlockCache cache) {
     var world = FakeWorldFactory.createWorld((name, args) -> null);
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
-      case "isDead" -> false;
+      case "isDead", "isOnGround" -> false;
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 0, 64, 0);
       case "getMainHand" -> throw new AssertionError("Settings must come from the client packet");
       default -> null;
     });
-    var cache = BlockCaches.emptyCache();
     return UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
       case "protocolVersion" -> protocol;
       case "blockCache" -> cache;

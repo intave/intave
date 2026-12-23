@@ -180,6 +180,6 @@ final class CombatMitigatorPacketTest {
 
   private static void assertTracked(User target, EntityVelocityPacket packet) {
     EntityVelocityPacket decoded = roundTrip(CLIENTBOUND, ENTITY_VELOCITY, target.protocolVersion(), out -> encodePayload(packet, out));
-    assertEquals(decoded.motion(), target.meta().movement().preserveVelocity(Motion.newEmpty(), -1));
+    assertEquals(decoded.motion(), target.meta().movement().applyPendingVelocity(Motion.newEmpty()));
   }
 }

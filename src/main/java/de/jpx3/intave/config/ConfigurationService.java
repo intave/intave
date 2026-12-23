@@ -73,6 +73,15 @@ public class ConfigurationService {
         checks.set(name, null);
       }
     }
+    ConfigurationSection interaction = checks.getConfigurationSection("interaction");
+    if (interaction != null && interaction.contains("break-speed")) {
+      // Prefer the shared commands. Old limiter-only configurations have no parent thresholds.
+      ConfigurationSection legacy = interaction.getConfigurationSection("break-speed.thresholds");
+      if (!interaction.contains("thresholds") && legacy != null) {
+        copySettings(legacy, interaction.createSection("thresholds"));
+      }
+      interaction.set("break-speed", null);
+    }
   }
 
   static void migrateFilterSettings(YamlConfiguration configuration) {

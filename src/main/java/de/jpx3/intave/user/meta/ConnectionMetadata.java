@@ -19,9 +19,12 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.math.Occurrences;
+import de.jpx3.intave.diagnostic.LatencyStudy;
 import de.jpx3.intave.math.random.RandomGenerator;
 import de.jpx3.intave.module.feedback.FeedbackQueue;
 import de.jpx3.intave.module.feedback.FeedbackRequest;
+import de.jpx3.intave.module.feedback.analysis.FeedbackPosition;
+import de.jpx3.intave.module.feedback.analysis.FeedbackStream;
 import de.jpx3.intave.module.feedback.OutboundPacketBuffer;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
 import de.jpx3.intave.module.feedback.key.KeyGenerator;
@@ -44,6 +47,7 @@ public final class ConnectionMetadata {
   // Published by player lifecycle events for same-world lookups on other players' packet threads.
   public volatile UUID playerWorldId;
   private final FeedbackQueue feedbackQueue = new FeedbackQueue();
+  private final FeedbackStream feedbackStream;
   // Feedback sends can synchronously invoke teleport and velocity listeners.
   public final ReentrantLock feedbackAndTeleportLock = new ReentrantLock();
   private final Map<Long, Queue<FeedbackRequest<?>>> transactionOptionalAppendMap = Maps.newConcurrentMap();
@@ -106,15 +110,12 @@ public final class ConnectionMetadata {
   public boolean eligibleForTransactionTimeout = false;
 
   private final OutboundPacketBuffer outboundPacketBuffer = new OutboundPacketBuffer();
-  public long lastBufferNotification = 0;
-  public long lastDelayNotification = 0;
   public long lastBufferEnqueue = 0;
   public long timestampRequiredForAttack = 0;
   public long delayedPackets = 0;
   public long lastDelayRequest = 0;
   public long blinkDeactivated = 0;
   public long lastRespawn = 0;
-  public long firstEnqueue = 0;
   public boolean lastBlinkState = false;
 
   // Client Synchronization
@@ -123,6 +124,8 @@ public final class ConnectionMetadata {
   public int latencyJitter;
   public long transactionNumCounter = 0;
   public long lastReceivedTransactionNum = -1;
+  public long pendingBundleGroup = -1;
+  public boolean bundleCrossedTickEnd;
   public long lastSynchronization = System.nanoTime();
   public long transactionPacketCounter;
   public long transactionPacketCounterReset;
@@ -144,7 +147,18 @@ public final class ConnectionMetadata {
   public final Occurrences<Integer> feedbackDelays = new Occurrences<>(DELAY_PURGE_INTERVAL);
 
   public ConnectionMetadata(Player player) {
+    this(player, null);
+  }
+
+  ConnectionMetadata(Player player, AttackMetadata attack) {
     this.player = player;
+    feedbackStream = new FeedbackStream(feedbackQueue, () -> attack != null && attack.recentlyAttacked(1000));
+    feedbackStream.onReply(result -> {
+      if (result.position() == FeedbackPosition.PRE_BUNDLE) return;
+      long millis = TimeUnit.NANOSECONDS.toMillis(result.rttNanos());
+      receivedTransactionAfter(millis);
+      LatencyStudy.receivedTransactionAfter(millis);
+    });
 
     this.globalEntityIdsToLocalIds.put(-1, -1);
     this.localEntityIdsToGlobalIds.put(-1, -1);
@@ -188,6 +202,10 @@ public final class ConnectionMetadata {
   private long shortTransactionSum = 0;
   private long shortTransactionNum = 0;
   private long lastShortReset = System.currentTimeMillis();
+  private long lastFeedbackDecay = lastShortReset;
+  private double feedbackWeight;
+  private double feedbackSum;
+  private double feedbackSquareSum;
 
   public void receivedTransactionAfter(long milliseconds) {
     long cappedMillis = Math.min(milliseconds, 1000);
@@ -199,15 +217,38 @@ public final class ConnectionMetadata {
       transactionSum /= 2;
       transactionNum /= 2;
     }
-    if (System.currentTimeMillis() - lastShortReset > 4000) {
+    long now = System.currentTimeMillis();
+    if (now - lastShortReset > 4000) {
       shortTransactionSum /= 2;
       shortTransactionNum /= 2;
-      lastShortReset = System.currentTimeMillis();
+      lastShortReset = now;
     }
-    feedbackDelays.occurred(Math.min(40, (int) milliseconds / 50));
+    recordFeedbackDelay(milliseconds, now);
     if (IntaveControl.LATENCY_PING_AS_XP_LEVEL && transactionNum % 10 == 0) {
       UserRepository.userOf(player).sendExperienceLevel((int) ((int) transactionPingAverage() * 1000 + shortTransactionPingAverage()));
     }
+  }
+
+  private void recordFeedbackDelay(long milliseconds, long now) {
+    // Keep the 40-tick cap and decay of the diagnostic histogram, but measure jitter
+    // before grouping replies into 50 ms buckets. A 49/51 ms pair is only 1 ms of jitter.
+    long delay = Math.min(2000L, milliseconds);
+    feedbackDelays.occurred((int) (delay / 50));
+    if (now - lastFeedbackDecay > DELAY_PURGE_INTERVAL) {
+      feedbackWeight *= 0.6;
+      feedbackSum *= 0.6;
+      feedbackSquareSum *= 0.6;
+      lastFeedbackDecay = now;
+    }
+    feedbackWeight++;
+    feedbackSum += delay;
+    feedbackSquareSum += delay * delay;
+  }
+
+  public double feedbackDelayDeviationMillis() {
+    if (feedbackWeight == 0) return 0;
+    double mean = feedbackSum / feedbackWeight;
+    return Math.sqrt(Math.max(0, feedbackSquareSum / feedbackWeight - mean * mean));
   }
 
   public long transactionPingAverage() {
@@ -216,6 +257,10 @@ public final class ConnectionMetadata {
 
   public long shortTransactionPingAverage() {
     return shortTransactionNum == 0 ? 0 : shortTransactionSum / shortTransactionNum;
+  }
+
+  public FeedbackStream feedback() {
+    return feedbackStream;
   }
 
   public FeedbackQueue feedbackQueue() {

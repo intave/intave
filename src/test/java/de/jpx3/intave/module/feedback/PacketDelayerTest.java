@@ -99,7 +99,6 @@ final class PacketDelayerTest {
       field.set(binding, entry.getValue());
     }
     connection = user.meta().connection();
-    connection.lastDelayNotification = connection.lastBufferNotification = System.currentTimeMillis();
     linker.linkSubscriptionsIn(delayer);
     delayer.enable(true, true, false);
   }

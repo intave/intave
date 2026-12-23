@@ -25,7 +25,10 @@ import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.HeldItemSlot;
+import de.jpx3.intave.packet.contract.immutable.PlayerActionPacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerInputPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutableVehicleMovePacket;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
@@ -42,6 +45,7 @@ import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.DeflaterOutputStream;
 
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
@@ -53,12 +57,47 @@ public final class PhysicsTestRecorder extends Module {
 	private final UserLocal<AtomicBoolean> recording = UserLocal.withInitial(() -> new AtomicBoolean(false));
 	private final UserLocal<MovementRecording> recordingData = UserLocal.withInitial(MovementRecording::createFor);
 
+	// Capture the mount's starting state before MovementDispatcher runs the vehicle simulation.
+	@OnReceive(stage = MUTABLE, priority = EARLY)
+	public void onVehicleMove(User user, MutableVehicleMovePacket packet) {
+		MovementRecording recording = recordingSessionOf(user);
+		if (recording == null) return;
+		MovementMetadata movement = user.meta().movement();
+		if (!movement.isInVehicle() || movement.ignoresMovement(packet)) return;
+		recordInitialRain(recording, movement);
+		recording.recordMountedMovement(user, packet);
+	}
+
+	@OnReceive(stage = AFTER)
+	public void recordSteering(User user, PlayerInputPacket packet) {
+		MovementRecording recording = recordingSessionOf(user);
+		if (recording == null || packet.hasDigitalInput()) return;
+		MovementMetadata movement = user.meta().movement();
+		if (movement.isInVehicle()) {
+			recording.recordSteering(movement.vehicle(), packet.forward(), packet.strafe(), packet.jumping(), packet.dismounting());
+		}
+	}
+
+	@OnReceive(stage = AFTER)
+	public void recordRidingJump(User user, PlayerActionPacket packet) {
+		MovementRecording recording = recordingSessionOf(user);
+		if (recording == null || packet.playerAction() != PlayerAction.START_RIDING_JUMP) return;
+		MovementMetadata movement = user.meta().movement();
+		if (movement.isInVehicle()) recording.recordRidingJump(movement.vehicle(), packet.jumpCharge());
+	}
+
 	@OnReceive(stage = MUTABLE, priority = LATER)
 	public void on(User user, MutablePlayerMovement packet) {
 		MovementRecording movementRecording = recordingSessionOf(user);
 		if (movementRecording == null) return;
 		MovementMetadata movement = user.meta().movement();
-		if (packet.isVehicleMove() || movement.ignoresMovement(packet) || movement.isRiderLook(packet)) return;
+		if (packet.isVehicleMove() || movement.ignoresMovement(packet)) return;
+		recordInitialRain(movementRecording, movement);
+		if (movement.isRiderLook(packet)) {
+			movementRecording.recordMountedMovement(user, packet);
+			displayProgress(user, movementRecording);
+			return;
+		}
 
 		Position position = packet.position();
 		Rotation rotation = packet.rotation();
@@ -69,10 +108,6 @@ public final class PhysicsTestRecorder extends Module {
 		}
 		input = input.overrideFromPartial(Input.partialFrom(movement));
 		MovementFrameState frameState = MovementFrameState.capture(user);
-		// Replay seeds its state from the first movement frame, which can be mid-storm.
-		if (movementRecording.frameCount() == 0 && movement.raining) {
-			movementRecording.insertAction(new RainChangeAction(true, 0));
-		}
 
 		if (position == null && !movementRecording.firstPositionHasBeenSent()) {
 			position = movement.position();
@@ -90,6 +125,17 @@ public final class PhysicsTestRecorder extends Module {
 			frameState,
 			packet.onGround()
 		);
+		displayProgress(user, movementRecording);
+	}
+
+	private void recordInitialRain(MovementRecording recording, MovementMetadata movement) {
+		// Replay seeds its state from the first movement frame, which can be mid-storm.
+		if (recording.frameCount() == 0 && movement.raining) {
+			recording.insertAction(new RainChangeAction(true, 0));
+		}
+	}
+
+	private void displayProgress(User user, MovementRecording movementRecording) {
 		ActionBar.sendActionBar(user.player(), movementRecording.frameCount() + " frames, " + movementRecording.actions().size() + " actions, " + movementRecording.collisionShapes().size() + " block-types");
 	}
 
@@ -97,6 +143,7 @@ public final class PhysicsTestRecorder extends Module {
 	public void recordClientTickEnd(User user, ClientTickEndPacket packet) {
 		MovementRecording recording = recordingSessionOf(user);
 		if (recording != null && !user.isDead()) {
+			recording.finishVehicleTick();
 			recording.insertAction(new ClientTickEndAction(recording.ticks()));
 		}
 	}
@@ -231,7 +278,8 @@ public final class PhysicsTestRecorder extends Module {
 	}
 
 	public void setRecordingStatus(User user, boolean recording) {
-		this.recording.get(user).set(recording);
+		boolean wasRecording = this.recording.get(user).getAndSet(recording);
+		if (wasRecording && !recording) recordingData.get(user).finishVehicleTick();
 	}
 
 	public boolean isRecording(User user) {

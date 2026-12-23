@@ -12,7 +12,9 @@
 package de.jpx3.intave.packet.wire.tabcomplete;
 
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableTabCompleteResponsePacket;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.ChatComponent;
 import io.netty.buffer.ByteBuf;
@@ -31,6 +33,14 @@ public final class TabCompleteResponseWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Arrays.asList(Protocol5.class, Protocol393.class, Protocol765.class);
+	}
+
+	public static MutableTabCompleteResponsePacket reply(int protocol, int transactionId, int start, int length, List<String> names) {
+		Base packet = WirePackets.createPlayPacket(PacketType.Server.TAB_COMPLETE_OUT, protocol);
+		packet.id = transactionId;
+		if (packet.replacementStart() >= 0) packet.setReplacementRange(start, length);
+		packet.setSuggestions(names);
+		return packet;
 	}
 
 	private static final class Suggestion {

@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.feedback;
 
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.module.feedback.analysis.FeedbackEvent;
 import de.jpx3.intave.module.feedback.key.KeyGenerator;
 import de.jpx3.intave.packet.contract.Packet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -49,6 +50,24 @@ public final class FeedbackQueue {
       size++;
     } finally {
       writeLock.unlock();
+    }
+  }
+
+  public @Nullable FeedbackEvent oldestEvent() {
+    FeedbackRequest<?> oldest = peek();
+    return oldest == null ? null : oldest.event();
+  }
+
+  public List<FeedbackEvent> pendingEvents() {
+    readLock.lock();
+    try {
+      List<FeedbackEvent> pending = new ArrayList<>(size);
+      for (FeedbackEntry entry = head; entry != null; entry = entry.followingRequest()) {
+        pending.add(entry.request.event());
+      }
+      return pending;
+    } finally {
+      readLock.unlock();
     }
   }
 

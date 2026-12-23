@@ -1070,6 +1070,7 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
 
   @Override
   public void tickComplete(boolean hasMovement, boolean hasRotation, boolean isRealClientTick) {
+    inactiveTick(MoveMetric.ATTACK_REDUCE_APPLIED);
     if (flyingDisablePending()) {
       flying = false;
       flyingDisablePending = false;

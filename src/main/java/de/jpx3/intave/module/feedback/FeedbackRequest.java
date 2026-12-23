@@ -14,6 +14,10 @@ package de.jpx3.intave.module.feedback;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.module.feedback.analysis.FeedbackEvent;
+import de.jpx3.intave.module.feedback.analysis.FeedbackPosition;
+import de.jpx3.intave.module.feedback.analysis.FeedbackSource;
+import de.jpx3.intave.module.feedback.analysis.FeedbackTransport;
 import de.jpx3.intave.module.feedback.key.KeyGenerator;
 import de.jpx3.intave.packet.contract.Packet;
 import org.bukkit.entity.Player;
@@ -30,6 +34,7 @@ public class FeedbackRequest<T> {
   private final long key;
   private final long created;
   private final int options;
+  private final @Nullable FeedbackEvent event;
 
   private boolean preThreadInjectionPassed = false;
   private @Nullable String debugSource;
@@ -42,6 +47,15 @@ public class FeedbackRequest<T> {
     long userKey,
     long key, int options
   ) {
+    this(callback, observer, obj, generator, sentPacket, userKey, key, options,
+      sentPacket == null ? FeedbackPosition.EXTERNAL : FeedbackPosition.STANDALONE, null);
+  }
+
+  FeedbackRequest(
+    FeedbackCallback<T> callback, FeedbackObserver observer, T obj,
+    @Nullable KeyGenerator generator, @Nullable Packet sentPacket, long userKey, long key, int options,
+    FeedbackPosition position, @Nullable FeedbackSource source
+  ) {
     this.callback = callback;
     this.observer = observer;
     this.obj = obj;
@@ -51,6 +65,17 @@ public class FeedbackRequest<T> {
     this.key = key;
     this.options = options;
     this.created = System.nanoTime();
+    // Appended callbacks share a request and never create another stream entry.
+    this.event = generator == null ? null : new FeedbackEvent(
+      key, userKey, created, FeedbackTransport.of(generator), position, source, options
+    );
+  }
+
+  FeedbackEvent event() {
+    if (event == null) {
+      throw new IllegalStateException("Appended feedback has no independent request");
+    }
+    return event;
   }
 
   void sent() {

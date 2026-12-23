@@ -11,16 +11,10 @@
 
 package de.jpx3.intave.check.interaction;
 
-import de.jpx3.intave.block.access.BlockAccess;
-import de.jpx3.intave.block.access.BlockAccessor;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.check.Check;
-import de.jpx3.intave.check.CheckViolationLevelDecrementer;
-import de.jpx3.intave.check.MetaCheck;
-import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
-import de.jpx3.intave.check.interaction.raytrace.InteractionEmulator;
-import de.jpx3.intave.check.interaction.raytrace.InteractionType;
+import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
+import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -31,6 +25,7 @@ import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -49,7 +44,6 @@ import org.bukkit.Material;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Proxy;
 import java.util.UUID;
@@ -63,6 +57,7 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.ENTITY_ACTION_IN;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_METADATA;
 import static de.jpx3.intave.packet.contract.PacketType.Server.SPAWN_ENTITY;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class HorsebackBlockBreakTest {
@@ -71,7 +66,6 @@ final class HorsebackBlockBreakTest {
   private User user;
   private Interaction check;
   private Object previousExecutor;
-  private Object previousAccessor;
   private Object previousPermission;
   private BlockPosition minedBlock;
 
@@ -80,11 +74,6 @@ final class HorsebackBlockBreakTest {
     modules = new NativeFeedbackTestSupport();
     previousExecutor = replaceStatic(Synchronizer.class, "synchronizationExecutor", (Executor) Runnable::run);
     previousPermission = replaceStatic(WorldPermission.class, "blockBreakPermissionCheck", (BlockBreakPermissionCheck) (p, block) -> true);
-    previousAccessor = replaceStatic(BlockAccess.class, "blockAccessor", Proxy.newProxyInstance(BlockAccessor.class.getClassLoader(), new Class<?>[]{BlockAccessor.class},
-      (proxy, method, args) -> {
-        assertEquals("blockDamage", method.getName());
-        return 0.25F;
-      }));
     modules.linker.linkSubscriptionsIn(new EntityTracker());
     var world = FakeWorldFactory.createWorld((name, args) -> null);
     UUID id = UUID.randomUUID();
@@ -102,9 +91,14 @@ final class HorsebackBlockBreakTest {
           minedBlock = new BlockPosition((int) args[1], (int) args[2], (int) args[3]);
         }
         if (method.getName().equals("typeAt")) return Material.STONE;
-        if (!method.getName().equals("outlineShapeAt")) return null;
+        if (!method.getName().equals("outlineShapeAt") && !method.getName().equals("peekStateAt")) return null;
         int x = (int) args[0], y = (int) args[1], z = (int) args[2];
-        return z == 3 && y >= 65 && y <= 67 ? BlockShapes.cubeAt(x, y, z) : BlockShapes.emptyShape();
+        boolean stone = z == 3 && y >= 65 && y <= 67;
+        var shape = stone ? BlockShapes.cubeAt(x, y, z) : BlockShapes.emptyShape();
+        if (method.getName().equals("peekStateAt")) {
+          return new BlockCacheEntry(shape, shape, stone ? Material.STONE : Material.AIR, 0);
+        }
+        return shape;
       });
     user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
       case "protocolVersion" -> 777;
@@ -112,6 +106,7 @@ final class HorsebackBlockBreakTest {
       default -> null;
     });
     UserRepository.manuallyRegisterUser(player, user);
+    setHotbarItem(user, 0, null);
     var spawn = roundTrip(CLIENTBOUND, SPAWN_ENTITY, 777, out ->
       out.writeByte(HORSE).writeZero(16).writeByte(67).writeDouble(0.5).writeDouble(64.4).writeDouble(0.5).writeZero(5));
     PacketEventBus.dispatch(new PacketSendEvent(user, spawn));
@@ -123,11 +118,7 @@ final class HorsebackBlockBreakTest {
     movement.setVerifiedPosition(movement.position());
 
     // The production constructors require a live plugin and register Bukkit listeners.
-    check = withoutPluginConstructor(Interaction.class);
-    setField(MetaCheck.class, "metaClass", Interaction.InteractionMeta.class);
-    setField(Check.class, "configurationKey", "interaction");
-    setField(Interaction.class, "decrementer", new CheckViolationLevelDecrementer(check, 1));
-    setField(Interaction.class, "interactionEmulator", withoutPluginConstructor(InteractionEmulator.class));
+    check = new InteractionTestSupport().interaction;
     modules.linker.linkSubscriptionsIn(check);
   }
 
@@ -135,7 +126,6 @@ final class HorsebackBlockBreakTest {
   void close() throws Exception {
     if (user != null) UserRepository.unregisterUser(user.player());
     replaceStatic(Synchronizer.class, "synchronizationExecutor", previousExecutor);
-    replaceStatic(BlockAccess.class, "blockAccessor", previousAccessor);
     replaceStatic(WorldPermission.class, "blockBreakPermissionCheck", previousPermission);
     modules.close();
   }
@@ -217,22 +207,11 @@ final class HorsebackBlockBreakTest {
     assertTrue(interactions.interactionList.isEmpty());
   }
 
-  private void setField(Class<?> owner, String name, Object value) throws ReflectiveOperationException {
-    var field = owner.getDeclaredField(name);
-    field.setAccessible(true);
-    field.set(check, value);
-  }
-
   private static Object replaceStatic(Class<?> owner, String name, Object value) throws ReflectiveOperationException {
     var field = owner.getDeclaredField(name);
     field.setAccessible(true);
     Object previous = field.get(null);
     field.set(null, value);
     return previous;
-  }
-
-  private static <T> T withoutPluginConstructor(Class<T> type) throws ReflectiveOperationException {
-    return type.cast(ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(type, Object.class.getConstructor()).newInstance());
   }
 }

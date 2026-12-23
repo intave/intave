@@ -23,9 +23,7 @@ public interface MovementConfiguration {
 		integerField("strafe", MovementConfiguration::strafe),
 		booleanField("handActive", MovementConfiguration::isHandActive),
 		booleanField("jumping", MovementConfiguration::isJumping),
-		integerField("reduceTicks", MovementConfiguration::reduceTicks),
 		booleanField("sprinting", MovementConfiguration::isSprinting),
-		booleanField("reduceBefore", MovementConfiguration::reduceBefore),
 		booleanField(
 			"overrideEndMotionToActualMotion",
 			MovementConfiguration::overrideEndMotionToActualMotion,
@@ -36,14 +34,12 @@ public interface MovementConfiguration {
 			MovementConfiguration::usesAlternateBlockInsideCheck,
 			false
 		),
-		(forward, strafe, handActive, jumping, reduceTicks, sprinting, reduceBefore, overrideEndMotion, v21_9BlockInsideCheck) -> {
+		(forward, strafe, handActive, jumping, sprinting, overrideEndMotion, v21_9BlockInsideCheck) -> {
 			MovementConfiguration configuration = MovementConfiguration.blank()
 				.withKeypress(forward, strafe)
 				.withHandActive(handActive)
 				.withJumped(jumping)
-				.withReduceTicks(reduceTicks)
-				.withSprintingSetTo(sprinting)
-				.withReduceBefore(reduceBefore);
+				.withSprintingSetTo(sprinting);
 			configuration = overrideEndMotion
 				? configuration.allowOverrideToActualMotion()
 				: configuration.denyOverrideToActualMotion();
@@ -59,8 +55,6 @@ public interface MovementConfiguration {
 
 	boolean isJumping();
 
-	boolean isReducing();
-
 	boolean isSprinting();
 
 	MovementConfiguration pressingA();
@@ -71,13 +65,9 @@ public interface MovementConfiguration {
 
 	MovementConfiguration pressingW();
 
-	boolean reduceBefore();
-
 	boolean overrideEndMotionToActualMotion();
 
 	boolean usesAlternateBlockInsideCheck();
-
-	int reduceTicks();
 
 	int strafe();
 
@@ -93,10 +83,6 @@ public interface MovementConfiguration {
 
 	MovementConfiguration withKeypress(int forward, int strafe);
 
-	MovementConfiguration withReduceBefore(boolean hasReduceBefore);
-
-	MovementConfiguration withReduceTicks(int ticks);
-
 	MovementConfiguration withSprinting();
 
 	MovementConfiguration withSprintingSetTo(boolean sprinting);
@@ -108,8 +94,6 @@ public interface MovementConfiguration {
 	MovementConfiguration withoutJump();
 
 	MovementConfiguration withoutKeypress();
-
-	MovementConfiguration withoutReducing();
 
 	MovementConfiguration withoutSprinting();
 
@@ -146,7 +130,6 @@ public interface MovementConfiguration {
 
 	default String toCompactString() {
 		return ("(" + keysToString() + ") " +
-			(isReducing() ? "_RED" + reduceTicks() : "") +
 			(isSprinting() ? "_SPR" : "") +
 			(isJumping() ? "_JMP" : "") +
 			(isHandActive() ? "_HA" : "")

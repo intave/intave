@@ -25,6 +25,26 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class ItemStackTest {
 	@Test
+	void stabChargeFollowsPiercingAndMinimumChargePatches() {
+		var piercing = MinecraftKey.withDefaultNamespace("piercing_weapon");
+		var charge = MinecraftKey.withDefaultNamespace("minimum_attack_charge");
+		var spear = new ItemStack(MinecraftKey.withDefaultNamespace("iron_spear"), 1, 774);
+		assertEquals(1.0F, spear.minimumStabCharge());
+		spear.setComponents(ItemComponentPatch.EMPTY.without(charge));
+		assertEquals(0, spear.minimumStabCharge());
+		spear.setComponents(ItemComponentPatch.EMPTY.without(piercing));
+		assertEquals(0, spear.minimumStabCharge());
+		var patch = ItemComponentPatch.EMPTY.with(charge, ItemComponentValue.of(0.5F));
+		spear.setComponents(patch);
+		assertEquals(0.5F, spear.minimumStabCharge());
+		var sword = new ItemStack(MinecraftKey.withDefaultNamespace("iron_sword"), 1, 779);
+		sword.setComponents(patch);
+		assertEquals(0, sword.minimumStabCharge());
+		sword.setComponents(patch.with(piercing, ItemComponentValue.EMPTY));
+		assertEquals(0.5F, sword.minimumStabCharge());
+	}
+
+	@Test
 	void attackRangeUsesTheClientItemDefaultAndComponentPatch() {
 		var range = MinecraftKey.withDefaultNamespace("attack_range");
 		var spear = new ItemStack(MinecraftKey.withDefaultNamespace("iron_spear"), 1, 774);

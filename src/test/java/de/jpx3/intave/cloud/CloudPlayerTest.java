@@ -14,6 +14,7 @@ package de.jpx3.intave.cloud;
 import ac.intave.cloud.protocol.PacketRegistry;
 import ac.intave.cloud.protocol.packets.ServerboundCommand;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
+import ac.intave.cloud.protocol.packets.player.ClientboundPlayerInfoSuggestions;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
 import ac.intave.cloud.protocol.packets.player.ClientboundMessageChannels;
 import ac.intave.cloud.protocol.packets.player.ServerboundSetMessageChannels;
@@ -22,6 +23,8 @@ import ac.intave.cloud.protocol.packets.player.ClientboundSetPlayerId;
 import ac.intave.cloud.protocol.packets.player.ServerboundBroadcast;
 import ac.intave.cloud.protocol.packets.player.ServerboundICER;
 import ac.intave.cloud.protocol.packets.player.ServerboundMetadataUpdate;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoRequest;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoSuggest;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogin;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerPermissions;
@@ -37,7 +40,17 @@ import de.jpx3.intave.cloud.request.CloudStorageGateaway;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.BackgroundExecutors.ExecutorType;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.codec.ByteBufStreamCodecs;
+import de.jpx3.intave.command.PlayerInfoCompletion;
+import de.jpx3.intave.command.stages.BaseStage;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.player.StorageLoader;
+import de.jpx3.intave.packet.ConnectionState;
+import de.jpx3.intave.packet.PacketDirection;
+import de.jpx3.intave.packet.contract.immutable.TabCompleteResponsePacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.wire.WirePacketTestSupport;
 import de.jpx3.intave.module.tracker.player.SettingsTracker;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
@@ -52,6 +65,8 @@ import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
 import de.jpx3.intave.user.storage.Storages;
+import io.netty.buffer.ByteBuf;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
@@ -60,6 +75,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -97,6 +113,8 @@ final class CloudPlayerTest {
   private PlayerStorage storage = Storages.emptyPlayerStorageFor(uuid);
   private boolean loaded;
   private boolean receivesAlerts;
+  private boolean infoAllowed;
+  private Binding binding;
   private MessageChannelSubscriptions channels;
   private final List<String> messages = new ArrayList<>();
   private final Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class[]{Player.class},
@@ -109,12 +127,14 @@ final class CloudPlayerTest {
       case "isOnline" -> true;
       case "isOp" -> false;
       case "getEffectivePermissions" -> Set.of();
-      case "hasPermission" -> receivesAlerts && ALERT_RECEIVE.equals(args[0]);
+      case "hasPermission" -> receivesAlerts && ALERT_RECEIVE.equals(args[0])
+        || infoAllowed && Set.of("intave.command.info", "intave.command.history").contains(args[0]);
       default -> throw new AssertionError(method);
     });
   private final User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class[]{User.class},
     (proxy, method, args) -> switch (method.getName()) {
       case "id" -> uuid;
+      case "binding" -> binding;
       case "meta" -> metadata;
       case "applyMessageChannels" -> {
         channels.apply((long) args[0], (Set<String>) args[1]);
@@ -171,6 +191,115 @@ final class CloudPlayerTest {
     }
     channel.pipeline().remove(StandardClientRetriever.class);
     channel.finishAndReleaseAll();
+  }
+
+  @Test
+  void infoCommandAndCompletionReachTheCloudAndOnlyTheNewestTransactionIsAnswered() throws Exception {
+    var server = field(Bukkit.class, "server");
+    var previous = Bukkit.getServer();
+    var executor = field(Synchronizer.class, "synchronizationExecutor");
+    var previousExecutor = executor.get(null);
+    var singleton = field(IntavePlugin.class, "singletonInstance");
+    var previousPlugin = singleton.get(null);
+    var tasks = new ArrayList<Runnable>();
+    var scheduler = (BukkitScheduler) Proxy.newProxyInstance(BukkitScheduler.class.getClassLoader(),
+      new Class[]{BukkitScheduler.class}, (proxy, method, args) -> {
+        assertEquals("scheduleSyncDelayedTask", method.getName());
+        tasks.add((Runnable) args[1]);
+        return tasks.size();
+      });
+    var wire = new EmbeddedChannel();
+    try (var modules = new NativeFeedbackTestSupport()) {
+      wire.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
+      wire.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
+      binding = Binding.bind(wire);
+      field(Binding.class, "user").set(binding, user);
+      field(Binding.class, "connectionState").set(binding, ConnectionState.PLAY);
+      field(Binding.class, "protocolVersion").setInt(binding, 771);
+      var plugin = pluginWithCloud();
+      singleton.set(null, plugin);
+      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class[]{Server.class},
+        (proxy, method, args) -> method.getName().equals("getScheduler") ? scheduler : null));
+      executor.set(null, (Executor) Runnable::run);
+      var completions = new PlayerInfoCompletion();
+      completions.setPlugin(plugin);
+      modules.register(completions);
+      modules.linker.linkSubscriptionsIn(completions);
+
+      assertFalse(complete(1, "/intave info Ste"));
+      infoAllowed = true;
+      assertFalse(complete(2, "/intave info St"));
+      assertTrue(complete(3, "/intave info Ste"));
+      assertTrue(complete(4, "/intave info Stev"));
+      assertNull(channel.readOutbound());
+      tasks.get(0).run();
+      assertNull(channel.readOutbound());
+      tasks.get(1).run();
+      var request = assertInstanceOf(ServerboundPlayerInfoSuggest.class, channel.readOutbound());
+      assertEquals("Stev", request.prefix());
+      channel.writeInbound(new ClientboundPlayerInfoSuggestions(PLAYER_ID, UUID.randomUUID(), List.of("Steve")));
+      assertNull(wire.readOutbound());
+      channel.writeInbound(new ClientboundPlayerInfoSuggestions(PLAYER_ID, request.requestUuid(), List.of("Steve")));
+      wire.runPendingTasks();
+      var encoded = assertInstanceOf(ByteBuf.class, wire.readOutbound());
+      try {
+        TabCompleteResponsePacket reply = WirePackets.decodePacket(PacketDirection.CLIENTBOUND, ConnectionState.PLAY, 771, encoded);
+        assertEquals(4, reply.transactionId());
+        assertEquals("/intave info ".length(), reply.replacementStart());
+        assertEquals(4, reply.replacementLength());
+        assertEquals(List.of("Steve"), reply.suggestions());
+      } finally {
+        encoded.release();
+      }
+      tasks.get(2).run();
+      assertNull(wire.readOutbound());
+      BaseStage.singletonInstance().execute(player, "info Steve 151 37");
+      var info = assertInstanceOf(ServerboundPlayerInfoRequest.class, channel.readOutbound());
+      assertEquals(PLAYER_ID, info.playerId());
+      assertEquals("Steve", info.query());
+      assertEquals(151, info.targetId());
+      assertEquals(37, info.sessionId());
+    } finally {
+      if (binding != null) binding.close();
+      wire.finishAndReleaseAll();
+      server.set(null, previous);
+      singleton.set(null, previousPlugin);
+      executor.set(null, previousExecutor);
+    }
+  }
+
+  private boolean complete(int transaction, String input) {
+    var packet = WirePacketTestSupport.roundTrip(PacketDirection.SERVERBOUND, PacketType.Client.TAB_COMPLETE_IN, 771, out -> {
+      ByteBufStreamCodecs.VARINT.encode(out, transaction);
+      ByteBufStreamCodecs.VARINT_STRING.encode(out, input);
+    });
+    var event = new PacketReceiveEvent(user, packet);
+    PacketEventBus.dispatch(event);
+    return event.isCancelled();
+  }
+
+  @Test
+  void infoUsesTheViewerIdAndOnlyNegotiatedPackets() {
+    assertTrue(cloud.requestPlayerInfo(user, "Offline", 11, 42));
+    var info = assertInstanceOf(ServerboundPlayerInfoRequest.class, channel.readOutbound());
+    assertEquals(PLAYER_ID, info.playerId());
+    assertEquals("Offline", info.query());
+    assertEquals(11, info.targetId());
+    assertEquals(42, info.sessionId());
+    assertTrue(info.hasIdempotencyToken());
+    assertTrue(cloud.canSuggestPlayerInfo(user));
+    var request = UUID.randomUUID();
+    cloud.suggestPlayerInfo(user, request, "Off");
+    var suggestion = assertInstanceOf(ServerboundPlayerInfoSuggest.class, channel.readOutbound());
+    assertEquals(PLAYER_ID, suggestion.playerId());
+    assertEquals(request, suggestion.requestUuid());
+    assertEquals("Off", suggestion.prefix());
+
+    session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("HELLO"));
+    assertFalse(cloud.requestPlayerInfo(user, "Offline", 0, 0));
+    assertFalse(cloud.canSuggestPlayerInfo(user));
+    cloud.suggestPlayerInfo(user, request, "Off");
+    assertNull(channel.readOutbound());
   }
 
   @Test

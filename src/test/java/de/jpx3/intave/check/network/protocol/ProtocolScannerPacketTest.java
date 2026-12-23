@@ -15,7 +15,6 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.rotation.RotationSnapHeuristic;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
-import de.jpx3.intave.module.dispatch.TeleportController;
 import de.jpx3.intave.module.dispatch.TestTeleportController;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.OneForAll;
@@ -33,7 +32,6 @@ import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableVehicleMovePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -277,6 +275,7 @@ final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {
   @Test
   void onlyTheFirstLookWithReplyFlagsInsideTheSameTickCanMatchAServerTurn() throws Exception {
     try (NativeFeedbackTestSupport feedback = new NativeFeedbackTestSupport()) {
+      feedback.registerCheck(check);
       User user = userWithTeleportChecks(774);
       MutablePlayerLookPacket reply = packet(user, LOOK);
       reply.setRotation(new Rotation(56, 10));
@@ -308,8 +307,9 @@ final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {
       receive(user, CLIENT_TICK_END);
       assertFalse(receive(user, LOOK, reply).isCancelled());
       assertTrue(receive(user, LOOK, reply).isCancelled(), "a server turn cannot exempt a look in a later tick");
-      acknowledgeFeedback(user, sent.get(2));
       assertEquals(4, reports);
+      acknowledgeFeedback(user, sent.get(2));
+      assertEquals(5, reports, "the final acknowledgement also reports the split rotation bundle");
     }
   }
 
@@ -449,11 +449,8 @@ final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {
   @Test
   void unrelatedOrDelayedPositionLookStillCounts() throws Exception {
     User user = userWithTeleportChecks(776);
-    field(TeleportController.class, "teleportFeedbackSyncEnforcement").setBoolean(teleports, false);
-    MutablePlayerTeleportPacket outgoing = WirePackets.createPlayPacket(PacketType.Server.POSITION, user.protocolVersion());
-    outgoing.setPosition(new Position(1, 65, 0));
-    outgoing.setTeleportId(42);
-    teleports.onOutgoingTeleport(user, outgoing, new PacketSendEvent(user, outgoing));
+    var target = new Position(1, 65, 0);
+    teleports.beforeTeleportTransactionReceive(user, trackServerTeleport(user, 42, target));
     MutablePlayerPositionLookPacket seat = packet(user, POSITION_LOOK);
     seat.setPosition(user.meta().movement().verifiedLastPosition());
     assertFalse(receive(user, LOOK).isCancelled());
@@ -462,8 +459,7 @@ final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {
 
     acknowledge(user, 42);
     assertFalse(receive(user, POSITION_LOOK, seat).isCancelled());
-    outgoing.setTeleportId(43);
-    teleports.onOutgoingTeleport(user, outgoing, new PacketSendEvent(user, outgoing));
+    teleports.beforeTeleportTransactionReceive(user, trackServerTeleport(user, 43, target));
     acknowledge(user, 43);
     receive(user, CLIENT_TICK_END);
     assertFalse(receive(user, LOOK).isCancelled());

@@ -174,7 +174,7 @@ final class MovementDispatcherPacketTest {
         expectedY = (reportedY - 0.08) * 0.98F;
       }
       assertEquals(0, movement.pendingVelocityPackets.get());
-      assertTrue(movement.preserveVelocity(Motion.newEmpty(), -1).isZero());
+      assertTrue(movement.applyPendingVelocity(Motion.newEmpty()).isZero());
     }
   }
 

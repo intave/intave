@@ -12,7 +12,10 @@
 package de.jpx3.intave.command.stages;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.check.Check;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoRequest;
+import ac.intave.cloud.protocol.packets.player.violation.ViolationHistorySession;
+import de.jpx3.intave.executor.task.Task;
+import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.Forward;
@@ -34,12 +37,9 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.user.storage.LongTermViolationStorage;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
-import de.jpx3.intave.user.storage.StorageViolationEvent;
-import de.jpx3.intave.user.storage.StorageViolationEvents;
 import de.jpx3.intave.version.DurationTranslator;
 import de.jpx3.intave.version.IntaveVersion;
 import net.md_5.bungee.api.chat.ClickEvent;
-import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -50,13 +50,11 @@ import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.io.IOException;
-import java.text.DateFormat;
-import java.text.SimpleDateFormat;
 import java.util.Arrays;
-import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
@@ -209,6 +207,9 @@ public final class BaseStage extends CommandStage {
     user.toggleReceive(type.channel);
     user.removeChannelConstraint(type.channel);
 
+    if (!receivesDebug && (type == DebugType.FEEDBACK || type == DebugType.PING)) {
+      Modules.debugBoxes().subscribeFeedback(user, type.channel);
+    }
     String cleanType = type.name().toLowerCase(Locale.ROOT).replace("_", " ");
     if (receivesDebug) {
       Modules.debugBoxes().channelDisabled(user, type.channel);
@@ -273,6 +274,7 @@ public final class BaseStage extends CommandStage {
     BLOCK_CACHE(MessageChannel.DEBUG_BLOCK_CACHE),
     CHUNKS(MessageChannel.DEBUG_CHUNKS, "panel.chunks"),
     PING(MessageChannel.DEBUG_PING, "panel.ping"),
+    FEEDBACK(MessageChannel.DEBUG_FEEDBACK),
     PACKETS(MessageChannel.DEBUG_PACKETS, "panel.packets"),
     POSITION(MessageChannel.DEBUG_POSITION),
     REACH(MessageChannel.DEBUG_REACH),
@@ -400,18 +402,38 @@ public final class BaseStage extends CommandStage {
 
   @SubCommand(
     selectors = {"history", "logs"},
-    usage = "usage.player",
+    usage = "usage.history",
     description = "help.history",
     permission = COMMAND_HISTORY
   )
-  public void historyCommand(MessageRecipient sender, String playerName) {
+  public void historyCommand(MessageRecipient sender, String playerName, @Optional String[] arguments) {
+    HistoryView view = HistoryView.parse(arguments);
+    if (view == null) {
+      sender.sendTranslatedMessage("command.usage", "/intave history ", sender.translation("usage.history"));
+      return;
+    }
+    if (arguments != null && arguments.length > 0 && view.showCached(sender, playerName)) return;
     Player player = Bukkit.getPlayer(playerName);
     if (isOnline(player)) {
       User targetUser = UserRepository.userOf(player);
       String name = player.getName();
-      UUID id = player.getUniqueId();
       LongTermViolationStorage violationStorage = targetUser.storageOf(LongTermViolationStorage.class);
-      outputHistory(sender, name, id, violationStorage);
+      CompletableFuture<List<ViolationHistorySession>> response = new CompletableFuture<>();
+      if (!IntavePlugin.singletonInstance().cloud().tryRequestViolationHistory(targetUser, response::complete)) {
+        view.showLocal(sender, name, violationStorage.violations());
+        return;
+      }
+      sender.sendTranslatedMessage("history.loading");
+      Task timeout = Tasks.delayedNamed("Violation history", () -> response.complete(null), 100).startAsync();
+      response.thenAccept(sessions -> {
+        timeout.cancel();
+        if (sessions == null || sessions.isEmpty()) {
+          if (sessions == null) sender.sendTranslatedMessage("history.localFallback");
+          view.showLocal(sender, name, violationStorage.violations());
+        } else {
+          view.showCloud(sender, name, sessions);
+        }
+      });
     } else {
       sender.sendTranslatedMessage("history.loading");
       ProfileLookup.lookupIdFromName(playerName, uuid -> {
@@ -422,7 +444,7 @@ public final class BaseStage extends CommandStage {
             if (playerStorage == null) {
               sender.sendTranslatedMessage("history.new", playerName);
             } else {
-              outputHistory(sender, playerName, uuid, playerStorage.storageOf(LongTermViolationStorage.class));
+              view.showLocal(sender, playerName, playerStorage.storageOf(LongTermViolationStorage.class).violations());
             }
           });
         }
@@ -436,7 +458,41 @@ public final class BaseStage extends CommandStage {
     description = "help.info",
     permission = COMMAND_INFO
   )
-  public void infoCommand(MessageRecipient sender, Player target) {
+  public void infoCommand(MessageRecipient sender, String query, @Optional String[] arguments) {
+    boolean live = arguments != null && arguments.length == 1 && arguments[0].equalsIgnoreCase("live");
+    long targetId = 0, sessionId = 0;
+    try {
+      if (!ServerboundPlayerInfoRequest.validName(query)) throw new IllegalArgumentException();
+      if (arguments != null && !live) {
+        if (arguments.length > 2) throw new IllegalArgumentException();
+        targetId = Long.parseLong(arguments[0]);
+        if (arguments.length == 2) sessionId = Long.parseLong(arguments[1]);
+        if (targetId <= 0 || sessionId < 0) throw new IllegalArgumentException();
+      }
+    } catch (IllegalArgumentException invalid) {
+      sender.sendTranslatedMessage("command.usage", "/intave info ", sender.translation("usage.player"));
+      return;
+    }
+    if (!live && sender instanceof User) {
+      User viewer = (User) sender;
+      if (sessionId != 0 && !viewer.player().hasPermission(COMMAND_HISTORY)) {
+        sender.sendTranslatedMessage("command.denied");
+        return;
+      }
+      if (IntavePlugin.singletonInstance().cloud().requestPlayerInfo(viewer, query, targetId, sessionId)) return;
+    }
+    // The console has no cloud player ID. Keep live diagnostics available during a cloud outage, too.
+    Player target = Bukkit.getPlayerExact(query);
+    if (targetId != 0 || (!live && sender instanceof User && target == null)) {
+      sender.sendTranslatedMessage("cloud.unavailable");
+    } else if (target == null || !target.isOnline()) {
+      sender.sendTranslatedMessage("argument.player", query);
+    } else {
+      showLiveInfo(sender, target);
+    }
+  }
+
+  public void showLiveInfo(MessageRecipient sender, Player target) {
     User targetUser = UserRepository.userOf(target);
     String versionString = targetUser.meta().protocol().versionString();
     int protocolVersion = targetUser.protocolVersion();
@@ -470,56 +526,6 @@ public final class BaseStage extends CommandStage {
     sender.sendTranslatedMessage("info.playtime", activePlaytimeDisplay, afkPlaytimeDisplay);
     sender.sendTranslatedMessage("info.joins", joins);
     sender.sendTranslatedMessage("info.nerfed", sender.translation(mitigated ? "info.yes" : "info.no"));
-  }
-
-  private void outputHistory(MessageRecipient sender, String name, UUID id, LongTermViolationStorage violationStorage) {
-    StorageViolationEvents violations = violationStorage.violations();
-    sender.sendTranslatedMessage("history.title", name);
-    if (violations.isEmpty()) {
-      sender.sendTranslatedMessage("history.empty");
-      return;
-    }
-    for (Check check : Check.values()) {
-      printHistory(sender, check.typeName(), violations.fromCheck(check.typeName()));
-    }
-  }
-
-  private void printHistory(MessageRecipient sender, String cheat, StorageViolationEvents violations) {
-    if (violations.isEmpty()) {
-      return;
-    }
-    String age = DurationTranslator.ago(violations.newest().timePassedSince(), sender.language(), sender instanceof User);
-    String summary = sender.translation(violations.size() == 1 ? "history.single" : "history.multiple", cheat, age);
-    if (!(sender instanceof User)) {
-      sender.sendMessage(summary);
-      return;
-    }
-    TextComponent[] details = new TextComponent[violations.size()];
-    int i = 0;
-    for (StorageViolationEvent violation : violations) {
-      String detail = sender.translation("history.detail", correctlyFormattedCheckName(violation.checkName()),
-        violation.violationLevel(), dateFormat(violation.timestamp()));
-      details[i] = new TextComponent(detail + (i == details.length - 1 ? "" : "\n"));
-      i++;
-    }
-    TextComponent message = new TextComponent(summary);
-    message.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, details));
-    ((User) sender).sendRichMessage(message);
-  }
-
-  private String correctlyFormattedCheckName(String checkNameLowercase) {
-    IntavePlugin plugin = IntavePlugin.singletonInstance();
-    return plugin.checks().searchCheck(checkNameLowercase).name();
-  }
-
-  private final DateFormat dateFormat = new SimpleDateFormat("HH:mm dd/MM/yy");
-
-  private String dateFormat(long input) {
-    return dateFormat.format(new Date(input));
-  }
-
-  private StorageViolationEvents filterByCheck(String check, StorageViolationEvents allViolations) {
-    return allViolations.filter(event -> event.checkName().equalsIgnoreCase(check));
   }
 
   private boolean isOnline(OfflinePlayer player) {

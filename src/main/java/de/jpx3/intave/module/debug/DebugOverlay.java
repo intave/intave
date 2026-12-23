@@ -29,6 +29,12 @@ interface DebugOverlay {
   IntStream entityIds();
 
   interface Ticking extends DebugOverlay {
+    default void subscribe(User user) {
+    }
+
+    default void close() {
+    }
+
     void update(User user, IntUnaryOperator allocate, Consumer<int[]> destroy);
 
     default boolean active() {
@@ -42,6 +48,7 @@ interface DebugOverlay {
     BLOCK_CACHE(DEBUG_BLOCK_CACHE, BlockCacheOverlay::new),
     CHUNKS(DEBUG_CHUNKS, ChunkMapOverlay::new),
     PING(DEBUG_PING, PingOverlay::new),
+    FEEDBACK(DEBUG_FEEDBACK, FeedbackOverlay::new),
     POSITION(DEBUG_POSITION, PositionOverlay::new),
     ACTIONS(DEBUG_PLAYER_ACTIONS, ActionsOverlay::new),
     REACH(DEBUG_REACH, ReachHistogramOverlay::new),

@@ -966,6 +966,27 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
+  void playerInteractionBoundsRetainTheLargestUnacknowledgedScale() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity player = client.trackType(10, "player", true);
+      var update = (MutableEntityAttributesPacket) WirePackets.createPlayPacket(Server.UPDATE_ATTRIBUTES, 776);
+      update.setEntityId(10);
+      Queue<Packet> acknowledgements = new ArrayDeque<>();
+      for (double size : new double[]{2, 1, 0.5}) {
+        update.setAttributes(Collections.singletonList(
+          Attribute.newBuilder().withAttributeKey("scale").withBaseValue(size).build()));
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(client.user, update));
+        if (size < 2) acknowledgements.add(sent.get(1));
+        assertEquals(2.0F, player.interactionScale());
+      }
+      PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(client.user, acknowledgements.remove()));
+      assertEquals(2.0F, player.interactionScale());
+      PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(client.user, acknowledgements.remove()));
+      assertEquals(0.5F, player.interactionScale());
+    }
+  }
+
+  @Test
   void samplesShieldUseWhenEquipmentArrivesAfterLivingFlagsOnAMob() throws Exception {
     try (Client client = new Client(776)) {
       Entity zombie = client.trackType(10, "zombie", true);

@@ -36,6 +36,10 @@ public interface PlayerInputPacket extends Packet {
 		return input() != null && input().jumpKey();
 	}
 
+	default boolean dismounting() {
+		return input() != null && input().sneakKey();
+	}
+
 	default boolean hasDigitalInput() {
 		return input() != null;
 	}

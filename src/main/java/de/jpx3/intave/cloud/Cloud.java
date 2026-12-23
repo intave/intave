@@ -18,6 +18,8 @@ import ac.intave.cloud.protocol.packets.ServerboundRequestTrustfactor;
 import ac.intave.cloud.protocol.packets.base.ServerboundIncidentIdRequest;
 import ac.intave.cloud.protocol.packets.player.ServerboundBroadcast;
 import ac.intave.cloud.protocol.packets.player.ServerboundICER;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoRequest;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoSuggest;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerKicked;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreSet;
 import ac.intave.cloud.protocol.packets.player.ServerboundRequestPlaytime;
@@ -30,6 +32,8 @@ import de.jpx3.intave.IntaveAccessor;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.annotate.HighOrderService;
 import de.jpx3.intave.cleanup.ShutdownTasks;
+import de.jpx3.intave.cloud.exception.ExceptionCollector;
+import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.cloud.protocol.CloudToken;
 import de.jpx3.intave.cloud.request.CloudStorageGateaway;
 import de.jpx3.intave.executor.BackgroundExecutors;
@@ -228,10 +232,14 @@ public final class Cloud {
 	}
 
 	public boolean collectException(Throwable failure) {
+		return collectException(failure, ExceptionContext.DEFAULT);
+	}
+
+	public boolean collectException(Throwable failure, ExceptionContext context) {
 		CloudConfig config = cloudConfig;
 		// Exception messages and their cause chains may contain player data.
 		if (!shuttingDown && config != null && config.isEnabled() && config.privacy() == PrivacyMode.BEST_DETECTION) {
-			return exceptions.collect(failure, System.currentTimeMillis());
+			return exceptions.collect(failure, System.currentTimeMillis(), context);
 		}
 		return false;
 	}
@@ -245,17 +253,40 @@ public final class Cloud {
 		}
 	}
 
+	public boolean requestPlayerInfo(User viewer, String query, long targetId, long sessionId) {
+		Session target = session;
+		if (target == null || !target.canSend(ServerboundPlayerInfoRequest.class) || !viewer.hasPlayer()) return false;
+		target.sendUserPacket(viewer, id -> new ServerboundPlayerInfoRequest(id, query, targetId, sessionId));
+		return true;
+	}
+
+	public boolean canSuggestPlayerInfo(User viewer) {
+		Session target = session;
+		return target != null && target.canSend(ServerboundPlayerInfoSuggest.class) && target.hasUserId(viewer);
+	}
+
+	public void suggestPlayerInfo(User viewer, UUID request, String prefix) {
+		Session target = session;
+		if (target == null || !target.canSend(ServerboundPlayerInfoSuggest.class) || !target.hasUserId(viewer)) return;
+		target.sendUserPacket(viewer, id -> new ServerboundPlayerInfoSuggest(id, request, prefix));
+	}
+
 	public void requestViolationHistory(User user, Consumer<List<ViolationHistorySession>> callback) {
+		tryRequestViolationHistory(user, callback);
+	}
+
+	public boolean tryRequestViolationHistory(User user, Consumer<List<ViolationHistorySession>> callback) {
 		Objects.requireNonNull(callback, "callback");
 		Session target = session;
-		if (target == null || !target.active()) {
-			return;
+		if (target == null || !target.canRequestViolationHistory() || !user.hasPlayer()) {
+			return false;
 		}
 		target.sendUserPacket(user, id -> {
 			UUID requestId = UUID.randomUUID();
 			target.registerViolationHistoryCallback(requestId, callback);
 			return new ServerboundViolationHistoryRequest(id, requestId);
 		});
+		return true;
 	}
 
 	public void requestPlaytime(User user, Consumer<PlaytimeOfDay[]> callback) {

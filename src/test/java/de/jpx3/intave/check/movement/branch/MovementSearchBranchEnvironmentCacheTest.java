@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.Collection;
 
+import static de.jpx3.intave.check.movement.environment.MoveMetric.ATTACK_REDUCE_APPLIED;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementSearchBranchEnvironmentCacheTest {
@@ -124,6 +125,7 @@ final class MovementSearchBranchEnvironmentCacheTest {
       SimulationEnvironment modified = branch.modifiedMutableView(environment);
       return branch.canFinishExplicitTick()
         && modified.activeSequence() == 2
+        && modified.ticks(ATTACK_REDUCE_APPLIED) == 2
         && modified.baseMotionX() == 0.36D
         && modified.baseMotionZ() == 0.36D;
     }));
@@ -188,12 +190,14 @@ final class MovementSearchBranchEnvironmentCacheTest {
 
     assertEquals(2, branches.size());
     assertTrue(branches.stream().allMatch(MovementSearchBranch::canFinishExplicitTick));
-    assertTrue(branches.stream().anyMatch(branch ->
-      branch.modifiedMutableView(environment).activeSequence() == 0
+    var options = branches.stream().map(branch -> branch.modifiedMutableView(environment)).toList();
+    assertTrue(options.stream().anyMatch(option ->
+      option.activeSequence() == 0 && option.ticks(ATTACK_REDUCE_APPLIED) == 0
     ));
-    assertTrue(branches.stream().anyMatch(branch ->
-      branch.modifiedMutableView(environment).activeSequence() == 1
+    assertTrue(options.stream().anyMatch(option ->
+      option.activeSequence() == 1 && option.ticks(ATTACK_REDUCE_APPLIED) == 1
     ));
+    assertEquals(0, environment.ticks(ATTACK_REDUCE_APPLIED));
   }
 
   @Test
@@ -217,6 +221,7 @@ final class MovementSearchBranchEnvironmentCacheTest {
     SimulationEnvironment modified = branch.modifiedMutableView(environment);
     assertTrue(branch.canFinishExplicitTick());
     assertEquals(2, modified.activeSequence());
+    assertEquals(1, modified.ticks(ATTACK_REDUCE_APPLIED));
     assertEquals(0.6D, modified.baseMotionX());
     assertEquals(0.6D, modified.baseMotionZ());
   }
@@ -226,8 +231,6 @@ final class MovementSearchBranchEnvironmentCacheTest {
     MovementSearchBranch branch = MovementSearchBranch.blank(null)
       .withKeypress(1, -1)
       .withHandActive(true)
-      .withReduceTicks(2)
-      .withReduceBefore(true)
       .withJumped(true)
       .withSprintingSetTo(true)
       .withActualMotionOverride(false)
@@ -238,9 +241,8 @@ final class MovementSearchBranchEnvironmentCacheTest {
     String description = branch.toString();
 
     assertTrue(description.startsWith(
-      "MovementSearchBranch{configuration=(WA) _RED2_SPR_JMP_HA"
+      "MovementSearchBranch{configuration=(WA) _SPR_JMP_HA"
     ));
-    assertTrue(description.contains("reduceBefore=true"));
     assertTrue(description.contains("overrideEndMotionToActualMotion=false"));
     assertTrue(description.contains("alternateBlockInsideCheck=true"));
     assertTrue(description.contains("environmentModifierApplied=true"));

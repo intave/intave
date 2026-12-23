@@ -24,7 +24,6 @@ import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
-import de.jpx3.intave.diagnostic.message.DebugBroadcast;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.PunishmentMetadata;
@@ -335,7 +334,6 @@ public final class CombatMitigator extends Module {
       user.sendMessage(ChatColor.RED + "[Intave] " + ChatColor.GRAY + "Applied " + attackNerfer.name() + " combat nerfer " + (attackNerfer.expiry() == Long.MAX_VALUE ? "permanently" : "for " + MathHelper.formatDouble((attackNerfer.expiry() - System.currentTimeMillis()) / 1000d, 2) + "s"));
     }
 
-    Player player = user.player();
     long expiry = attackNerfer.expiry();
 
     String durationText;
@@ -349,14 +347,8 @@ public final class CombatMitigator extends Module {
       user.sendMessage(ChatColor.RED + "[Intave] " + ChatColor.GRAY + "Applied " + attackNerfer.name() + " combat nerfer " + durationText);
     }
 
-    String message = ChatColor.RED + "[CM] Applied " + attackNerfer.name() + " combat nerfer on " + player.getName() + " (dmc" + checkId + ") " + durationText;
-
     if (IntaveControl.DEBUG_HEURISTICS) {
-      user.sendMessage(message);
-    }
-
-    for (Player debugReceiver : DebugBroadcast.receivers()) {
-      UserRepository.userOf(debugReceiver).sendMessage(message);
+      user.sendMessage(ChatColor.RED + "[CM] Applied " + attackNerfer.name() + " combat nerfer on " + user.player().getName() + " (dmc" + checkId + ") " + durationText);
     }
   }
 }

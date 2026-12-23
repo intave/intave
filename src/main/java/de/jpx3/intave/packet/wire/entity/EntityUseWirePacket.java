@@ -229,6 +229,7 @@ public final class EntityUseWirePacket {
 			this.secondary = secondary;
 		}
 
+		@Override
 		public boolean secondary() {
 			return secondary;
 		}

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.movement.update;
 
+import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.user.meta.MovementMetadata;
 
@@ -46,6 +47,8 @@ public final class Reduce extends TickAmbiguousUpdate {
 	@Override
 	public void applyTo(SimulationEnvironment environment) {
 		environment.setBaseMotion(environment.mutableBaseMotionCopy().multiplyXZByFactor(0.6D));
+		// ATTACK_REDUCE counts queued attacks, including ones this simulation skips.
+		environment.activeTick(MoveMetric.ATTACK_REDUCE_APPLIED);
 	}
 
 	@Override

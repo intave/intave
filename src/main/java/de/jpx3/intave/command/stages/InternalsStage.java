@@ -15,28 +15,58 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.SubCommand;
 import de.jpx3.intave.executor.Synchronizer;
-import de.jpx3.intave.user.i18n.MessageRecipient;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.violation.MessageFormatter;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.user.storage.LongTermViolationStorage;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_SEND;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INTERNALS_COLLECTIVEKICK;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INTERNALS_STORELOG;
 
 public final class InternalsStage extends CommandStage {
+  private static final String ANIMATION_USAGE = "1 <playername>";
   private static InternalsStage singletonInstance;
 
   private InternalsStage() {
     super(BaseStage.singletonInstance(), "internals");
+  }
+
+  @SubCommand(
+    selectors = "animation",
+    usage = ANIMATION_USAGE,
+    description = "Play a private replay and disconnect the named player"
+  )
+  public void animation(ConsoleCommandSender console, String[] arguments) {
+    MessageRecipient sender = MessageRecipient.of(console);
+    if (arguments.length != 2 || !"1".equals(arguments[0])) {
+      sender.sendTranslatedMessage("command.usage", commandPath() + "animation ", ANIMATION_USAGE);
+      return;
+    }
+    Player target = Bukkit.getPlayerExact(arguments[1]);
+    User user = UserRepository.userOf(target);
+    if (!user.hasPlayer() || user.player() != target || !target.isOnline()) {
+      sender.sendTranslatedMessage("argument.player", arguments[1]);
+      return;
+    }
+    if (user.protocolVersion() < VER_1_19_4) {
+      sender.sendTranslatedMessage("debug.panel.version", "replay");
+      return;
+    }
+    Synchronizer.synchronize(user, () -> {
+      if (target.isOnline() && UserRepository.userOf(target) == user) Modules.debugBoxes().playReplay(user);
+    });
   }
 
   @SubCommand(
@@ -59,7 +89,7 @@ public final class InternalsStage extends CommandStage {
   public void storeLog(MessageRecipient sender, Player target, String checkName, Double violationLevel) {
     User user = UserRepository.userOf(target);
     LongTermViolationStorage violationStorage = user.storageOf(LongTermViolationStorage.class);
-    violationStorage.noteViolation(checkName, violationLevel.intValue());
+    violationStorage.noteViolation(checkName, violationLevel.intValue(), user.joined());
     if (LongTermViolationStorage.USE_AUTO_STORAGE) {
       sender.sendTranslatedMessage("log.automatic");
       return;

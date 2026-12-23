@@ -41,8 +41,15 @@ public final class EntitySpawnWirePacket {
 
   /** Older player spawns carry body rotation only, so the head needs its own update. */
   public static List<Packet> player(int protocol, int entityId, UUID uuid, Position position, byte yaw, byte pitch) {
+    return player(protocol, entityId, uuid, null, position, yaw, pitch);
+  }
+
+  public static List<Packet> player(int protocol, int entityId, UUID uuid, String name, Position position, byte yaw, byte pitch) {
     Server type = protocol < 764 ? Server.NAMED_ENTITY_SPAWN : Server.SPAWN_ENTITY;
     Base packet = WirePackets.createPlayPacket(type, protocol);
+    if (packet instanceof NamedEntitySpawnWirePacket.Protocol5) {
+      ((NamedEntitySpawnWirePacket.Protocol5) packet).name = name;
+    }
     packet.entityId = entityId;
     packet.uuid = uuid;
     packet.position = position.immutable();

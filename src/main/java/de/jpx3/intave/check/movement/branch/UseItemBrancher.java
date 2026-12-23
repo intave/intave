@@ -29,11 +29,20 @@ final class UseItemBrancher extends MovementSearchBrancher {
   ) {
     InventoryMetadata inventory = input.user().meta().inventory();
     ProtocolMetadata protocol = input.user().meta().protocol();
+    ItemProperties.ItemUseProfile released = inventory.forcedReleaseThisTick();
     if (!input.detectNoSlowdown()
-      && (inventory.handActive() || input.environment().legacyItemUseReleaseUncertain())) {
+      && (released != null || inventory.handActive() || input.environment().legacyItemUseReleaseUncertain())) {
       // Disabling enforcement permits unslowed movement without inventing a
       // slot switch or discarding the tracked client's slowed candidate.
       outputBranches.add(inputBranch.withHandActive(false));
+    }
+    if (released != null) {
+      // A server-forced release is not a client slot switch or a voluntary release.
+      outputBranches.add(protocol.combatUpdate()
+        ? modernActiveBranch(input, inputBranch, released.canSprint(), released.speedMultiplier())
+        : inputBranch.withSprintingSetTo(false).withHandActive(true));
+      publishDebugState(input, inventory, "R");
+      return;
     }
     if (!protocol.combatUpdate()) {
       branchLegacy(input, inputBranch, outputBranches, inventory);

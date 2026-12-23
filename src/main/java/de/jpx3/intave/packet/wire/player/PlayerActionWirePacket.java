@@ -98,6 +98,11 @@ public final class PlayerActionWirePacket {
 		}
 
 		@Override
+		public int jumpCharge() {
+			return data;
+		}
+
+		@Override
 		public void setPlayerAction(PlayerAction value) {
 			markMutated();
 			this.playerAction = value;

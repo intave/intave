@@ -36,7 +36,7 @@ final class BranchFrequencySorterTest {
           .withSprintingSetTo(random.nextBoolean())
           .withJumped(random.nextBoolean())
           .withHandActive(random.nextBoolean())
-          .withReduceTicks(random.nextInt(4));
+          .withAlternativeBlockInsideCheck(random.nextBoolean());
         if (i % 3 != 0) {
           frequencies.put(branches[i].frequencyKey(), values[random.nextInt(values.length)]);
         }

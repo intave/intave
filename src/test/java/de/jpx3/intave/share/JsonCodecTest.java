@@ -277,9 +277,7 @@ final class JsonCodecTest {
       .withKeypress(-1, 1)
       .withHandActive(true)
       .withJumped(true)
-      .withReduceTicks(2)
       .withSprintingSetTo(true)
-      .withReduceBefore(true)
       .denyOverrideToActualMotion()
       .withAlternativeBlockInsideCheck();
 
@@ -293,14 +291,23 @@ final class JsonCodecTest {
     assertEquals(expected.strafe(), decoded.strafe());
     assertEquals(expected.isHandActive(), decoded.isHandActive());
     assertEquals(expected.isJumping(), decoded.isJumping());
-    assertEquals(expected.reduceTicks(), decoded.reduceTicks());
     assertEquals(expected.isSprinting(), decoded.isSprinting());
-    assertEquals(expected.reduceBefore(), decoded.reduceBefore());
     assertEquals(expected.overrideEndMotionToActualMotion(), decoded.overrideEndMotionToActualMotion());
     assertEquals(expected.usesAlternateBlockInsideCheck(), decoded.usesAlternateBlockInsideCheck());
     JsonObject json = new JsonParser().parse(encoded).getAsJsonObject();
     assertFalse(json.has("keys"));
     assertFalse(json.has("reducing"));
+    assertFalse(json.has("reduceTicks"));
+    assertFalse(json.has("reduceBefore"));
+  }
+
+  @Test
+  void movementConfigurationIgnoresLegacyReductionFields() {
+    MovementConfiguration decoded = JsonStreamCodecs.decodeFromString(
+      MovementConfiguration.JSON_CODEC,
+      "{\"reduceTicks\":2,\"sprinting\":true,\"reduceBefore\":true}"
+    );
+    assertEquals(MovementConfiguration.blank().withSprinting(), decoded);
   }
 
   @Test

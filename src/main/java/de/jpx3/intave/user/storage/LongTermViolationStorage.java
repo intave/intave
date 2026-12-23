@@ -17,6 +17,7 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.check.Check;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
+import de.jpx3.intave.user.User;
 
 import java.util.Comparator;
 import java.util.Locale;
@@ -36,19 +37,19 @@ public final class LongTermViolationStorage implements Storage {
 
   private StorageViolationEvents interestingViolations = new StorageViolationEvents();
 
-  public void noteViolation(String violation, int vl) {
+  public synchronized void noteViolation(String violation, int vl, long sessionStart) {
     if (USE_AUTO_STORAGE) {
       return;
     }
     String checkName = Check.canonicalKey(violation);
-    Optional<StorageViolationEvent> lastViolationEvent = lastViolationOfCheck(checkName);
+    Optional<StorageViolationEvent> lastViolationEvent = lastViolationOfCheck(checkName, sessionStart);
     long lastViolationOfCheck = lastViolationEvent.map(StorageViolationEvent::timePassedSince).orElseGet(System::currentTimeMillis);
     if (lastViolationOfCheck > VIOLATION_INSERT_CHECK_COOLDOWN) {
       if (interestingViolations.size() < VIOLATION_OVERALL_LIMIT) {
         StorageViolationEvent event = new StorageViolationEvent(
           checkName,
           IntavePlugin.fullVersion().toLowerCase(Locale.ROOT),
-          vl, System.currentTimeMillis()
+          vl, System.currentTimeMillis(), sessionStart
         );
         addViolationEvent(event);
       }
@@ -61,7 +62,7 @@ public final class LongTermViolationStorage implements Storage {
     }
   }
 
-  public void noteViolation(ViolationContext violationContext) {
+  public synchronized void noteViolation(ViolationContext violationContext, User user) {
     if (!USE_AUTO_STORAGE) {
       return;
     }
@@ -70,7 +71,8 @@ public final class LongTermViolationStorage implements Storage {
     String details = violation.details();
     int violationLevelAfter = (int) violationContext.violationLevelAfter();
     if (interestingViolation(checkName, details, violationLevelAfter)) {
-      Optional<StorageViolationEvent> lastViolationEvent = lastViolationOfCheck(checkName);
+      long sessionStart = user.joined();
+      Optional<StorageViolationEvent> lastViolationEvent = lastViolationOfCheck(checkName, sessionStart);
       long lastViolationOfCheck = lastViolationEvent.map(StorageViolationEvent::timePassedSince).orElseGet(System::currentTimeMillis);
       if (lastViolationOfCheck > VIOLATION_INSERT_CHECK_COOLDOWN) {
         if (interestingViolations.size() < VIOLATION_OVERALL_LIMIT) {
@@ -79,7 +81,7 @@ public final class LongTermViolationStorage implements Storage {
             details.toLowerCase(Locale.ROOT),
             IntavePlugin.fullVersion().toLowerCase(Locale.ROOT),
             violationLevelAfter,
-            System.currentTimeMillis()
+            System.currentTimeMillis(), sessionStart
           );
           addViolationEvent(event);
         }
@@ -109,9 +111,9 @@ public final class LongTermViolationStorage implements Storage {
     }
   }
 
-  private Optional<StorageViolationEvent> lastViolationOfCheck(String check) {
+  private Optional<StorageViolationEvent> lastViolationOfCheck(String check, long sessionStart) {
     return interestingViolations.stream()
-      .filter(event -> event.checkName().equalsIgnoreCase(check))
+      .filter(event -> event.sessionStart() == sessionStart && event.checkName().equalsIgnoreCase(check))
       .max(Comparator.comparingLong(StorageViolationEvent::timestamp));
   }
 
@@ -120,14 +122,22 @@ public final class LongTermViolationStorage implements Storage {
   }
 
   @Override
-  public void writeTo(ByteArrayDataOutput output) {
+  public synchronized void writeTo(ByteArrayDataOutput output) {
     clearOldViolations();
     interestingViolations.writeTo(output);
   }
 
   @Override
   public void readFrom(ByteArrayDataInput input) {
-    interestingViolations.readFrom(input);
+    readFrom(input, version());
+  }
+
+  @Override
+  public synchronized void readFrom(ByteArrayDataInput input, int storedVersion) {
+    if (storedVersion != 1 && storedVersion != version()) throw new IllegalStateException("Unknown history version " + storedVersion);
+    StorageViolationEvents loaded = new StorageViolationEvents();
+    loaded.readFrom(input, storedVersion);
+    interestingViolations = loaded;
     clearOldViolations();
   }
 
@@ -144,7 +154,7 @@ public final class LongTermViolationStorage implements Storage {
 
   @Override
   public int version() {
-    return 1;
+    return 2;
   }
 
   @Override
@@ -156,7 +166,11 @@ public final class LongTermViolationStorage implements Storage {
     return otherStorage.interestingViolations.sameContentsAs(interestingViolations);
   }
 
-  public StorageViolationEvents violations() {
-    return interestingViolations;
+  public synchronized StorageViolationEvents violations() {
+    StorageViolationEvents snapshot = new StorageViolationEvents();
+    for (StorageViolationEvent entry : interestingViolations) {
+      if (entry.timePassedSince() < VIOLATION_ALLOWED_LIFETIME) snapshot.add(entry.copy());
+    }
+    return snapshot;
   }
 }

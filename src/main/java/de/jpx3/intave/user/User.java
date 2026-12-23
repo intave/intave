@@ -15,6 +15,8 @@ import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
 import ac.intave.cloud.protocol.packets.ServerboundReport;
 import com.google.gson.JsonObject;
+import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.UnsupportedFallbackOperationException;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.access.player.trust.TrustFactorResolver;
@@ -43,23 +45,27 @@ import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.contract.mutable.MutableExperiencePacket;
+import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
 import de.jpx3.intave.report.Report;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.trustfactor.TrustFactorConfiguration;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
+import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import net.md_5.bungee.api.chat.BaseComponent;
+import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -599,6 +605,34 @@ public interface User extends MessageRecipient {
       packet.setLevel(level);
       PacketSender.send(this, packet);
     }
+  }
+
+  /** Release item use on the server without passing the synthetic dig through the checks. */
+  default void sendItemRelease(Material itemType) {
+    if (receives(MessageChannel.DEBUG_ITEM_USE)) {
+      sendMessage(IntavePlugin.prefix() + "Applying item usage reset as requested");
+    }
+    InventoryMetadata inventory = meta().inventory();
+    long now = System.currentTimeMillis();
+    if (ItemProperties.isBow(itemType) || ItemProperties.isBow(inventory.activeItemType())) {
+      inventory.blockNextArrow = true;
+      inventory.lastBlockArrowRequest = now;
+      if (receives(MessageChannel.DEBUG_ITEM_USE)) {
+        sendMessage(IntavePlugin.prefix() + "Requesting arrow block as player is also holding a bow on item usage reset");
+      }
+    }
+    inventory.lastFoodConsumptionBlockRequest = now;
+    Binding binding = binding();
+    MutableBlockDigPacket release = WirePackets.createPlayPacket(PacketType.Client.BLOCK_DIG, binding.protocolVersion());
+    release.setAction(PlayerDigAction.RELEASE_USE_ITEM);
+    binding.sendServerboundPacketSilently(release);
+    if (IntaveControl.DEBUG_ITEM_USAGE) {
+      sendMessage(ChatColor.DARK_PURPLE + "Release item");
+    }
+  }
+
+  default void refreshInventory() {
+    Synchronizer.synchronize(this, player()::updateInventory);
   }
 
   /** Sends the loaded block's state from the owning region or Bukkit's main thread. */

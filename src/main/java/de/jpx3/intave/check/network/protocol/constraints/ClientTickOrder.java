@@ -12,36 +12,69 @@
 package de.jpx3.intave.check.network.protocol.constraints;
 
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
+import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.WindowClickType;
 
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_1_1;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4;
+
 public final class ClientTickOrder {
+  private int protocol;
   private int phases;
   private Action previous;
   private Action expected;
   private Action conflict;
   private String reason;
   private Direction replacementFace;
-  private boolean hasEntity;
+  private Target target;
   private int entityId;
-  private PlayerHand interactionHand;
+  private Boolean secondary;
+  private PlayerHand useHand;
+  private boolean untargetedUse;
+  private boolean slotSynchronized;
+  private boolean heldItemChanged;
+  private boolean downAbort;
+  private boolean formerVehiclePosition;
   private BlockPosition block;
   private Direction face;
+  // Unlike the crosshair, the block being mined can survive a tick boundary.
+  private BlockPosition mining;
+  private Direction miningFace;
+  private boolean unconfirmedMiningTool;
+  private boolean awaitingKeepAlive;
+  private long keepAliveId;
+  private long keepAliveSentAt;
+  private int keepAliveGraceTicks;
   private int dragType;
   private int dragContainer;
   private boolean dragHasSlots;
 
-  public void reset(boolean synchronizedTick) {
-    phases = synchronizedTick ? Phase.REPLY.bit : 0;
+  public void reset(int protocol) {
+    if (this.protocol != protocol || protocol == 0) awaitingKeepAlive = false;
+    if (this.protocol != protocol || protocol == 0 || conflict != null) {
+	    clearMining();
+    }
+    this.protocol = protocol;
+    phases = protocol == 0 ? 0 : Phase.REPLY.bit;
     previous = null;
     expected = null;
     conflict = null;
     reason = null;
     replacementFace = null;
-    hasEntity = false;
-    interactionHand = null;
+    target = null;
+    secondary = null;
+    useHand = null;
+    untargetedUse = false;
+    slotSynchronized = false;
+    heldItemChanged = false;
+    downAbort = false;
+    formerVehiclePosition = false;
     block = null;
     face = null;
     dragType = -1;
@@ -53,34 +86,120 @@ public final class ClientTickOrder {
   }
 
   public void finish() {
-    if (expected != null) reject(Action.TICK_END, "missing " + expected);
-    if (dragType != -1) reject(Action.TICK_END, "unfinished quick craft");
+    if (awaitingKeepAlive && keepAliveGraceTicks >= 0 && keepAliveGraceTicks-- == 0) {
+      reject(Action.KEEP_ALIVE, "missing reply after acknowledged feedback and a complete tick");
+      awaitingKeepAlive = false;
+    }
+    if (expected != null) {
+	    reject(Action.TICK_END, "missing " + expected);
+    }
+    if (dragType != -1) {
+	    reject(Action.TICK_END, "unfinished quick craft");
+    }
   }
 
   public void reject(Action action, String reason) {
-    if (!active() || conflict != null) return;
+    if (!active() || conflict != null) {
+	    return;
+    }
     conflict = action;
     this.reason = reason;
   }
 
   public void observe(Action action) {
-    if (!active() || conflict != null) return;
+    if (!active() || conflict != null) {
+	    return;
+    }
+    if (dragType != -1 && action != Action.WINDOW_CLICK) {
+      reject(action, "interrupted quick craft");
+      return;
+    }
     if (expected != null && action != expected) {
       reject(action, "missing " + expected);
       return;
     }
-    int next = action.advance(phases);
+    if (mining != null && (action == Action.USE_ITEM_ON || action == Action.USE_ITEM || action == Action.INTERACT_AT)) {
+      reject(action, "item use while mining");
+      return;
+    }
+    int current = phases;
+    // On 768 a position-first teleport is only a reply if its ID follows immediately.
+    if (protocol == VER_1_21_2 && previous == Action.POSITION_LOOK_OR_REPLY
+      && action != Action.TELEPORT_ACCEPT && !formerVehiclePosition) {
+      current &= ~Phase.REPLY.bit;
+    }
+    if (downAbort) {
+      // Before screen changes could cancel mining, DOWN was either a replacement
+      // or the last action of continueAttack. Only the replacement can start again.
+      if (action == Action.ABORT) {
+        reject(action, "repeated mining abort");
+        return;
+      }
+      if (action != Action.START_DESTROY) current = Phase.CONTINUATION.bit;
+      downAbort = false;
+    }
+    int next = action.advance(current);
     if (next == 0) {
       reject(action, "out of order or repeated");
       return;
     }
+    if (action == Action.SLOT && slotSynchronized) {
+      // 1.21.2/3 still select a picked block locally. Held mining can flush that change.
+      if (protocol != VER_1_21_2 || target != Target.BLOCK || phases != Phase.USE.bit) {
+        reject(action, "slot already synchronized");
+        return;
+      }
+      next = Phase.LATE_PICK.bit;
+    }
+    // startDestroyBlock does not sync the selected slot. A later sync can
+    // invalidate the damage estimate made with the previously visible tool.
+    if (action == Action.SLOT && unconfirmedMiningTool) {
+	    clearMining();
+    }
+    // gameMode.tick() synchronizes before the number keys. The first call to
+    // ensureHasSentCarriedItem after those keys locks the selection for gameplay.
+    slotSynchronized |= action.synchronizesSlot(protocol) || action == Action.SLOT && (phases & Phase.REPLY.bit) == 0;
+    heldItemChanged |= action == Action.SLOT || action == Action.SWAP || action == Action.DROP;
     phases = next;
     previous = action;
     expected = null;
   }
 
   public void expect(Action followUp) {
-    if (active() && conflict == null) expected = followUp;
+    if (active() && conflict == null) {
+	    expected = followUp;
+    }
+  }
+
+  public boolean positionLook(boolean formerVehicleReply) {
+    boolean canBeFormerVehicle = formerVehicleReply && expected != Action.POSITION_LOOK_OR_REPLY;
+    if (expected == Action.POSITION_LOOK_OR_REPLY || protocol == VER_1_21_2) {
+      observe(Action.POSITION_LOOK_OR_REPLY);
+      formerVehiclePosition = canBeFormerVehicle;
+    } else if (canBeFormerVehicle) {
+      observe(Action.FORMER_VEHICLE_REPLY);
+    } else {
+      observe(Action.MOVE);
+    }
+    return canBeFormerVehicle && conflict == null;
+  }
+
+  public boolean acceptPositionFirstTeleport() {
+    boolean mayHaveConsumedVehicleReply = formerVehiclePosition && previous == Action.POSITION_LOOK_OR_REPLY;
+    observeAfter(Action.TELEPORT_ACCEPT, Action.POSITION_LOOK_OR_REPLY);
+    return mayHaveConsumedVehicleReply && conflict == null;
+  }
+
+  public boolean canReceiveCorrection() {
+    return (phases & Phase.REPLY.bit) != 0;
+  }
+
+  public void observeAfter(Action action, Action required) {
+    if (previous != required) {
+      reject(action, "missing " + required);
+      return;
+    }
+    observe(action);
   }
 
   public void animation(boolean punch, PlayerHand hand) {
@@ -94,53 +213,217 @@ public final class ClientTickOrder {
     } else if (punch) {
       // Misses and held mining can punch without a preceding action packet.
       observe(Action.PUNCH);
+    } else {
+      // A swing can also originate in the UI or from an item, but is synchronous.
+      observe(Action.SWING);
     }
-    // Older swings also have unrelated UI, item-use and server-triggered origins.
   }
 
-  public void abort(Direction direction) {
+  public BlockPosition miningBlock() {
+    return mining;
+  }
+
+  public boolean canEstimateMiningTool() {
+    return conflict == null && !heldItemChanged;
+  }
+
+  public void clearMining() {
+    mining = null;
+    miningFace = null;
+    unconfirmedMiningTool = false;
+  }
+
+  public void sentKeepAlive(long id) {
+    if (!active()) return;
+    // Track only the latest challenge. Plugins may issue overlapping or duplicate IDs.
+    awaitingKeepAlive = true;
+    keepAliveId = id;
+    keepAliveSentAt = System.nanoTime();
+    keepAliveGraceTicks = -1;
+  }
+
+  public void receivedKeepAlive(long id) {
+    if (id == keepAliveId) awaitingKeepAlive = false;
+  }
+
+  public boolean awaitingKeepAliveFeedback() {
+    return awaitingKeepAlive && keepAliveGraceTicks < 0;
+  }
+
+  public void receivedFeedback(long requestSentAt) {
+    if (awaitingKeepAliveFeedback() && requestSentAt - keepAliveSentAt > 0) {
+      // sendDeferredPackets runs in gameMode.tick. Allow a complete tick after
+      // the main thread acknowledged a request sent after this keepalive.
+      keepAliveGraceTicks = 1;
+    }
+  }
+
+  public void destroy(Action action, BlockPosition position, Direction direction, boolean slowStart) {
+    if (mining != null) {
+      if (action == Action.START_DESTROY) {
+        reject(action, "missing mining abort");
+      } else if (position != null && !mining.equals(position)) {
+        reject(action, "mining target changed");
+      } else if (action == Action.CHANGE_DIRECTION && direction != null && direction == miningFace) {
+        reject(action, "mining direction unchanged");
+      }
+    }
+    if (action == Action.ABORT) {
+      clearMining();
+      abort(direction);
+      return;
+    }
+    targetBlock(action, position, direction);
+    if (action == Action.STOP_DESTROY) {
+      clearMining();
+    } else if (slowStart) {
+      mining = position;
+      miningFace = direction;
+      unconfirmedMiningTool = true;
+    } else if (action == Action.CHANGE_DIRECTION && mining != null) {
+      // sameDestroyTarget can continue an old target after stopDestroyBlock.
+      // A direction change alone does not establish isDestroying.
+      miningFace = direction;
+      unconfirmedMiningTool = false;
+    }
+    expect(protocol >= VER_26_3 ? Action.PUNCH : Action.SWING);
+  }
+
+  private void abort(Direction direction) {
+    // 26.3 can also abort from pauseGame or a teleport before gameplay.
+    // 26.4 moved the screen-related abort to Gui.setScreen.
+    boolean canAbortOutsideMining = protocol >= VER_26_4 || protocol == VER_26_3 && canReceiveCorrection();
+    if (!canAbortOutsideMining && (phases & Phase.CONTINUATION.allowed) == 0) {
+      reject(Action.ABORT, "abort after mining phase");
+      return;
+    }
+    observe(Action.ABORT);
     if (direction != null && direction != Direction.DOWN) {
-      observe(Action.ABORT);
       replacementFace = direction;
       expect(Action.START_DESTROY);
+    } else if (!canAbortOutsideMining) {
+      downAbort = true;
     }
   }
 
   // Gameplay actions use the same crosshair hit. An abort refers to the previous block.
   public void targetBlock(Action action, BlockPosition position, Direction direction) {
-    if (action == Action.START_DESTROY && replacementFace != null) {
-      if (direction != null && direction != replacementFace) reject(action, "replacement face changed");
+    if (action == Action.START_DESTROY && (replacementFace != null || downAbort)) {
+      if (direction != null && direction != (downAbort ? Direction.DOWN : replacementFace)) {
+	      reject(action, "replacement face changed");
+      }
       replacementFace = null;
     }
-    if (hasEntity || block != null && position != null && !block.equals(position)
+    if (target == Target.ENTITY || untargetedUse || block != null && position != null && !block.equals(position)
       || face != null && direction != null && face != direction) {
       reject(action, "block target changed");
       return;
     }
-    if (position != null) block = position;
-    if (direction != null) face = direction;
+    target = Target.BLOCK;
+    if (position != null) {
+	    block = position;
+    }
+    if (direction != null) {
+	    face = direction;
+    }
     observe(action);
   }
 
-  public void targetEntity(Action action, int id, PlayerHand hand) {
-    if (block != null || hasEntity && id != entityId) {
+  public void targetEntity(Action action, int id) {
+    targetEntity(action, id, null, null);
+  }
+
+  public void spectateWithoutEntity() {
+    // A spectator can still be pointing at a block.
+    if (target == Target.ENTITY) {
+      reject(Action.SPECTATE, "entity target changed");
+      return;
+    }
+    target = Target.BLOCK_OR_MISS;
+    observe(Action.SPECTATE);
+  }
+
+  public void targetEntity(Action action, int id, PlayerHand hand, Boolean sneaking) {
+    if (target != null && (target != Target.ENTITY || id != entityId)) {
       reject(action, "entity target changed");
       return;
     }
-    if (action == Action.INTERACT && (previous != Action.INTERACT_AT || interactionHand != hand)) {
-      reject(action, "missing matching interact-at");
-      return;
+    if (sneaking != null) {
+      if (secondary != null && !secondary.equals(sneaking)) {
+        reject(action, "shift changed during interaction");
+        return;
+      }
+      secondary = sneaking;
     }
-    hasEntity = true;
+    if (action == Action.INTERACT_AT) {
+      if (untargetedUse) {
+        reject(action, "interaction after untargeted use");
+        return;
+      }
+      beginHand(action, hand);
+    } else if (action == Action.INTERACT) {
+      if (previous != Action.INTERACT_AT || useHand != hand) {
+        reject(action, "missing matching interact-at");
+        return;
+      }
+    }
+    target = Target.ENTITY;
     entityId = id;
-    interactionHand = hand;
     observe(action);
   }
 
+  public void useOnBlock(BlockPosition position, Direction direction, PlayerHand hand) {
+    beginHand(Action.USE_ITEM_ON, hand);
+    targetBlock(Action.USE_ITEM_ON, position, direction);
+  }
+
+  // Every queued startUseItem starts over at MAIN_HAND. A pass can try the item
+  // in that hand and then the offhand. Either hand can be empty on a miss.
+  private void beginHand(Action action, PlayerHand hand) {
+    if (hand == PlayerHand.OFF_HAND) {
+      if (useHand != PlayerHand.MAIN_HAND || !allowsItemFallback() && previous != Action.USE_ITEM) {
+        reject(action, "missing main hand interaction");
+      }
+    } else if (phases == Phase.HELD_USE.bit) {
+      reject(action, "repeated held use");
+    }
+    useHand = hand;
+  }
+
+  private boolean allowsItemFallback() {
+    return previous == Action.USE_ITEM_ON || previous == Action.INTERACT
+      || previous == Action.INTERACT_AT && protocol >= VER_26_1_1;
+  }
+
+  // The pick predates the hotbar keys. A custom weapon may reach farther
+  // than the separate interaction range introduced in 1.21.11.
+  private boolean maySkipEntityInteraction(PlayerInventory inventory) {
+    return protocol >= VER_1_21_11 && useHand == null
+      && (heldItemChanged || !inventory.hasStandardAttackRange());
+  }
+
+  public void useItem(PlayerHand hand, PlayerInventory inventory) {
+    if (allowsItemFallback()) {
+      if (useHand != hand) {
+	      reject(Action.USE_ITEM, "item hand changed");
+      }
+    } else if (target != null && (target != Target.ENTITY || !maySkipEntityInteraction(inventory))) {
+      reject(Action.USE_ITEM, "missing matching interaction");
+    } else {
+      untargetedUse = true;
+    }
+    observe(Action.USE_ITEM);
+  }
+
   public void click(WindowClickHeaderPacket packet) {
-    if (!active() || conflict != null) return;
+    observe(Action.WINDOW_CLICK);
+    if (!active() || conflict != null) {
+	    return;
+    }
     if (packet.clickType() != WindowClickType.QUICK_CRAFT) {
-      if (dragType != -1) reject(Action.QUICK_CRAFT, "interrupted quick craft");
+      if (dragType != -1) {
+	      reject(Action.QUICK_CRAFT, "interrupted quick craft");
+      }
       return;
     }
     // Vanilla submits start, selected slots and end in one release callback.
@@ -177,14 +460,22 @@ public final class ClientTickOrder {
     return "0x" + Integer.toHexString(phases);
   }
 
+  private enum Target {
+    BLOCK, ENTITY, BLOCK_OR_MISS
+  }
+
   // A no-argument phase can repeat. A named predecessor accepts the prefix through
   // that phase. A bit mask requires a specific branch, e.g. rotation before vehicle.
   private enum Phase {
-    REPLY, EARLY_SLOT(REPLY), LOADED(EARLY_SLOT), OPEN, SWAP, DROP, ATTACK, RELEASE(DROP),
-    USE, CONTINUATION(USE),
+    REPLY, EARLY_SLOT(REPLY), LOADED(EARLY_SLOT), OPEN, SWAP, DROP, ATTACK, USE,
+    // The pick loop follows queued uses. Only a tick without a queued use can
+    // still start one held use after picking (when rightClickDelay is zero).
+    PICK(ATTACK.allowed, true), LATE_PICK(USE.bit, true), HELD_USE(PICK.bit, true),
+    // Releasing drains all three click queues, but can still continue mining.
+    RELEASE(DROP), CONTINUATION(RELEASE),
     // Flight can turn on then off on landing. A new jump and a released jump are exclusive.
     FLIGHT_ON(CONTINUATION), FALL_FLYING(CONTINUATION), RIDING_JUMP(FLIGHT_ON),
-    FLIGHT_OFF(RIDING_JUMP), INPUT(FLIGHT_OFF),
+    FLIGHT_OFF(RIDING_JUMP), SNEAK(FLIGHT_OFF), INPUT(SNEAK),
     FOOT_SPRINT(INPUT), FOOT_MOVE(FOOT_SPRINT),
     RIDER_ROTATION(INPUT), VEHICLE(RIDER_ROTATION.bit), RIDER_SPRINT(VEHICLE.bit);
 
@@ -200,7 +491,11 @@ public final class ClientTickOrder {
     }
 
     Phase(int allowed) {
-      this.allowed = allowed;
+      this(allowed, false);
+    }
+
+    Phase(int allowed, boolean repeatable) {
+      this.allowed = repeatable ? allowed | bit : allowed;
     }
   }
 
@@ -212,12 +507,14 @@ public final class ClientTickOrder {
     SWAP(Phase.SWAP),
     DROP(Phase.DROP),
     ATTACK(Phase.ATTACK),
+    SPECTATE(Phase.ATTACK),
     STAB(Phase.ATTACK),
     RELEASE(Phase.RELEASE),
-    INTERACT_AT(Phase.USE),
-    INTERACT(Phase.USE),
-    USE_ITEM(Phase.USE),
-    USE_ITEM_ON(Phase.USE),
+    INTERACT_AT(Phase.USE, Phase.HELD_USE),
+    INTERACT(Phase.USE, Phase.HELD_USE),
+    USE_ITEM(Phase.USE, Phase.HELD_USE),
+    USE_ITEM_ON(Phase.USE, Phase.HELD_USE),
+    PICK(Phase.PICK, Phase.LATE_PICK),
     START_DESTROY(Phase.ATTACK, Phase.CONTINUATION),
     STOP_DESTROY(Phase.CONTINUATION),
     CHANGE_DIRECTION(Phase.CONTINUATION),
@@ -226,14 +523,19 @@ public final class ClientTickOrder {
     FLIGHT_OFF(Phase.FLIGHT_OFF),
     FALL_FLYING(Phase.FALL_FLYING),
     RIDING_JUMP(Phase.RIDING_JUMP),
+    SNEAK(Phase.SNEAK),
     INPUT(Phase.INPUT),
     SPRINT(Phase.FOOT_SPRINT, Phase.RIDER_SPRINT),
     MOVE(Phase.FOOT_MOVE),
     POSITION_LOOK_OR_REPLY(Phase.REPLY, Phase.FOOT_MOVE),
     LOOK(Phase.FOOT_MOVE, Phase.RIDER_ROTATION),
-    LOOK_OR_REPLY(Phase.REPLY, Phase.FOOT_MOVE, Phase.RIDER_ROTATION),
-    VEHICLE(Phase.REPLY, Phase.VEHICLE),
-    ABORT, BLOCK_DIG, SWING, STOP_RIDING_JUMP, QUICK_CRAFT, TICK_END;
+    LOOK_REPLY(Phase.REPLY),
+    FORMER_VEHICLE_REPLY(Phase.REPLY),
+    VEHICLE_REPLY(Phase.REPLY),
+    VEHICLE(Phase.VEHICLE),
+    LEAVE_BED(Phase.REPLY), CANCEL_USE(Phase.REPLY),
+    ABORT, SWING, WINDOW_CLICK, MENU, CREATIVE_SLOT, TEXT, SIGN, SETTINGS, CLIENT_COMMAND, PONG, COOKIE,
+    BLOCK_DIG, STOP_RIDING_JUMP, QUICK_CRAFT, KEEP_ALIVE, TICK_END;
 
     private final Phase[] destinations;
 
@@ -241,16 +543,29 @@ public final class ClientTickOrder {
       this.destinations = destinations;
     }
 
+    private boolean synchronizesSlot(int protocol) {
+      return this == ATTACK || this == STAB || this == RELEASE || this == DROP && protocol >= VER_26_3
+        || this == INTERACT_AT || this == INTERACT || this == USE_ITEM || this == USE_ITEM_ON;
+    }
+
     int advance(int current) {
       if (this == SLOT) {
         // A slot check can precede PlayerLoaded or occur inside several key loops.
-        if ((current & Phase.REPLY.bit) != 0) return Phase.EARLY_SLOT.bit;
+        if ((current & Phase.REPLY.bit) != 0) {
+	        return Phase.EARLY_SLOT.bit;
+        }
         return current & Phase.CONTINUATION.allowed;
       }
-      if (this == ABORT) return current;
+      // Synchronous packets outside the key loops can interrupt neither a required
+      // pair nor the interval from regular movement through CLIENT_TICK_END.
+      if (destinations.length == 0) {
+	      return current & Phase.FOOT_MOVE.allowed;
+      }
       int next = 0;
       for (Phase phase : destinations) {
-        if ((phase.allowed & current) != 0) next |= phase.bit;
+        if ((phase.allowed & current) != 0) {
+	        next |= phase.bit;
+        }
       }
       return next;
     }

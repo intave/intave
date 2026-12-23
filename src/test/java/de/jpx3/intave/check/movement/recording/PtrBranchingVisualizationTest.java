@@ -434,7 +434,7 @@ final class PtrBranchingVisualizationTest {
 
 	private static String formatConfiguration(MovementConfiguration config) {
 		String keys = config.keysToString();
-		return String.format(Locale.ROOT, "keys=%s, sprint=%s, jump=%s, item=%s, attacks=%d, reduceBefore=%s, motion=%s, inside=%s", keys.isEmpty() ? "none" : keys, config.isSprinting(), config.isJumping(), config.isHandActive(), config.reduceTicks(), config.reduceBefore(), config.overrideEndMotionToActualMotion() ? "actual" : "offset", config.usesAlternateBlockInsideCheck() ? "alternate" : "normal");
+		return String.format(Locale.ROOT, "keys=%s, sprint=%s, jump=%s, item=%s, motion=%s, inside=%s", keys.isEmpty() ? "none" : keys, config.isSprinting(), config.isJumping(), config.isHandActive(), config.overrideEndMotionToActualMotion() ? "actual" : "offset", config.usesAlternateBlockInsideCheck() ? "alternate" : "normal");
 	}
 
 	private static String formatSampleConfiguration(MovementConfiguration config) {
@@ -449,9 +449,6 @@ final class PtrBranchingVisualizationTest {
 		}
 		if (config.isHandActive()) {
 			state.add("item");
-		}
-		if (config.isReducing()) {
-			state.add("attacks=" + config.reduceTicks() + (config.reduceBefore() ? " before" : " after"));
 		}
 		if (!config.overrideEndMotionToActualMotion()) {
 			state.add("offset motion");

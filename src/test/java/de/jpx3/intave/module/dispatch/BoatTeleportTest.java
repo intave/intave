@@ -93,7 +93,7 @@ class BoatTeleportTest {
 			client.ack(markers.after());
 			assertEquals(new Position(9, 70, -1), movement.verifiedLastPosition());
 			assertEquals(new Motion(0.375, 0, 0), movement.mutableBaseMotionCopy());
-			assertEquals(new Rotation(60, 0), movement.boatRotation());
+			assertEquals(new Rotation(60, 0), movement.vehicleRotation());
 			assertEquals(new Rotation(30, 20), movement.rotation());
 			assertTrue(movement.onGround);
 		}

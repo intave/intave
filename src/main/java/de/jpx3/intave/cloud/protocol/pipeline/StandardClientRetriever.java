@@ -34,6 +34,7 @@ import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckService;
+import de.jpx3.intave.command.PlayerInfoCompletion;
 import de.jpx3.intave.cloud.Session;
 import de.jpx3.intave.diagnostic.timings.Timing;
 import de.jpx3.intave.diagnostic.timings.Timings;
@@ -69,6 +70,8 @@ import java.util.stream.Collectors;
 import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
 import static de.jpx3.intave.access.check.Check.canonicalThreshold;
 import static de.jpx3.intave.module.nayoro.OperationalMode.CLOUD_TRANSMISSION;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_HISTORY;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INFO;
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
 
 public final class StandardClientRetriever extends ChannelInboundHandlerAdapter implements Clientbound {
@@ -276,8 +279,12 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 				.map(PermissionAttachmentInfo::getPermission)
 				.collect(Collectors.toList());
 			// Permission providers may resolve wildcards without listing individual nodes.
-			if (player.hasPermission(ALERT_RECEIVE) && !permissions.contains(ALERT_RECEIVE)) {
-				permissions.add(ALERT_RECEIVE);
+			for (String node : Arrays.asList(ALERT_RECEIVE, COMMAND_INFO, COMMAND_HISTORY)) {
+				if (player.hasPermission(node)) {
+					if (!permissions.contains(node)) permissions.add(node);
+				} else {
+					permissions.remove(node);
+				}
 			}
 			session.sendPacket(new ServerboundPlayerPermissions(packet.playerId(), player.isOp() ? 4 : 0, permissions, packet.requestUuid()));
 		});
@@ -468,6 +475,12 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 	@Override
 	public void onIncidentIdResponse(ClientboundIncidentIdResponse packet) {
 		session.completeIncidentId(packet.requestUuid(), packet.incidentId());
+	}
+
+	@Override
+	public void onPlayerInfoSuggestions(ClientboundPlayerInfoSuggestions packet) {
+		User viewer = session.userById(packet.playerId());
+		if (viewer.hasPlayer()) Modules.find(PlayerInfoCompletion.class).complete(viewer, packet);
 	}
 
 	@Override

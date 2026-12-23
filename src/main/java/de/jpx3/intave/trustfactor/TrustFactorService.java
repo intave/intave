@@ -20,9 +20,6 @@ import de.jpx3.intave.access.player.trust.TrustFactorResolver;
 import de.jpx3.intave.annotate.HighOrderService;
 import de.jpx3.intave.cleanup.StartupTasks;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
-import de.jpx3.intave.diagnostic.message.DebugBroadcast;
-import de.jpx3.intave.diagnostic.message.MessageCategory;
-import de.jpx3.intave.diagnostic.message.MessageSeverity;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriber;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -102,41 +99,19 @@ public final class TrustFactorService implements BukkitEventSubscriber {
     User user = UserRepository.userOf(player);
 
     if (user.trustFactor().atLeast(TrustFactor.BYPASS)) {
-      String playerName = player.getName();
-      String message = source + " tried to assign trust factor " + trustFactor.coloredBaseName() + IntavePlugin.defaultColor() + " to " + ChatColor.RED + playerName + IntavePlugin.defaultColor() + " but BYPASS is active.";
-      String shortMessage = playerName + " now " + trustFactor.coloredBaseName();
-      DebugBroadcast.broadcast(
-        player,
-        MessageCategory.TRUSTSET,
-        MessageSeverity.LOW,
-        message,
-        shortMessage
-      );
       if (ConsoleOutput.TRUSTFACTOR_DEBUG) {
-        String message2 = ChatColor.RED + player.getName() + IntavePlugin.defaultColor() + " was assigned a " + trustFactor.coloredBaseName() + IntavePlugin.defaultColor() + " trustfactor by " + source + " but BYPASS is active and kept.";
-        IntaveLogger.logger().info(message2);
+        String message = ChatColor.RED + player.getName() + IntavePlugin.defaultColor() + " was assigned a " + trustFactor.coloredBaseName() + IntavePlugin.defaultColor() + " trustfactor by " + source + " but BYPASS is active and kept.";
+        IntaveLogger.logger().info(message);
       }
       return;
     }
 
     user.setTrustFactor(trustFactor);
 
-    String playerName = player.getName();
-    String message = source + " assigned trust factor " + trustFactor.coloredBaseName() + IntavePlugin.defaultColor() + " to " + ChatColor.RED + playerName;
-    String shortMessage = playerName + " now " + trustFactor.coloredBaseName();
-    DebugBroadcast.broadcast(
-      player,
-      MessageCategory.TRUSTSET,
-      MessageSeverity.LOW,
-      message,
-      shortMessage
-    );
-
     if (ConsoleOutput.TRUSTFACTOR_DEBUG) {
-      String message2 = ChatColor.RED + player.getName() + IntavePlugin.defaultColor() + " was assigned a " + trustFactor.coloredBaseName() + IntavePlugin.defaultColor() + " trustfactor by " + source;
-      IntaveLogger.logger().info(message2);
+      String message = ChatColor.RED + player.getName() + IntavePlugin.defaultColor() + " was assigned a " + trustFactor.coloredBaseName() + IntavePlugin.defaultColor() + " trustfactor by " + source;
+      IntaveLogger.logger().info(message);
     }
-
   }
 
   public int trustFactorSetting(String key, Player player) {

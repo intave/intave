@@ -1,0 +1,207 @@
+# Intave 15 threshold template
+# Each number is a violation level (VL). Actions run in the order listed.
+#
+#   command    - Run a console command.
+#   mitigation - Apply a combat effect on qualifying detections above this level.
+#   punishment - Choose an action using the detection's confidence level.
+#
+# LOW, MEDIUM and HIGH refer to punishment.low, punishment.medium and punishment.high
+# in config-15.yml. AUTO follows that policy. MANUAL resolves the levels when creating
+# thresholds.yml, where you can override individual actions with NONE, KICK or BAN.
+# NONE skips punishment only. KICK and BAN use commands.kick and commands.ban.
+#
+# Staff alerts here describe detections. Use alerts.on-kick and alerts.on-ban
+# in config-15.yml for notifications about the actual punishment.
+
+check:
+  movement:
+    high-tolerance: false
+    # Setback sensitivity, from AGGRESSIVE through CAREFUL, LENIENT and BARELY to SILENT.
+    mitigation: BARELY
+    enforce-item-slowdown: true
+
+    on-detection:
+      reset-item-usage: true
+      close-inventory: true
+      refresh-nearby-blocks: true
+
+    # Keep movement violations for review. Avoid automatic bans.
+    thresholds:
+      300:
+        - command: "intave internals staffalert &c%name% &e%checkname%"
+      500:
+        - command: "intave internals storelog {player} {check} {vl}"
+      800:
+        - command: "intave internals staffalert &c%name% &c%checkname%"
+        - punishment: LOW
+
+  timer:
+    reverse-blink: true
+    # Maximum number of ticks behind the server. Set to -1 to disable the limit.
+    blink-limit: 5
+
+    thresholds:
+      # Reduce attack damage when timer prevention intervenes.
+      50:
+        - mitigation: dmg/high
+      75:
+        - command: "intave internals staffalert &c%name% &c%checkname%"
+      100:
+        - command: "intave internals staffalert &c%name% &4%checkname%"
+        - punishment: HIGH
+
+  killaura:
+    enabled: true
+
+    # VL added per detection. Use 0 to keep mitigation without adding VL.
+    # Use -1 to disable the heuristic.
+    attack-accuracy: 4
+    attack-required: 3
+    pre-attack: 4
+
+    rotation-accuracy: 4
+    rotation-exact: 10
+    rotation-snap: 5
+    rotation-sensitivity: -1
+    rotation-reset: 3
+
+    inventory-rotations: 2
+    blocking: 0
+    no-swing: 0
+    swing-order: 3
+    sprint-toggles: 2
+    tool-switch: 3
+
+    thresholds:
+      20:
+        - command: "intave internals storelog {player} {check} {vl}"
+        - command: "intave internals staffalert &c%name% &e%checkname%"
+      40:
+        - command: "intave internals staffalert &c%name% &c%checkname%"
+      50:
+        - command: "intave internals storelog {player} {check} {vl}"
+        - command: "intave internals staffalert &c%name% &4%checkname%"
+        - punishment: MEDIUM
+
+  hitbox:
+    enabled: true
+    applicable-thresholds:
+      # For non-estimated hits, reduce critical damage, extend burn time and
+      # remove the attacker's damage protection from blocking.
+      reach:
+        50:
+          - command: "intave internals staffalert &c%name% &e%checkname%"
+          - mitigation: dmg/criticals
+          - mitigation: burn-longer
+          - mitigation: dmg/blocking
+        100:
+          - command: "intave internals staffalert &c%name% &c%checkname%"
+        150:
+          - command: "intave internals storelog {player} {check} {vl}"
+          - command: "intave internals staffalert &c%name% &4%checkname%"
+          - punishment: HIGH
+
+      hitbox:
+        50:
+          - command: "intave internals staffalert &c%name% &e%checkname%"
+          - mitigation: dmg/criticals
+          - mitigation: burn-longer
+          - mitigation: dmg/blocking
+        100:
+          - command: "intave internals staffalert &c%name% &c%checkname%"
+          - punishment: LOW
+
+      timeout:
+        # Temporarily block all attacks after repeated hits on expired positions.
+        30:
+          - mitigation: cancel
+        50:
+          - command: "intave internals staffalert &c%name% &e%checkname%"
+        100:
+          - command: "intave internals staffalert &c%name% &c%checkname%"
+          - punishment: LOW
+
+  interaction:
+    enabled: true
+    raytrace:
+      enabled: true
+
+    thresholds:
+      50:
+        - command: "intave internals staffalert &c%name% &e%checkname%"
+      100:
+        - command: "intave internals staffalert &c%name% &c%checkname%"
+        - punishment: LOW
+
+  autoclicker:
+    enabled: true
+    patterns:
+      enabled: true
+
+    # Increase the knockback received by players flagged for click patterns.
+    # Avoid automatic bans for click patterns or speed alone.
+    thresholds:
+      50:
+        - command: "intave internals staffalert &c%name% &e%checkname%"
+        - mitigation: kb/receive-more
+      100:
+        - command: "intave internals staffalert &c%name% &4%checkname%"
+        - punishment: MEDIUM
+
+    speed-limit:
+      enabled: true
+      max-cps: 20
+      thresholds:
+        50:
+          - command: "intave internals staffalert &c%name% &e%checkname%"
+        100:
+          - command: "intave internals staffalert &c%name% &4%checkname%"
+          - punishment: MEDIUM
+
+  protocol:
+    enabled: true
+    sst-vl: 100
+    packet-order-vl: 5
+
+    thresholds:
+      50:
+        - command: "intave internals staffalert &c%name% &e%checkname%"
+      100:
+        - command: "intave internals staffalert &c%name% &4%checkname%"
+        - punishment: HIGH
+
+  scaffold:
+    enabled: true
+    check-timings: false
+    # Cumulative rotation in degrees over five seconds.
+    rotation-limit: 3000
+
+    thresholds:
+      100:
+        - command: "intave internals staffalert &c%name% &e%checkname%"
+      200:
+        - command: "intave internals storelog {player} {check} {vl}"
+        - command: "intave internals staffalert &c%name% &4%checkname%"
+        - punishment: HIGH
+
+  inventory:
+    enabled: true
+    high-tolerance: true
+
+    # Keep inventory violations for review. Avoid automatic bans.
+    thresholds:
+      50:
+        - command: "intave internals staffalert &c%name% &e%checkname%"
+      100:
+        - command: "intave internals staffalert &c%name% &4%checkname%"
+        - mitigation: dmg/medium
+        - punishment: LOW
+
+  cloud:
+    enabled: true
+    detection:
+      thresholds:
+        100:
+          - command: "intave internals storelog {player} {check} {vl}"
+          - command: "intave internals staffalert &c%name% &4%checkname%"
+          - punishment: HIGH

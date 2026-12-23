@@ -13,9 +13,6 @@ package de.jpx3.intave.module.feedback;
 
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.diagnostic.LatencyStudy;
-import de.jpx3.intave.diagnostic.message.DebugBroadcast;
-import de.jpx3.intave.diagnostic.message.MessageCategory;
-import de.jpx3.intave.diagnostic.message.MessageSeverity;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.PacketType.Server;
@@ -138,9 +135,6 @@ public final class PacketDelayer extends Module {
     long afterBlink = blinkCount > 500 ? 750 : 250;
     if (reverseBlink && !user.isDeadOnServer() && blinkCount <= 8000 && now - connection.lastRespawn > 3000
       && (requestBuffer || now - connection.blinkDeactivated < afterBlink)) {
-      if (!buffer.isBlinking()) {
-        connection.firstEnqueue = now;
-      }
       buffer.holdForBlink(event, user.binding().protocolVersion());
       cancellation.setCancelled(true);
       connection.lastBufferEnqueue = now;
@@ -156,15 +150,6 @@ public final class PacketDelayer extends Module {
       if (buffer.isBlinking()) {
         buffer.holdForBlink(event, user.binding().protocolVersion());
         cancellation.setCancelled(true);
-      }
-      if (connection.lastBufferNotification + 30_000 < now) {
-        connection.lastBufferNotification = now;
-        String message = player.getName() + " got " + blinkCount + " packets buffered (" + (now - connection.firstEnqueue) + "ms).";
-        String shortMessage = player.getName() + " " + blinkCount + " packets halted";
-        MessageSeverity severity = blinkCount > 1000 ? MessageSeverity.MEDIUM : MessageSeverity.LOW;
-        DebugBroadcast.broadcast(player, MessageCategory.PKBF, severity, message, shortMessage);
-      }
-      if (buffer.isBlinking()) {
         return;
       }
     }
@@ -174,13 +159,6 @@ public final class PacketDelayer extends Module {
       long delay = Math.min(connection.delayedPackets++ / 2, requestedDelay);
       buffer.delayUntil(event, user.binding().protocolVersion(), nowNanos + delay * 1_000_000);
       cancellation.setCancelled(true);
-      if (connection.lastDelayNotification + 30_000 < now) {
-        connection.lastDelayNotification = now;
-        String message = player.getName() + " is being delayed by " + requestedDelay + "ms.";
-        String shortMessage = player.getName() + " " + requestedDelay + "ms delayed";
-        MessageSeverity severity = requestedDelay > 50 ? MessageSeverity.MEDIUM : MessageSeverity.LOW;
-        DebugBroadcast.broadcast(player, MessageCategory.PKDL, severity, message, shortMessage);
-      }
     } else {
       connection.delayedPackets = 0;
       if (buffer.size() > 0) {

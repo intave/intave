@@ -444,7 +444,7 @@ final class TestUser implements User {
 
   @Override
   public void unregister() {
-
+    meta.connection().feedback().close();
   }
 
   @Override

@@ -16,7 +16,6 @@ AxisAlignedBB -> {
       "maxY" -> "e"
       "maxZ" -> "f"
     }
-#   [1.21-26.4.1] Keep names
   }
 }
 
@@ -26,10 +25,6 @@ Block -> {
     [1.18-1.20.4] -> {
       "getCombinedId(RIBlockData;)I" -> "i(RIBlockData;)I"
       "getDamage(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F" -> "a(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F"
-    }
-    [1.21-26.4.1] -> {
-      "getCombinedId(RIBlockData;)I" -> "getId(RIBlockData;)I"
-      "getDamage(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F" -> "getDestroyProgress(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F"
     }
     [1.18-1.18.9] -> {
       "getBlockData()RIBlockData;" -> "n()RIBlockData;"
@@ -49,9 +44,6 @@ Block -> {
     [1.20.3-1.20.4] -> {
       "getBlockData()RIBlockData;" -> "o()RIBlockData;"
     }
-    [1.21-26.4.1] -> {
-      "getBlockData()RIBlockData;" -> "defaultBlockState()RIBlockData;"
-    }
     [1.18-1.18.1] -> {
       "getItem()RItem;" -> "k()RItem;"
     }
@@ -60,9 +52,6 @@ Block -> {
     }
     [1.19.4-1.20.4] -> {
       "getItem()RItem;" -> "k()RItem;"
-    }
-    [1.21-26.4.1] -> {
-      "getItem()RItem;" -> "asItem()RItem;"
     }
     [1.18-1.18.2] -> {
       "getStates()RBlockStateList;" -> "m()RBlockStateList;"
@@ -80,6 +69,10 @@ Block -> {
       "getStates()RBlockStateList;" -> "n()RBlockStateList;"
     }
     [1.21-26.4.1] -> {
+      "getCombinedId(RIBlockData;)I" -> "getId(RIBlockData;)I"
+      "getDamage(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F" -> "getDestroyProgress(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F"
+      "getBlockData()RIBlockData;" -> "defaultBlockState()RIBlockData;"
+      "getItem()RItem;" -> "asItem()RItem;"
       "getStates()RBlockStateList;" -> "getStateDefinition()RBlockStateList;"
       "c_(RIBlockData;)RFluid;" -> "getFluidState(RIBlockData;)RFluid;"
     }
@@ -93,12 +86,10 @@ Blocks -> {
     [1.17-1.20.4] -> {
       "AIR" -> "a"
     }
-#   [1.21-26.4.1] Keep name
   }
 }
 
 BlockBase -> {
-  [1.17-1.20.4] -> "net/minecraft/world/level/block/state/BlockBase"
   [1.21-26.4.1] -> "net/minecraft/world/level/block/state/BlockBehaviour"
 }
 
@@ -111,11 +102,10 @@ BlockPosition -> {
       "getY()I" -> "v()I"
       "getZ()I" -> "w()I"
     }
-#   [1.21-26.4.1] Keep names
   }
 }
 
-LightChunk {
+LightChunk -> {
   [1.20-26.4.1] -> "net/minecraft/world/level/chunk/LightChunk"
 }
 
@@ -142,7 +132,6 @@ DataWatcher -> {
       "set(RDataWatcherObject;Ljava/lang/Object;)V" -> "b(RDataWatcherObject;Ljava/lang/Object;)V"
       "get(RDataWatcherObject;)Ljava/lang/Object;" -> "b(RDataWatcherObject;)Ljava/lang/Object;"
     }
-#   [1.21-26.4.1] Keep names
   }
 }
 
@@ -154,10 +143,7 @@ DataWatcherObject -> {
 Entity -> {
   [1.17-26.4.1] -> "net/minecraft/world/entity/Entity"
   fields {
-    [1.17-1.17.9] -> {
-      "onGround" -> "z"
-    }
-    [1.18-1.18.9] -> {
+    [1.17-1.18.9] -> {
       "onGround" -> "z"
     }
     [1.19-1.19.3] -> {
@@ -168,18 +154,6 @@ Entity -> {
     }
     [1.20-1.20.4] -> {
       "onGround" -> "aJ"
-    }
-    [1.17-1.18.1] -> {
-      "entityCount" -> "b"
-    }
-    [1.18.2-1.19.3] -> {
-      "entityCount" -> "c"
-    }
-    [1.19.4-1.20.4] -> {
-      "entityCount" -> "d"
-    }
-    [1.21-26.1.2] -> {
-      "entityCount" -> "ENTITY_COUNTER"
     }
   }
   methods {
@@ -198,42 +172,6 @@ Entity -> {
     [1.21-26.4.1] -> {
       "getDataWatcher()RDataWatcher;" -> "getEntityData()RDataWatcher;"
     }
-    [1.18-1.18.9] -> {
-      "getWidth()F" -> "cT()F"
-      "getHeight()F" -> "cU()F"
-    }
-    [1.19-1.19.1] -> {
-      "getWidth()F" -> "cX()F"
-      "getHeight()F" -> "cY()F"
-    }
-    1.19.2 -> {
-      "getWidth()F" -> "cW()F"
-      "getHeight()F" -> "cX()F"
-    }
-    1.19.3 -> {
-      "getWidth()F" -> "db()F"
-      "getHeight()F" -> "dc()F"
-    }
-    1.19.4 -> {
-      "getWidth()F" -> "dc()F"
-      "getHeight()F" -> "dd()F"
-    }
-    [1.20-1.20.1] -> {
-      "getWidth()F" -> "dd()F"
-      "getHeight()F" -> "de()F"
-    }
-    1.20.2 -> {
-      "getWidth()F" -> "df()F"
-      "getHeight()F" -> "dg()F"
-    }
-    [1.20.3-1.20.4] -> {
-      "getWidth()F" -> "dg()F"
-      "getHeight()F" -> "dh()F"
-    }
-    [1.21-26.4.1] -> {
-      "getWidth()F" -> "getBbWidth()F"
-      "getHeight()F" -> "getBbHeight()F"
-    }
   }
 }
 
@@ -243,25 +181,7 @@ EntityHuman -> {
 }
 
 EntityTypes -> {
-  [1.17-1.20.4] -> "net/minecraft/world/entity/EntityTypes"
-  [1.21-26.4.1] -> "net/minecraft/world/entity/EntityType"
-  methods {
-    [1.21-26.1.2] -> {
-      "a(Ljava/lang/String;)Ljava/util/Optional;" -> "byString(Ljava/lang/String;)Ljava/util/Optional;"
-    }
-  }
-}
-
-EntitySize -> {
-  [1.17-1.20.4] -> "net/minecraft/world/entity/EntitySize"
-  [1.21-26.4.1] -> "net/minecraft/world/entity/EntityDimensions"
-  fields {
-    [1.17-1.20.4] -> {
-      "width" -> "a"
-      "height" -> "b"
-    }
-#   [1.21-26.4.1] Keep names
-  }
+  [26.3-26.4.1] -> "net/minecraft/world/entity/EntityType"
 }
 
 EntityLiving -> {
@@ -336,11 +256,6 @@ EntityPlayer -> {
   }
 }
 
-EnumMainHand -> {
-  [1.17-1.20.4] -> "net/minecraft/world/entity/EnumMainHand"
-  [1.21-26.4.1] -> "net/minecraft/world/entity/HumanoidArm"
-}
-
 Fluid -> {
   [1.17-1.20.4] -> "net/minecraft/world/level/material/Fluid"
   [1.21-26.4.1] -> "net/minecraft/world/level/material/FluidState"
@@ -406,11 +321,9 @@ IBlockData -> {
       "getStateMap()Lcom/google/common/collect/ImmutableMap;" -> "y()Lcom/google/common/collect/ImmutableMap;"
     }
     [1.20-1.20.4] -> {
-      "getBlock()RBlock;" -> "b()RBlock;"
       "getStateMap()Lcom/google/common/collect/ImmutableMap;" -> "C()Lcom/google/common/collect/ImmutableMap;"
     }
     [1.21-26.4.1] -> {
-      "getStateMap()Ljava/util/Map;" -> "getValues()Ljava/util/Map;"
       "get(RIBlockState;)Ljava/lang/Comparable;" -> "getValue(RIBlockState;)Ljava/lang/Comparable;"
     }
   }
@@ -441,7 +354,6 @@ BlockStateList -> {
   [1.21-26.4.1] -> "net/minecraft/world/level/block/state/StateDefinition"
   methods {
     [1.21-26.4.1] -> {
-#      "a()Ljava/util/List;" -> "getPossibleStates()Ljava/util/List;"
       "a()Lcom/google/common/collect/ImmutableList;" -> "getPossibleStates()Lcom/google/common/collect/ImmutableList;"
     }
   }
@@ -473,33 +385,8 @@ BlockStateEnum -> {
   [1.21-26.4.1] -> "net/minecraft/world/level/block/state/properties/EnumProperty"
 }
 
-InventoryClickType -> {
-  [1.17-1.20.4] -> "net/minecraft/world/inventory/InventoryClickType"
-  [1.21-1.21.11] -> "net/minecraft/world/inventory/ClickType"
-  [26.1.1-26.4.1] -> "net/minecraft/world/inventory/ContainerInput"
-}
-
 IRegistry -> {
-  [1.17-1.19.2] -> "net/minecraft/core/IRegistry"
-  [1.19.3-26.4.1] -> "net/minecraft/core/registries/BuiltInRegistries"
-  fields {
-    [1.17-1.17.9] -> {
-      "ENTITY_TYPE" -> "Y"
-    }
-    [1.18-1.18.1] -> {
-      "ENTITY_TYPE" -> "Z"
-    }
-    1.18.2 -> {
-      "ENTITY_TYPE" -> "W"
-    }
-    [1.19-1.19.2] -> {
-      "ENTITY_TYPE" -> "X"
-    }
-    [1.19.3-1.20.4] -> {
-      "ENTITY_TYPE" -> "l"
-    }
-#   [1.21-26.4.1] Keep names
-  }
+  [26.3-26.4.1] -> "net/minecraft/core/registries/BuiltInRegistries"
 }
 
 Item -> {
@@ -515,7 +402,6 @@ ItemStack -> {
     [1.20-1.20.4] -> {
       "getItem()RItem;" -> "d()RItem;"
     }
-#   [1.21-26.4.1] Keep names
   }
 }
 
@@ -546,12 +432,6 @@ MinecraftServer -> {
   [1.21-26.4.1] -> "net/minecraft/server/dedicated/DedicatedServer"
 }
 
-MinecraftKey -> {
-  [1.17-1.20.4] -> "net/minecraft/resources/MinecraftKey"
-  [1.21-1.21.10] -> "net/minecraft/resources/ResourceLocation"
-  [1.21.11-26.4.1] -> "net/minecraft/resources/Identifier"
-}
-
 MovingObjectPosition -> {
   [1.17-1.20.4] -> "net/minecraft/world/phys/MovingObjectPosition"
   [1.21-26.4.1] -> "net/minecraft/world/phys/HitResult"
@@ -567,7 +447,6 @@ MovingObjectPosition -> {
     [1.18-1.20.4] -> {
       "getType()RMovingObjectPosition$EnumMovingObjectType;" -> "c()RMovingObjectPosition$EnumMovingObjectType;"
     }
-#   [1.21-26.4.1] Keep names
   }
 }
 
@@ -586,11 +465,6 @@ MovingObjectPositionBlock -> {
   [1.21-26.4.1] -> "net/minecraft/world/phys/BlockHitResult"
 }
 
-NetworkManager -> {
-  [1.17-1.20.4] -> "net/minecraft/network/NetworkManager"
-  [1.21-26.4.1] -> "net/minecraft/network/Connection"
-}
-
 Packet -> {
   [1.17-1.20.4] -> "net/minecraft/network/protocol/Packet"
   [1.21-26.4.1] -> "net/minecraft/network/protocol/Packet"
@@ -601,17 +475,6 @@ PacketDataSerializer -> {
   [1.21-26.4.1] -> "net/minecraft/network/FriendlyByteBuf"
 }
 
-PacketLoginInStart -> {
-  [1.17-1.20.4] -> "net/minecraft/network/protocol/login/PacketLoginInStart"
-  [1.21-26.3.0] -> "net/minecraft/network/protocol/login/ClientboundHelloPacket"
-  [26.4-26.4.1] -> "net/minecraft/network/protocol/login/ClientboundKeyPacket"
-}
-
-PacketPlayOutScoreboardTeam -> {
-  [1.17-1.20.4] -> "net/minecraft/network/protocol/game/PacketPlayOutScoreboardTeam"
-  [1.21-26.4.1] -> "net/minecraft/network/protocol/game/ClientboundSetPlayerTeamPacket"
-}
-
 PacketPlayOutPosition$EnumPlayerTeleportFlags -> {
   [1.17-1.19.3] -> "net/minecraft/network/protocol/game/PacketPlayOutPosition$EnumPlayerTeleportFlags"
   [1.19.4-1.21.2] -> "net/minecraft/world/entity/RelativeMovement"
@@ -620,16 +483,7 @@ PacketPlayOutPosition$EnumPlayerTeleportFlags -> {
     [1.8-1.21.11] -> {
       "unpack(I)Ljava/util/Set;" -> "a(I)Ljava/util/Set;"
     }
-}
-
-PacketPlayInEntityAction$EnumPlayerAction -> {
-  [1.17-1.20.4] -> "net/minecraft/network/protocol/game/PacketPlayInEntityAction$EnumPlayerAction"
-  [1.21-26.4.1] -> "net/minecraft/network/protocol/game/ServerboundPlayerCommandPacket$Action"
-}
-
-PacketPlayOutGameStateChange$a -> {
-  [1.17-1.20.4] -> "net/minecraft/network/protocol/game/PacketPlayOutGameStateChange$a"
-  [1.21-26.4.1] -> "net/minecraft/network/protocol/game/ClientboundGameEventPacket$Type"
+  }
 }
 
 PlayerConnection -> {
@@ -644,33 +498,7 @@ PlayerInventory -> {
     [1.18-1.20.4] -> {
       "getItem(I)RItemStack;" -> "a(I)RItemStack;"
     }
-#   [1.21-26.4.1] Keep names
   }
-}
-
-Scoreboard -> {
-  [1.17-26.4.1] -> "net/minecraft/world/scores/Scoreboard"
-}
-
-ScoreboardTeam -> {
-  [1.17-1.20.4] -> "net/minecraft/world/scores/ScoreboardTeam"
-  [1.21-26.4.1] -> "net/minecraft/world/scores/PlayerTeam"
-}
-
-ScoreboardTeamBase$EnumNameTagVisibility -> {
-  [1.17-1.20.4] -> "net/minecraft/world/scores/ScoreboardTeamBase$EnumNameTagVisibility"
-  [1.21-26.4.1] -> "net/minecraft/world/scores/Team$Visibility"
-  fields {
-    [1.17-1.20.4] -> {
-      "NEVER" -> "b"
-    }
-#   [1.21-26.4.1] Keep names
-  }
-}
-
-ServerConnection -> {
-  [1.17-1.20.4] -> "net/minecraft/server/network/ServerConnection"
-  [1.21-26.4.1] -> "net/minecraft/server/network/ServerConnectionListener"
 }
 
 TagKey -> {
@@ -679,7 +507,6 @@ TagKey -> {
 
 Tag$e -> {
   [1.17-1.18.1] -> "net/minecraft/tags/Tag$e"
-  [1.18.2-26.4.1] -> "net/minecraft/tags/TagKey"
 }
 
 Tag -> {
@@ -698,7 +525,6 @@ TagsFluid -> {
       "WATER" -> "a"
       "LAVA" -> "b"
     }
-#   [1.21-26.4.1] Keep names
   }
 }
 
@@ -753,11 +579,6 @@ World -> {
 WorldServer -> {
   [1.17-1.20.4] -> "net/minecraft/server/level/WorldServer"
   [1.21-26.4.1] -> "net/minecraft/server/level/ServerLevel"
-  fields {
-    [26.2-26.4.1] -> {
-      "entityCount" -> "ENTITY_COUNTER"
-    }
-  }
   methods {
     [1.18-1.20.2] -> {
       "getChunkProvider()RChunkProviderServer;" -> "k()RChunkProviderServer;"
@@ -770,4 +591,3 @@ WorldServer -> {
     }
   }
 }
-

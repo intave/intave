@@ -126,6 +126,23 @@ final class MovementInventoryTest {
     assertEquals(1, scheduled.size());
   }
 
+  @Test
+  void partialOnDetectionSectionUsesDefaultsForOmittedSettings() {
+    user.meta().inventory().updateInventoryOpenState(true);
+    settings.set("check.movement.inventory-close-mode", "false");
+    settings.set("check.movement.refresh-nearby-blocks-on-detection", false);
+    var legacy = new Movement();
+    legacy.onViolation(user);
+    assertTrue(scheduled.isEmpty());
+    assertFalse(legacy.refreshNearbyBlocksOnDetection());
+
+    settings.set("check.movement.on-detection.reset-item-usage", false);
+    var grouped = new Movement();
+    grouped.onViolation(user);
+    assertEquals(1, scheduled.size());
+    assertTrue(grouped.refreshNearbyBlocksOnDetection());
+  }
+
   private static <T> T withoutConstructor(Class<T> type) throws ReflectiveOperationException {
     return type.cast(ReflectionFactory.getReflectionFactory()
       .newConstructorForSerialization(type, Object.class.getConstructor()).newInstance());

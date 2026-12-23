@@ -27,6 +27,7 @@ public final class Teleport {
 	private volatile boolean allowed = false;
 	private volatile boolean accepted = false;
 	private boolean serverRequested;
+	private boolean vehicleCorrection;
 	private LegacyMotionPacket legacyMotionPacket = LegacyMotionPacket.NONE;
 	private Boolean simulatedOnGround;
 
@@ -57,7 +58,19 @@ public final class Teleport {
 		return serverRequested;
 	}
 
+	public static Teleport vehicleCorrection(long sequence, PositionMoveRotation target, Boolean onGround) {
+		Teleport correction = new Teleport(sequence, OptionalInt.empty(), target, EnumSet.noneOf(Relative.class));
+		correction.vehicleCorrection = true;
+		correction.simulatedOnGround = onGround;
+		return correction;
+	}
+
+	public boolean isVehicleCorrection() {
+		return vehicleCorrection;
+	}
+
 	public Teleport retryAt(PositionMoveRotation destination, Boolean onGround, boolean positionIncludesMotion) {
+		if (vehicleCorrection) return vehicleCorrection(uniqueId, change, simulatedOnGround);
 		Teleport retry = of(uniqueId, id, destination, EnumSet.noneOf(Relative.class), onGround, positionIncludesMotion);
 		retry.serverRequested = serverRequested;
 		return retry;

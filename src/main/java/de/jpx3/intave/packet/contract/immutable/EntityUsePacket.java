@@ -15,6 +15,11 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 public interface EntityUsePacket extends Packet, EntityInteraction {
+	// Clients before 1.16 did not include the shift key in this packet.
+	default boolean secondary() {
+		return false;
+	}
+
 	@Override
 	default PacketType type() {
 		return PacketType.Client.USE_ENTITY;

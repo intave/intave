@@ -372,6 +372,13 @@ public interface SimulationEnvironment {
   boolean collidedHorizontally();
   boolean collidedVertically();
 
+  default boolean isOnGroundAt(Position position) {
+    User user = user();
+    BoundingBox box = BoundingBox.fromPosition(user, this, position);
+    // Probe down by the same distance used to find the supporting block.
+    return user.simplifiedCollider().collide(user, this, box, Motion.of(0, -0.000001, 0)).onGround();
+  }
+
   // don't override
   default void checkSupportingBlock(boolean onGround, Motion motion) {
     User user = user();

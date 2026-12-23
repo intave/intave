@@ -26,7 +26,7 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.*;
 
 public final class MoveFrame {
 	private static final int VERSIONED_LIST_MARKER = Integer.MIN_VALUE;
-	private static final int CURRENT_FORMAT_VERSION = 5;
+	private static final int CURRENT_FORMAT_VERSION = 6;
 	private static final int MAX_FRAME_COUNT = 1_048_576;
 	private static final StreamCodec<ByteBuf, ByteBuf, Position> POSITION_CODEC = Position.STREAM_CODEC.nullable(BOOLEAN);
 	private static final StreamCodec<ByteBuf, ByteBuf, Rotation> ROTATION_CODEC = Rotation.STREAM_CODEC.nullable(BOOLEAN);
@@ -36,7 +36,7 @@ public final class MoveFrame {
 	private static final StreamCodec<ByteBuf, ByteBuf, Map<BlockPosition, MaterialVariantStore>> LEGACY_BLOCKS_CODEC = StreamCodec.mapCodec(BlockPosition.LEGACY_STREAM_CODEC, MaterialVariantStore.STREAM_CODEC, INTEGER);
 	private static final StreamCodec<ByteBuf, ByteBuf, Map<BlockPosition, MaterialVariantStore>> BLOCKS_CODEC = StreamCodec.mapCodec(BlockPosition.STREAM_CODEC, MaterialVariantStore.STREAM_CODEC, INTEGER);
 
-	private final Map<BlockPosition, MaterialVariantStore> dirtyBlocks = new HashMap<>();
+	private final Map<BlockPosition, MaterialVariantStore> dirtyBlocks;
 	private final Position moveTo;
 	private final Rotation rotateTo;
 	private final Input input;
@@ -44,6 +44,7 @@ public final class MoveFrame {
 	private final @Nullable Pose physicalPose;
 	private final @Nullable MovementFrameState movementState;
 	private final @Nullable Boolean clientOnGround;
+	private final @Nullable VehicleFrame vehicle;
 
 	private static final StreamCodec<ByteBuf, ByteBuf, MoveFrame> LEGACY_BASE_STREAM_CODEC =
 		baseStreamCodec(LEGACY_BLOCKS_CODEC);
@@ -53,8 +54,13 @@ public final class MoveFrame {
 		version3StreamCodec(VERSION_2_STREAM_CODEC);
 	private static final StreamCodec<ByteBuf, ByteBuf, MoveFrame> VERSION_4_STREAM_CODEC =
 		version4StreamCodec(VERSION_3_STREAM_CODEC);
-	private static final StreamCodec<ByteBuf, ByteBuf, MoveFrame> CURRENT_STREAM_CODEC = version4StreamCodec(
+	private static final StreamCodec<ByteBuf, ByteBuf, MoveFrame> VERSION_5_STREAM_CODEC = version4StreamCodec(
 		version3StreamCodec(version2StreamCodec(baseStreamCodec(BLOCKS_CODEC)))
+	);
+	private static final StreamCodec<ByteBuf, ByteBuf, MoveFrame> CURRENT_STREAM_CODEC = StreamCodec.compound(
+		VERSION_5_STREAM_CODEC, frame -> frame,
+		VehicleFrame.STREAM_CODEC.nullable(BOOLEAN), MoveFrame::vehicle,
+		(frame, vehicle) -> vehicle == null ? frame : frame.withVehicle(frame.moveTo, frame.input, frame.clientOnGround, vehicle)
 	);
 
 	public static final StreamCodec<ByteBuf, ByteBuf, List<MoveFrame>> LIST_STREAM_CODEC = StreamCodec.of((buffer, frames) -> {
@@ -83,6 +89,9 @@ public final class MoveFrame {
 		if (version == 4) {
 			return decodeFrames(buffer, size, VERSION_4_STREAM_CODEC);
 		}
+		if (version == 5) {
+			return decodeFrames(buffer, size, VERSION_5_STREAM_CODEC);
+		}
 		if (version == CURRENT_FORMAT_VERSION) {
 			return decodeFrames(buffer, size, CURRENT_STREAM_CODEC);
 		}
@@ -98,14 +107,29 @@ public final class MoveFrame {
 	}
 
 	public MoveFrame(@Nullable Position moveTo, @Nullable Rotation rotateTo, Map<BlockPosition, MaterialVariantStore> dirtyBlocks, Input input, boolean gliding, @Nullable Pose physicalPose, @Nullable MovementFrameState movementState, @Nullable Boolean clientOnGround) {
+		this(moveTo, rotateTo, new HashMap<>(dirtyBlocks), input, gliding, physicalPose, movementState, clientOnGround, null);
+	}
+
+	MoveFrame(@Nullable Position moveTo, @Nullable Rotation rotateTo, Map<BlockPosition, MaterialVariantStore> dirtyBlocks,
+		Input input, boolean gliding, @Nullable Pose physicalPose, @Nullable MovementFrameState movementState,
+		@Nullable Boolean clientOnGround, @Nullable VehicleFrame vehicle) {
 		this.moveTo = moveTo;
 		this.rotateTo = rotateTo;
-		this.dirtyBlocks.putAll(dirtyBlocks);
+		this.dirtyBlocks = dirtyBlocks;
 		this.input = input;
 		this.gliding = gliding;
 		this.physicalPose = physicalPose;
 		this.movementState = movementState;
 		this.clientOnGround = clientOnGround;
+		this.vehicle = vehicle;
+	}
+
+	MoveFrame withVehicle(Position position, Input input, @Nullable Boolean ground, VehicleFrame vehicle) {
+		return new MoveFrame(position, rotateTo, dirtyBlocks, input, gliding, physicalPose, movementState, ground, vehicle);
+	}
+
+	public @Nullable VehicleFrame vehicle() {
+		return vehicle;
 	}
 
 	public Map<BlockPosition, MaterialVariantStore> blocks() {
@@ -218,6 +242,7 @@ public final class MoveFrame {
 		if (gliding != moveFrame.gliding) return false;
 		if (!Objects.equals(physicalPose, moveFrame.physicalPose)) return false;
 		if (!Objects.equals(movementState, moveFrame.movementState)) return false;
+		if (!Objects.equals(vehicle, moveFrame.vehicle)) return false;
 		return Objects.equals(clientOnGround, moveFrame.clientOnGround);
 	}
 
@@ -231,6 +256,7 @@ public final class MoveFrame {
 		result = 31 * result + (physicalPose != null ? physicalPose.hashCode() : 0);
 		result = 31 * result + (movementState != null ? movementState.hashCode() : 0);
 		result = 31 * result + (clientOnGround != null ? clientOnGround.hashCode() : 0);
+		result = 31 * result + Objects.hashCode(vehicle);
 		return result;
 	}
 

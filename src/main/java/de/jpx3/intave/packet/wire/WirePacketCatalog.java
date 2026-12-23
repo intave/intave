@@ -33,6 +33,7 @@ import de.jpx3.intave.packet.wire.scoreboard.*;
 import de.jpx3.intave.packet.wire.tabcomplete.CommandsWirePacket;
 import de.jpx3.intave.packet.wire.tabcomplete.TabCompleteRequestWirePacket;
 import de.jpx3.intave.packet.wire.tabcomplete.TabCompleteResponseWirePacket;
+import de.jpx3.intave.packet.wire.vehicle.ClientboundVehicleMoveWirePacket;
 import de.jpx3.intave.packet.wire.vehicle.VehicleMoveWirePacket;
 import de.jpx3.intave.packet.wire.window.*;
 import de.jpx3.intave.packet.wire.world.*;
@@ -51,6 +52,7 @@ final class WirePacketCatalog {
 			AddEntityMotionWirePacket.class,
 			BundleDelimiterWirePacket.class,
 			ClientTickEndWirePacket.class,
+			ClientboundVehicleMoveWirePacket.class,
 			PlayerLoadedWirePacket.class,
 			TickingStateWirePacket.class,
 			TickingStepWirePacket.class,
@@ -73,11 +75,17 @@ final class WirePacketCatalog {
 			StoreCookieWirePacket.class,
 			CameraWirePacket.class,
 			AttackEntityWirePacket.class,
+			HurtAnimationWirePacket.class,
+			SwingAnimationWirePacket.class,
+			SpectateEntityWirePacket.class,
+			SpectatorActionWirePacket.class,
 			MountEntityWirePacket.class,
 			EntityStatusWirePacket.class,
 			InteractEntityWirePacket.class,
 			HeldItemSlotWirePacket.class,
 			PickItemWirePacket.class,
+			PickItemFromBlockWirePacket.class,
+			PickItemFromEntityWirePacket.class,
 			SpawnEntityExperienceOrbWirePacket.class,
 			SpawnEntityPaintingWirePacket.class,
 			SpawnEntityWeatherWirePacket.class,

@@ -70,6 +70,8 @@ public final class PlayerVitalsTracker extends Module {
     float saturation = packet.saturation();
     AbilityMetadata abilities = user.meta().abilities();
     abilities.unsynchronizedHealth = health;
+    abilities.unsynchronizedFoodLevel = foodLevel;
+    abilities.unsynchronizedSaturation = saturation;
 
     Modules.feedback().synchronize(user, event, () -> {
       if (foodLevel <= 6) {

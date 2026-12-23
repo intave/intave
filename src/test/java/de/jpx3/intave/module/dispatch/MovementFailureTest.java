@@ -112,9 +112,10 @@ final class MovementFailureTest {
   }
 
   @Test
-  void rotationOnlyPostTickFailureAlsoKicks() throws Exception {
-    var failure = new IllegalArgumentException("Rotation post-tick failed");
+  void reconstructedLookPostTickFailureAlsoKicks() throws Exception {
+    var failure = new IllegalArgumentException("Reconstructed movement post-tick failed");
     installSearch((proxy, method, args) -> { throw failure; });
+    user.meta().movement().treatThisFlyPacketAsMovePacket = true;
     assertSame(failure, assertThrows(IllegalArgumentException.class, () -> check.endMovement(user, false, true)));
     assertEquals(1, kicks.size());
   }

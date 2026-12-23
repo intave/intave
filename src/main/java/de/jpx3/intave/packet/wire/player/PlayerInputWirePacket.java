@@ -102,6 +102,7 @@ public final class PlayerInputWirePacket {
 			return (flags & 1) != 0;
 		}
 
+		@Override
 		public boolean dismounting() {
 			return (flags & 2) != 0;
 		}

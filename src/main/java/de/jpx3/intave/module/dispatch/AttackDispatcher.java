@@ -88,7 +88,7 @@ public final class AttackDispatcher extends Module {
       notePossibleReset(user, ResetCause.DIG_ABORT);
     } else if (action == STAB) {
       debugCooldown(user, ResetCause.STAB);
-      attack.attackCooldown().reset(ResetCause.STAB);
+      attack.attackCooldown().stab(user.meta().abilities().attackSpeed());
     }
   }
 

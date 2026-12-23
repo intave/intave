@@ -18,6 +18,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableEntityDestroyPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.PlayerProfile;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -35,35 +36,44 @@ final class ViewerDisplays {
   private final Map<MessageChannel, DebugOverlay.Ticking> ticking = new EnumMap<>(MessageChannel.class);
   private final Map<MessageChannel, WireframeOverlay> wireframes = new EnumMap<>(MessageChannel.class);
   private int nextEntityId = Integer.MIN_VALUE;
-  private ShieldBot shieldBot;
+  private final Map<StationaryBot.Kind, StationaryBot> bots = new EnumMap<>(StationaryBot.Kind.class);
+  private ReplayAnimation replay;
 
-  void updateShieldBot(User user) {
-    if (shieldBot != null) shieldBot.lookAtViewer(user);
+  void playReplay(User user, PlayerProfile profile) {
+    if (replay != null) return;
+    replay = new ReplayAnimation(user, profile, allocateIds(ReplayAnimation.ENTITY_COUNT), ids -> {
+      replay = null;
+      destroy(user, ids);
+    });
+    replay.advance();
+  }
+
+  void updateBots(User user) {
+    for (StationaryBot bot : bots.values()) bot.lookAtViewer(user);
   }
 
   void interact(User user, Cancellable cancellation, EntityInteraction packet) {
-    if (shieldBot != null) shieldBot.interact(user, cancellation, packet);
+    for (StationaryBot bot : bots.values()) bot.interact(user, cancellation, packet);
   }
 
   void leavePlay() {
     // The client has already changed protocol state. Don't send play packets here.
-    if (shieldBot != null) shieldBot.cancelCooldown();
+    ticking.values().forEach(DebugOverlay.Ticking::close);
+    for (StationaryBot bot : bots.values()) bot.stop();
+    bots.clear();
+    if (replay != null) replay.stop(false);
   }
 
-  boolean toggleShieldBot(User user) {
-    if (shieldBot != null) {
-      removeShieldBot(user);
+  boolean toggleBot(User user, StationaryBot.Kind kind) {
+    StationaryBot existing = bots.remove(kind);
+    if (existing != null) {
+      existing.despawn(user);
       return false;
     }
-    shieldBot = new ShieldBot(allocateIds(1), user.meta().movement());
-    shieldBot.spawn(user);
+    StationaryBot bot = kind.factory.apply(allocateIds(1), user.meta().movement());
+    bots.put(kind, bot);
+    bot.spawn(user, kind.name);
     return true;
-  }
-
-  private void removeShieldBot(User user) {
-    if (shieldBot == null) return;
-    shieldBot.despawn(user);
-    shieldBot = null;
   }
 
   boolean isTicking(MessageChannel channel) {
@@ -84,8 +94,8 @@ final class ViewerDisplays {
     ((BlockCacheOverlay) overlay(DebugOverlay.Kind.BLOCK_CACHE)).record(pos, event);
   }
 
-  void recordFeedbackLatency(long millis) {
-    ((PingOverlay) overlay(DebugOverlay.Kind.PING)).record(millis);
+  void subscribe(User user, DebugOverlay.Kind kind) {
+    overlay(kind).subscribe(user);
   }
 
   void recordReach(double blocks) {
@@ -105,7 +115,9 @@ final class ViewerDisplays {
   }
 
   void tick(User user, DebugOverlay.Kind kind) {
-    overlay(kind).update(user, this::allocateIds, ids -> destroy(user, ids));
+    DebugOverlay.Ticking overlay = overlay(kind);
+    overlay.subscribe(user);
+    overlay.update(user, this::allocateIds, ids -> destroy(user, ids));
   }
 
   void updateBoxes(User user, MessageChannel channel, int stateId, Map<?, BoundingBox> boxes) {
@@ -114,19 +126,23 @@ final class ViewerDisplays {
   }
 
   boolean isEmpty() {
-    return shieldBot == null && ticking.isEmpty() && wireframes.isEmpty();
+    return bots.isEmpty() && replay == null && ticking.isEmpty() && wireframes.isEmpty();
   }
 
   void clear(User user, MessageChannel channel) {
-    DebugOverlay overlay = ticking.remove(channel);
-    if (overlay == null) overlay = wireframes.remove(channel);
+    DebugOverlay.Ticking active = ticking.remove(channel);
+    if (active != null) active.close();
+    DebugOverlay overlay = active != null ? active : wireframes.remove(channel);
     if (overlay != null) destroy(user, overlay.entityIds().toArray());
   }
 
   void clear(User user) {
-    removeShieldBot(user);
+    if (replay != null) replay.stop(true);
+    for (StationaryBot bot : bots.values()) bot.despawn(user);
+    bots.clear();
     destroy(user, Stream.concat(ticking.values().stream(), wireframes.values().stream())
       .flatMapToInt(DebugOverlay::entityIds).toArray());
+    ticking.values().forEach(DebugOverlay.Ticking::close);
     ticking.clear();
     wireframes.clear();
   }

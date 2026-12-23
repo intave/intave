@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.IntaveThreadFactory;
@@ -14,6 +15,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.ServicePriority;
+import org.bukkit.plugin.ServicesManager;
 
 import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
@@ -298,45 +300,53 @@ public final class Metrics {
     return data;
   }
 
-  /**
-   * Collects the data and sends it afterwards.
-   */
-  private void submitData() {
-    JsonObject data = getServerData();
+  static JsonArray collectPluginData(ServicesManager services, Plugin owner) {
     JsonArray pluginData = new JsonArray();
     // Search for all other bStats Metrics classes to get their plugin data
-    for (Class<?> service : Bukkit.getServicesManager().getKnownServices()) {
+    for (Class<?> service : services.getKnownServices()) {
+      Method getPluginData;
       try {
         service.getField("B_STATS_VERSION"); // Our identifier :)
-        for (RegisteredServiceProvider<?> provider : Bukkit.getServicesManager().getRegistrations(service)) {
-          try {
-            Object plugin = provider.getService().getMethod("getPluginData").invoke(provider.getProvider());
-            if (plugin instanceof JsonObject) {
-              pluginData.add((JsonObject) plugin);
-            } else { // old bstats version compatibility
-              try {
-                Class<?> jsonObjectJsonSimple = Class.forName("org.json.simple.JSONObject");
-                if (plugin.getClass().isAssignableFrom(jsonObjectJsonSimple)) {
-                  Method jsonStringGetter = jsonObjectJsonSimple.getDeclaredMethod("toJSONString");
-                  jsonStringGetter.setAccessible(true);
-                  String jsonString = (String) jsonStringGetter.invoke(plugin);
-                  JsonObject object = new JsonParser().parse(jsonString).getAsJsonObject();
-                  pluginData.add(object);
-                }
-              } catch (ClassNotFoundException exception) {
-                // minecraft version 1.14+
-                if (logFailedRequests) {
-                  this.plugin.getLogger().log(Level.SEVERE, "Encountered unexpected exception", exception);
-                }
+        getPluginData = service.getMethod("getPluginData");
+      } catch (NoSuchFieldException | NoSuchMethodException ignored) {
+        continue;
+      } catch (NoClassDefFoundError failure) {
+        // Reflection can resolve optional types in unrelated methods of another plugin.
+        IntaveLogger.report("Skipping a metrics service with a missing dependency", failure);
+        continue;
+      }
+      for (RegisteredServiceProvider<?> provider : services.getRegistrations(service)) {
+        try {
+          Object plugin = getPluginData.invoke(provider.getProvider());
+          if (plugin instanceof JsonObject) {
+            pluginData.add((JsonObject) plugin);
+          } else { // old bstats version compatibility
+            try {
+              Class<?> jsonObjectJsonSimple = Class.forName("org.json.simple.JSONObject");
+              if (plugin.getClass().isAssignableFrom(jsonObjectJsonSimple)) {
+                Method jsonStringGetter = jsonObjectJsonSimple.getDeclaredMethod("toJSONString");
+                jsonStringGetter.setAccessible(true);
+                String jsonString = (String) jsonStringGetter.invoke(plugin);
+                JsonObject object = new JsonParser().parse(jsonString).getAsJsonObject();
+                pluginData.add(object);
+              }
+            } catch (ClassNotFoundException exception) {
+              // minecraft version 1.14+
+              if (logFailedRequests) {
+                owner.getLogger().log(Level.SEVERE, "Encountered unexpected exception", exception);
               }
             }
-          } catch (NullPointerException | NoSuchMethodException | IllegalAccessException | InvocationTargetException ignored) {
           }
+        } catch (NullPointerException | NoSuchMethodException | IllegalAccessException | InvocationTargetException ignored) {
         }
-      } catch (NoSuchFieldException ignored) {
       }
     }
-    data.add("plugins", pluginData);
+    return pluginData;
+  }
+
+  private void submitData() {
+    JsonObject data = getServerData();
+    data.add("plugins", collectPluginData(Bukkit.getServicesManager(), plugin));
     BackgroundExecutors.executeWhenever(() -> {
       try {
         // Send the data

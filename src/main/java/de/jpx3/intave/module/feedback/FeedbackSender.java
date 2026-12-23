@@ -16,7 +16,8 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.math.random.RandomGenerator;
 import de.jpx3.intave.math.random.RandomGenerators;
 import de.jpx3.intave.module.Module;
-import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.analysis.FeedbackPosition;
+import de.jpx3.intave.module.feedback.analysis.FeedbackSource;
 import de.jpx3.intave.module.feedback.key.*;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.Packet;
@@ -26,6 +27,8 @@ import de.jpx3.intave.packet.contract.immutable.ResourcePackPushPacket;
 import de.jpx3.intave.packet.contract.immutable.TransactionOutPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
+import de.jpx3.intave.packet.injection.PacketCounter;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
@@ -47,7 +50,10 @@ import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.ListenerPriority.FIRST;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.PacketSender.sendSilently;
+import static de.jpx3.intave.packet.contract.PacketType.Server.BUNDLE_DELIMITER;
+import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_VELOCITY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.LOGIN;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
 
 public final class FeedbackSender extends Module {
   public static final short MIN_USER_KEY = Short.MIN_VALUE + 2000;
@@ -88,19 +94,7 @@ public final class FeedbackSender extends Module {
     User user, PacketSendEvent event, EmptyFeedbackCallback callback,
     @Nullable FeedbackObserver observer, int options
   ) {
-    ReentrantLock lock = userLock(user);
-    lock.lock();
-    try {
-      // Proxies can start forwarding at Join Game and discard a preceding bundle delimiter.
-      boolean allowBundle = event.packetType() != LOGIN;
-      if (allowBundle) {
-        event.requireInBundle();
-        options |= IN_BUNDLE;
-      }
-      event.addSendAfter(createRequestWithPacket(user, callback, observer, options));
-    } finally {
-      lock.unlock();
-    }
+    synchronizePacket(user, event, FeedbackPosition.AFTER, null, callback, observer, options, null);
   }
 
   public void doubleSynchronize(
@@ -121,35 +115,81 @@ public final class FeedbackSender extends Module {
     User user, PacketSendEvent event, EmptyFeedbackCallback before, EmptyFeedbackCallback after,
     @Nullable FeedbackObserver observer, int options
   ) {
+    synchronizePacket(user, event, FeedbackPosition.BEFORE, before, after, observer, options, null);
+  }
+
+  public void doubleSynchronize(
+    User user, PacketSendEvent event, Motion motion, EmptyFeedbackCallback before, EmptyFeedbackCallback after
+  ) {
+    synchronizePacket(user, event, FeedbackPosition.BEFORE, before, after, null, 0, motion);
+  }
+
+  private void synchronizePacket(
+    User user, PacketSendEvent event, FeedbackPosition first,
+    @Nullable EmptyFeedbackCallback before, EmptyFeedbackCallback after,
+    @Nullable FeedbackObserver observer, int options, @Nullable Motion motion
+  ) {
     ReentrantLock lock = userLock(user);
     lock.lock();
     try {
-      boolean allowBundle = event.packetType() != LOGIN;
-      if (allowBundle) {
+      // Proxies can start forwarding at Join Game and discard a preceding bundle delimiter.
+      if (event.packetType() != LOGIN) {
         event.requireInBundle();
         options |= IN_BUNDLE;
       }
-      event.addSendBefore(createRequestWithPacket(user, before, observer, options));
-      event.addSendAfter(createRequestWithPacket(user, after, observer, options));
+      FeedbackSource source = source(user, event.packet(), motion);
+      String debugSource = captureDebugSource();
+      if (matches(COMPARE_BUNDLE, options)) {
+        if (first == FeedbackPosition.BEFORE && canProbeBundle(user, event)) {
+          // addSendBefore is inside the bundle. This write runs immediately, before the plan is framed.
+          sendSilently(user, () -> queueRequest(user, null, null, null, COMPARE_BUNDLE, debugSource,
+            FeedbackPosition.PRE_BUNDLE, source));
+        } else {
+          options &= ~COMPARE_BUNDLE;
+        }
+      }
+      if (first == FeedbackPosition.BEFORE) {
+        event.addSendBefore(queueRequest(user, null, before, observer, options, debugSource,
+          FeedbackPosition.BEFORE, source));
+      }
+      event.addSendAfter(queueRequest(user, null, after, observer, options, debugSource,
+        FeedbackPosition.AFTER, source));
     } finally {
       lock.unlock();
     }
   }
 
-  private Packet createRequestWithPacket(
-    User user, EmptyFeedbackCallback callback, @Nullable FeedbackObserver observer, int options
-  ) {
-    return createRequestWithPacket(user, null, callback, observer, options, captureDebugSource());
+  private boolean canProbeBundle(User user, PacketSendEvent event) {
+    if (event.packetType() != ENTITY_VELOCITY || event.isCancelled() || event.otherPacketsToSend()
+      || user.protocolVersion() < VER_1_19_4 || simulateLoss(user, user.meta().connection())) return false;
+    Binding binding;
+    try {
+      binding = user.binding();
+    } catch (IllegalStateException | UnsupportedOperationException unavailable) {
+      return false;
+    }
+    if (!binding.isActivePlayConnection() || !binding.eventLoop().inEventLoop()) return false;
+    // An odd delimiter count means the server already opened the bundle containing this velocity.
+    for (PacketCounter counter : binding.packetCounters()) {
+      if (counter.type() == BUNDLE_DELIMITER) return (counter.count() & 1L) == 0;
+    }
+    return true;
   }
 
-  private <T> Packet createRequestWithPacket(
+  private FeedbackSource source(User user, Packet packet, @Nullable Motion motion) {
+    return new FeedbackSource(user.meta().connection().transactionNumCounter, packet, user.meta().movement().onGround(), motion);
+  }
+
+  private <T> Packet queueRequest(
     User user, T target, FeedbackCallback<T> callback, @Nullable FeedbackObserver observer, int options,
-    @Nullable String debugSource
+    @Nullable String debugSource, FeedbackPosition position, @Nullable FeedbackSource source
   ) {
     ConnectionMetadata connection = user.meta().connection();
     int protocol = user.protocolVersion();
 
-    KeyGenerator generator = selectGenerator(connection, protocol, matches(IN_BUNDLE, options));
+    // Keep the outside and both inside measurements on the same client handler.
+    KeyGenerator generator = matches(COMPARE_BUNDLE, options) ? KeyGenerators.PING
+      : selectGenerator(connection, protocol, matches(IN_BUNDLE, options));
 
     long key = generator.next(user, connection.lastFeedbackUserKey);
     Packet packet = generator.packetFor(user, key);
@@ -159,7 +199,7 @@ public final class FeedbackSender extends Module {
     }
     FeedbackRequest<T> request = new FeedbackRequest<>(
       callback, observer, target, generator, packet, key,
-      connection.transactionNumCounter++, options
+      connection.transactionNumCounter++, options, position, source
     );
     request.setDebugSource(debugSource);
     enqueue(user, request);
@@ -203,11 +243,16 @@ public final class FeedbackSender extends Module {
     ConnectionMetadata connection = user.meta().connection();
     countTransactionPacket(user);
     connection.lastFeedbackUserKey = request.userKey();
+    if (request.event().position() == FeedbackPosition.PRE_BUNDLE) {
+      // Appended work still belongs to the original BEFORE request.
+      Queue<FeedbackRequest<?>> appended = connection.transactionAppendMap().remove(request.num());
+      if (appended != null) connection.transactionAppendMap().put(request.num() + 1, appended);
+    }
     connection.feedbackQueue().add(request);
     if (dumpFeedback) {
       Thread.dumpStack();
     }
-    Modules.feedbackAnalysis().sentTransaction(user, request);
+    connection.feedback().queued(request.event());
     request.sent();
     if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
       System.out.println("Sent " + request.userKey() + "/" + request.num() + " to " + user.name() + " on " + Thread.currentThread().getName() + " " + request.debugContext());
@@ -255,9 +300,11 @@ public final class FeedbackSender extends Module {
             appendRequest(user, target, callback, options);
           } else if (simulateLoss(user, connection)) {
             // Count the request normally so the missing acknowledgement exercises timeout handling.
-            createRequestWithPacket(user, target, callback, null, options, debugSource);
+            queueRequest(user, target, callback, null, options, debugSource,
+              FeedbackPosition.STANDALONE, null);
           } else {
-            sendSilently(user, () -> createRequestWithPacket(user, target, callback, null, options, debugSource));
+            sendSilently(user, () -> queueRequest(user, target, callback, null, options, debugSource,
+              FeedbackPosition.STANDALONE, null));
           }
         } finally {
           lock.unlock();
@@ -349,7 +396,9 @@ public final class FeedbackSender extends Module {
       if (connection.feedbackQueue().peek(generator, key, packet) != null) {
         return;
       }
-      enqueue(user, new FeedbackRequest<>(null, null, null, generator, null, key, connection.transactionNumCounter++, 0));
+      FeedbackSource source = source(user, packet, null);
+      enqueue(user, new FeedbackRequest<>(null, null, null, generator, null, key, connection.transactionNumCounter++,
+        0, FeedbackPosition.EXTERNAL, source));
     } finally {
       lock.unlock();
     }

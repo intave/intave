@@ -15,7 +15,6 @@ public final class TraceImmutableMovementConfiguration implements MovementConfig
 	private final MovementConfiguration delegate;
 
 	private boolean requiredJumpingState;
-	private boolean requiredReducingState;
 	private boolean requiredSprintingState;
 	private boolean requiredActualMotionOverride;
 	private boolean requiredBlockInsideCheckVersion;
@@ -40,16 +39,6 @@ public final class TraceImmutableMovementConfiguration implements MovementConfig
 	}
 
 	@Override
-	public boolean reduceBefore() {
-		return delegate.reduceBefore();
-	}
-
-	@Override
-	public int reduceTicks() {
-		return delegate.reduceTicks();
-	}
-
-	@Override
 	public boolean isJumping() {
 		requiredJumpingState = true;
 		return delegate.isJumping();
@@ -65,12 +54,6 @@ public final class TraceImmutableMovementConfiguration implements MovementConfig
 	public boolean usesAlternateBlockInsideCheck() {
 		requiredBlockInsideCheckVersion = true;
 		return delegate.usesAlternateBlockInsideCheck();
-	}
-
-	@Override
-	public boolean isReducing() {
-		requiredReducingState = true;
-		return delegate.isReducing();
 	}
 
 	@Override
@@ -130,16 +113,6 @@ public final class TraceImmutableMovementConfiguration implements MovementConfig
 	}
 
 	@Override
-	public MovementConfiguration withReduceBefore(boolean hasReduceBefore) {
-		throw new UnsupportedOperationException("Cannot modify a recording configuration");
-	}
-
-	@Override
-	public MovementConfiguration withReduceTicks(int ticks) {
-		throw new UnsupportedOperationException("Cannot modify a recording configuration");
-	}
-
-	@Override
 	public MovementConfiguration withSprinting() {
 		throw new UnsupportedOperationException("Cannot modify a recording configuration");
 	}
@@ -166,11 +139,6 @@ public final class TraceImmutableMovementConfiguration implements MovementConfig
 
 	@Override
 	public MovementConfiguration withoutKeypress() {
-		throw new UnsupportedOperationException("Cannot modify a recording configuration");
-	}
-
-	@Override
-	public MovementConfiguration withoutReducing() {
 		throw new UnsupportedOperationException("Cannot modify a recording configuration");
 	}
 
@@ -207,10 +175,6 @@ public final class TraceImmutableMovementConfiguration implements MovementConfig
 		return requiredJumpingState;
 	}
 
-	public boolean requiredReducingState() {
-		return requiredReducingState;
-	}
-
 	public boolean requiredActualMotionOverride() {
 		return requiredActualMotionOverride;
 	}
@@ -220,13 +184,12 @@ public final class TraceImmutableMovementConfiguration implements MovementConfig
 	}
 
 	public boolean requiredAnyState() {
-		return requiredJumpingState || requiredReducingState || requiredSprintingState
+		return requiredJumpingState || requiredSprintingState
 			|| requiredActualMotionOverride || requiredBlockInsideCheckVersion;
 	}
 
 	public void reset() {
 		requiredJumpingState = false;
-		requiredReducingState = false;
 		requiredSprintingState = false;
 		requiredActualMotionOverride = false;
 		requiredBlockInsideCheckVersion = false;

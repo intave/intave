@@ -73,7 +73,9 @@ public final class BlockBreakAnimationWirePacket {
 
 		@Override
 		public void setProgress(int value) {
-			if ((value & ~255) != 0) throw new IllegalArgumentException("Invalid block break progress: " + value);
+			if ((value & ~255) != 0) {
+				throw new IllegalArgumentException("Invalid block break progress: " + value);
+			}
 			markMutated();
 			progress = value;
 		}

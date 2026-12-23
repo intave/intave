@@ -15,45 +15,28 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import io.netty.buffer.ByteBuf;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
+import java.util.Objects;
 
 final class IndexBasedMovementConfiguration implements MovementConfiguration {
-  private static final List<State> states;
+  // STREAM_CODEC stores these bit positions. Older data used bits 4, 5 and 9 for attack reductions.
+  private static final QuadState forward = new QuadState(0);
+  private static final QuadState strafe = new QuadState(2);
+  private static final BiState sprintingState = new BiState(6);
+  private static final BiState jumped = new BiState(7);
+  private static final BiState handActive = new BiState(8);
+  private static final BiState noHorizontalMotionReset = new BiState(10);
+  private static final BiState alternativeBlockInsideCheck = new BiState(11);
+  private static final int LEGACY_REDUCTION_BITS = (0b11 << 4) | (1 << 9);
 
-  private static final QuadState forward = new QuadState();
-  private static final QuadState strafe = new QuadState();
-
-  private static final QuadState attackReduceTicks = new QuadState();
-  private static final BiState sprintingState = new BiState();
-  private static final BiState jumped = new BiState();
-  private static final BiState handActive = new BiState();
-  private static final BiState reduceBefore = new BiState();
-  private static final BiState noHorizontalMotionReset = new BiState();
-  private static final BiState alternativeBlockInsideCheck = new BiState();
-
-  static {
-    List<State> statez = new ArrayList<>();
-    statez.add(forward);
-    statez.add(strafe);
-    statez.add(attackReduceTicks);
-    statez.add(sprintingState);
-    statez.add(jumped);
-    statez.add(handActive);
-    statez.add(reduceBefore);
-    statez.add(noHorizontalMotionReset);
-    statez.add(alternativeBlockInsideCheck);
-    states = Collections.unmodifiableList(statez);
-  }
-
-  private static final IndexBasedMovementConfiguration[] UNIVERSE = new IndexBasedMovementConfiguration[
-    1 << (states.stream().mapToInt(State::bitLength).reduce(1, Integer::sum) + 1)
-  ];
+  private static final IndexBasedMovementConfiguration[] UNIVERSE = new IndexBasedMovementConfiguration[1 << 12];
 
   static {
-    Arrays.setAll(UNIVERSE, IndexBasedMovementConfiguration::new);
+    for (int index = 0; index < UNIVERSE.length; index++) {
+      if ((index & LEGACY_REDUCTION_BITS) == 0) {
+        UNIVERSE[index] = new IndexBasedMovementConfiguration(index);
+      }
+    }
   }
 
   public static StreamCodec<ByteBuf, ByteBuf, IndexBasedMovementConfiguration> STREAM_CODEC = ByteBufStreamCodecs.INTEGER.beforeAndAfter(
@@ -64,20 +47,6 @@ final class IndexBasedMovementConfiguration implements MovementConfiguration {
 
   private IndexBasedMovementConfiguration(int index) {
     this.index = index;
-  }
-
-  public static MovementConfiguration select(
-    int forward, int strafe, int reduceTicks, boolean sprint, boolean jumped, boolean handActive, boolean reduceBefore
-  ) {
-    IndexBasedMovementConfiguration configuration = blank();
-    configuration = configuration.withForward(forward);
-    configuration = configuration.withStrafe(strafe);
-    configuration = configuration.withReduceTicks(reduceTicks);
-    configuration = configuration.withSprintingSetTo(sprint);
-    configuration = configuration.withJumped(jumped);
-    configuration = configuration.withHandActive(handActive);
-    configuration = configuration.withReduceBefore(reduceBefore);
-    return configuration;
   }
 
   public static IndexBasedMovementConfiguration blank() {
@@ -183,27 +152,7 @@ final class IndexBasedMovementConfiguration implements MovementConfiguration {
   }
 
   public static MovementConfiguration[] values() {
-    return UNIVERSE;
-  }
-
-  @Override
-  public boolean isReducing() {
-    return attackReduceTicks.get(index) > 0;
-  }
-
-  @Override
-  public int reduceTicks() {
-    return attackReduceTicks.get(index);
-  }
-
-  @Override
-  public IndexBasedMovementConfiguration withReduceTicks(int ticks) {
-    return UNIVERSE[attackReduceTicks.set(index, minmax(ticks, 0, 3))];
-  }
-
-  @Override
-  public MovementConfiguration withoutReducing() {
-    return UNIVERSE[attackReduceTicks.set(index, 0)];
+    return Arrays.stream(UNIVERSE).filter(Objects::nonNull).toArray(MovementConfiguration[]::new);
   }
 
   @Override
@@ -286,25 +235,9 @@ final class IndexBasedMovementConfiguration implements MovementConfiguration {
     return UNIVERSE[handActive.set(index, hasHandActive)];
   }
 
-  @Override
-  public boolean reduceBefore() {
-    return reduceBefore.get(index);
-  }
-
   public String bitString() {
     return String.format("%32s", Integer.toBinaryString(index)).replace(' ', '0');
   }
-
-  @Override
-  public IndexBasedMovementConfiguration withReduceBefore(boolean hasReduceBefore) {
-    return UNIVERSE[reduceBefore.set(index, hasReduceBefore)];
-  }
-
-  private static int minmax(int val, int min, int max) {
-    return Math.max(min, Math.min(max, val));
-  }
-
-  private static int starterBit;
 
   @Override
   public IndexBasedMovementConfiguration withJump() {
@@ -329,41 +262,30 @@ final class IndexBasedMovementConfiguration implements MovementConfiguration {
     if (index < 0 || index >= UNIVERSE.length) {
       throw new IllegalArgumentException("Invalid movement configuration index: " + index);
     }
-    return UNIVERSE[index];
+    return UNIVERSE[index & ~LEGACY_REDUCTION_BITS];
   }
 
-  private static class BiState extends State {
-    private final int slot = starterBit++;
+  private static final class BiState {
+    private final int slot;
+
+    private BiState(int slot) {
+      this.slot = slot;
+    }
 
     public int set(int before, boolean val) {
       return val ? before | (1 << slot) : before & ~(1 << slot);
     }
 
-    public int set(int before, int val) {
-      return val == 1 ? before | (1 << slot) : before & ~(1 << slot);
-    }
-
     public boolean get(int before) {
       return ((before >> slot) & 1) == 1;
     }
-
-    @Override
-    int bitLength() {
-      return 1;
-    }
-
-    @Override
-    int bitMask() {
-      return 1 << slot;
-    }
   }
 
-  private static class QuadState extends State {
+  private static final class QuadState {
     private final int slot;
 
-    private QuadState() {
-      this.slot = starterBit;
-      starterBit += 2;
+    private QuadState(int slot) {
+      this.slot = slot;
     }
 
     public int set(int before, int val) {
@@ -373,22 +295,6 @@ final class IndexBasedMovementConfiguration implements MovementConfiguration {
     public int get(int before) {
       return (before >> slot) & 0b11;
     }
-
-    @Override
-    int bitLength() {
-      return 2;
-    }
-
-    @Override
-    int bitMask() {
-      return 0b11 << slot;
-    }
-  }
-
-  private abstract static class State {
-    abstract int bitLength();
-
-    abstract int bitMask();
   }
 
   @Override
@@ -410,11 +316,6 @@ final class IndexBasedMovementConfiguration implements MovementConfiguration {
 
   @Override
   public String toString() {
-    return ("(" + keysToString() + ") " +
-      (isReducing() ? "_RED" + reduceTicks() : "") +
-      (isSprinting() ? "_SPR" : "") +
-      (isJumping() ? "_JMP" : "") +
-      (isHandActive() ? "_HA" : "")
-    ).trim();
+    return toCompactString();
   }
 }

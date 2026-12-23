@@ -57,6 +57,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.IntUnaryOperator;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
@@ -123,7 +124,7 @@ final class InventoryClickPacketTest {
         clock.addAndGet(i % 2 == 0 ? 350 : 407);
         click(user, 1, slot, PICKUP, "stone");
       }
-      closeChest(user, 1);
+      closeMenu(user, 1);
       assertEquals(0, reports.get());
       assertEquals(16, history.size());
       assertEquals(0.4, ((double[]) history.get(1))[1], 1e-6, "Time from the last click in the slot");
@@ -136,7 +137,11 @@ final class InventoryClickPacketTest {
   }
 
   private void withCursorReports(CursorScenario scenario) throws Exception {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+    withCursorReports(47, scenario);
+  }
+
+  private void withCursorReports(int protocol, CursorScenario scenario) throws Exception {
+    MinecraftVersion.setCurrent(protocol == 47 ? MinecraftVersions.VER1_8_0 : MinecraftVersions.VER26_3);
     var clock = new AtomicLong(10_000);
     var analyzer = new RegrDelayAnalyzer(check, clock::get);
     linker.linkSubscriptionsIn(analyzer);
@@ -150,11 +155,107 @@ final class InventoryClickPacketTest {
           if (method.getName().equals("getPlayer")) reports.incrementAndGet();
           return null;
         }));
-      User user = user(47);
+      User user = user(protocol);
       var history = (List<?>) field(RegrDelayAnalyzer.ClickDelayMeta.class, "slotTime").get(analyzer.metaOf(user));
       scenario.run(user, clock, history, reports);
     } finally {
       server.set(null, previous);
+    }
+  }
+
+  @Test
+  void sortingAdjacentStorageSlotsBelowAHopperDoesNotWrapAcrossTheScreen() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      openMenu(user, 1, "minecraft:hopper", 5);
+      // ContainerHopper puts the first player row at 5..13. Slots 8 and 9 are neighbors.
+      swapOccupiedSlots(user, clock, 1, 7, 8, 9, 380);
+      closeMenu(user, 1);
+      assertEquals(31, history.size());
+      assertEquals(0, reports.get());
+    });
+  }
+
+  @Test
+  void crossingTheWholePlayerRowBelowAHopperStillFlagsExcessiveSpeed() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      openMenu(user, 1, "minecraft:hopper", 5);
+      // Slot 13 is on the far right. Slot 14 starts the next row on the left.
+      swapOccupiedSlots(user, clock, 1, 5, 13, 14, 260);
+      closeMenu(user, 1);
+      assertEquals(31, history.size());
+      assertEquals(1, reports.get(), "Only the independent speed check should flag");
+    });
+  }
+
+  @Test
+  void adjacentPersonalCraftingSlotsAreOneStepApartInBothDirections() throws Exception {
+    withCursorReports(777, (user, clock, history, reports) -> {
+      // InventoryMenu puts slots 1 and 2 above 3 and 4, with the result in slot 0.
+      swapOccupiedSlots(user, clock, 0, 1, 2, 4, 380);
+      closeMenu(user, 0);
+      assertEquals(31, history.size());
+      assertEquals(0, reports.get());
+    });
+  }
+
+  @Test
+  void adjacentCraftingTableSlotsDoNotLookLikeThreeSlotMoves() throws Exception {
+    withCursorReports((user, clock, history, reports) -> {
+      openMenu(user, 1, "minecraft:crafting_table", 0);
+      // ContainerWorkbench starts its three-column crafting grid after the result.
+      swapOccupiedSlots(user, clock, 1, 1, 2, 5, 380);
+      closeMenu(user, 1);
+      assertEquals(31, history.size());
+      assertEquals(0, reports.get());
+    });
+  }
+
+  private void swapOccupiedSlots(User user, AtomicLong clock, int container, int start, int first, int second, int firstDelay) {
+    swapOccupiedSlots(user, clock, container, start, first, second, i -> i == 1 ? firstDelay : 290 + i * 19 % 65);
+  }
+
+  private void swapOccupiedSlots(User user, AtomicLong clock, int container, int start, int first, int second,
+                                 IntUnaryOperator elapsedMillis) {
+    // Both the legacy clicked stack and modern post-click cursor contain the previous slot contents.
+    String[] items = {"stone", "apple", "dirt"};
+    click(user, container, start, PICKUP, items[0]);
+    for (int i = 1; i <= 31; i++) {
+      clock.addAndGet(elapsedMillis.applyAsInt(i));
+      click(user, container, i % 2 == 1 ? first : second, PICKUP, items[i % items.length]);
+    }
+  }
+
+  @Test
+  void equalDiagonalsMatchAcrossMenusAndLegacyCraftingKeepsItsOwnCoordinates() {
+    assertEquals(SlotLayout.GRID.distance(0, 10), SlotLayout.player(777).distance(1, 4));
+    assertEquals(SlotLayout.GRID.distance(0, 10), SlotLayout.menu("minecraft:generic_3x3").distance(0, 4));
+    assertEquals(SlotLayout.GRID.distance(0, 10), SlotLayout.menu("minecraft:crafting").distance(1, 5));
+    assertEquals(Math.hypot(80 / 18d, 18 / 18d), SlotLayout.player(47).distance(1, 5));
+    assertEquals(Math.hypot(90 / 18d, 10 / 18d), SlotLayout.player(777).distance(1, 5));
+  }
+
+  @Test
+  void distancesFollowTheVisibleMenuAndResetWhenItChanges() throws Exception {
+    var analyzer = new RegrDelayAnalyzer(check, () -> 10000L);
+    linker.linkSubscriptionsIn(analyzer);
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+      User user = user(47);
+      var history = (List<?>) field(RegrDelayAnalyzer.ClickDelayMeta.class, "distanceTime").get(analyzer.metaOf(user));
+      openMenu(user, 1, "minecraft:hopper", 5);
+      click(user, 1, 0, PICKUP, "stone");
+      click(user, 1, 7, PICKUP, "apple");
+      // The first hopper slot is centered over the third player column.
+      assertEquals(31 / 18d, ((double[]) history.get(0))[0], 1e-6);
+      openChest(user, 2);
+      click(user, 2, 8, PICKUP, "stone");
+      click(user, 2, 9, PICKUP, "apple");
+      assertEquals(Math.hypot(8, 1), ((double[]) history.get(1))[0], 1e-6);
+      // A server close can return the player to their personal inventory without a client close.
+      click(user, 0, 1, PICKUP, "dirt");
+      click(user, 0, 3, PICKUP, "apple");
+      assertEquals(3, history.size());
+      assertEquals(1, ((double[]) history.get(2))[0], 1e-6);
     }
   }
 
@@ -172,7 +273,7 @@ final class InventoryClickPacketTest {
         clock.addAndGet(pause + (i % 2 == 1 ? 300 : 370) + (i * 43 % 91));
         click(user, 1, slots[i % slots.length], PICKUP, items[(i + 1) % items.length]);
       }
-      closeChest(user, 1);
+      closeMenu(user, 1);
       assertEquals(0, reports.get());
       assertEquals(31, history.size(), "Only consecutive movements within the measured interval");
       assertEquals(0.436, ((double[]) history.get(9))[1], 1e-6, "Use the click after the pause as the new start");
@@ -190,7 +291,7 @@ final class InventoryClickPacketTest {
       click(user, 1, 2, PICKUP, "dirt");
       clock.addAndGet(320);
       click(user, 1, 3, QUICK_MOVE, "sand");
-      closeChest(user, 1);
+      closeMenu(user, 1);
       assertEquals(2, history.size());
       assertEquals(2, ((double[]) history.get(0))[1], 1e-6);
       assertEquals(0.32, ((double[]) history.get(1))[1], 1e-6);
@@ -202,7 +303,7 @@ final class InventoryClickPacketTest {
     withCursorReports((user, clock, history, reports) -> {
       repeatChestSwaps(user, clock, 5, 50, 400);
       assertEquals(31, history.size());
-      closeChest(user, 1);
+      closeMenu(user, 1);
       assertEquals(0, reports.get());
     });
   }
@@ -211,7 +312,7 @@ final class InventoryClickPacketTest {
   void equalDiagonalMovesDoNotTriggerDistanceChecks() throws Exception {
     withCursorReports((user, clock, history, reports) -> {
       repeatChestSwaps(user, clock, 10, 20, 400);
-      closeChest(user, 1);
+      closeMenu(user, 1);
       assertEquals(0, reports.get());
     });
   }
@@ -221,8 +322,43 @@ final class InventoryClickPacketTest {
     withCursorReports((user, clock, history, reports) -> {
       // Five slots on the first move and two thereafter, at nearly identical delays.
       repeatChestSwaps(user, clock, 5, 23, 400);
-      closeChest(user, 1);
+      closeMenu(user, 1);
       assertEquals(1, reports.get(), "The distance check should still flag");
+    });
+  }
+
+  @Test
+  void queuedInventoryClicksMeasureTheSpeedOfTheWholeWindow() throws Exception {
+    assertQueuedSwapReports(400, 1, 0);
+  }
+
+  @Test
+  void twoSwapsReceivedInTheSameMillisecondDoNotDominateTheWindow() throws Exception {
+    assertQueuedSwapReports(400, 0, 0);
+  }
+
+  @Test
+  void sustainedFastSwapsStillFlagWithOneQueuedPair() throws Exception {
+    assertQueuedSwapReports(150, 1, 1);
+  }
+
+  @Test
+  void aWindowWithNoElapsedTimeStillReportsFastSwaps() throws Exception {
+    assertQueuedSwapReports(0, 0, 1);
+  }
+
+  private void assertQueuedSwapReports(int interval, int gap, int expected) throws Exception {
+    // QueuedSwaps on 26.3. Pick up a stack, then swap two other stacks across the first player row.
+    // A single delivery pause bunches clicks 16 and 17 without changing their total elapsed time.
+    withCursorReports(777, (user, clock, history, reports) -> {
+      swapOccupiedSlots(user, clock, 0, 9, 13, 17, i -> {
+        if (i == 16) return 2 * interval - gap;
+        if (i == 17) return gap;
+        return interval;
+      });
+      closeMenu(user, 0);
+      assertEquals(31, history.size());
+      assertEquals(expected, reports.get());
     });
   }
 
@@ -230,20 +366,14 @@ final class InventoryClickPacketTest {
   void equalTravelDistancesStillAllowExcessiveSpeedDetection() throws Exception {
     withCursorReports((user, clock, history, reports) -> {
       repeatChestSwaps(user, clock, 5, 50, 150);
-      closeChest(user, 1);
+      closeMenu(user, 1);
       assertEquals(1, reports.get(), "Only the independent speed check should flag");
     });
   }
 
   private void repeatChestSwaps(User user, AtomicLong clock, int first, int second, int delay) {
     openChest(user, 1);
-    // Pick up stone, then alternate between two occupied slots, swapping the held stack each time.
-    String[] items = {"stone", "apple", "dirt"};
-    click(user, 1, 0, PICKUP, items[0]);
-    for (int i = 1; i <= 31; i++) {
-      clock.addAndGet(delay + i % 2 * 20);
-      click(user, 1, i % 2 == 1 ? first : second, PICKUP, items[i % items.length]);
-    }
+    swapOccupiedSlots(user, clock, 1, 0, first, second, i -> delay + i % 2 * 20);
   }
 
   @Test
@@ -256,7 +386,7 @@ final class InventoryClickPacketTest {
         openChest(user, id);
         clock.addAndGet(delays[id % delays.length]);
         click(user, id, slots[id % slots.length], QUICK_MOVE, "stone");
-        closeChest(user, id);
+        closeMenu(user, id);
       }
       assertEquals(0, reports.get());
       assertTrue(history.isEmpty());
@@ -270,24 +400,31 @@ final class InventoryClickPacketTest {
         clock.addAndGet(100);
         click(user, 32, slots[i % slots.length], PICKUP, i % 2 == 0 ? "stone" : "apple");
       }
-      closeChest(user, 32);
+      closeMenu(user, 32);
       assertTrue(reports.get() > 0, "Uniform timing across varying distances should still flag");
     });
   }
 
   private void openChest(User user, int id) {
+    openMenu(user, id, "minecraft:chest", 54);
+  }
+
+  private void openMenu(User user, int id, String type, int slots) {
     OpenScreenPacket open = roundTrip(PacketDirection.CLIENTBOUND, PacketType.Server.OPEN_WINDOW, 47, out -> {
       out.writeByte(id);
-      VARINT_STRING.encode(out, "minecraft:chest");
+      VARINT_STRING.encode(out, type);
       VARINT_STRING.encode(out, "\"Chest\"");
-      out.writeByte(54);
+      out.writeByte(slots);
     });
     var sent = PacketEventBus.dispatch(new PacketSendEvent(user, open));
     PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, sent.get(1)));
   }
 
-  private void closeChest(User user, int id) {
-    var close = roundTrip(SERVERBOUND, CLOSE_WINDOW, 47, out -> out.writeByte(id));
+  private void closeMenu(User user, int id) {
+    var close = roundTrip(SERVERBOUND, CLOSE_WINDOW, user.protocolVersion(), out -> {
+      if (user.protocolVersion() >= 768) VARINT.encode(out, id);
+      else out.writeByte(id);
+    });
     PacketEventBus.dispatch(new PacketReceiveEvent(user, close));
   }
 

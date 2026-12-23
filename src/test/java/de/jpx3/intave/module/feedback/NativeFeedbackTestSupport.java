@@ -11,12 +11,20 @@
 
 package de.jpx3.intave.module.feedback;
 
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.check.Check;
+import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.analysis.FeedbackEvent;
+import de.jpx3.intave.module.feedback.analysis.FeedbackPosition;
+import de.jpx3.intave.module.feedback.analysis.FeedbackStatus;
+import de.jpx3.intave.module.feedback.analysis.FeedbackTransport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
+import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.CookieRequestPacket;
@@ -34,11 +42,17 @@ import de.jpx3.intave.packet.wire.connection.ResourcePackStatusWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.packet.wire.window.TransactionAckWirePacket;
 import de.jpx3.intave.user.User;
+import org.bukkit.Bukkit;
+import org.bukkit.Server;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -50,6 +64,10 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 	private final MinecraftVersion previousVersion;
 	private final Map<Class<? extends Module>, Module> modules;
 	private final Map<Class<? extends Module>, Module> savedModules;
+	private Field pluginSingleton;
+	private IntavePlugin previousPlugin;
+	private Field server;
+	private Server previousServer;
 
 	@SuppressWarnings("unchecked")
 	public NativeFeedbackTestSupport() throws ReflectiveOperationException {
@@ -64,7 +82,6 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 		mappings.setAccessible(true);
 		modules = (Map<Class<? extends Module>, Module>) mappings.get(pool);
 		savedModules = new HashMap<>(modules);
-		modules.put(FeedbackAnalysis.class, new FeedbackAnalysis());
 		modules.put(PhysicsTestRecorder.class, new PhysicsTestRecorder());
 		FeedbackReceiver receiver = (FeedbackReceiver) ReflectionFactory.getReflectionFactory()
 			.newConstructorForSerialization(FeedbackReceiver.class, Object.class.getConstructor()).newInstance();
@@ -107,6 +124,13 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 			new TransactionAckWirePacket(0, ((WindowTransaction) packet).actionNumber(), true));
 	}
 
+	public static void recordLatency(User user, long millis) {
+		var connection = user.meta().connection();
+		long sequence = connection.transactionNumCounter++;
+		var context = new FeedbackEvent(sequence, sequence, 0, FeedbackTransport.PING, FeedbackPosition.STANDALONE, null, 0);
+		connection.feedback().resolved(context, FeedbackStatus.ACKNOWLEDGED, millis * 1_000_000L, 0);
+	}
+
 	public static PacketReceiveEvent queueAcknowledgement(User user, Runnable acknowledged) {
 		var event = new PacketSendEvent(user,
 			WirePackets.createPlayPacket(PacketType.Server.UPDATE_HEALTH, user.protocolVersion()));
@@ -118,8 +142,40 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 		modules.put(module.getClass(), module);
 	}
 
+	public void registerCheck(Check check) throws ReflectiveOperationException {
+		if (pluginSingleton == null) {
+			var plugin = (IntavePlugin) ReflectionFactory.getReflectionFactory()
+				.newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
+			var service = IntavePlugin.class.getDeclaredField("checkService");
+			service.setAccessible(true);
+			service.set(plugin, new CheckService(plugin));
+			previousPlugin = IntavePlugin.singletonInstance();
+			pluginSingleton = IntavePlugin.class.getDeclaredField("singletonInstance");
+			pluginSingleton.setAccessible(true);
+			pluginSingleton.set(null, plugin);
+		}
+		IntavePlugin.singletonInstance().checks().checks().add(check);
+	}
+
+	public List<UUID> captureReports() throws ReflectiveOperationException {
+		register(new ViolationProcessor());
+		var reports = new ArrayList<UUID>();
+		// The real violation processor looks up each reported player once before its offline exit.
+		previousServer = Bukkit.getServer();
+		server = Bukkit.class.getDeclaredField("server");
+		server.setAccessible(true);
+		server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
+			(proxy, method, args) -> {
+				if (method.getName().equals("getPlayer") && args[0] instanceof UUID id) reports.add(id);
+				return null;
+			}));
+		return reports;
+	}
+
 	@Override
 	public void close() throws IllegalAccessException {
+		if (server != null) server.set(null, previousServer);
+		if (pluginSingleton != null) pluginSingleton.set(null, previousPlugin);
 		linker.disable();
 		modules.clear();
 		modules.putAll(savedModules);

@@ -81,8 +81,8 @@ public enum Check {
     if ("clickspeedlimiter".equalsIgnoreCase(name)) {
       return "speed-limit." + threshold;
     }
-    if ("breakspeedlimiter".equalsIgnoreCase(name)) {
-      return "break-speed." + threshold;
+    if ("break-speed.thresholds".equalsIgnoreCase(threshold) && fromName(name) == INTERACTION) {
+      return "thresholds";
     }
     return threshold;
   }

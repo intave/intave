@@ -505,6 +505,38 @@ final class AttackDispatcherTest {
   }
 
   @Test
+  void stabChargeStaysUnknownUntilAttackSpeedIsAcknowledged() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new AttributeTracker());
+      User user = sprintingAttacker(775);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        var cooldown = user.meta().attack().attackCooldown();
+        MutableBlockDigPacket stab = WirePackets.createPlayPacket(BLOCK_DIG, 775);
+        stab.setAction(PlayerDigAction.STAB);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, stab));
+        EntityAttributesPacket speed = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, 775, out -> {
+          VARINT.encode(out, user.player().getEntityId());
+          VARINT.encode(out, 1);
+          VARINT.encode(out, 4); // minecraft:attack_speed
+          out.writeDouble(20.0).writeByte(0);
+        });
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, speed));
+        dispatch(user, CLIENT_TICK_END);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, stab));
+        assertTrue(Float.isNaN(cooldown.lastStabCharge()));
+        PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+        dispatch(user, CLIENT_TICK_END);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, stab));
+        assertEquals(1.0F, cooldown.lastStabCharge());
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  @Test
   void modernClientOn18ServerUsesAttackSpeedAfterAcknowledgement() throws ReflectiveOperationException {
     try (var runtime = new NativeFeedbackTestSupport()) {
       MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);

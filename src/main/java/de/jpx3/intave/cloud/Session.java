@@ -20,6 +20,8 @@ import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
 import ac.intave.cloud.protocol.packets.base.ClientboundDisconnect;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
+import ac.intave.cloud.protocol.packets.player.ClientboundViolationHistoryResponse;
+import ac.intave.cloud.protocol.packets.player.ServerboundViolationHistoryRequest;
 import ac.intave.cloud.protocol.packets.player.ServerboundMetadataUpdate;
 import ac.intave.cloud.protocol.packets.player.ServerboundPacketLog;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogin;
@@ -34,6 +36,8 @@ import com.google.gson.JsonObject;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.cloud.exception.ExceptionCollector;
+import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.cloud.protocol.Attestation;
 import de.jpx3.intave.cloud.protocol.Attestations;
 import de.jpx3.intave.cloud.protocol.CloudToken;
@@ -273,6 +277,11 @@ public final class Session {
 	boolean canRequestPlayerStore() {
 		return canSend(ServerboundPlayerStoreGet.class)
 			&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundPlayerStoreGive.class));
+	}
+
+	boolean canRequestViolationHistory() {
+		return canSend(ServerboundViolationHistoryRequest.class)
+			&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundViolationHistoryResponse.class));
 	}
 
 	void requestPlayerStore(User user, String key, Consumer<JsonObject> callback) {
@@ -731,14 +740,16 @@ public final class Session {
 		currentChannel.writeAndFlush(packet).addListener(future -> {
 			if (!future.isSuccess()) {
 				Throwable cause = future.cause();
+				boolean active = currentChannel.isActive();
+				boolean writable = currentChannel.isWritable();
 				String message = "Failed to send serverbound packet '" + packet.name() + "' (version " + packet.version()
-					+ ") to cloud; channel active=" + currentChannel.isActive() + ", writable=" + currentChannel.isWritable()
+					+ ") to cloud; channel active=" + active + ", writable=" + writable
 					+ ": " + describeFailure(cause);
 				if (packet instanceof ServerboundExceptionReport) {
 					// Reporting a failed report would generate another one on every heartbeat.
 					IntaveLogger.logger().localError(message, cause);
 				} else {
-					IntaveLogger.logger().error(message, cause);
+					IntaveLogger.logger().error(message, cause, ExceptionContext.cloudWrite(active, writable));
 				}
 			}
 		});

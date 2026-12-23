@@ -15,9 +15,10 @@ import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
-import de.jpx3.intave.check.interaction.raytrace.InteractionType;
-import de.jpx3.intave.check.interaction.raytrace.RaytraceEvaluation;
+import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
+import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck;
+import de.jpx3.intave.check.interaction.interaction.InteractionType;
+import de.jpx3.intave.check.interaction.interaction.RaytraceEvaluation;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
@@ -36,7 +37,6 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Proxy;
 
@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class InteractionShapeBreakTest {
   private User user;
-  private Interaction check;
+  private BlockRaytraceCheck check;
   private Material tool = Material.DIAMOND_AXE;
 
   @AfterEach
@@ -183,8 +183,7 @@ final class InteractionShapeBreakTest {
     });
     UserRepository.manuallyRegisterUser(player, user);
     // The production constructor registers Bukkit listeners.
-    check = (Interaction) ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(Interaction.class, Object.class.getConstructor()).newInstance();
+    check = new InteractionTestSupport().raytrace;
   }
 
   private RaytraceEvaluation evaluate(BlockPosition target, float pitch, Direction face) {

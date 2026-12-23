@@ -39,7 +39,19 @@ final class CheckNameMigrationTest {
   }
 
   @Test
-  void legacySettingsKeepIndependentSwitchesAndThresholds() {
+  void bundledInteractionSettingsUseOneSetOfThresholds() {
+    for (String file : new String[]{"advanced.yml", "thresholds-15.yml"}) {
+      var interaction = bundledYaml(file).getConfigurationSection("check.interaction");
+      assertNotNull(interaction, file);
+      assertTrue(interaction.getBoolean("enabled"), file);
+      assertTrue(interaction.getBoolean("raytrace.enabled"), file);
+      assertEquals(Set.of("50", "100"), interaction.getConfigurationSection("thresholds").getKeys(false), file);
+      assertFalse(interaction.contains("break-speed"), file);
+    }
+  }
+
+  @Test
+  void legacySettingsKeepIndependentAutoclickerPartsAndUnifyInteraction() {
     YamlConfiguration config = new YamlConfiguration();
     config.set("check.clickpatterns.enabled", false);
     config.set("check.clickpatterns.thresholds.50", "pattern command");
@@ -47,7 +59,9 @@ final class CheckNameMigrationTest {
     config.set("check.clickspeedlimiter.max-cps", 28);
     config.set("check.clickspeedlimiter.thresholds.50", "speed command");
     config.set("check.interactionraytrace.enabled", true);
+    config.set("check.interactionraytrace.thresholds.100", "raytrace command");
     config.set("check.breakspeedlimiter.enabled", false);
+    config.set("check.breakspeedlimiter.thresholds.100", "break command");
     config.set("check.heuristics.classic.attack-accuracy", 7);
     config.set("check.physics.mitigation", "SILENT");
     config.set("check.movement.mitigation", "CAREFUL");
@@ -64,13 +78,47 @@ final class CheckNameMigrationTest {
     assertEquals("pattern command", config.getString("check.autoclicker.thresholds.50"));
     assertEquals("speed command", config.getString("check.autoclicker.speed-limit.thresholds.50"));
     assertTrue(config.getBoolean("check.interaction.raytrace.enabled"));
-    assertFalse(config.getBoolean("check.interaction.break-speed.enabled"));
+    assertFalse(config.contains("check.interaction.break-speed"));
+    assertEquals("raytrace command", config.getString("check.interaction.thresholds.100"));
     assertEquals(7, config.getInt("check.killaura.classic.attack-accuracy"));
     assertEquals("CAREFUL", config.getString("check.movement.mitigation"));
     assertEquals("filter", Check.canonicalKey("Filters"));
     assertEquals(false, config.get("check.filter.enabled"));
     assertEquals(true, config.get("check.filter.vanish"));
     assertFalse(config.contains("check.filters"));
+  }
+
+  @Test
+  void oldBreakSpeedSettingsCannotOverrideInteractionOrItsRaytraceSwitch() {
+    YamlConfiguration config = new YamlConfiguration();
+    config.set("check.interaction.enabled", true);
+    config.set("check.interaction.raytrace.enabled", false);
+    config.set("check.interaction.thresholds.50", "shared command");
+    config.set("check.interaction.break-speed.enabled", false);
+    config.set("check.interaction.break-speed.thresholds.100", "break command");
+
+    ConfigurationService.migrateCheckNames(config);
+
+    assertTrue(config.getBoolean("check.interaction.enabled"));
+    assertFalse(config.getBoolean("check.interaction.raytrace.enabled"));
+    assertFalse(config.contains("check.interaction.break-speed"));
+    assertEquals(Map.of("50", "shared command"), config.getConfigurationSection("check.interaction.thresholds").getValues(false));
+  }
+
+  @Test
+  void limiterOnlyConfigurationKeepsItsCommandsUnderInteraction() {
+    YamlConfiguration config = new YamlConfiguration();
+    config.set("check.breakspeedlimiter.enabled", true);
+    config.set("check.breakspeedlimiter.thresholds.100", "break command");
+
+    ConfigurationService.migrateCheckNames(config);
+    ConfigurationService.migrateCheckNames(config);
+
+    assertTrue(config.getBoolean("check.interaction.enabled"));
+    assertFalse(config.getBoolean("check.interaction.raytrace.enabled"));
+    assertEquals("break command", config.getString("check.interaction.thresholds.100"));
+    assertFalse(config.contains("check.interaction.break-speed"));
+    assertFalse(config.contains("check.breakspeedlimiter"));
   }
 
   @Test
@@ -98,12 +146,14 @@ final class CheckNameMigrationTest {
   }
 
   @Test
-  void recoversOldViolationLevelsInSeparateThresholds() {
+  void recoversTheHighestInteractionLevelAcrossLegacyAndSharedThresholds() {
     ShortTermViolationStorage legacy = new ShortTermViolationStorage();
     legacy.setViolation("clickpatterns", "thresholds", 11);
     legacy.setViolation("clickspeedlimiter", "thresholds", 17);
     legacy.setViolation("interactionraytrace", "thresholds", 23);
     legacy.setViolation("breakspeedlimiter", "thresholds", 31);
+    legacy.setViolation("interaction", "thresholds", 29);
+    legacy.setViolation("interaction", "break-speed.thresholds", 41);
     legacy.setViolation("attackraytrace", "applicable-thresholds.reach", 37);
     ByteArrayDataOutput bytes = ByteStreams.newDataOutput();
     legacy.writeTo(bytes);
@@ -111,7 +161,9 @@ final class CheckNameMigrationTest {
     upgraded.readFrom(ByteStreams.newDataInput(bytes.toByteArray()));
 
     assertEquals(Map.of("thresholds", 11d, "speed-limit.thresholds", 17d), upgraded.violationsFor("autoclicker"));
-    assertEquals(Map.of("thresholds", 23d, "break-speed.thresholds", 31d), upgraded.violationsFor("interaction"));
+    assertEquals(Map.of("thresholds", 41d), upgraded.violationsFor("interaction"));
+    assertEquals("thresholds", Check.canonicalThreshold("BreakSpeedLimiter", null));
+    assertEquals("thresholds", Check.canonicalThreshold("Interaction", "break-speed.thresholds"));
     assertEquals(37d, upgraded.violationLevelAt("hitbox", "applicable-thresholds.reach"));
   }
 

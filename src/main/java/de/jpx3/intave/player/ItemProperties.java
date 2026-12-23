@@ -599,7 +599,7 @@ public final class ItemProperties {
     private final boolean canSprint;
     private final float speedMultiplier;
 
-    private ItemUseProfile(boolean canSprint, float speedMultiplier) {
+    public ItemUseProfile(boolean canSprint, float speedMultiplier) {
       this.canSprint = canSprint;
       this.speedMultiplier = speedMultiplier;
     }

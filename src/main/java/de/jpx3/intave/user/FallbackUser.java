@@ -407,6 +407,7 @@ final class FallbackUser implements User {
 
   @Override
   public void unregister() {
+    metadata.connection().feedback().close();
   }
 
   @Override

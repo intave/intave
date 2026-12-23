@@ -12,11 +12,15 @@
 package de.jpx3.intave.cloud;
 
 import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
+import com.google.common.base.Throwables;
+import de.jpx3.intave.cloud.exception.ExceptionCollector;
+import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
+import java.nio.channels.ClosedChannelException;
 import java.util.ArrayDeque;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -26,6 +30,76 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class ExceptionCollectorTest {
   private final ExceptionCollector exceptions = new ExceptionCollector();
+
+  @Test
+  void separatesFramelessFailuresByReportingPathWithoutInventingThrowSites() {
+    var failure = new ArrayIndexOutOfBoundsException();
+    failure.setStackTrace(new StackTraceElement[0]);
+    for (int i = 0; i < 2; i++) {
+      reportFromHandler(failure);
+    }
+    exceptions.collect(failure, 3);
+
+    var reports = exceptions.drain();
+    assertEquals(2, reports.size());
+    var first = reports.get(0);
+    assertEquals(2, first.count());
+    assertEquals(ArrayIndexOutOfBoundsException.class.getName(), first.exceptionClass());
+    assertNull(first.message());
+    assertTrue(first.stackTrace().startsWith("[Intave reporter] " + getClass().getName() + ".reportFromHandler:"));
+    assertTrue(first.stackTrace().endsWith(Throwables.getStackTraceAsString(failure)));
+    assertFalse(first.stackTrace().contains("\tat "));
+    assertFalse(reports.get(1).stackTrace().contains(".reportFromHandler:"));
+    assertEquals(0, failure.getStackTrace().length);
+  }
+
+  private void reportFromHandler(Throwable failure) {
+    exceptions.collect(failure, 1);
+  }
+
+  @Test
+  void preservesExternalStackAndBoundsTheReportingPath() {
+    var failure = new ClosedChannelException();
+    failure.setStackTrace(new StackTraceElement[]{
+      new StackTraceElement("io.netty.channel.AbstractChannel", "write", "AbstractChannel.java", 17)
+    });
+    reportRecursively(failure, 8);
+    var trace = exceptions.drain().get(0).stackTrace();
+    assertEquals(3, trace.lines().filter(line -> line.startsWith("[Intave reporter] ")).count());
+    assertTrue(trace.endsWith(Throwables.getStackTraceAsString(failure)));
+  }
+
+  private void reportRecursively(Throwable failure, int depth) {
+    if (depth == 0) {
+      reportFromHandler(failure);
+    } else {
+      reportRecursively(failure, depth - 1);
+    }
+  }
+
+  @Test
+  void keepsExistingIntaveTraceUnchanged() {
+    var failure = new IllegalArgumentException("broken");
+    exceptions.collect(failure, 1);
+    assertEquals(Throwables.getStackTraceAsString(failure), exceptions.drain().get(0).stackTrace());
+  }
+
+  @Test
+  void cloudWriteContextSurvivesTruncationAndSeparatesChannelStates() {
+    var failure = new IllegalStateException("x".repeat(50_000));
+    failure.setStackTrace(new StackTraceElement[0]);
+    for (boolean active : new boolean[]{true, false, false}) {
+      exceptions.collect(failure, 1, ExceptionContext.cloudWrite(active, false));
+    }
+    var reports = exceptions.drain();
+    assertEquals(2, reports.size());
+    assertTrue(reports.get(0).stackTrace().startsWith("[Intave cloud write] active=true writable=false\n"));
+    var closed = reports.get(1);
+    assertEquals(2, closed.count());
+    assertEquals(32768, closed.stackTrace().length());
+    assertTrue(closed.stackTrace().startsWith("[Intave cloud write] active=false writable=false\n[Intave reporter] "));
+    assertTrue(closed.stackTrace().endsWith("..."));
+  }
 
   @Test
   void aggregatesMatchingSnapshotsAndKeepsTheFullTimeRange() {
@@ -78,6 +152,18 @@ final class ExceptionCollectorTest {
     assertTrue(exceptions.isEmpty());
     exceptions.collect(new RuntimeException("next"), 2);
     assertEquals("next", exceptions.drain().get(0).message());
+  }
+
+  @Test
+  void brokenFrameAccessorStillReportsThePrintableFailure() {
+    var failure = new RuntimeException("printable") {
+      @Override
+      public StackTraceElement[] getStackTrace() {
+        throw new UnsupportedOperationException();
+      }
+    };
+    assertTrue(exceptions.collect(failure, 1));
+    assertEquals(Throwables.getStackTraceAsString(failure), exceptions.drain().get(0).stackTrace());
   }
 
   @Test
@@ -134,6 +220,7 @@ final class ExceptionCollectorTest {
     setField(cloud.config(), "connectionSettings", CloudTokenFixture.token("localhost", 1234));
     setField(cloud.config(), "privacyMode", PrivacyMode.HIGHEST_PRIVACY);
     assertFalse(cloud.collectException(new RuntimeException("private")));
+    assertFalse(cloud.collectException(new ClosedChannelException(), ExceptionContext.cloudWrite(false, false)));
     setField(cloud.config(), "privacyMode", PrivacyMode.BEST_DETECTION);
     var failure = new RuntimeException("offline");
     assertTrue(cloud.collectException(failure));
@@ -157,6 +244,15 @@ final class ExceptionCollectorTest {
       assertTrue(report.hasIdempotencyToken());
       heartbeat.invoke(cloud);
       assertNull(channel.readOutbound());
+
+      var closed = new ClosedChannelException();
+      closed.setStackTrace(new StackTraceElement[0]);
+      assertTrue(cloud.collectException(closed, ExceptionContext.cloudWrite(false, false)));
+      heartbeat.invoke(cloud);
+      var diagnostic = assertInstanceOf(ServerboundExceptionReport.class, channel.readOutbound());
+      assertEquals(ClosedChannelException.class.getName(), diagnostic.exceptionClass());
+      assertTrue(diagnostic.stackTrace().startsWith("[Intave cloud write] active=false writable=false\n"
+        + "[Intave reporter] " + getClass().getName() + ".heartbeatAndShutdown"));
 
       cloud.collectException(failure);
       var disable = Cloud.class.getDeclaredMethod("disable");

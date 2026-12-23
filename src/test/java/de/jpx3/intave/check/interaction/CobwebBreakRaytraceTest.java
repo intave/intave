@@ -14,9 +14,10 @@ package de.jpx3.intave.check.interaction;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
-import de.jpx3.intave.check.interaction.raytrace.InteractionType;
-import de.jpx3.intave.check.interaction.raytrace.RaytraceEvaluation;
+import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
+import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck;
+import de.jpx3.intave.check.interaction.interaction.InteractionType;
+import de.jpx3.intave.check.interaction.interaction.RaytraceEvaluation;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
@@ -34,7 +35,6 @@ import org.bukkit.World;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Proxy;
 
@@ -45,7 +45,7 @@ final class CobwebBreakRaytraceTest {
   private static final BlockPosition WEB = new BlockPosition(-3, 65, 7);
   private World world;
   private User user;
-  private Interaction check;
+  private BlockRaytraceCheck check;
 
   @BeforeEach
   void setUp() throws ReflectiveOperationException {
@@ -71,8 +71,7 @@ final class CobwebBreakRaytraceTest {
     });
     UserRepository.manuallyRegisterUser(player, user);
     // The production constructor registers Bukkit listeners.
-    check = (Interaction) ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(Interaction.class, Object.class.getConstructor()).newInstance();
+    check = new InteractionTestSupport().raytrace;
   }
 
   @AfterEach

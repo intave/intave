@@ -198,13 +198,13 @@ class SetbackVelocityOrderingTest {
 
     MotionUpdate velocity() {
       MotionUpdate update = MotionUpdate.pendingOverride(VELOCITY);
-      movement.trackVelocity(update);
+      movement.queueVelocityUpdate(update);
       return update;
     }
 
     MotionUpdate explosion() {
       MotionUpdate update = MotionUpdate.pendingAddition(EXPLOSION);
-      movement.trackVelocity(update);
+      movement.queueVelocityUpdate(update);
       return update;
     }
 

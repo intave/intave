@@ -22,12 +22,14 @@ import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.command.TypeTranslators;
 import de.jpx3.intave.command.stages.BaseStage;
+import de.jpx3.intave.command.stages.InternalsStage;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -35,19 +37,29 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.immutable.CameraPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityAnimationPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityDestroyPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityEquipmentPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityMetadataPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityPositionUpdate;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
+import de.jpx3.intave.packet.contract.immutable.EntityStatusPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
+import de.jpx3.intave.packet.contract.immutable.HurtAnimationPacket;
 import de.jpx3.intave.packet.contract.immutable.MountEntityPacket;
+import de.jpx3.intave.packet.contract.immutable.NamedEntitySpawnPacket;
+import de.jpx3.intave.packet.contract.immutable.PingPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerInfoPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerInfoRemovePacket;
 import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.contract.immutable.SetActionBarTextPacket;
 import de.jpx3.intave.packet.contract.immutable.SingleBlockChangePacket;
+import de.jpx3.intave.packet.contract.immutable.SwingAnimationPacket;
+import de.jpx3.intave.packet.contract.immutable.UpdateHealthPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerActionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerInputPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -55,6 +67,7 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.connection.HandshakeWirePacket;
 import de.jpx3.intave.packet.wire.entity.AttackEntityWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataEntries;
 import de.jpx3.intave.registry.PacketTypeRegistries;
@@ -74,8 +87,10 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.md_5.bungee.api.ChatColor;
 import net.md_5.bungee.chat.ComponentSerializer;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
@@ -88,6 +103,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.packet.ConnectionState.HANDSHAKING;
+import static de.jpx3.intave.packet.ConnectionState.LOGIN;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
@@ -102,6 +119,433 @@ import static de.jpx3.intave.user.MessageChannel.DEBUG_WATER;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DebugBoxRendererTest {
+  @Test
+  void replayTargetsOnlyTheNamedPlayerAndRestoresTheCameraIfTheKickIsCancelled() throws Exception {
+    var server = Bukkit.class.getDeclaredField("server");
+    server.setAccessible(true);
+    var previousServer = Bukkit.getServer();
+    var executor = Synchronizer.class.getDeclaredField("synchronizationExecutor");
+    executor.setAccessible(true);
+    var previous = executor.get(null);
+    executor.set(null, (Executor) Runnable::run);
+    var normalSounds = new ArrayList<Packet>();
+    var listener = PacketEventBus.addListener(event -> normalSounds.add(event.packet()), Server.NAMED_SOUND_EFFECT);
+    try (var modules = new NativeFeedbackTestSupport(); var other = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var world = FakeWorldFactory.createWorld((method, args) -> switch (method) {
+        case "getMinHeight" -> -64;
+        case "getMaxHeight" -> 320;
+        case "isChunkLoaded" -> true;
+        default -> null;
+      });
+      var events = new ArrayList<String>();
+      var profile = Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{org.bukkit.profile.PlayerProfile.class},
+        (proxy, method, args) -> Map.of("properties", List.of(Map.of("name", "textures", "value", "skin", "signature", "signed"))));
+      var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+        case "getWorld" -> world;
+        case "getPlayerProfile" -> profile;
+        case "isOnline", "hasPermission" -> true;
+        case "stopAllSounds", "kickPlayer" -> events.add(method);
+        case "playSound" -> throw new AssertionError("Bukkit sounds can be buffered while the camera is detached");
+        default -> null;
+      });
+      var copy = ReplayAnimation.copyProfile(player);
+      assertNotEquals(player.getUniqueId(), copy.id());
+      assertEquals(player.getUniqueId().hashCode(), copy.id().hashCode());
+      assertEquals(List.of(new PlayerProfile.Property("textures", "skin", "signed")), copy.properties());
+      var messages = new ArrayList<String>();
+      var console = (ConsoleCommandSender) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{ConsoleCommandSender.class},
+        (proxy, method, args) -> {
+          assertEquals("sendMessage", method.getName());
+          return messages.add((String) args[0]);
+        });
+      server.set(null, Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{org.bukkit.Server.class},
+        (proxy, method, args) -> switch (method.getName()) {
+          case "getPlayerExact" -> player.getName().equals(args[0]) ? player : null;
+          case "getWorlds" -> List.of(world);
+          default -> null;
+        }));
+      InternalsStage.singletonInstance();
+      var root = BaseStage.singletonInstance();
+      String command = "internals animation 1 " + player.getName();
+      var boundUser = Binding.class.getDeclaredField("user");
+      boundUser.setAccessible(true);
+      for (int protocol : new int[]{761, 762, 764, 768, 773, 777, 778}) {
+        try (var viewer = new Viewer(protocol)) {
+          events.clear();
+          normalSounds.clear();
+          messages.clear();
+          var chat = new ArrayList<String>();
+          boolean lowCeiling = protocol == 778;
+          var blocks = lowCeiling ? MockFullBlockStaticPlane.createWithHorizontalPlaneAt(66) : new MockFullBlockStaticPlane();
+          var user = debugUser(viewer.user, player, blocks, chat::add);
+          boundUser.set(viewer.binding, user);
+          UserRepository.manuallyRegisterUser(player, user);
+          var wire = viewer.wire;
+          wire.freezeTime();
+          viewer.meta.movement().setPosition(0, 64, 0);
+          root.execute(player, command);
+          assertTrue(chat.remove(0).contains("do not have permission"));
+          root.execute(console, "internals animation 1 TEST");
+          assertTrue(messages.remove(0).contains("Unable to locate player"));
+          assertNull(wire.readOutbound());
+          root.execute(console, command);
+          assertTrue(chat.isEmpty());
+          if (protocol < 762) {
+            assertTrue(messages.remove(0).contains("1.19.4"));
+            assertNull(wire.readOutbound());
+            assertTrue(events.isEmpty());
+            continue;
+          }
+          root.execute(console, command);
+          var packets = new ArrayList<Packet>();
+          var sounds = new ArrayList<ReplaySound>();
+          int soundId = PacketTypeRegistries.clientbound().idOf(PLAY, Server.NAMED_SOUND_EFFECT, protocol);
+          for (int tick = 1; tick <= 208; tick++) {
+            viewer.meta.movement().setPosition(0, 64, tick / 10.0);
+            wire.advanceTimeBy(50, TimeUnit.MILLISECONDS);
+            wire.runScheduledPendingTasks();
+            if (tick < 192) assertFalse(events.contains("kickPlayer"));
+            while (!wire.outboundMessages().isEmpty()) {
+              ByteBuf frame = ((ByteBuf) wire.outboundMessages().element()).duplicate();
+              if (VARINT.decode(frame) == soundId) {
+                var sound = ReplaySound.read(frame);
+                sounds.add(sound);
+                events.add(sound.name());
+              }
+              packets.add((Packet) read(wire, protocol));
+            }
+            if (tick == 49) {
+              // Twenty-four ticks into half-speed playback, only twelve recorded frames have advanced.
+              int actorId = packets.stream().filter(EntitySpawnData.class::isInstance).map(EntitySpawnData.class::cast)
+                .filter(s -> s.entityType().path().equals("player")).findFirst().orElseThrow().entityId();
+              assertEquals(12, packets.stream().filter(p -> p instanceof EntityPositionUpdate move && move.entityId() == actorId).count());
+            }
+            if (tick == 95) assertTrue(packets.stream().noneMatch(p -> p.type() == Server.ENTITY_LOOK));
+          }
+
+          var spawns = packets.stream().filter(EntitySpawnData.class::isInstance).map(EntitySpawnData.class::cast).toList();
+          var actor = spawns.stream().filter(s -> s.entityType().path().equals("player")).findFirst().orElseThrow();
+          assertEquals(new Position(0, 64, 0), actor.position());
+          var cameras = packets.stream().filter(CameraPacket.class::isInstance).map(CameraPacket.class::cast).toList();
+          assertEquals(2, cameras.size());
+          int camera = cameras.get(0).entityId();
+          assertTrue(spawns.stream().anyMatch(s -> s.entityId() == camera && s.entityType().path().equals("text_display")));
+          assertEquals(player.getEntityId(), cameras.get(1).entityId());
+          var moves = packets.stream().filter(EntityPositionUpdate.class::isInstance).map(EntityPositionUpdate.class::cast).toList();
+          var path = moves.stream().filter(p -> p.entityId() == actor.entityId()).map(EntityPositionUpdate::position).toList();
+          assertEquals(24, path.size());
+          assertEquals(new Position(0, 64, 2.4), path.getLast());
+          var shots = moves.stream().filter(p -> p.entityId() == camera).map(EntityPositionUpdate::position).toList();
+          var eyes = path.getLast().add(0, 1.62, 0);
+          var paused = shots.get(shots.size() - 2);
+          assertEquals(3.4, paused.distance(eyes), 1e-5);
+          assertEquals(lowCeiling, paused.getY() < 66);
+          assertEquals(0.53, shots.getLast().distance(eyes), 1e-5);
+          assertReplaySequence(protocol, packets, spawns.getFirst(), actor);
+          assertTrue(packets.stream().anyMatch(p -> p instanceof PlayerInfoRemovePacket removal
+            && removal.playerIds().equals(List.of(actor.entityUuid()))));
+          assertEquals(spawns.size(), assertInstanceOf(EntityDestroyPacket.class, packets.getLast()).entityCount());
+          assertEquals(List.of("stopAllSounds", "stopAllSounds", "block.deepslate.step", "block.deepslate.step",
+            "entity.warden.heartbeat", "stopAllSounds", "block.deepslate.step", "entity.warden.attack_impact",
+            "entity.enderman.scream", "stopAllSounds", "kickPlayer"), events);
+          assertEquals(List.of(0.4f, 0.55f, 0.55f, 0.75f, 0.85f, 0.5f), sounds.stream().map(ReplaySound::volume).toList());
+          assertEquals(List.of(0.7f, 0.7f, 0.8f, 0.7f, 0.65f, 0.7f), sounds.stream().map(ReplaySound::pitch).toList());
+          // Each coordinate is truncated to one eighth of a block on the wire.
+          assertTrue(sounds.get(2).source().distance(paused) < 0.22);
+          assertTrue(sounds.get(4).source().distance(shots.getLast()) < 0.22);
+          assertEquals(sounds.get(4).source(), sounds.get(5).source());
+          double lastDistance = Double.POSITIVE_INFINITY;
+          for (var sound : sounds) {
+            if (!sound.name().equals("block.deepslate.step")) continue;
+            Position step = sound.source();
+            assertTrue(step.distance(paused) < lastDistance);
+            lastDistance = step.distance(paused);
+            assertTrue(step.distance(eyes) > paused.distance(eyes));
+          }
+          assertNull(other.wire.readOutbound());
+
+          // Normal sounds reach PacketDelayer's event path. Replay sounds must already be on the wire.
+          assertTrue(normalSounds.isEmpty());
+          var control = packets.stream().filter(p -> p.type() == Server.NAMED_SOUND_EFFECT).findFirst().orElseThrow();
+          assertTrue(viewer.binding.send(control).isSuccess());
+          assertEquals(1, normalSounds.size());
+          assertEquals(Server.NAMED_SOUND_EFFECT, ((Packet) read(wire, protocol)).type());
+
+          // Changing worlds during playback must not kick the player later.
+          events.clear();
+          root.execute(console, command);
+          for (int tick = 1; tick <= 208; tick++) {
+            wire.advanceTimeBy(50, TimeUnit.MILLISECONDS);
+            wire.runScheduledPendingTasks();
+            if (tick == 30) renderer.respawn(user, WirePackets.createPlayPacket(RESPAWN, protocol));
+          }
+          assertEquals(List.of("stopAllSounds"), events);
+          while (!wire.outboundMessages().isEmpty()) assertNotEquals(Server.NAMED_SOUND_EFFECT, ((Packet) read(wire, protocol)).type());
+        } finally {
+          UserRepository.unregisterUser(player);
+        }
+      }
+      renderer.disable();
+    } finally {
+      PacketEventBus.removeListener(listener);
+      server.set(null, previousServer);
+      executor.set(null, previous);
+    }
+  }
+
+  private record ReplaySound(String name, Position source, float volume, float pitch) {
+    static ReplaySound read(ByteBuf frame) {
+      assertEquals(0, VARINT.decode(frame)); // Inline holder
+      var key = MinecraftKey.STREAM_CODEC.decode(frame);
+      assertEquals("minecraft", key.namespace());
+      assertFalse(frame.readBoolean()); // No range override
+      assertEquals(0, VARINT.decode(frame)); // Master
+      var source = new Position(frame.readInt() / 8.0, frame.readInt() / 8.0, frame.readInt() / 8.0);
+      var sound = new ReplaySound(key.path(), source, frame.readFloat(), frame.readFloat());
+      frame.readLong(); // Variation seed
+      assertFalse(frame.isReadable());
+      return sound;
+    }
+  }
+
+  private static void assertReplaySequence(int protocol, List<Packet> packets, EntitySpawnData label, EntitySpawnData actor) {
+    var captions = new ArrayList<String>();
+    var opacity = new ArrayList<Integer>();
+    var visibility = new ArrayList<Byte>();
+    var mount = packets.stream().filter(MountEntityPacket.class::isInstance).map(MountEntityPacket.class::cast).findFirst().orElseThrow();
+    assertEquals(4, mount.passengerCount());
+    int[] overlays = mount.passengerIds();
+    int top = overlays[1], bottom = overlays[2], curtain = overlays[3];
+    var seeThrough = new HashSet<Integer>();
+    int turns = 0;
+    for (Packet packet : packets) {
+      if (packet instanceof EntityMetadataEntries metadata && metadata.entityId() != actor.entityId()) {
+        metadata.collectMetadata(protocol, label.typeData(), (index, field, value, description) -> {
+          if (metadata.entityId() == label.entityId() && field.name.equals("text")) captions.add(description.get());
+          if (metadata.entityId() == curtain && field.name.equals("background_color")) opacity.add((Integer) value >>> 24);
+          if (field.name.equals("style_flags") && ((Byte) value & 0x02) != 0) seeThrough.add(metadata.entityId());
+        });
+      }
+      if (packet instanceof EntityMetadataPacket metadata && metadata.entityId() == actor.entityId() && metadata.entityFlags() != null) {
+        visibility.add(metadata.entityFlags());
+        assertEquals(metadata.entityFlags() == 0 ? 0 : 255, opacity.getLast());
+      }
+      if (packet.type() == Server.ENTITY_LOOK) {
+        assertTrue(captions.getLast().contains("PAUSED"));
+        assertTrue(visibility.isEmpty());
+        turns++;
+      }
+    }
+    assertEquals(Set.of(top, bottom), seeThrough, "Only the letterbox bars should ignore terrain depth");
+    assertEquals(51, captions.size());
+    for (int frame = 0; frame < 25; frame++) {
+      String timecode = String.format(Locale.ROOT, "00:%02d:%02d", frame / 20, frame % 20);
+      assertTrue(captions.get(frame).contains("REC") && captions.get(frame).contains(timecode));
+      assertTrue(captions.get(frame + 25).contains("REPLAY") && captions.get(frame + 25).contains(timecode));
+    }
+    assertTrue(captions.getLast().contains("00:01:04"));
+    assertEquals(28, turns);
+    assertEquals(List.of((byte) 0x20, (byte) 0), visibility);
+    assertEquals(List.of(0, 51, 102, 153, 204, 255, 204, 153, 102, 51, 0, 255), opacity);
+  }
+
+  @Test
+  void attackBotStaysPutAndUsesNormalVelocityFeedbackOnlyInReachWithClearSight() throws Exception {
+    var tracked = new ArrayList<Packet>();
+    var listener = PacketEventBus.addListener(event -> tracked.add(event.packet()),
+      Server.UPDATE_HEALTH, Server.HURT_ANIMATION, Server.ENTITY_STATUS);
+    try (var modules = new NativeFeedbackTestSupport()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      modules.linker.linkSubscriptionsIn(renderer);
+      modules.linker.linkSubscriptionsIn(new MovementDispatcher());
+      renderer.enable();
+      var boundUser = Binding.class.getDeclaredField("user");
+      boundUser.setAccessible(true);
+      var world = FakeWorldFactory.createWorld((method, args) -> switch (method) {
+        case "getMinHeight" -> -64;
+        case "getMaxHeight" -> 320;
+        case "isChunkLoaded" -> true;
+        default -> null;
+      });
+      var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+        case "getEntityId" -> 71;
+        case "getWorld" -> world;
+        case "getLocation" -> new Location(world, 0, 64, 0);
+        default -> null;
+      });
+      var walls = new HashSet<BlockPosition>();
+      var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
+        (proxy, method, args) -> {
+          assertEquals("outlineShapeAt", method.getName());
+          int x = (int) args[0], y = (int) args[1], z = (int) args[2];
+          return walls.contains(new BlockPosition(x, y, z)) ? BlockShapes.cubeAt(x, y, z) : BlockShapes.emptyShape();
+        });
+      for (int protocol : new int[]{5, 47, 107, 761, 762, 764, 776, 777, 778}) {
+        try (var viewer = new Viewer(protocol, true)) {
+          var session = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
+            case "binding" -> viewer.binding;
+            case "protocolVersion" -> protocol;
+            default -> null;
+          });
+          var chat = new ArrayList<String>();
+          var user = debugUser(session, player, cache, chat::add);
+          boundUser.set(viewer.binding, user);
+          var abilities = user.meta().abilities();
+          // A food update has reached the wire but its acknowledgement is still pending.
+          abilities.synchronizeVitals(20, 6, 0);
+          abilities.unsynchronizedHealth = 20;
+          abilities.unsynchronizedFoodLevel = 13;
+          abilities.unsynchronizedSaturation = 3.25F;
+          user.meta().protocol().setProtocolVersion(protocol);
+          BaseStage.singletonInstance().debug(user, BaseStage.DebugType.FEEDBACK);
+          chat.clear();
+          var movement = user.meta().movement();
+          movement.setPosition(0.5, 64, 0.25);
+          movement.setRotation(0, 0);
+          var wire = viewer.wire;
+          wire.freezeTime();
+          renderer.toggleAttackBot(user);
+          assertTrue(chat.remove(0).contains("/intave diagnostics attackbot"));
+          if (protocol >= 47) {
+            var profile = assertInstanceOf(PlayerInfoPacket.class, read(wire, protocol));
+            var names = new ArrayList<String>();
+            profile.forEachAddedProfile((id, name) -> names.add(name));
+            assertEquals(List.of("AttackBot"), names);
+          }
+          var spawn = assertInstanceOf(EntitySpawnData.class, read(wire, protocol));
+          assertEquals(2.75, spawn.position().getZ(), 1e-4);
+          if (protocol == 5) assertEquals("AttackBot", ((NamedEntitySpawnPacket) spawn).profileName());
+          if (protocol < 764) assertEquals(Server.ENTITY_HEAD_ROTATION, ((Packet) read(wire, protocol)).type());
+          if (protocol >= 47 && protocol < 761) {
+            assertTrue(assertInstanceOf(PlayerInfoPacket.class, read(wire, protocol)).hasAction(PlayerInfoAction.REMOVE_PLAYER));
+          }
+          Runnable second = () -> {
+            wire.advanceTimeBy(1, TimeUnit.SECONDS);
+            wire.runScheduledPendingTasks();
+          };
+          wire.advanceTimeBy(499, TimeUnit.MILLISECONDS);
+          wire.runScheduledPendingTasks();
+          assertNull(wire.readOutbound());
+          wire.advanceTimeBy(1, TimeUnit.MILLISECONDS);
+          wire.runScheduledPendingTasks();
+          var after = readBotHit(user, wire, spawn.entityId(), 0, -0.4, 90, 18F);
+          assertEquals(20, abilities.unsynchronizedHealth);
+          assertEquals(20, abilities.health);
+          assertEquals(6, abilities.foodLevel);
+          assertEquals(0, abilities.saturation);
+          wire.advanceTimeBy(250, TimeUnit.MILLISECONDS);
+          wire.runScheduledPendingTasks();
+          assertBotHealth(wire, protocol, 20);
+          second.run();
+          assertNull(wire.readOutbound(), "An unacknowledged hit must not stack with the next hit");
+          PacketEventBus.dispatch(after);
+          assertEquals(0, movement.pendingVelocityPackets.get());
+          assertTrue(chat.remove(0).contains("RTT change"));
+          movement.setPosition(0.5, 64, -1);
+          second.run();
+          assertNull(wire.readOutbound(), "Bot followed the player");
+          movement.setPosition(0.5, 64, 0.25);
+          walls.add(new BlockPosition(0, 65, 1));
+          second.run();
+          assertNull(wire.readOutbound(), "Bot attacked through a wall");
+          walls.clear();
+          movement.setPosition(2.5, 64, 2.75);
+          movement.setRotation(-45, 0);
+          abilities.unsynchronizedHealth = 2.5F;
+          second.run();
+          PacketEventBus.dispatch(readBotHit(user, wire, spawn.entityId(), 0.4, 0, -135, 1F));
+          abilities.unsynchronizedHealth = 1;
+          wire.advanceTimeBy(250, TimeUnit.MILLISECONDS);
+          wire.runScheduledPendingTasks();
+          assertNull(wire.readOutbound(), "A real hit must supersede the simulated damage");
+          second.run();
+          PacketEventBus.dispatch(readBotHit(user, wire, spawn.entityId(), 0.4, 0, -135, null));
+          abilities.unsynchronizedHealth = 17.5F;
+          second.run();
+          PacketEventBus.dispatch(readBotHit(user, wire, spawn.entityId(), 0.4, 0, -135, 15.5F));
+          if (protocol == 776) {
+            PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CONFIGURATION_ACK, protocol)));
+          } else {
+            if (protocol == 777) renderer.respawn(user, WirePackets.createPlayPacket(RESPAWN, protocol));
+            else if (protocol == 778) renderer.disable();
+            else renderer.toggleAttackBot(user);
+            assertBotHealth(wire, protocol, 17.5F);
+            assertEquals(spawn.entityId(), assertInstanceOf(EntityDestroyPacket.class, read(wire, protocol)).entityId(0));
+            if (protocol >= 761) assertInstanceOf(PlayerInfoRemovePacket.class, read(wire, protocol));
+          }
+          second.run();
+          assertNull(wire.readOutbound());
+          assertTrue(tracked.isEmpty(), "Simulated damage must bypass packet listeners");
+        }
+      }
+      renderer.disable();
+    } finally {
+      PacketEventBus.removeListener(listener);
+    }
+  }
+
+  private static void assertBotHealth(EmbeddedChannel wire, int protocol, float health) {
+    var packet = assertInstanceOf(UpdateHealthPacket.class, read(wire, protocol));
+    assertEquals(health, packet.health());
+    assertEquals(13, packet.foodLevel());
+    assertEquals(3.25F, packet.saturation());
+  }
+
+  private static PacketReceiveEvent readBotHit(User user, EmbeddedChannel wire, int bot, double x, double z, float yaw, Float health) {
+    int protocol = user.protocolVersion();
+    if (protocol < 777) {
+      var swing = assertInstanceOf(EntityAnimationPacket.class, read(wire, protocol));
+      assertEquals(bot, swing.entityId());
+      assertEquals(EntityAnimation.SWING, swing.animation());
+    } else {
+      var swing = assertInstanceOf(SwingAnimationPacket.class, read(wire, protocol));
+      assertEquals(bot, swing.entityId());
+      assertEquals(PlayerHand.MAIN_HAND, swing.hand());
+      assertEquals(SwingAnimationPacket.Animation.WHACK, swing.animation());
+      assertEquals(6, swing.duration());
+    }
+    if (protocol < 762) {
+      var hurt = assertInstanceOf(EntityStatusPacket.class, read(wire, protocol));
+      assertEquals(user.player().getEntityId(), hurt.entityId());
+      assertEquals((byte) 2, hurt.status());
+    } else {
+      var hurt = assertInstanceOf(HurtAnimationPacket.class, read(wire, protocol));
+      assertEquals(user.player().getEntityId(), hurt.entityId());
+      assertEquals(yaw, hurt.yaw(), 1e-3);
+    }
+    if (health != null) assertBotHealth(wire, protocol, health);
+    if (protocol >= 762) {
+      var outside = assertInstanceOf(PingPacket.class, read(wire, protocol));
+      assertEquals(Server.BUNDLE_DELIMITER, ((Packet) read(wire, protocol)).type());
+      var reply = NativeFeedbackTestSupport.acknowledgement(user, outside);
+      PacketEventBus.dispatch(reply);
+      assertTrue(reply.isCancelled());
+    }
+    var first = (Packet) read(wire, protocol);
+    if (protocol >= 762) assertInstanceOf(PingPacket.class, first);
+    var before = NativeFeedbackTestSupport.acknowledgement(user, first);
+    var velocity = assertInstanceOf(EntityVelocityPacket.class, read(wire, protocol));
+    assertEquals(user.player().getEntityId(), velocity.entityId());
+    var motion = velocity.motionSnapshot();
+    assertEquals(x, motion.motionX(), 1e-3);
+    assertEquals(0.4, motion.motionY(), 1e-3);
+    assertEquals(z, motion.motionZ(), 1e-3);
+    var last = (Packet) read(wire, protocol);
+    if (protocol >= 762) {
+      assertInstanceOf(PingPacket.class, last);
+      assertEquals(Server.BUNDLE_DELIMITER, ((Packet) read(wire, protocol)).type());
+    }
+    var after = NativeFeedbackTestSupport.acknowledgement(user, last);
+    assertEquals(1, user.meta().movement().pendingVelocityPackets.get());
+    PacketEventBus.dispatch(before);
+    assertNull(wire.readOutbound());
+    return after;
+  }
+
   @Test
   void shieldBotIsPrivateAndPendingRecoveryEndsWithTheViewerSession() throws Exception {
     var linker = new PacketPerfectSubscriptionLinker();
@@ -788,6 +1232,134 @@ class DebugBoxRendererTest {
   }
 
   @Test
+  void feedbackDebugComparesTheOutsideAndBundledRepliesAndIgnoresMissingAndLateReplies() throws Exception {
+    for (int protocol : new int[]{47, 777}) {
+      try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(protocol)) {
+        var renderer = new DebugBoxRenderer();
+        modules.register(renderer);
+        modules.linker.linkSubscriptionsIn(new MovementDispatcher());
+        renderer.enable();
+        var world = FakeWorldFactory.createWorld((method, args) -> null);
+        var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+          case "getEntityId" -> 1;
+          case "getWorld" -> world;
+          case "getLocation" -> new Location(world, 0, 64, 0);
+          default -> null;
+        });
+        var session = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
+          case "binding" -> viewer.binding;
+          case "protocolVersion" -> protocol;
+          default -> null;
+        });
+        var chat = new ArrayList<String>();
+        var user = debugUser(session, player, null, chat::add);
+        var command = BaseStage.singletonInstance();
+        var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "feedback", "");
+        assertEquals(BaseStage.DebugType.FEEDBACK, type);
+        try {
+          command.debug(user, type);
+          assertTrue(user.receives(MessageChannel.DEBUG_FEEDBACK));
+          chat.clear();
+          PacketEventBus.dispatch(NativeFeedbackTestSupport.queueAcknowledgement(user, () -> {}));
+          MutableEntityVelocityPacket velocity = WirePackets.createPlayPacket(Server.ENTITY_VELOCITY, protocol);
+          velocity.setEntityId(2);
+          velocity.setMotion(new Motion(0.1, 0.3, -0.2));
+          assertEquals(List.of(velocity), PacketEventBus.dispatch(new PacketSendEvent(user, velocity)));
+          velocity.setEntityId(1);
+          var sent = PacketEventBus.dispatch(new PacketSendEvent(user, velocity));
+          assertEquals(3, sent.size());
+          assertSame(velocity, sent.get(1));
+          if (protocol == 777) {
+            var outside = assertInstanceOf(PingPacket.class, read(viewer.wire));
+            PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, outside));
+            assertTrue(chat.isEmpty());
+            assertEquals(1, user.meta().movement().pendingVelocityPackets.get());
+          }
+          var first = NativeFeedbackTestSupport.acknowledgement(user, sent.get(0));
+          var second = NativeFeedbackTestSupport.acknowledgement(user, sent.get(2));
+          PacketEventBus.dispatch(first);
+          assertTrue(chat.isEmpty());
+          assertEquals(1, user.meta().movement().pendingVelocityPackets.get());
+          int id = 0;
+          Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+          if (protocol == 777) {
+            tick.run();
+            id = assertInstanceOf(EntitySpawnData.class, read(viewer.wire)).entityId();
+            assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire));
+            for (int i = 0; i < 4; i++) tick.run();
+            String pending = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText();
+            assertTrue(pending.contains("1 pending    Oldest #3"), pending);
+            assertTrue(pending.contains("Outside → Before    RTT change"), pending);
+            assertTrue(pending.contains("Before → After    Waiting for replies"), pending);
+          }
+          PacketEventBus.dispatch(second);
+          assertTrue(first.isCancelled() && second.isCancelled());
+          assertEquals(0, user.meta().movement().pendingVelocityPackets.get());
+          assertEquals(1, chat.size());
+          String summary = chat.get(0);
+          assertTrue(summary.contains("Entity 1") && summary.contains("Motion "), summary);
+          if (protocol == 777) {
+            assertTrue(summary.contains("Outside #1 PING") && summary.contains("Before #2 PING") && summary.contains("After #3 PING"), summary);
+            assertTrue(summary.contains("Outside → Before    RTT change") && summary.contains("Before → After    RTT change"), summary);
+          } else {
+            assertFalse(summary.contains("Outside"), summary);
+            assertTrue(summary.contains("Before #1") && summary.contains("After #2"), summary);
+          }
+          assertTrue(summary.contains("RTT change") && summary.contains("Reply gap"), summary);
+          if (protocol == 47) assertTrue(summary.contains("TRANSACTION"), summary);
+          for (int i = 0; i < 10; i++) {
+            PacketEventBus.dispatch(NativeFeedbackTestSupport.queueAcknowledgement(user, () -> {}));
+          }
+          if (protocol == 777) {
+            for (int i = 0; i < 4; i++) tick.run();
+            String text = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText();
+            assertTrue(text.contains("ENTITY_VELOCITY") && text.contains("Before    #2") && text.contains("After    #3"), text);
+            assertTrue(text.contains("Prior    #0") && text.contains("Next    #4") && text.contains("Next    #5"), text);
+            assertTrue(text.contains("Outside    #1") && text.contains("Outside → Before    RTT change"), text);
+            assertTrue(text.contains("#13 ") && text.contains("0 pending"), text);
+          }
+          assertNull(viewer.wire.readOutbound());
+          var skipped = new PacketSendEvent(user, WirePackets.createPlayPacket(Server.EXPLOSION, protocol));
+          Modules.feedback().doubleSynchronize(user, skipped, () -> {}, () -> {});
+          PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, skipped.sendAfter().get(0)));
+          PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, skipped.sendBefore().get(0)));
+          assertEquals(2, chat.size());
+          assertTrue(chat.get(1).contains("emulated") && chat.get(1).contains("RTT change unavailable"), chat.get(1));
+          assertFalse(chat.get(1).contains("Reply gap"));
+          assertFalse(chat.get(1).contains("Outside"));
+
+          if (protocol == 777) {
+            var lost = PacketEventBus.dispatch(new PacketSendEvent(user, velocity));
+            var late = NativeFeedbackTestSupport.acknowledgement(user, (Packet) read(viewer.wire));
+            PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, lost.get(0)));
+            PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, lost.get(2)));
+            PacketEventBus.dispatch(late);
+            assertEquals(3, chat.size());
+            assertTrue(chat.get(2).contains("Outside → Before    Missing reply    RTT change unavailable"), chat.get(2));
+            assertTrue(chat.get(2).contains("Before → After    RTT change"), chat.get(2));
+          }
+
+          command.debug(user, type);
+          assertFalse(user.receives(MessageChannel.DEBUG_FEEDBACK));
+          if (protocol == 777) assertRemoved(viewer.wire, Set.of(id));
+          chat.clear();
+          var off = PacketEventBus.dispatch(new PacketSendEvent(user, velocity));
+          if (protocol == 777) {
+            var outside = assertInstanceOf(PingPacket.class, read(viewer.wire));
+            PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, outside));
+          }
+          PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, off.get(0)));
+          PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, off.get(2)));
+          assertTrue(chat.isEmpty());
+          assertNull(viewer.wire.readOutbound());
+        } finally {
+          renderer.disable();
+        }
+      }
+    }
+  }
+
+  @Test
   void pingPanelGraphsRecentRepliesAndSummarizesTheLast4096() throws Exception {
     try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
       var renderer = new DebugBoxRenderer();
@@ -833,9 +1405,9 @@ class DebugBoxRendererTest {
         String first = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, id))[0].toPlainText();
         assertTrue(first.contains("Distribution    1 reply\n"), first);
 
-        for (int i = 0; i < 4096 - 32; i++) renderer.recordFeedbackLatency(user, 2000);
-        for (int i = 0; i < 25; i++) renderer.recordFeedbackLatency(user, 0);
-        for (long millis : new long[]{10, 25, 50, 100, 200, 500, 1050}) renderer.recordFeedbackLatency(user, millis);
+        for (int i = 0; i < 4096 - 32; i++) NativeFeedbackTestSupport.recordLatency(user, 2000);
+        for (int i = 0; i < 25; i++) NativeFeedbackTestSupport.recordLatency(user, 0);
+        for (long millis : new long[]{10, 25, 50, 100, 200, 500, 1050}) NativeFeedbackTestSupport.recordLatency(user, millis);
         user.meta().movement().setPosition(-1.5, 65, 2);
         tick.run();
         var moved = assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire));
@@ -2060,9 +2632,19 @@ class DebugBoxRendererTest {
     }
 
     Viewer(int protocolVersion) throws ReflectiveOperationException {
+      this(protocolVersion, false);
+    }
+
+    Viewer(int protocolVersion, boolean handshake) throws ReflectiveOperationException {
       wire.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
       wire.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
       binding = Binding.bind(wire);
+      if (handshake) {
+        ByteBuf bytes = wire.alloc().buffer();
+        WirePackets.encodePacket(HANDSHAKING, new HandshakeWirePacket(protocolVersion, "localhost", 25565, LOGIN), protocolVersion, bytes);
+        assertTrue(wire.writeInbound(bytes));
+        wire.<ByteBuf>readInbound().release();
+      }
       var state = Binding.class.getDeclaredField("connectionState");
       state.setAccessible(true);
       state.set(binding, PLAY);

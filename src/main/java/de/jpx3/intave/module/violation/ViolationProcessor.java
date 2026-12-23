@@ -250,7 +250,7 @@ public final class ViolationProcessor extends Module {
     Player player = violation.findPlayer().orElseThrow(IllegalStateException::new);
     User user = UserRepository.userOf(player);
     LongTermViolationStorage violationStorage = user.storageOf(LongTermViolationStorage.class);
-    violationStorage.noteViolation(violationContext);
+    violationStorage.noteViolation(violationContext, user);
     String checkName = violation.check().name().toLowerCase(Locale.ROOT);
     String threshold = violation.threshold();
     String message = violation.message();

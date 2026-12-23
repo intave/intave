@@ -28,7 +28,7 @@ import static de.jpx3.intave.codec.JsonStreamCodecs.doubleField;
 import static de.jpx3.intave.codec.JsonStreamCodecs.object;
 
 public class RawVector3d {
-  public static final StreamCodec<ByteBuf, ByteBuf, RawVector3d> LOW_PRECISION_STREAM_CODEC = LowPrecisionVectorCodec.INSTANCE;
+  public static final StreamCodec<ByteBuf, ByteBuf, RawVector3d> LOW_PRECISION_STREAM_CODEC = ByteBufStreamCodecs.LOW_PRECISION_VECTOR;
 
   private static final StreamCodec<ByteBuf, ByteBuf, Double> BYTE_DELTA =
     ByteBufStreamCodecs.BYTE.beforeAndAfter(

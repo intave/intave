@@ -15,7 +15,6 @@ import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.math.ContingencyTable;
-import de.jpx3.intave.math.Histogram;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -97,21 +96,15 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
     long now = millis.getAsLong();
     long pastAttack = now - meta.lastAttack;
 
-    Histogram timeHistogram = meta.timeHistogram;
-
     meta.debugTickCounter++;
     meta.movementsPendingToTick.incrementAndGet();
 
     if (horizontalDistance > 0.125 && meta.lastHorizontalDistance > 0.125) {
       long timeDifference = Math.max(meta.longestGap, now - meta.lastTick);
-      timeHistogram.add(timeDifference);
-      double probability = timeHistogram.normalProbability(timeDifference);
+      double probability = movementDelayProbability(meta, timeDifference);
 //      if (!user.meta().protocol().combatUpdate()) {
 //        System.out.println(timeDifference + "ms: " + probability + ", aligned: " + lagEntityAligned(user));
-        long limit = (long) (50L + user.meta().connection().feedbackDelays.standardDeviation());
-        if (limit < 70) {
-          limit = 70;
-        }
+        long limit = Math.max(70L, 50L + (long) user.meta().connection().feedbackDelayDeviationMillis());
         boolean lagging = timeDifference > limit;
         boolean nearEntity = false;
 
@@ -249,6 +242,27 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
     meta.lastHorizontalDistance = horizontalDistance;
   }
 
+  private double movementDelayProbability(MicroBlinkMeta meta, long delay) {
+    // Compare the gap and the distribution in milliseconds. Rounding just the history
+    // down to 10 ms buckets can move a normal combat gap past the outlier threshold.
+    if (delay >= 0 && delay < 500) {
+      meta.delayWeight++;
+      meta.delaySum += delay;
+      meta.delaySquareSum += delay * delay;
+      if (meta.delayWeight > 20 * 60 * 2) {
+        meta.delayWeight *= 0.5;
+        meta.delaySum *= 0.5;
+        meta.delaySquareSum *= 0.5;
+      }
+    }
+    if (meta.delayWeight == 0) return 1;
+    double mean = meta.delaySum / meta.delayWeight;
+    double variance = meta.delaySquareSum / meta.delayWeight - mean * mean;
+    if (variance <= 0) return 1;
+    double offset = delay - mean;
+    return Math.exp(-offset * offset / (2 * variance)) / Math.sqrt(2 * Math.PI * variance);
+  }
+
   private boolean lagEntityAligned(User user) {
     MovementMetadata movement = user.meta().movement();
     ConnectionMetadata connection = user.meta().connection();
@@ -297,7 +311,9 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
     private long longestGap;
     private boolean movedThisTick;
     private double lastHorizontalDistance = 0.0;
-    private final Histogram timeHistogram = new Histogram(0, 500, 10, 20 * 60 * 2);
+    private double delayWeight;
+    private double delaySum;
+    private double delaySquareSum;
     private final ContingencyTable lagToCombatTable = new ContingencyTable(2, 2);
     private double violationLevel = 0.0;
     private double mitigationLevel = 0.0;

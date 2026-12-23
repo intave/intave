@@ -63,9 +63,8 @@ public final class PlayerStorage implements Storage {
         break;
       }
       Storage storage = storageList.get(storageId);
-      if (storage != null && storage.version() == storageVersion) {
-        storage.readFrom(input);
-      }
+      if (storage == null) throw new IllegalStateException("Unknown player storage " + storageId);
+      storage.readFrom(input, storageVersion);
     } while (true);
   }
 

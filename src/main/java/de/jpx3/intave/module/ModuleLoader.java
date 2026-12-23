@@ -41,7 +41,7 @@ final class ModuleLoader {
 
     // feedback
     prepareModule("de.jpx3.intave.module.feedback.FeedbackSender", lateBoot);
-    prepareModule("de.jpx3.intave.module.feedback.FeedbackAnalysis", lateBoot);
+    prepareModule("de.jpx3.intave.module.feedback.analysis.LatencyPersistence", lateBoot);
     prepareModule("de.jpx3.intave.module.feedback.FeedbackReceiver", defaultBoot);
     prepareModule("de.jpx3.intave.module.feedback.PacketDelayer", lateBoot);
 
@@ -49,6 +49,7 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.tracker.player.AbilityTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.AttributeTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.ConnectionTracker", defaultBoot);
+    prepareModule("de.jpx3.intave.command.PlayerInfoCompletion", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.CloudStateNotify", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.EffectTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.InventoryTracker", defaultBoot);

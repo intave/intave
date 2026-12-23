@@ -13,6 +13,7 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.FeedbackObserver;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.EntityAttributesPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -32,6 +33,13 @@ public final class AttributeTracker extends Module {
       return;
     }
     List<Attribute> updates = packet.attributes();
+    FeedbackObserver speedUpdates = null;
+    for (Attribute update : updates) {
+      if (AttributeType.byWireKey(update.attributeKey(), user.protocolVersion()) == AttributeType.ATTACK_SPEED) {
+        speedUpdates = user.meta().attack().attackCooldown().attackSpeedUpdates();
+        break;
+      }
+    }
     Modules.feedback().synchronize(user, event, () -> {
       AbilityMetadata abilities = user.meta().abilities();
       for (Attribute update : updates) {
@@ -44,6 +52,6 @@ public final class AttributeTracker extends Module {
         }
         abilities.updateAttribute(tracked, update.baseValue(), update.modifiers());
       }
-    });
+    }, speedUpdates, 0);
   }
 }

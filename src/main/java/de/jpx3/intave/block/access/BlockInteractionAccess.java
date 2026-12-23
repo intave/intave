@@ -14,13 +14,10 @@ package de.jpx3.intave.block.access;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.adapter.MinecraftVersions;
-import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.share.BlockPosition;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
-import org.jetbrains.annotations.NotNull;
 
 import java.lang.reflect.Method;
 import java.util.*;
@@ -35,13 +32,6 @@ public final class BlockInteractionAccess {
 
   public static boolean isClickable(Material type) {
     return clickableMaterials.contains(type);
-  }
-
-  public static float blockDamage(@NotNull Player player, @Nullable ItemStack itemInHand, @NotNull BlockPosition blockPosition) {
-    if (player == null || blockPosition == null) {
-      throw new IllegalArgumentException("Player and block position must not be null: " + player + ", " + blockPosition);
-    }
-    return BlockAccess.global().blockDamage(player.getWorld(), player, itemInHand, blockPosition);
   }
 
   public static boolean replacedOnPlacement(World world, Player player, BlockPosition blockPosition) {

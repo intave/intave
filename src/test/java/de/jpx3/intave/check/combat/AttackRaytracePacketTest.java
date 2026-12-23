@@ -18,8 +18,9 @@ import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.interaction.Interaction;
-import de.jpx3.intave.check.interaction.raytrace.BlockInteraction;
-import de.jpx3.intave.check.interaction.raytrace.InteractionType;
+import de.jpx3.intave.check.interaction.InteractionTestSupport;
+import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
+import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.entity.type.EntityTypeData;
@@ -277,7 +278,7 @@ final class AttackRaytracePacketTest {
   @Test
   void notifiesPlacementPredictionAndTheAttackRecorderBeforeHoldingPackets() throws ReflectiveOperationException {
     User user = user(769);
-    linkCheck(Interaction.class, Interaction.InteractionMeta.class);
+    linker.linkSubscriptionsIn(new InteractionTestSupport().interaction);
     var attacks = new ArrayList<AttackEvent>();
     linker.linkSubscriptionsIn(new PacketEventDispatch((ignored, event) -> {
       if (event instanceof AttackEvent attack) attacks.add(attack);
@@ -300,7 +301,7 @@ final class AttackRaytracePacketTest {
 
   @Test
   void placementBookkeepingUsesTheClientSequenceEvenWithoutABlockTarget() throws ReflectiveOperationException {
-    linkCheck(Interaction.class, Interaction.InteractionMeta.class);
+    linker.linkSubscriptionsIn(new InteractionTestSupport().interaction);
     for (int protocol : new int[]{107, 759, 769}) {
       User user = user(protocol);
       var inventory = user.meta().inventory();
@@ -329,7 +330,7 @@ final class AttackRaytracePacketTest {
 
   @Test
   void replaysTheCapturedPlacementOnceWithOnlyTheRequestedTargetChanges() throws ReflectiveOperationException {
-    linkCheck(Interaction.class, Interaction.InteractionMeta.class);
+    linker.linkSubscriptionsIn(new InteractionTestSupport().interaction);
     BlockPosition original = new BlockPosition(-3, 64, 5);
     BlockPosition corrected = new BlockPosition(-4, 65, 6);
     for (int protocol : new int[]{47, 769}) {
@@ -373,7 +374,7 @@ final class AttackRaytracePacketTest {
   @SuppressWarnings("unchecked")
   void discardsHeldPlacementsWhenTheClientLeavesPlay() throws ReflectiveOperationException {
     User user = user(769);
-    linkCheck(Interaction.class, Interaction.InteractionMeta.class);
+    linker.linkSubscriptionsIn(new InteractionTestSupport().interaction);
     var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
     var held = new BlockInteraction(1, (position, direction) -> fail("Replayed a placement from the previous session"),
       null, user.player(), null, 0, InteractionType.PLACE, null, null, null, null, 0, 0, 0, 0);

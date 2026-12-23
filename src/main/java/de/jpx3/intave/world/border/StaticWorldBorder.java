@@ -61,7 +61,7 @@ public final class StaticWorldBorder implements WorldBorder {
 
 	@Override
 	public WorldBorder withLerpingSize(double fromSize, double toSize, long duration) {
-		if (fromSize == toSize) {
+		if (duration <= 0 || fromSize == toSize) {
 			return new StaticWorldBorder(center, toSize, absoluteMaxSize);
 		}
 		return new MovingWorldBorder(center, fromSize, toSize, duration, 0, absoluteMaxSize);

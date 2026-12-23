@@ -13,14 +13,19 @@ package de.jpx3.intave.module.feedback;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.diagnostic.LatencyStudy;
+import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.analysis.FeedbackEvent;
+import de.jpx3.intave.module.feedback.analysis.FeedbackPosition;
+import de.jpx3.intave.module.feedback.analysis.FeedbackStatus;
 import de.jpx3.intave.module.feedback.key.KeyGenerator;
 import de.jpx3.intave.module.feedback.key.KeyGenerators;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.player.FaultKicks;
@@ -37,7 +42,7 @@ import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.packet.ListenerPriority.FIRST;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
-import static de.jpx3.intave.user.MessageChannel.DEBUG_PING;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class FeedbackReceiver extends Module {
   private static final long TIMEOUT = TimeUnit.SECONDS.toMillis(8);
@@ -99,6 +104,12 @@ public final class FeedbackReceiver extends Module {
     receiveReply(user, KeyGenerators.PING, packet, cancellable);
   }
 
+  @OnReceive(stage = BEFORE, priority = FIRST)
+  public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
+    ConnectionMetadata connection = user.meta().connection();
+    connection.bundleCrossedTickEnd = connection.pendingBundleGroup != -1;
+  }
+
   @OnReceive(priority = FIRST)
   public void receiveTransaction(User user, TransactionInPacket packet, Cancellable cancellable) {
     receiveReply(user, KeyGenerators.TRANSACTION, packet, cancellable);
@@ -124,9 +135,9 @@ public final class FeedbackReceiver extends Module {
   }
 
   private void receiveAcknowledgement(User user, FeedbackRequest<?> response, Cancellable event) {
-    if (user.receives(DEBUG_PING)) {
-      Modules.debugBoxes().recordFeedbackLatency(user, response.passedTime());
-    }
+    // Sample before running any callbacks, including callbacks for skipped requests.
+    long arrival = System.nanoTime();
+    long tick = user.meta().movement().currentTick();
     Player player = user.player();
     ConnectionMetadata connection = user.meta().connection();
     FeedbackQueue feedbackQueue = connection.feedbackQueue();
@@ -140,13 +151,16 @@ public final class FeedbackReceiver extends Module {
     }
 
     if (received != expected) {
+      boolean missedSynchronization = false;
       for (FeedbackRequest<?> missedRequest : feedbackQueue.pollUpTo(Math.max(expected, received))) {
         if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
           System.out.println("Emulating " + missedRequest.userKey() + "/" + missedRequest.num() + " for " + player.getName() + " " + missedRequest.debugContext());
         }
+        if (missedRequest.event().position() != FeedbackPosition.PRE_BUNDLE) missedSynchronization = true;
         receiveRequest(user, missedRequest);
+        connection.feedback().resolved(missedRequest.event(), FeedbackStatus.EMULATED, arrival, tick);
       }
-      user.noteFeedbackFault();
+      if (missedSynchronization) user.noteFeedbackFault();
     }
 
     if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
@@ -161,12 +175,8 @@ public final class FeedbackReceiver extends Module {
       throw new IllegalStateException("Polling from feedback queue did not return the expected request");
     }
 
+    checkBundleReply(user, connection, response.event());
     receiveRequest(user, response);
-    long passedTime = response.passedTime();
-    connection.receivedTransactionAfter(passedTime);
-    Modules.feedbackAnalysis().receivedTransaction(user, response);
-
-    LatencyStudy.receivedTransactionAfter(passedTime);
     if (response.isIntaveRequest()) {
       event.setCancelled(true);
       if (IntaveControl.DEBUG_FEEDBACK_PACKETS) {
@@ -177,11 +187,40 @@ public final class FeedbackReceiver extends Module {
         System.out.println("Not cancelling " + response.debugContext());
       }
     }
+    connection.feedback().resolved(response.event(), FeedbackStatus.ACKNOWLEDGED, arrival, tick);
+  }
+
+  private void checkBundleReply(User user, ConnectionMetadata connection, FeedbackEvent reply) {
+    // Only real BEFORE and AFTER acknowledgements in the same bundle must share a client tick.
+    boolean bundled = FeedbackOptions.matches(FeedbackOptions.IN_BUNDLE, reply.options());
+    if (bundled && reply.position() == FeedbackPosition.AFTER && connection.bundleCrossedTickEnd
+      && connection.pendingBundleGroup == reply.groupId()) {
+
+      Protocol protocol = IntavePlugin.singletonInstance().checks().searchCheck(Protocol.class);
+      if (protocol.enabled()) {
+        Violation violation = Violation.builderFor(Protocol.class)
+          .forUser(user)
+          .withTranslatedMessage("violation.bundleTicks")
+          .withDetails("group: " + reply.groupId() + ", position: " + reply.position())
+          .withVL(0) // we debug for now
+          .build();
+        Modules.violationProcessor().processViolation(violation);
+      } /*else*/
+//      if (FaultKicks.FEEDBACK_FAULTS) {
+//        user.kick("Bundled feedback crossed a client tick boundary");
+//      }
+    }
+    connection.pendingBundleGroup = bundled && reply.position() == FeedbackPosition.BEFORE ? reply.groupId() : -1;
+    connection.bundleCrossedTickEnd = false;
   }
 
   private void receiveRequest(User user, FeedbackRequest<?> feedbackRequest) {
     Player player = user.player();
     ConnectionMetadata connection = user.meta().connection();
+    if (feedbackRequest.event().position() == FeedbackPosition.PRE_BUNDLE) {
+      connection.lastReceivedTransactionNum = feedbackRequest.num();
+      return;
+    }
     for (Runnable nextFeedbackSubscriber : connection.nextFeedbackSubscribers) {
       nextFeedbackSubscriber.run();
     }

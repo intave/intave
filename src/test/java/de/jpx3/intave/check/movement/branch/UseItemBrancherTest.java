@@ -17,6 +17,9 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.item.ItemComponentPatch;
+import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
@@ -32,6 +35,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setOffhandItem;
@@ -264,6 +268,53 @@ final class UseItemBrancherTest {
       0.2F,
       branches.get(0).modifiedImmutableView(environment).itemUseSpeedMultiplier()
     );
+  }
+
+  @Test
+  void forcedReleaseRetainsSlowdownOnlyUntilTheCurrentTickEnds() {
+    for (User user : List.of(minecraft18UserWithSwordInSlot(0), modernUserWithBow(ProtocolMetadata.VER_1_21_4))) {
+      var inventory = user.meta().inventory();
+      assertTrue(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
+      inventory.tickComplete();
+      assertNotNull(inventory.resetActiveHand());
+      assertFalse(inventory.handActive());
+      inventory.clearItemUseTickTransitions();
+
+      var environment = environment(user);
+      var current = branches(user, true, environment, 1, 0);
+      assertEquals(1, current.size());
+      assertTrue(current.get(0).moveConfig().isHandActive());
+      assertFalse(current.get(0).isSprinting());
+      assertEquals(0.2F, current.get(0).modifiedImmutableView(environment).itemUseSpeedMultiplier());
+
+      inventory.tickComplete();
+      var next = branches(user, true, environment(user), 1, 0);
+      assertEquals(1, next.size());
+      assertFalse(next.get(0).moveConfig().isHandActive());
+      assertTrue(next.get(0).isSprinting());
+    }
+  }
+
+  @Test
+  void forcedReleasePreservesCustomOffhandSpeedAndSprintRules() {
+    User user = user(ProtocolMetadata.VER_26_2);
+    var inventory = user.meta().inventory();
+    var stack = new ItemStack(MinecraftKey.withDefaultNamespace("stick"), 1, user.protocolVersion());
+    stack.setComponents(ItemComponentPatch.EMPTY
+      .with(MinecraftKey.withDefaultNamespace("consumable"), ItemComponentValue.fields(Map.of(
+        "consume_seconds", ItemComponentValue.of(1.0F))))
+      .with(MinecraftKey.withDefaultNamespace("use_effects"), ItemComponentValue.fields(Map.of(
+        "can_sprint", ItemComponentValue.of(true), "speed_multiplier", ItemComponentValue.of(0.65F)))));
+    inventory.playerInventory().update(user.protocolVersion(), 0, false, Map.of(45, stack), false, null).run();
+    assertTrue(inventory.activateHandIfUsable(PlayerHand.OFF_HAND));
+    assertNotNull(inventory.resetActiveHand());
+
+    var environment = environment(user);
+    var current = branches(user, true, environment, 1, 0);
+    assertEquals(1, current.size());
+    assertTrue(current.get(0).moveConfig().isHandActive());
+    assertTrue(current.get(0).isSprinting());
+    assertEquals(0.65F, current.get(0).modifiedImmutableView(environment).itemUseSpeedMultiplier());
   }
 
   @Test

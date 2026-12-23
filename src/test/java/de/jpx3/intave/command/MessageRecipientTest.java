@@ -319,10 +319,10 @@ final class MessageRecipientTest {
       commands.execute(console, "info");
       assertTrue(chat.remove(0).endsWith("Usage: /intave info <player>"));
 
-      commands.infoCommand(user, player);
+      commands.showLiveInfo(user, player);
       assertTrue(chat.contains("Vertrauensstufe: dunkelrot"));
       chat.clear();
-      commands.infoCommand(MessageRecipient.of(console), player);
+      commands.showLiveInfo(MessageRecipient.of(console), player);
       assertTrue(chat.contains("§7Trust: §4darkred"));
       chat.clear();
 

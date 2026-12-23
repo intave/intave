@@ -17,6 +17,8 @@ import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
 
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 
@@ -24,7 +26,10 @@ public final class MovingWorldBorder implements WorldBorder {
 	private final Position center;
 	private final double fromSize, toSize;
 	private final long duration;
-	private long countedDuration;
+	private final LongSupplier nanoTime;
+	private final long startNanos;
+	private long ticks;
+	private long collisionProgress;
 	private final int absoluteMaxSize;
 
 	public MovingWorldBorder(
@@ -33,12 +38,31 @@ public final class MovingWorldBorder implements WorldBorder {
 		long duration, long countedDuration,
 		int absoluteMaxSize
 	) {
+		this(center, fromSize, toSize, duration, countedDuration, absoluteMaxSize, System::nanoTime);
+	}
+
+	MovingWorldBorder(Position center, double fromSize, double toSize, long duration,
+	                  long countedDuration, int absoluteMaxSize, LongSupplier nanoTime) {
 		this.center = center;
 		this.fromSize = fromSize;
 		this.toSize = toSize;
 		this.duration = duration;
-		this.countedDuration = countedDuration;
+		this.ticks = this.collisionProgress = countedDuration;
 		this.absoluteMaxSize = absoluteMaxSize;
+		this.nanoTime = nanoTime;
+		this.startNanos = nanoTime.getAsLong() - TimeUnit.MILLISECONDS.toNanos(countedDuration);
+	}
+
+	private MovingWorldBorder(MovingWorldBorder source, Position center, int absoluteMaxSize) {
+		this.center = center;
+		this.fromSize = source.fromSize;
+		this.toSize = source.toSize;
+		this.duration = source.duration;
+		this.absoluteMaxSize = absoluteMaxSize;
+		this.nanoTime = source.nanoTime;
+		this.startNanos = source.startNanos;
+		this.ticks = source.ticks;
+		this.collisionProgress = source.collisionProgress;
 	}
 
 	private BlockShape collisionShape;
@@ -57,18 +81,41 @@ public final class MovingWorldBorder implements WorldBorder {
 	}
 
 	private double size() {
-		double d0 = (double) countedDuration / duration;
-		return d0 < 1.0 ? fromSize + (toSize - fromSize) * d0 : toSize;
+		if (collisionProgress >= duration) {
+			return toSize;
+		}
+		return fromSize + (toSize - fromSize) * ((double) collisionProgress / duration);
+	}
+
+	private void advanceTo(long progress) {
+		if (progress <= collisionProgress || collisionProgress >= duration) {
+			return;
+		}
+		collisionProgress = Math.min(progress, duration);
+		collisionShape = null;
+	}
+
+	@Override
+	public void sampleTime() {
+		if (collisionProgress < duration) {
+			advanceTo(TimeUnit.NANOSECONDS.toMillis(nanoTime.getAsLong() - startNanos));
+		}
 	}
 
 	@Override
 	public void tick() {
-		countedDuration += 50;
+		if (ticks >= duration) {
+			return;
+		}
+		// MovingBorderExtent queries the previous size at partial tick zero.
+		// The last update switches straight to the static target.
+		ticks++;
+		advanceTo(ticks == duration ? ticks : ticks - 1);
 	}
 
 	@Override
 	public WorldBorder withCenterAt(Position center) {
-		return new MovingWorldBorder(center, fromSize, toSize, duration, countedDuration, absoluteMaxSize);
+		return new MovingWorldBorder(this, center, absoluteMaxSize);
 	}
 
 	@Override
@@ -78,15 +125,15 @@ public final class MovingWorldBorder implements WorldBorder {
 
 	@Override
 	public WorldBorder withLerpingSize(double fromSize, double toSize, long duration) {
-		if (fromSize == toSize) {
+		if (duration <= 0 || fromSize == toSize) {
 			return new StaticWorldBorder(center, toSize, absoluteMaxSize);
 		}
-		return new MovingWorldBorder(center, fromSize, toSize, duration, 0, absoluteMaxSize);
+		return new MovingWorldBorder(center, fromSize, toSize, duration, 0, absoluteMaxSize, nanoTime);
 	}
 
 	@Override
 	public WorldBorder withAbsoluteMaxSize(int absoluteMaxSize) {
-		return new MovingWorldBorder(center, fromSize, toSize, duration, countedDuration, absoluteMaxSize);
+		return new MovingWorldBorder(this, center, absoluteMaxSize);
 	}
 
 	@Override
@@ -100,12 +147,22 @@ public final class MovingWorldBorder implements WorldBorder {
 
 	@Override
 	public boolean equals(Object obj) {
-		if (this == obj) return true;
-		if (obj == null || getClass() != obj.getClass()) return false;
+		if (this == obj) {
+			return true;
+		}
+		if (obj == null || getClass() != obj.getClass()) {
+			return false;
+		}
 		MovingWorldBorder that = (MovingWorldBorder) obj;
-		if (Double.compare(that.fromSize, fromSize) != 0) return false;
-		if (Double.compare(that.toSize, toSize) != 0) return false;
-		if (duration != that.duration) return false;
+		if (Double.compare(that.fromSize, fromSize) != 0) {
+			return false;
+		}
+		if (Double.compare(that.toSize, toSize) != 0) {
+			return false;
+		}
+		if (duration != that.duration) {
+			return false;
+		}
 		return Objects.equals(center, that.center);
 	}
 

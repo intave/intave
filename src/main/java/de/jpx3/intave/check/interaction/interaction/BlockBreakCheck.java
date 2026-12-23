@@ -1,0 +1,127 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
+package de.jpx3.intave.check.interaction.interaction;
+
+import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.block.mining.MiningSpeed;
+import de.jpx3.intave.check.CheckPart;
+import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.violation.Violation;
+import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.player.ItemProperties;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.GameMode;
+import de.jpx3.intave.share.PlayerDigAction;
+import de.jpx3.intave.share.PlayerHand;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.InventoryMetadata;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
+import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
+
+import static de.jpx3.intave.check.interaction.interaction.InteractionType.BREAK;
+import static de.jpx3.intave.check.interaction.interaction.InteractionType.START_BREAK;
+import static de.jpx3.intave.share.PlayerDigAction.*;
+
+public final class BlockBreakCheck extends CheckPart<Interaction> {
+  public BlockBreakCheck(Interaction interaction) {
+    super(interaction);
+  }
+
+  public boolean isBlockAction(PlayerDigAction action) {
+    return action == START_DESTROY_BLOCK || action == STOP_DESTROY_BLOCK || action == ABORT_DESTROY_BLOCK;
+  }
+
+  // The client stops mining without sending an abort when the target disappears.
+  public boolean targetDisappeared(User user, BlockPosition target) {
+    Material type = user.blockCache().typeAt(target);
+    return type == Material.AIR || type.name().equals("CAVE_AIR") || type.name().equals("VOID_AIR");
+  }
+
+  public BlockInteraction prepare(User user, Cancellable cancellable, BlockDigPacket packet, Interaction.InteractionMeta meta) {
+    PlayerDigAction action = packet.action();
+    if (action == null) return null;
+
+    InventoryMetadata inventory = user.meta().inventory();
+    ItemStack heldItem = inventory.heldItem();
+    boolean creative = user.meta().abilities().inGameMode(GameMode.CREATIVE);
+    boolean blockAction = isBlockAction(action);
+    if (blockAction && creative && ItemProperties.isSwordItem(heldItem)) {
+      if (parentCheck().raytraceEnabled()) {
+        Violation violation = Violation.builderFor(Interaction.class)
+          .forUser(user)
+          .withVL(0)
+          .withTranslatedMessage("violation.blockBreak")
+          .withDetails("sword in creative mode")
+          .build();
+        Modules.violationProcessor().processViolation(violation);
+      }
+      cancellable.setCancelled(true);
+      return null;
+    }
+
+    BlockPosition target = packet.blockPosition();
+    Direction direction = packet.direction();
+    int face = direction == null ? 0 : direction.getIndex();
+    // Drop and release packets share the dig contract. The origin is a real target for mining.
+    if (!blockAction && BlockPosition.ORIGIN.equals(target)) {
+      if (face == 0 || (user.meta().protocol().isPreMinecraft8() && direction == Direction.SOUTH && action == RELEASE_USE_ITEM)) {
+        return null;
+      }
+    }
+
+    Player player = user.player();
+    Material itemType = inventory.heldItemType();
+    float damage = MiningSpeed.damage(user, target);
+    InteractionType type = damage < 1.0f && !creative && action != STOP_DESTROY_BLOCK ? START_BREAK : BREAK;
+    if (IntaveControl.DEBUG_INTERACTION) {
+      user.sendMessage(type + "@" + user.blockCache().typeAt(target) + "/" + damage + " " + itemType + " " + action);
+    }
+    return new BlockInteraction(
+      meta.nextInteractionId++, null, player.getWorld(), player, target, face, type,
+      itemType, heldItem, PlayerHand.MAIN_HAND, action,
+      Float.NaN, Float.NaN, Float.NaN, packet.sequenceNumber().orElse(-1)
+    );
+  }
+
+  @Nullable Violation.Builder violationForMiss(
+    User user, RaytraceEvaluation trace, boolean lookingAtTarget, String targetName, @Nullable String hitName
+  ) {
+    boolean slowBlock = MiningSpeed.damage(user, trace.origin().targetBlock()) < 0.8;
+    String reason;
+    double vl;
+    if (hitName == null) {
+      reason = "looking in air";
+      vl = slowBlock ? 20 : 5;
+    } else if (trace.positionMismatch()) {
+      reason = "but looking at " + hitName + " block";
+      vl = slowBlock ? 20 : 5;
+    } else if (trace.wrongBlockFace()) {
+      reason = "invalid block face";
+      vl = slowBlock ? 20 : 15;
+    } else {
+      return null;
+    }
+    if (lookingAtTarget) {
+      vl *= trustFactorSetting("k-multiplier", user.player()) / 100d;
+    }
+    if (vl < 0.1) return null;
+    return Violation.builderFor(Interaction.class).forUser(user)
+      .withTranslatedMessage("violation.break")
+      .withDetails(targetName + " block, " + reason)
+      .withVL(vl);
+  }
+}

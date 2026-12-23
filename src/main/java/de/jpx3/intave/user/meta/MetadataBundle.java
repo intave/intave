@@ -28,7 +28,7 @@ public final class MetadataBundle {
     this.protocol = new ProtocolMetadata(player, user);
     this.ability = new AbilityMetadata(player, protocol.protocolVersion());
     this.attack = new AttackMetadata(player);
-    this.connection = new ConnectionMetadata(player);
+    this.connection = new ConnectionMetadata(player, attack);
     this.inventory = new InventoryMetadata(player, user);
     this.movement = new MovementMetadata(player, user);
     this.punishment = new PunishmentMetadata(player);

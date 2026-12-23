@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.dispatch;
 
+import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
@@ -37,6 +38,33 @@ import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class WorldBorderFeedbackTest {
+  @Test
+  void acknowledgedTickBasedBordersUseThePreviousSizeUntilTheFinalTick() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(new MovementDispatcher());
+      for (int protocol : new int[]{774, 779}) {
+        User user = client(protocol);
+        var movement = user.meta().movement();
+        var initialize = send(border(user, INITIALIZE_BORDER, 3, b -> b.writeDouble(0).writeDouble(0)
+          .writeDouble(100).writeDouble(20).writeByte(4).writeByte(100).writeByte(5).writeByte(15)));
+        movement.completeClientTick();
+        acknowledge(initialize);
+        assertEquals(50, movement.border().shape().outline().maxX);
+        movement.completeClientTick();
+        assertEquals(50, movement.border().shape().outline().maxX);
+        movement.completeClientTick();
+        assertEquals(40, movement.border().shape().outline().maxX);
+        acknowledge(send(border(user, SET_BORDER_CENTER, 2, b -> b.writeDouble(2).writeDouble(0))));
+        movement.completeClientTick();
+        assertEquals(32, movement.border().shape().outline().maxX);
+        movement.completeClientTick();
+        assertEquals(12, movement.border().shape().outline().maxX);
+        movement.completeClientTick();
+        assertEquals(12, movement.border().shape().outline().maxX);
+      }
+    }
+  }
+
   @Test
   void queuedBorderChangesApplyToTheLastAcknowledgedBorder() throws Exception {
     try (var feedback = new NativeFeedbackTestSupport()) {
@@ -129,6 +157,11 @@ final class WorldBorderFeedbackTest {
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;
     });
-    return UserFactory.createTestUserFor(player, (ignored, method) -> method.equals("protocolVersion") ? protocol : null);
+    var cache = BlockCaches.emptyCache();
+    return UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
+      case "protocolVersion" -> protocol;
+      case "blockCache" -> cache;
+      default -> null;
+    });
   }
 }

@@ -53,6 +53,8 @@ public final class ItemStack implements Itemlike {
 	private static final MinecraftKey USE_EFFECTS = MinecraftKey.withDefaultNamespace("use_effects");
 	private static final MinecraftKey BLOCKS_ATTACKS = MinecraftKey.withDefaultNamespace("blocks_attacks");
 	private static final MinecraftKey KINETIC_WEAPON = MinecraftKey.withDefaultNamespace("kinetic_weapon");
+	private static final MinecraftKey PIERCING_WEAPON = MinecraftKey.withDefaultNamespace("piercing_weapon");
+	private static final MinecraftKey MINIMUM_ATTACK_CHARGE = MinecraftKey.withDefaultNamespace("minimum_attack_charge");
 	private static final MinecraftKey CHARGED_PROJECTILES = MinecraftKey.withDefaultNamespace("charged_projectiles");
 	private static final MinecraftKey RIPTIDE = MinecraftKey.withDefaultNamespace("riptide");
 	private static final MinecraftKey EQUIPPABLE = MinecraftKey.withDefaultNamespace("equippable");
@@ -276,6 +278,15 @@ public final class ItemStack implements Itemlike {
 
 	public boolean hasKineticWeapon() {
 		return hasComponent(KINETIC_WEAPON, vanillaSpear());
+	}
+
+	/** Only piercing attacks send STAB. A component patch can remove either requirement. */
+	public float minimumStabCharge() {
+		if (protocol < 774 || !hasComponent(PIERCING_WEAPON, vanillaSpear())
+			|| components.removed().contains(MINIMUM_ATTACK_CHARGE)) return 0;
+		ItemComponentValue charge = components.get(MINIMUM_ATTACK_CHARGE);
+		if (charge != null) return charge.number().floatValue();
+		return vanillaSpear() ? 1.0F : 0;
 	}
 
 	public @Nullable ItemComponentValue useEffects() {

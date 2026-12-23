@@ -15,6 +15,7 @@ import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.cloud.exception.ExceptionCollector;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
 import de.jpx3.intave.security.HashAccess;
 import io.netty.channel.ChannelHandlerContext;
@@ -66,7 +67,9 @@ final class ExceptionLoggingTest {
     var channel = new EmbeddedChannel(new ChannelOutboundHandlerAdapter() {
       @Override
       public void write(ChannelHandlerContext context, Object packet, ChannelPromise promise) {
-        promise.setFailure(new IOException("write failed for " + packet.getClass().getSimpleName()));
+        var failure = new IOException("write failed for " + packet.getClass().getSimpleName());
+        failure.setStackTrace(new StackTraceElement[0]);
+        promise.setFailure(failure);
       }
     });
     var session = new Session(null, new ObjectStore(), Runnable::run);
@@ -92,11 +95,18 @@ final class ExceptionLoggingTest {
       assertEquals("~invalid", HashAccess.readHashFromStream(stream));
       session.sendPacket(new ServerboundKeepAlive());
       session.sendPacket(new ServerboundExceptionReport(new Exception(), 1));
+      var missingStack = new ArrayIndexOutOfBoundsException("missing stack");
+      missingStack.setStackTrace(new StackTraceElement[0]);
+      IntaveLogger.report("local-only connection details", missingStack);
 
       var reports = collector.drain();
-      assertEquals(List.of("broken stream", "write failed for ServerboundKeepAlive"),
+      assertEquals(List.of("broken stream", "write failed for ServerboundKeepAlive", "missing stack"),
         reports.stream().map(ServerboundExceptionReport::message).toList());
       assertTrue(reports.stream().allMatch(report -> report.count() == 1));
+      assertTrue(reports.get(1).stackTrace().startsWith("[Intave cloud write] active=true writable=true\n"
+        + "[Intave reporter] " + Session.class.getName() + "."));
+      assertTrue(reports.get(2).stackTrace().startsWith("[Intave reporter] " + getClass().getName() + "."));
+      assertFalse(reports.get(2).stackTrace().contains("local-only connection details"));
       assertTrue(output.toString().contains("java.io.IOException: broken stream"));
       assertTrue(output.toString().contains("write failed for ServerboundExceptionReport"));
     } finally {

@@ -15,6 +15,7 @@ import com.google.common.collect.ImmutableMap;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.user.User;
 
@@ -33,6 +34,7 @@ public enum Pose {
 
   ;
 
+  private static final HitboxSize BOAT_SIZE = HitboxSize.of(1.375F, 0.5625F);
   private static final Map<Pose, HitboxSize> SIZE_BY_POSE = ImmutableMap.<Pose, HitboxSize>builder()
     .put(STANDING, HitboxSize.playerDefault())
     .put(SLEEPING, HitboxSize.of(0.2f, 0.2f))
@@ -88,22 +90,23 @@ public enum Pose {
   }
 
   public float width(User user, SimulationEnvironment environment) {
-    Simulator simulator = environment.simulator();
-    if (simulator == Simulators.BOAT) {
-      return 1.375F;
-    }
-    return size(user).width();
+    return size(user, environment).width();
   }
 
   public float height(User user, SimulationEnvironment environment) {
-    Simulator simulator = environment.simulator();
-    if (simulator == Simulators.BOAT) {
-      return 0.5625F;
-    }
-    return size(user).height();
+    return size(user, environment).height();
   }
 
-  private HitboxSize size(User user) {
+  private HitboxSize size(User user, SimulationEnvironment environment) {
+    Simulator simulator = environment.simulator();
+    if (simulator == Simulators.BOAT) return BOAT_SIZE;
+    // HORSE is also the fallback simulator for other non-boat mounts.
+    if (simulator == Simulators.HORSE) {
+      Entity vehicle = environment.vehicle();
+      if (vehicle != null && vehicle.hasTypeData() && "Horse".equalsIgnoreCase(vehicle.entityName())) {
+        return vehicle.typeData().size();
+      }
+    }
     return user.sizeOf(this);
   }
 }

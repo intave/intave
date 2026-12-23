@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.debug;
 
+import de.jpx3.intave.module.feedback.analysis.FeedbackSubscription;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
@@ -22,6 +23,7 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 
 import java.util.Arrays;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
@@ -41,7 +43,24 @@ final class PingOverlay implements DebugOverlay.Ticking {
   private Position anchor;
   private int entityId;
 
-  void record(long millis) {
+  private FeedbackSubscription subscription;
+
+  @Override
+  public void subscribe(User user) {
+    if (subscription == null && user.protocolVersion() >= VER_1_19_4) {
+      subscription = user.meta().connection().feedback().onReply(
+        result -> record(TimeUnit.NANOSECONDS.toMillis(result.rttNanos()))
+      );
+    }
+  }
+
+  @Override
+  public void close() {
+    if (subscription != null) subscription.close();
+    subscription = null;
+  }
+
+  private void record(long millis) {
     samples[next] = millis;
     next = (next + 1) % samples.length;
     count = Math.min(count + 1, samples.length);

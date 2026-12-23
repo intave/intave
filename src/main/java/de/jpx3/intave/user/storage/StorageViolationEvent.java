@@ -21,6 +21,7 @@ public class StorageViolationEvent implements Storage {
   private String intaveVersion;
   private int violationLevel;
   private long timestamp;
+  private long sessionStart;
 
   StorageViolationEvent() {
   }
@@ -30,22 +31,25 @@ public class StorageViolationEvent implements Storage {
     String details,
     String intaveVersion,
     int violationLevel,
-    long timestamp
+    long timestamp,
+    long sessionStart
   ) {
     this.checkName = checkName;
     this.details = details;
     this.intaveVersion = intaveVersion;
     this.violationLevel = violationLevel;
     this.timestamp = timestamp;
+    this.sessionStart = sessionStart;
   }
 
   StorageViolationEvent(
     String checkName,
     String version,
     int violationLevel,
-    long timestamp
+    long timestamp,
+    long sessionStart
   ) {
-    this(checkName, "", version, violationLevel, timestamp);
+    this(checkName, "", version, violationLevel, timestamp, sessionStart);
   }
 
   @Override
@@ -55,15 +59,22 @@ public class StorageViolationEvent implements Storage {
     output.writeUTF(intaveVersion);
     output.writeInt(violationLevel);
     output.writeLong(timestamp);
+    output.writeLong(sessionStart);
   }
 
   @Override
   public void readFrom(ByteArrayDataInput input) {
+    readFrom(input, 2);
+  }
+
+  @Override
+  public void readFrom(ByteArrayDataInput input, int storedVersion) {
     checkName = Check.canonicalKey(input.readUTF());
     details = input.readUTF();
     intaveVersion = input.readUTF();
     violationLevel = input.readInt();
     timestamp = input.readLong();
+    sessionStart = storedVersion >= 2 ? input.readLong() : 0L;
   }
 
   @Override
@@ -77,12 +88,20 @@ public class StorageViolationEvent implements Storage {
       details.equals(otherEvent.details) &&
       intaveVersion.equals(otherEvent.intaveVersion) &&
       violationLevel == otherEvent.violationLevel &&
-      timestamp == otherEvent.timestamp
+      timestamp == otherEvent.timestamp && sessionStart == otherEvent.sessionStart
     );
   }
 
   public String checkName() {
     return checkName;
+  }
+
+  public long sessionStart() {
+    return sessionStart;
+  }
+
+  StorageViolationEvent copy() {
+    return new StorageViolationEvent(checkName, details, intaveVersion, violationLevel, timestamp, sessionStart);
   }
 
   public String details() {

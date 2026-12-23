@@ -39,7 +39,7 @@ public final class NamedEntitySpawnWirePacket {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol5::new);
 
-    private String name;
+    String name;
     private byte[] profile;
 
     Protocol5() { super(null, null, 5); }
@@ -75,7 +75,7 @@ public final class NamedEntitySpawnWirePacket {
         return;
       }
       ByteBufStreamCodecs.VARINT_STRING.encode(output, uuid.toString());
-      ByteBufStreamCodecs.VARINT_STRING.encode(output, uuid.toString().substring(0, 16));
+      ByteBufStreamCodecs.VARINT_STRING.encode(output, name == null ? uuid.toString().substring(0, 16) : name);
       ByteBufStreamCodecs.VARINT.encode(output, 0);
     }
   }

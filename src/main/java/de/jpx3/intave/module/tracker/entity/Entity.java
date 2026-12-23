@@ -52,6 +52,8 @@ public class Entity {
   private HorsePassengerAttachment horseAttachment;
   private boolean blockAlignedShulker;
   private EntityDimensions dimensions;
+  private float pendingInteractionScale;
+  private int scaleRevision;
   private SortedMap<Integer, Supplier<String>> metadataFields;
   private Map<Integer, String> metadataSnapshot;
   private String metadataDescription;
@@ -226,6 +228,19 @@ public class Entity {
     BoundingBox before = currentBoxIfObserving();
     dimensions(protocol).setScale(scale);
     refreshDimensions(HitboxChange.Cause.SCALE_ATTRIBUTE, before);
+  }
+
+  /** A click can still refer to the larger box until the client acknowledges a shrink. */
+  public float interactionScale() {
+    return Math.max(pendingInteractionScale, dimensions == null ? 1.0F : dimensions.scale());
+  }
+
+  EmptyFeedbackCallback retainInteractionScale() {
+    pendingInteractionScale = interactionScale();
+    int revision = ++scaleRevision;
+    return () -> {
+      if (revision == scaleRevision) pendingInteractionScale = 0;
+    };
   }
 
   void updateLegacySleep(int protocol, boolean sleeping) {

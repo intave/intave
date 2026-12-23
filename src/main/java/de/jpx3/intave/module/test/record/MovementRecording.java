@@ -27,10 +27,13 @@ import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.module.test.record.action.Action;
 import de.jpx3.intave.module.test.record.action.AttackReduction;
 import de.jpx3.intave.module.test.record.action.ReceiveVelocity;
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -88,6 +91,9 @@ public final class MovementRecording {
 	private final boolean clientWireMovement;
 	private final boolean tracksAttackCooldownResets;
 	private final Set<MaterialVariantStore> recordedMetadata = Collections.newSetFromMap(new IdentityHashMap<>());
+	private @Nullable Entity pendingRiderLook;
+	private @Nullable Entity jumpingVehicle;
+	private @Nullable Integer jumpCharge;
 
 	MovementRecording(UUID internalId, int clientProtocolVersion, MinecraftVersion serverVersion, List<MoveFrame> frames, List<Map<String, Attribute>> frameAttributes, List<Action> actions, Map<Material, Map<Integer, BlockShape>> collisionShapes, Map<Material, Map<Integer, Fluid>> fluids, Map<Material, Map<Integer, BlockVariant>> blockVariants, boolean packetDrivenItemUse, boolean clientWireMovement, boolean tracksAttackCooldownResets) {
 		this.internalId = Objects.requireNonNull(internalId, "internalId cannot be null");
@@ -105,7 +111,63 @@ public final class MovementRecording {
 	}
 
 	private void appendFrame(MoveFrame frame) {
+		finishVehicleTick();
 		frames.add(frame);
+	}
+
+	public void recordRidingJump(Entity vehicle, int charge) {
+		jumpingVehicle = vehicle;
+		jumpCharge = charge;
+	}
+
+	/**
+	 * LOOK is sent even for passive passengers. Keep it as a complete frame unless a
+	 * VEHICLE_MOVE for this very mount follows, in which case both belong to one tick.
+	 */
+	public void recordMountedMovement(User user, PlayerMovement packet) {
+		MovementMetadata movement = user.meta().movement();
+		Entity vehicle = movement.vehicle();
+		if (vehicle == null) return;
+		if (packet.isVehicleMove() && pendingRiderLook == vehicle) {
+			MoveFrame look = frames.get(frames.size() - 1);
+			frames.set(frames.size() - 1, look.withVehicle(packet.position().immutable(), look.input(),
+				packet.onGround(), look.vehicle().withMovement(packet.rotation())));
+			finishVehicleTick();
+			return;
+		}
+
+		boolean driving = packet.isVehicleMove();
+		VehicleFrame ride = VehicleFrame.capture(user, vehicle, driving ? null : packet.onGround(),
+			jumpingVehicle == vehicle ? jumpCharge : null);
+		// A recording can start between LOOK and VEHICLE_MOVE.
+		if (driving) ride = ride.withMovement(packet.rotation());
+		Position position = driving ? packet.position().immutable() : vehicle.position.toPosition();
+		Rotation view = driving ? movement.rotation() : packet.rotation();
+		Input input = user.meta().protocol().sendsInputs() ? movement.input : Input.partialFrom(movement);
+		if (driving && movement.legacyVehicleKeyInput) {
+			input = input.withKeysSetTo(movement.legacyVehicleForwardKey, movement.legacyVehicleStrafeKey,
+				movement.clientPressedJump, input.sneakKey(), input.sprintKey());
+		}
+		Map<BlockPosition, MaterialVariantStore> delta = nearbyBlockDelta(user.blockCache(), movement.boundingBox(), position);
+		appendFrame(new MoveFrame(position, view.copy(), delta, input, movement.gliding, movement.pose(),
+			MovementFrameState.capture(user), driving ? packet.onGround() : null, ride));
+		frameAttributes.add(new HashMap<>(user.meta().abilities().attributeSnapshot()));
+		if (!driving) pendingRiderLook = vehicle;
+	}
+
+	/** Pre-1.21.2 steering arrives after LOOK, including when there is no vehicle move. */
+	public void recordSteering(Entity vehicle, float forward, float strafe, boolean jumping, boolean dismounting) {
+		if (pendingRiderLook != vehicle) return;
+		MoveFrame look = frames.get(frames.size() - 1);
+		Input input = look.input().withKeysSetTo(forward, strafe, jumping, dismounting, look.input().sprintKey());
+		frames.set(frames.size() - 1, look.withVehicle(look.moveTo(), input, null,
+			look.vehicle().withSteering(forward, strafe)));
+	}
+
+	public void finishVehicleTick() {
+		pendingRiderLook = null;
+		jumpingVehicle = null;
+		jumpCharge = null;
 	}
 
 	public void insertFrame(BoundingBox boundingBox, Input input, @Nullable Position position, @Nullable Rotation rotation, BlockCache blockCache, boolean gliding) {
@@ -238,6 +300,7 @@ public final class MovementRecording {
 	}
 
 	public void clear() {
+		finishVehicleTick();
 		frames.clear();
 		frameAttributes.clear();
 		actions.clear();

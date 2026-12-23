@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.movement.config;
 
+import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.ThreadLocalRandom;
@@ -21,14 +22,11 @@ final class IndexBasedMovementConfigurationTest {
   @Test
   void testKeys() {
     MovementConfiguration conf = IndexBasedMovementConfiguration.blank();
-    conf = conf.withReduceTicks(1);
     conf = conf.withForward(1);
     conf = conf.withSprinting();
 
     assertEquals(1, conf.forward());
     assertEquals(0, conf.strafe());
-    assertTrue(conf.isReducing());
-    assertEquals(1, conf.reduceTicks());
     assertTrue(conf.isSprinting());
 
     conf = conf.withoutSprinting();
@@ -48,7 +46,6 @@ final class IndexBasedMovementConfigurationTest {
     for (MovementConfiguration value : IndexBasedMovementConfiguration.values()) {
       value = value.withForward(ThreadLocalRandom.current().nextInt(-1, 2));
       value = value.withStrafe(ThreadLocalRandom.current().nextInt(-1, 2));
-      value = value.withReduceTicks(ThreadLocalRandom.current().nextInt(0, 2));
       value = value.withJump();
 
       value = value.withSprintingSetTo(true);
@@ -88,21 +85,18 @@ final class IndexBasedMovementConfigurationTest {
   }
 
   @Test
-  void testReduce() {
-    for (MovementConfiguration value : IndexBasedMovementConfiguration.values()) {
-      int randomTicks = ThreadLocalRandom.current().nextInt(0, 2);
-      value = value.withReduceTicks(randomTicks);
-      assertEquals(randomTicks, value.reduceTicks());
-      value = value.withReduceTicks(0);
-      assertEquals(0, value.reduceTicks());
+  void legacyReductionBitsAreIgnoredWithoutShiftingOtherFlags() {
+    var buffer = Unpooled.buffer();
+    try {
+      var codec = IndexBasedMovementConfiguration.STREAM_CODEC;
+      buffer.writeInt(0b1111_1111_1001);
+      var decoded = codec.decode(buffer);
+      assertSame(MovementConfiguration.blank().withKeypress(1, -1).withSprinting().withJump()
+        .withActiveHand().denyOverrideToActualMotion().withAlternativeBlockInsideCheck(), decoded);
+      codec.encode(buffer, decoded);
+      assertEquals(0b1101_1100_1001, buffer.readInt());
+    } finally {
+      buffer.release();
     }
-
-    MovementConfiguration configuration = IndexBasedMovementConfiguration.blank();
-    configuration = configuration.withForward(1);
-    configuration = configuration.withStrafe(1);
-    configuration = configuration.withReduceTicks(0);
-    configuration = configuration.withSprintingSetTo(false);
-    configuration = configuration.withJumped(true);
-    configuration = configuration.withHandActive(false);
   }
 }

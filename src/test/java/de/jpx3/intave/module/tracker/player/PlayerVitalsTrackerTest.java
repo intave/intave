@@ -173,6 +173,8 @@ final class PlayerVitalsTrackerTest {
         experience.setLevel(0);
         experience.setTotalExperience(0);
         assertEquals(13.5F, abilities.unsynchronizedHealth);
+        assertEquals(7, abilities.unsynchronizedFoodLevel);
+        assertEquals(1.5F, abilities.unsynchronizedSaturation);
         assertEquals(20, abilities.health);
         assertEquals(20, abilities.foodLevel);
         assertEquals(4, abilities.experienceLevel);
@@ -306,6 +308,8 @@ final class PlayerVitalsTrackerTest {
           acknowledge(user, hungry);
           assertFalse(movement.isSprinting());
           assertEquals(food, emitted.get(0).foodLevel());
+          assertEquals(20, user.meta().abilities().unsynchronizedFoodLevel);
+          assertEquals(5, user.meta().abilities().unsynchronizedSaturation);
           acknowledge(user, refilled);
           assertFalse(movement.isSprinting());
           assertEquals(20, emitted.get(1).foodLevel());

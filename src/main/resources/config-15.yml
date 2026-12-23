@@ -1,57 +1,54 @@
-# Prefix
+# Chat prefix
 prefix: "&8[&c&lIntave&8]&7 "
 
-# Commands to execute when a player should be kicked.
-kick-commands:
-  - "intave tempban {player} 5m &cCheating / {log-id}"
-
-# Commands to execute when a player should be banned.
-ban-commands:
-  - "intave tempban {player} 12h &cCheating / {log-id}"
-
-# Cloud token
-#   Required for cloud features, such as cloud-based detection, logging and cross-account analysis.
-#   Obtainable at https://intave.ac
+# Get a token at https://intave.ac for cloud detection, logging and cross-account analysis.
 cloud-token: "ct_EXAMPLE-TOKEN"
 
-# Staff alerts
-# Give your staff the intave.staff permission
-alerts:
-  # Should we alert staff when a player is kicked?
-  on-kick: true
-  # Should we alert staff when a player is banned?
-  on-ban: true
-  # Command that is executed when a staff clicks on an alert message
-  # (ideally make this a command that moves the staff to the server of the player)
-  move-command: "tp {staff} {player}"
-
-# Use real-time information for some detections
-# (can cause some false positives, but is more accurate)
-timing-based-detections: false
-
-# Cloud privacy control
-#   HIGHEST_PRIVACY - only the most critical data is sent (player UUID and usage data)
-#   BEST_DETECTION  - also use IP address for cross-account analysis & detection
+# Cloud privacy
+#   HIGHEST_PRIVACY - Omit player IP addresses from cloud identities and disable exception reports.
+#   BEST_DETECTION  - Include IP addresses for cross-account analysis and enable exception reports.
 privacy: BEST_DETECTION
 
-checks:
-  autoclicker:
-    # Set CPS limits (-1 to disable)
-    cps-limits:
-      left: 20
-      right: 20
+# Use packet timing as additional evidence. Unstable connections can cause false positives.
+timing-based-detections: false
 
-  movement:
-    # Movement tolerance
-    #   Choose between AGGRESSIVE, CAREFUL, LENIENT, BARELY and SILENT
-    #   FALSE POSITIVES? -> REPORT THEM!!!
-    tolerance: LENIENT
+# How readily should Intave intervene during play?
+# From most to least aggressive, choose AGGRESSIVE, CAREFUL, LENIENT, BARELY or SILENT.
+# SILENT keeps detection and punishment active. Large movement errors can still trigger setbacks.
+prevention:
+  movement: BARELY
+  network: CAREFUL
 
-  timer:
+# Damage reduction for attacks by players flagged for cheating
+#   DISABLED - Flagged players still deal normal damage.
+#   STANDARD - Apply a fixed damage reduction.
+#   ADAPTIVE - Scale the reduction with the player's kill/death ratio and damage dealt.
+combat-mitigation: ADAPTIVE
 
-    # How many seconds a player is allowed to queue packets before we consider it a violation, -1 to disable
-    blink-limit: 2
+# When a check reaches its punishment threshold, use the action for its confidence level.
+# Choose NONE, KICK or BAN for each level. NONE still allows prevention and combat mitigation.
+punishment:
+  low: NONE
+  medium: NONE
+  high: BAN
 
-    reverse-blink: true
+# Intave runs these commands from the console. {player} is the player's name.
+commands:
+  # By default, a kick also blocks rejoining for 5 minutes.
+  kick:
+    - "intave internals tempban {player} 5m"
+  ban:
+    - "intave internals tempban {player} 12h"
 
-    reverse-lag: false
+# Staff need the intave.staff permission to receive alerts.
+alerts:
+  on-kick: true
+  on-ban: true
+  # Runs when a staff member clicks an alert. Teleporting requires the player to be online.
+  move-command: "tp {staff} {player}"
+
+# Detection thresholds
+#   AUTO   - Follow the policies above and pick up new defaults when Intave updates.
+#   MANUAL - Create thresholds.yml from the current policies if the file is missing.
+#            Edit that file to tune individual checks. Intave updates leave it unchanged.
+thresholds: AUTO

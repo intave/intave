@@ -21,14 +21,11 @@ import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.diagnostic.LatencyStudy;
-import de.jpx3.intave.diagnostic.message.DebugBroadcast;
-import de.jpx3.intave.diagnostic.message.MessageCategory;
-import de.jpx3.intave.diagnostic.message.MessageSeverity;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.feedback.FeedbackAnalysis;
-import de.jpx3.intave.module.feedback.FeedbackAnalysis.FeedbackAnalysisMeta.LatencyInfo;
+import de.jpx3.intave.module.feedback.analysis.LatencyProfile;
+import de.jpx3.intave.module.feedback.analysis.LatencyProfile.LatencyInfo;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -383,11 +380,11 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     double unroundedTicksOverLimit = pendingFeedbacks - Math.ceil((largerTransactionPingAverage * multiplier)/* + 0.25*/);
     int ticksOverLimit = (int) Math.floor(unroundedTicksOverLimit);
 
-    FeedbackAnalysis feedbackAnalysis = Modules.feedbackAnalysis();
-    long discrepancyInMs = feedbackAnalysis.entityLatencyDiscrepancy(user);
+    LatencyProfile latency = connection.feedback().latency();
+    long discrepancyInMs = latency.entityLatencyDiscrepancy();
     if (discrepancyInMs > 50 && ticksOverLimit >= 0) {
-      double general = feedbackAnalysis.generalLatency(user);
-      double combat = feedbackAnalysis.entityNearLatency(user);
+      double general = latency.generalLatency();
+      double combat = latency.entityNearLatency();
 
       if (Math.abs(general - combat) > 75) {
         Violation violation = Violation.builderFor(Hitbox.class)
@@ -408,67 +405,58 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     }
 
     // protection 4: long-term protection
-    List<LatencyInfo> suspiciousLatencies = feedbackAnalysis.suspiciousLatencies(user);
-    if (!suspiciousLatencies.isEmpty() /*&& ticksOverLimit >= 0*/) {
-      Comparator<LatencyInfo> comp = Comparator.comparing(LatencyInfo::latency);
-      // sort, highest first
-      suspiciousLatencies.sort(comp.reversed());
-      suspiciousLatencies.removeIf(latencyInfo -> System.currentTimeMillis() - latencyInfo.issued() > 3000);
-
-      if (!suspiciousLatencies.isEmpty()) {
-        String entityName = attackedEntity.entityName();
-        LatencyInfo mostSuspiciousLatency = suspiciousLatencies.get(0);
-        boolean faring = mostSuspiciousLatency.faring();
-        long highest = mostSuspiciousLatency.latency();
-        double mean = feedbackAnalysis.meanLatency(user);
-        double stdDev = feedbackAnalysis.stdDev(user);
-        double zScore = (highest - mean) / stdDev;
-        boolean frequencyMismatch = feedbackAnalysis.recentlyDetectedForFreqMisrep(user);
-        double addedVl = (zScore > 4.5 ? 1 : 0.5);
-        if (frequencyMismatch) {
-          addedVl += 0.5;
-        }
-        if (faring) {
-          addedVl += 0.25;
-        }
-        violationLevel.backtrackVL = Math.min(violationLevel.backtrackVL + addedVl, 13);
-        if (violationLevel.backtrackVL > 3) {
-          String extras = ((faring || frequencyMismatch) ? ", " : "") + (faring ? "f" : "") + (frequencyMismatch ? "m-"+feedbackAnalysis.lastFreqMisrepMessage(user).replace(" ", "") : "");
-          // Message: attacked expired position of <entity>
-          // Details: Latency ~ N(μ, σ²) shows attack outlier probability of <probability>%
-          Violation violation = Violation.builderFor(Hitbox.class)
-            .forPlayer(player).withCustomThreshold("timeout")
-            .withVL((violationLevel.backtrackVL - 3) * 0.5)
-            .withTranslatedMessage("violation.delayed", entityName.toLowerCase(Locale.ROOT))
+    LatencyInfo mostSuspiciousLatency = latency.consumeHighestOutlier();
+    if (mostSuspiciousLatency != null) {
+      String entityName = attackedEntity.entityName();
+      boolean faring = mostSuspiciousLatency.faring();
+      long highest = mostSuspiciousLatency.latency();
+      double mean = latency.meanLatency();
+      double stdDev = latency.stdDev();
+      double zScore = (highest - mean) / stdDev;
+      boolean frequencyMismatch = latency.recentlyDetectedForFreqMisrep();
+      double addedVl = (zScore > 4.5 ? 1 : 0.5);
+      if (frequencyMismatch) {
+        addedVl += 0.5;
+      }
+      if (faring) {
+        addedVl += 0.25;
+      }
+      violationLevel.backtrackVL = Math.min(violationLevel.backtrackVL + addedVl, 13);
+      if (violationLevel.backtrackVL > 3) {
+        String extras = ((faring || frequencyMismatch) ? ", " : "") + (faring ? "f" : "") + (frequencyMismatch ? "m-"+latency.lastFreqMisrepMessage().replace(" ", "") : "");
+        // Message: attacked expired position of <entity>
+        // Details: Latency ~ N(μ, σ²) shows attack outlier probability of <probability>%
+        Violation violation = Violation.builderFor(Hitbox.class)
+          .forPlayer(player).withCustomThreshold("timeout")
+          .withVL((violationLevel.backtrackVL - 3) * 0.5)
+          .withTranslatedMessage("violation.delayed", entityName.toLowerCase(Locale.ROOT))
 //            .withDetails("N("+((int)highest)+" | " + ((int)mean) + ", " + ((int)stdDev) + ") = " + formatDouble(latencyProbability * 100, 9) + "%")
 //            .withDetails(((int) highest) + "ms unlikely: " + formatDouble(latencyProbability * 100, 9) + "%")
-            .addGranular("EXPR", "N("+((int)highest)+" | " + ((int)mean) + ", " + ((int)stdDev) + ")")
-            .addGranular("PROB", formatDouble(feedbackAnalysis.latencyProbability(user, highest) * 100, 12))
-            .addGranular("FREQ", feedbackAnalysis.recentlyDetectedForFreqMisrep(user) ? feedbackAnalysis.lastFreqMisrepMessage(user) : "NONE")
-            .withDetails(((int) highest) + ", "+((int) mean) + ", " + ((int) stdDev) + " = " + formatDouble(zScore, 2) + extras)
-            .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
-            .build();
+          .addGranular("EXPR", "N("+((int)highest)+" | " + ((int)mean) + ", " + ((int)stdDev) + ")")
+          .addGranular("PROB", formatDouble(latency.latencyProbability(highest) * 100, 12))
+          .addGranular("FREQ", latency.recentlyDetectedForFreqMisrep() ? latency.lastFreqMisrepMessage() : "NONE")
+          .withDetails(((int) highest) + ", "+((int) mean) + ", " + ((int) stdDev) + " = " + formatDouble(zScore, 2) + extras)
+          .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
+          .build();
 
-          boolean certain = faring && frequencyMismatch;
+        boolean certain = faring && frequencyMismatch;
 
-          ViolationContext violationContext = Modules.violationProcessor().processViolation(violation);
-          double after = violationContext.violationLevelAfter();
+        ViolationContext violationContext = Modules.violationProcessor().processViolation(violation);
+        double after = violationContext.violationLevelAfter();
 
-          if (certain && after > 5) {
-            entityHasTimedOut = true;
-            violationLevel.lastBacktrackHitCancelRequest = System.currentTimeMillis();
-            user.nerf(AttackNerfStrategy.CANCEL, "BCKTRK");
-          }
-          if (after > 30 /*&& !IntaveControl.GOMME_MODE*/) {
-            entityHasTimedOut = true;
-            violationLevel.lastBacktrackHitCancelRequest = System.currentTimeMillis();
-            user.nerf(AttackNerfStrategy.CANCEL, "67");
-          }
-
-          violationLevel.lastBacktrackVLChange = System.currentTimeMillis();
+        if (certain && after > 5) {
+          entityHasTimedOut = true;
+          violationLevel.lastBacktrackHitCancelRequest = System.currentTimeMillis();
+          user.nerf(AttackNerfStrategy.CANCEL, "BCKTRK");
         }
+        if (after > 30 /*&& !IntaveControl.GOMME_MODE*/) {
+          entityHasTimedOut = true;
+          violationLevel.lastBacktrackHitCancelRequest = System.currentTimeMillis();
+          user.nerf(AttackNerfStrategy.CANCEL, "67");
+        }
+
+        violationLevel.lastBacktrackVLChange = System.currentTimeMillis();
       }
-      suspiciousLatencies.clear();
     }
 
     if (System.currentTimeMillis() - violationLevel.lastBacktrackHitCancelRequest < 5_000 && ticksOverLimit >= -1) {
@@ -563,7 +551,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         + (estimated ? ChatColor.GOLD + "  Estimated" : ""));
     }
     int vl = calculateVlFor(user, raytrace, result, attacked, expansion, estimated);
-    String messageKey, details, thresholdKey, sibyl;
+    String messageKey, details, thresholdKey;
     double reach;
     boolean resendAllowed = attack.shouldResend();
 
@@ -591,10 +579,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         granular.put("AFTER_POSE", user.meta().movement().pose().name());
 
         thresholdKey = "applicable-thresholds.hitbox";
-        sibyl = String.format(
-          "%s/%d missed hit on %s",
-          player.getName(), user.protocolVersion(), entityName.toLowerCase()
-        );
         metaOf(user).lastReachDetection = System.currentTimeMillis();
         reach = 10;
         break;
@@ -612,10 +596,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         granular.put("RAY_TO", raytrace.to() == null ? "null" : raytrace.to().toString());
         granular.put("REACH", displayReach);
         thresholdKey = "applicable-thresholds.reach";
-        sibyl = String.format(
-          "%s/%d attacked %s from %s",
-          player.getName(), user.protocolVersion(), entityName.toLowerCase(), displayReach
-        );
         reach = raytrace.reach();
         metaOf(user).lastReachDetection = System.currentTimeMillis();
         break;
@@ -635,7 +615,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     }
 
     granular.put("s/c v", MinecraftVersion.current().getVersion() + " / " + user.protocolVersion());
-    DebugBroadcast.broadcast(player, MessageCategory.ATRAFLT, MessageSeverity.HIGH, sibyl, sibyl);
     if (startsWithVowel(entityName)) messageKey += "An";
     if (estimated) messageKey += "Estimated";
     Violation violation = Violation.builderFor(Hitbox.class)

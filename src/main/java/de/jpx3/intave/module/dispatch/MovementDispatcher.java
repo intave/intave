@@ -12,7 +12,6 @@
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
@@ -35,6 +34,7 @@ import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.feedback.FeedbackOptions;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
@@ -49,18 +49,14 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.*;
-import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.immutable.AddEntityMotionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
-import de.jpx3.intave.packet.injection.Binding;
-import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.player.FaultKicks;
-import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -96,7 +92,6 @@ import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerPriority.*;
 import static de.jpx3.intave.packet.ListenerStage.*;
-import static de.jpx3.intave.packet.contract.PacketType.Client.BLOCK_DIG;
 import static de.jpx3.intave.user.MessageChannel.DEBUG_TELEPORT;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
 
@@ -130,7 +125,7 @@ public final class MovementDispatcher extends Module {
     this.interactionRaytraceCheck = checks.searchCheck(Interaction.class);
     this.timerCheck = checks.searchCheck(Timer.class);
     this.teleportController = new TeleportController();
-    this.teleportController.setup();
+    Modules.linker().packetPerfect().linkSubscriptionsIn(teleportController);
   }
 
   @BukkitEventSubscription(
@@ -210,7 +205,7 @@ public final class MovementDispatcher extends Module {
     if (newLevel) movement.sentRaining = false;
     boolean keepEntityData = !packet.isKeepMaskAvailable() || (packet.keepMask() & 2) != 0;
     movement.replaceRecoveryWithExternalTeleport();
-    movement.discardVelocityBefore(Long.MAX_VALUE);
+    movement.discardPendingVelocity();
     ViolationMetadata violationLevelData = meta.violationLevel();
     violationLevelData.physicsVelocityVL = 0;
     violationLevelData.physicsVL = Math.max(0, violationLevelData.physicsVL - 10);
@@ -290,6 +285,11 @@ public final class MovementDispatcher extends Module {
       }
       movement.expectedPassengerPosition = null;
     }
+    if (packet.isVehicleMove() && movement.inRecovery && teleportController.confirmVehicleCorrection(user, position, rotation)) {
+      movement.finishMovementPacket();
+      movement.ignoreMovement(packet, teleportController.forwardMovementPackets(user) ? IgnoredMovement.FORWARD : IgnoredMovement.CANCEL);
+      return;
+    }
     boolean positionLook = !packet.isVehicleMove() && position != null && rotation != null;
     if (positionLook && !Boolean.TRUE.equals(packet.horizontalCollision())
       && teleportController.confirmTeleport(user, position, rotation, Boolean.TRUE.equals(packet.onGround()))) {
@@ -299,7 +299,7 @@ public final class MovementDispatcher extends Module {
     }
     if (!teleportController.processMovementPackets(user)) {
       // Confirmation matching above must remain reachable while movement is blocked.
-      // Keep retries alive here as well when feedback enforcement is disabled.
+      // The movement timeout can precede trailing feedback.
       if (--movement.teleportResendCountdown <= 0) {
         teleportController.onResendTimeout(user);
       }
@@ -487,7 +487,8 @@ public final class MovementDispatcher extends Module {
     Material scheduledItemRelease =
       inventoryData.deferScheduledItemReleaseUntilTickEnd(hasMovement);
     if (scheduledItemRelease != null) {
-      releaseItem(user, scheduledItemRelease);
+      user.sendItemRelease(scheduledItemRelease);
+      user.refreshInventory();
     }
 
     inventoryData.clearItemUseTickTransitions();
@@ -535,30 +536,6 @@ public final class MovementDispatcher extends Module {
     if (mustRejectMovement(movement)) {
       cancellable.setCancelled(true);
       movement.finishMovementPacket();
-    }
-  }
-
-  private void releaseItem(User user, Material scheduledItemType) {
-    if (user.receives(MessageChannel.DEBUG_ITEM_USE)) {
-      user.sendMessage(IntavePlugin.prefix() + "Applying item usage reset as requested");
-    }
-    Player player = user.player();
-    InventoryMetadata inventory = user.meta().inventory();
-    if (ItemProperties.isBow(scheduledItemType) || ItemProperties.isBow(inventory.activeItemType())) {
-      inventory.blockNextArrow = true;
-      inventory.lastBlockArrowRequest = System.currentTimeMillis();
-      if (user.receives(MessageChannel.DEBUG_ITEM_USE)) {
-        user.sendMessage(IntavePlugin.prefix() + "Requesting arrow block as player is also holding a bow on item usage reset");
-      }
-    }
-    inventory.lastFoodConsumptionBlockRequest = System.currentTimeMillis();
-    Binding binding = user.binding();
-    MutableBlockDigPacket release = WirePackets.createPlayPacket(BLOCK_DIG, binding.protocolVersion());
-    release.setAction(PlayerDigAction.RELEASE_USE_ITEM);
-    binding.sendServerboundPacketSilently(release);
-    Synchronizer.synchronize(user, player::updateInventory);
-    if (IntaveControl.DEBUG_ITEM_USAGE) {
-      user.sendMessage(ChatColor.DARK_PURPLE + "Release item");
     }
   }
 
@@ -804,7 +781,7 @@ public final class MovementDispatcher extends Module {
       feedbackAndTeleportLock.lock();
       try {
         MotionUpdate velocity = MotionUpdate.pendingOverride(finalVelocity);
-        movementData.trackVelocity(velocity);
+        movementData.queueVelocityUpdate(velocity);
         PhysicsTestRecorder recorder = Modules.physicsTestRecorder();
         AtomicReference<PhysicsTestRecorder.VelocityCapture> recordingVelocity = new AtomicReference<>(null);
         Modules.feedback().doubleSynchronize(user, event,
@@ -818,7 +795,7 @@ public final class MovementDispatcher extends Module {
             // other
             recorder.completeVelocity(recordingVelocity.get());
             movementData.pendingVelocityPackets.decrementAndGet();
-          }
+          }, FeedbackOptions.COMPARE_BUNDLE
         );
       } finally {
         feedbackAndTeleportLock.unlock();
@@ -847,8 +824,8 @@ public final class MovementDispatcher extends Module {
     user.meta().connection().feedbackAndTeleportLock.lock();
     try {
       MotionUpdate update = MotionUpdate.pendingAddition(knockback);
-      movement.trackVelocity(update);
-      Modules.feedback().doubleSynchronize(user, event,
+      movement.queueVelocityUpdate(update);
+      Modules.feedback().doubleSynchronize(user, event, knockback,
         () -> {
           update.activate(movement);
         },

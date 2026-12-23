@@ -236,6 +236,16 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   }
 
   @SubCommand(
+    selectors = "attackbot",
+    usage = "",
+    description = "help.attackbot",
+    permission = COMMAND_DIAGNOSTICS_MODIFY
+  )
+  public void attackBotCommand(User user) {
+    Modules.debugBoxes().toggleAttackBot(user);
+  }
+
+  @SubCommand(
     selectors = "fakeghostblock",
     usage = "",
     description = "help.fakeghostblock",

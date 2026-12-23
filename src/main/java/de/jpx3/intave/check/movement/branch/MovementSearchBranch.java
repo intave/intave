@@ -33,8 +33,6 @@ public final class MovementSearchBranch {
 	private static final int PREDICTED_KEYPRESS = 10;
 	private static final int PREDICTED_SPRINTING = 11;
 	private static final int PREVIOUS_POST_TICK = 12;
-	private static final int REDUCE_BEFORE = 13;
-	private static final int REDUCE_TICKS = 14;
 	private static final int ROTATION = 15;
 	private static final int SPRINTING = 16;
 	private static final int USE_LAST_MOVEMENT_CONFIG = 17;
@@ -185,20 +183,6 @@ public final class MovementSearchBranch {
 		);
 	}
 
-	public MovementSearchBranch withReduceTicks(int ticks) {
-		return withMoveConfig(
-			configuration.withReduceTicks(ticks),
-			REDUCE_TICKS, ticks
-		);
-	}
-
-	public MovementSearchBranch withReduceBefore(boolean reduceBefore) {
-		return withMoveConfig(
-			configuration.withReduceBefore(reduceBefore),
-			REDUCE_BEFORE, booleanValue(reduceBefore)
-		);
-	}
-
 	public MovementSearchBranch withJumped(boolean jumped) {
 		return withMoveConfig(configuration.withJumped(jumped), JUMPED, booleanValue(jumped));
 	}
@@ -333,7 +317,6 @@ public final class MovementSearchBranch {
 	public String toString() {
 		return "MovementSearchBranch{" +
 			"configuration=" + configuration +
-			", reduceBefore=" + configuration.reduceBefore() +
 			", overrideEndMotionToActualMotion=" + configuration.overrideEndMotionToActualMotion() +
 			", alternateBlockInsideCheck=" + configuration.usesAlternateBlockInsideCheck() +
 			", environmentModifierApplied=" + environmentModifierApplied +

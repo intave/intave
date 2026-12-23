@@ -47,6 +47,6 @@ public final class PickItemWirePacket extends AbstractMutable implements Mutable
 
 	@Override
 	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 107 && protocolVersion < 770;
+		return protocolVersion >= 107 && protocolVersion < 769;
 	}
 }

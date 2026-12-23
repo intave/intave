@@ -14,6 +14,7 @@ package de.jpx3.intave.module.dispatch;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
@@ -147,6 +148,8 @@ class NativeTeleportFeedbackTest {
 				var target = new Position(8, 72, 7);
 				var view = new Rotation(90, 15);
 				movement.setVerifiedLastPosition(start, "before relative teleport");
+				movement.setOnGround(false);
+				client.blocks.horizontalFill(71);
 				MutablePlayerTeleportPacket packet = WirePackets.createPlayPacket(Server.POSITION, protocol);
 				packet.setPosition(new Position(5, 72, 0));
 				packet.setFlags(EnumSet.of(Relative.X, Relative.Z));
@@ -178,6 +181,7 @@ class NativeTeleportFeedbackTest {
 				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
 				PlayerPositionLookPacket confirmed = client.readInbound(PacketType.Client.POSITION_LOOK);
 				assertEquals(target, confirmed.position());
+				assertEquals(Boolean.TRUE, confirmed.onGround());
 				assertTrue(pending.wasAccepted());
 				assertEquals(target, movement.verifiedLastPosition());
 				assertTrue(client.controller.forwardMovementPackets(client.user));
@@ -232,9 +236,6 @@ class NativeTeleportFeedbackTest {
 	@Test
 	void bypassTimeoutAppliesQueuedRelativeTeleportsOnceAndReleasesRecovery() throws Exception {
 		try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(768, TrustFactor.BYPASS)) {
-			var enforcement = TeleportController.class.getDeclaredField("teleportFeedbackSyncEnforcement");
-			enforcement.setAccessible(true);
-			enforcement.setBoolean(client.controller, false);
 			feedback.linker.linkSubscriptionsIn(client.controller);
 			var movement = client.user.meta().movement();
 			movement.beginRecovery();
@@ -244,7 +245,11 @@ class NativeTeleportFeedbackTest {
 				packet.setFlags(EnumSet.of(Relative.Y));
 				packet.setTeleportId(i);
 				assertTrue(client.channel.writeOutbound(client.encode(Server.POSITION, packet)));
+				client.read(Server.BUNDLE_DELIMITER);
+				client.readFeedback(true);
 				client.read(Server.POSITION);
+				client.readFeedback(true);
+				client.read(Server.BUNDLE_DELIMITER);
 			}
 			assertFalse(client.controller.processMovementPackets(client.user));
 			client.controller.onResendTimeout(client.user);
@@ -442,6 +447,7 @@ class NativeTeleportFeedbackTest {
 		try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(777)) {
 			client.linkMovementForwarding(feedback);
 			var movement = client.user.meta().movement();
+			movement.setOnGround(true);
 			var target = new Position(5, 72, 0);
 			var view = new Rotation(90, 15);
 			client.controller.teleport(client.user, PositionMoveRotation.withoutMotion(target, view), EnumSet.noneOf(Relative.class));
@@ -603,6 +609,7 @@ class NativeTeleportFeedbackTest {
 			}
 		};
 		final EmbeddedChannel channel = new EmbeddedChannel();
+		final MockFullBlockStaticPlane blocks = new MockFullBlockStaticPlane();
 		final Binding binding;
 		final int protocol;
 		final Server feedbackType;
@@ -631,6 +638,7 @@ class NativeTeleportFeedbackTest {
 			user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
 				case "protocolVersion" -> protocol;
 				case "binding" -> binding;
+				case "blockCache" -> blocks;
 				case "trustFactor" -> trustFactor;
 				default -> null;
 			});

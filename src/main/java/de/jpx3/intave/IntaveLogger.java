@@ -14,6 +14,7 @@ package de.jpx3.intave;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.cleanup.StartupTasks;
 import de.jpx3.intave.cloud.Cloud;
+import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.resource.FileArchiver;
@@ -119,8 +120,12 @@ public final class IntaveLogger extends PluginLogger {
   }
 
   public void error(String message, Throwable throwable) {
+    error(message, throwable, ExceptionContext.DEFAULT);
+  }
+
+  public void error(String message, Throwable throwable, ExceptionContext context) {
     if (throwable != null) {
-      collectException(throwable);
+      collectException(throwable, context);
     }
     localError(message, throwable);
   }
@@ -184,9 +189,13 @@ public final class IntaveLogger extends PluginLogger {
   }
 
   private void collectException(Throwable throwable) {
+    collectException(throwable, ExceptionContext.DEFAULT);
+  }
+
+  private void collectException(Throwable throwable, ExceptionContext context) {
     Cloud cloud = plugin.cloud();
     if (cloud != null) {
-      cloud.collectException(throwable);
+      cloud.collectException(throwable, context);
     }
   }
 

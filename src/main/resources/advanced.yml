@@ -124,12 +124,6 @@ check:
       50: "intave internals staffalert &c%name% &e%checkname%"
       100: "intave internals staffalert &c%name% &c%checkname%"
 
-    break-speed:
-      enabled: true
-      # BAN NOT NECESSARY
-      thresholds:
-        100: "intave internals staffalert &c%name% &e%checkname%"
-
   autoclicker:
     enabled: true
     patterns:
@@ -248,11 +242,6 @@ blacklist:
   kick-message: "&cYou are on an anti-cheat blacklist and can't join this server"
 
 compatibility:
-  # Position-feedback synchronization enforcement
-  # Disable for GuardSpigot compatibility.
-  # THIS OPTION PREVENTS RESPAWN FLY
-  position-feedback-sync-enforcement: true
-
   # Enabling will have no security impact, but may make
   # Intave more visible to cheaters debugging network traffic
   no-transaction-obfuscation: false

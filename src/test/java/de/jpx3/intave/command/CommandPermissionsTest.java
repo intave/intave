@@ -17,6 +17,7 @@ import de.jpx3.intave.command.stages.InternalsStage;
 import de.jpx3.intave.user.MessageChannel;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.PluginDescriptionFile;
@@ -50,6 +51,7 @@ final class CommandPermissionsTest {
     Set<String> staff = grants(nodes, STAFF);
     assertEquals(Set.of(STAFF, ALERT_RECEIVE, COMMAND_VERSION, COMMAND_INFO, COMMAND_CPS, COMMAND_HISTORY, COMMAND_VIOLATIONS), staff);
     assertTrue(grants(nodes, COMMAND_INTERNALS).contains(ALERT_SEND));
+    assertFalse(nodes.containsKey("intave.command.internals.animation"));
     assertFalse(nodes.containsKey("intave.command.notify"));
     assertFalse(nodes.containsKey("intave.command.internals.sendnotify"));
 
@@ -81,6 +83,27 @@ final class CommandPermissionsTest {
       }
     }
     return granted;
+  }
+
+  @Test
+  void onlyTheServerConsoleCanSeeAndRunAnimation() {
+    CommandStage root = BaseStage.singletonInstance();
+    InternalsStage.singletonInstance();
+    var permissions = Set.of(COMMAND_INTERNALS, COMMAND_INTERNALS_COLLECTIVEKICK, "intave.command.internals.animation");
+    var messages = new ArrayList<String>();
+    var player = sender(org.bukkit.entity.Player.class, permissions, messages);
+    var console = sender(ConsoleCommandSender.class, Set.of(), messages);
+    var remote = sender(RemoteConsoleCommandSender.class, permissions, messages);
+    assertTrue(root.tabComplete(console, "internals ").contains("animation"));
+    assertFalse(root.tabComplete(player, "internals ").contains("animation"));
+    assertFalse(root.canSuggest(player, "internals animation"));
+    assertFalse(root.canSuggest(remote, "internals animation"));
+    root.execute(remote, "internals animation 1 Steve");
+    assertTrue(messages.remove(0).contains("do not have permission"));
+    for (String args : List.of("", " 1", " 2 Steve", " 1 Steve Alex")) {
+      root.execute(console, "internals animation" + args);
+      assertTrue(messages.remove(0).endsWith("/intave internals animation 1 <playername>"));
+    }
   }
 
   @Test

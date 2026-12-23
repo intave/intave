@@ -23,7 +23,6 @@ import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -63,6 +62,7 @@ public final class InventoryMetadata {
   private boolean suspiciousNoSlowdownPacketPatternThisTick;
   public Material releaseItemType = Material.AIR;
   private boolean deactivateHandAtTickEnd;
+  private @Nullable ItemProperties.ItemUseProfile forcedReleaseThisTick;
   private boolean itemUseSlotSwitchConfirmedThisTick;
   private InterruptedItemUse slotSwitchInterruptedItemUse;
   private int heldItemSlotChangesThisTick;
@@ -154,6 +154,10 @@ public final class InventoryMetadata {
 
   public long serverCompletedItemUseSequence() {
     return serverCompletedItemUseSequence;
+  }
+
+  public long serverRefusedItemUseSequence() {
+    return serverRefusedItemUseSequence;
   }
 
   public int activeClientInventorySlot(int windowId) {
@@ -469,7 +473,7 @@ public final class InventoryMetadata {
     }
   }
 
-  private enum HandEnd { INTERRUPTED, RELEASED, SERVER_RESET }
+  private enum HandEnd { INTERRUPTED, RELEASED, SERVER_RESET, FORCED_RELEASE }
 
   public void deactivateHand() {
     deactivateHand(HandEnd.INTERRUPTED);
@@ -483,11 +487,20 @@ public final class InventoryMetadata {
     deactivateHand(HandEnd.SERVER_RESET);
   }
 
-  private void deactivateHand(HandEnd reason) {
+  /** Clear the live hand now and return the item to release on the server. */
+  public @Nullable Material resetActiveHand() {
+    return deactivateHand(HandEnd.FORCED_RELEASE);
+  }
+
+  public @Nullable ItemProperties.ItemUseProfile forcedReleaseThisTick() {
+    return forcedReleaseThisTick;
+  }
+
+  private @Nullable Material deactivateHand(HandEnd reason) {
     handActiveLock.lock();
     try {
+      if (reason == HandEnd.FORCED_RELEASE && !handActive) return null;
       deactivateHandAtTickEnd = false;
-      User user = UserRepository.userOf(player);
       MovementMetadata movement = user.meta().movement();
       movement.setLegacyItemUseSlotSwitchPending(false);
       movement.setLegacyItemUseReleaseUncertain(false);
@@ -496,10 +509,18 @@ public final class InventoryMetadata {
         activeHand = null;
         activeItemAllowsSprinting = false;
         activeItemUseSpeedMultiplier = 0.2F;
-        return;
+        return null;
       }
       if (reason == HandEnd.RELEASED) {
         trackRiptideRelease(movement);
+      } else if (reason == HandEnd.FORCED_RELEASE) {
+        // The client has already applied this use to the current tick's input.
+        if (forcedReleaseThisTick == null) {
+          forcedReleaseThisTick = new ItemProperties.ItemUseProfile(activeItemAllowsSprinting, activeItemUseSpeedMultiplier);
+        }
+        releaseItemNextTick = false;
+        releaseItemType = Material.AIR;
+        slotSwitchInterruptedItemUse = null;
       }
       this.handActive = false;
       this.activeItemUseSequence++;
@@ -507,7 +528,7 @@ public final class InventoryMetadata {
       this.serverCompletedItemUseSequence = -1;
       this.pastItemUsageTransition = 0;
       this.handActiveTicks = 0;
-      if (reason != HandEnd.SERVER_RESET) {
+      if (reason == HandEnd.RELEASED || reason == HandEnd.INTERRUPTED) {
         this.deactivatedItemThisTick |= !activeItemAllowsSprinting || activeItemUseSpeedMultiplier < 1.0F;
         if (activatedItemThisTick && deactivatedItemThisTick) {
           suspiciousNoSlowdownPacketPatternThisTick = true;
@@ -524,6 +545,7 @@ public final class InventoryMetadata {
       this.activeHand = null;
       this.activeItemAllowsSprinting = false;
       this.activeItemUseSpeedMultiplier = 0.2F;
+      return activeItem;
     } finally {
       handActiveLock.unlock();
     }
@@ -767,6 +789,7 @@ public final class InventoryMetadata {
     this.foodItem = foodItem;
     this.releaseItemNextTick = releaseItemNextTick;
     this.releaseItemType = releaseItemType;
+    this.forcedReleaseThisTick = null;
     this.activatedItemThisTick = activatedItemThisTick;
     this.deactivatedItemThisTick = deactivatedItemThisTick;
     this.activeItemAllowsSprinting = activeItemAllowsSprinting;
@@ -799,6 +822,7 @@ public final class InventoryMetadata {
 
   public void tickComplete() {
     playerInventory.tickCooldowns();
+    forcedReleaseThisTick = null;
     if (deactivateHandAtTickEnd) {
       deactivateHandAtTickEnd = false;
       boolean wasHandActive = handActive();

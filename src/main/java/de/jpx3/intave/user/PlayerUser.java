@@ -81,6 +81,7 @@ import java.lang.ref.SoftReference;
 import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
@@ -589,6 +590,16 @@ final class PlayerUser implements User {
   public void unregister() {
     HurttimeModifier.removeNoDamageTickChangeOf(this);
     subscriptions.unregister();
+    Binding current = binding;
+    if (current == null) {
+      metadata.connection().feedback().close();
+      return;
+    }
+    try {
+      current.executeOnEventLoop(metadata.connection().feedback()::close);
+    } catch (RejectedExecutionException closed) {
+      metadata.connection().feedback().close();
+    }
   }
 
   @Override

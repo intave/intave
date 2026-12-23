@@ -55,9 +55,13 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
   }
 
   @OnSend
-  public void openWindowPacket(User user, OpenScreenPacket packet, PacketSendEvent event) {
+  public void openWindowPacket(User user, WindowOpen packet, PacketSendEvent event) {
     ClickDelayMeta meta = metaOf(user);
-    Modules.feedback().synchronize(user, event, () -> resetCursor(meta));
+    SlotLayout layout = SlotLayout.menu(packet.menuType());
+    Modules.feedback().synchronize(user, event, () -> {
+      resetCursor(meta);
+      meta.layout = layout;
+    });
   }
 
   private void resetCursor(ClickDelayMeta meta) {
@@ -66,6 +70,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
     meta.lastClickedTimestamp = 0;
     meta.lastSlot = -1;
     meta.lastClickedItemType = AIR;
+    meta.layout = SlotLayout.GRID;
   }
 
   @OnReceive(stage = BEFORE, priority = LATER)
@@ -90,7 +95,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
     boolean primaryQuickMove = click == WindowClickType.QUICK_MOVE && packet.button() == 0 && slot >= 0;
     long tick = user.meta().movement().currentTick();
     // Shift-double-click visits matching slots in one client tick without moving the cursor.
-    if (primaryQuickMove && meta.quickMoveTick == tick && meta.quickMoveContainerId == packet.containerId()
+    if (primaryQuickMove && meta.quickMoveTick == tick && meta.lastContainerId == packet.containerId()
       && (itemType.equals(meta.lastClickedItemType) || AIR.equals(itemType) || AIR.equals(meta.lastClickedItemType))) {
       meta.pendingQuickMove = null;
       meta.lastClickedTimestamp = 0;
@@ -102,17 +107,18 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
     finishQuickMove(meta);
     if (primaryQuickMove) {
       meta.quickMoveTick = tick;
-      meta.quickMoveContainerId = packet.containerId();
     }
     long now = millis.getAsLong();
     long elapsed = now - meta.lastClickedTimestamp;
     // A repeat click or a pause beyond the two-second sampling window starts a new move.
     // Counting the pause as two seconds of cursor travel can invert the distance correlation.
     if (meta.lastClickedTimestamp != 0 && elapsed >= 0 && elapsed <= 2000
+      && packet.containerId() == meta.lastContainerId
       && slot != meta.lastSlot && slot != -999 && meta.lastSlot != -999
       && !AIR.equals(itemType) && click != WindowClickType.SWAP && click != WindowClickType.QUICK_CRAFT
       && (!itemType.equals(meta.lastClickedItemType) || click == WindowClickType.THROW || click == WindowClickType.QUICK_MOVE)) {
-      double[] sample = clickSample(meta, slot, elapsed);
+      SlotLayout layout = packet.containerId() == 0 ? SlotLayout.player(user.protocolVersion()) : meta.layout;
+      double[] sample = clickSample(layout.distance(meta.lastSlot, slot), elapsed);
       if (primaryQuickMove) {
         // Even the first slot in the batch can be selected by the client's loop.
         meta.pendingQuickMove = sample;
@@ -120,6 +126,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
         addSample(meta, slot, sample);
       }
     }
+    meta.lastContainerId = packet.containerId();
     meta.lastSlot = slot;
     meta.lastClickedItemType = itemType;
     meta.lastClickedTimestamp = now;
@@ -130,29 +137,21 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
     ClickDelayMeta meta = metaOf(user);
 
     resetCursor(meta);
-//    player.sendMessage("Click history: " + meta.clickHistory.size() + " entries");
 
     if (meta.distanceTime.isEmpty() || meta.slotTime.isEmpty()) {
       return;
     }
 
-//    double[][] movement = slotsMovement(user);
-    // x move, y move, x velocity, y velocity
-    // send message
-//    for (double[] doubles : movement) {
-//      player.sendMessage("x: " + formatDouble(doubles[0], 2) + " y: " + formatDouble(doubles[1], 2) + " vx: " + formatDouble(doubles[2], 2) + " vy: " + formatDouble(doubles[3], 2));
-//    }
-
     if (meta.distanceTime.size() > 30) {
       List<double[]> clickHistory = meta.distanceTime;
-      double sum = 0;
       double firstDistance = clickHistory.get(0)[0];
       boolean distanceVaries = false;
-      for (double[] doubles : clickHistory) {
-        sum += doubles[0] / doubles[1];
-        distanceVaries |= doubles[0] != firstDistance;
+      for (double[] sample : clickHistory) {
+        if (sample[0] != firstDistance) {
+          distanceVaries = true;
+          break;
+        }
       }
-      double averageSpeed = sum / clickHistory.size();
       // Equal distances make the regression singular and the correlation undefined.
       double[] slope = distanceVaries ? slopeOfClicks(user) : null;
       double pearson = distanceVaries ? pearsonCorrelation(user) : Double.NaN;
@@ -160,6 +159,9 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
 
       double meanDistance = variances[0];
       double meanTime = variances[1];
+      // Use total distance over total time so a delayed pair arriving 1 ms apart
+      // cannot dominate the window. Keep the 10 ms fallback for a wholly untimed batch.
+      double averageSpeed = meanDistance / (meanTime == 0 ? 0.01 : meanTime);
       double varDistance = variances[2];
       double varTime = variances[3];
       double covar = variances[4];
@@ -337,49 +339,6 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
     return new double[]{meanX, meanY, varX, varY, covarXY};
   }
 
-  private double[][] slotsMovement(User user) {
-    ClickDelayMeta meta = metaOf(user);
-    List<double[]> clickHistory = meta.slotTime;
-    List<double[]> distanceTime = meta.distanceTime;
-    if (clickHistory.isEmpty()) {
-      return new double[0][0];
-    }
-
-    double[][] movement = new double[clickHistory.size()][4];
-    double[] velocity = new double[]{0, 0};
-    int lastSlot = 13;
-
-    double alpha = 0.8;
-    for (int i = 0; i < clickHistory.size(); i++) {
-      double[] slotTimePair = clickHistory.get(i);
-      double[] distanceTimePair = distanceTime.get(i);
-
-      double[] movementBetween = movementBetween(lastSlot, (int) slotTimePair[0]);
-
-      double x = movementBetween[0];
-      double y = movementBetween[1];
-
-      // account for time
-      double time = slotTimePair[1];
-      movementBetween[0] /= time;
-      movementBetween[1] /= time;
-
-      velocity[0] = alpha * velocity[0] + (1 - alpha) * movementBetween[0];
-      velocity[1] = alpha * velocity[1] + (1 - alpha) * movementBetween[1];
-      movement[i] = new double[]{movementBetween[0], movementBetween[1], velocity[0], velocity[1]};
-//      lastSlot = (int) slotTimePair[0];
-
-//      user.player().sendMessage(
-//        "x: " + formatDouble(x, 2) + "/" + formatDouble(movementBetween[0], 2) +
-//          " y: " + formatDouble(y, 2) + "/" + formatDouble(movementBetween[1], 2) +
-//          " vx: " + formatDouble(velocity[0], 2) +
-//          " vy: " + formatDouble(velocity[1], 2) +
-//          " d" + distanceTimePair[0] +
-//          " t" + distanceTimePair[1]);
-    }
-    return movement;
-  }
-
   private double pearsonCorrelation(User user) {
     ClickDelayMeta meta = metaOf(user);
     List<double[]> clickHistory = meta.distanceTime;
@@ -447,41 +406,15 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
     meta.slotTime.add(new double[]{slot, sample[1]});
   }
 
-  private double[] clickSample(ClickDelayMeta meta, int slot, long elapsed) {
-    double distance = distanceBetween(slot, meta.lastSlot);
-    double time = elapsed / 1000d;
-    if (time == 0) {
-      time = 0.01;
-    }
-    if (distance > 11) {
-      distance = 11;
-    }
-//    player.sendMessage(formatDouble(distance, 2) + " slots in " + formatDouble(time, 2) + "s");
-    return new double[]{distance, time};
-  }
-
-  private double distanceBetween(int slot1, int slot2) {
-    int[] slot1Pos = slotToPosition(slot1);
-    int[] slot2Pos = slotToPosition(slot2);
-    return Math.sqrt(Math.pow(slot1Pos[0] - slot2Pos[0], 2) + Math.pow(slot1Pos[1] - slot2Pos[1], 2));
-  }
-
-  private double[] movementBetween(int slot1, int slot2) {
-    int[] slot1Pos = slotToPosition(slot1);
-    int[] slot2Pos = slotToPosition(slot2);
-    return new double[]{slot2Pos[0] - slot1Pos[0], slot2Pos[1] - slot1Pos[1]};
-  }
-
-  private int[] slotToPosition(int slot) {
-    int row = (slot / 9) + 1;
-    int column = slot - ((row - 1) * 9);
-    return new int[]{row, column};
+  private double[] clickSample(double distance, long elapsed) {
+    return new double[]{Math.min(distance, 11), elapsed / 1000d};
   }
 
   public static final class ClickDelayMeta extends CheckCustomMetadata {
+    private SlotLayout layout = SlotLayout.GRID;
+    private int lastContainerId;
     private int lastSlot = -1;
     private MinecraftKey lastClickedItemType = AIR;
-    private int quickMoveContainerId = -1;
     private long quickMoveTick = -1;
     private double[] pendingQuickMove;
     private long lastClickedTimestamp = 0;

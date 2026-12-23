@@ -34,9 +34,14 @@ public final class EntityPositionWirePacket {
 	}
 
 	public static Packet teleport(int protocol, int entityId, Position position) {
+		return teleport(protocol, entityId, position, null);
+	}
+
+	public static Packet teleport(int protocol, int entityId, Position position, Rotation rotation) {
 		Base packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_TELEPORT, protocol);
 		packet.setEntityId(entityId);
 		packet.setPosition(position);
+		if (rotation != null) packet.setRotation(rotation);
 		return packet;
 	}
 
