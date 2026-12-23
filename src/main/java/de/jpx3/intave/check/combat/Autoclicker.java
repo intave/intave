@@ -41,6 +41,9 @@ public final class Autoclicker extends Check {
       int maxCps = configuration().settings().intInBoundsBy("speed-limit.max-cps", 8, 40, 20);
       appendCheckPart(new ClickSpeedLimiter(this, maxCps));
     }
+    if (configuration().settings().boolBy("spear-swap.enabled", true)) {
+      appendCheckPart(new SpearSwapMacro(this));
+    }
     decrementer = new CheckViolationLevelDecrementer(this, MAX_VL_DEDUCTION_PER_MINUTE /* vl */ / /* per */ 60d /* minute*/);
   }
 

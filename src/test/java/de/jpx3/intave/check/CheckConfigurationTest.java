@@ -83,6 +83,22 @@ final class CheckConfigurationTest {
     );
   }
 
+  @Test
+  void spearSwapUsesAutoclickerThresholdsWhenAnOldConfigLacksThem() {
+    YamlConfiguration configuration = new YamlConfiguration();
+    configuration.set("thresholds.100", "autoclicker-command");
+    assertEquals(
+      Collections.singletonList("autoclicker-command"),
+      settingsFor(configuration, "autoclicker").thresholdsBy("spear-swap.thresholds").get(100)
+    );
+
+    configuration.set("spear-swap.thresholds.50", "spear-command");
+    assertEquals(
+      Collections.singletonMap(50, Collections.singletonList("spear-command")),
+      settingsFor(configuration, "autoclicker").thresholdsBy("spear-swap.thresholds")
+    );
+  }
+
   private static CheckConfiguration.CheckSettings settingsFor(
     YamlConfiguration configuration,
     String configurationKey
