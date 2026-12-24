@@ -54,12 +54,20 @@ public class StorageViolationEvent implements Storage {
 
   @Override
   public void writeTo(ByteArrayDataOutput output) {
+    writeLegacyTo(output);
+    output.writeLong(sessionStart);
+  }
+
+  void writeLegacyTo(ByteArrayDataOutput output) {
     output.writeUTF(checkName);
     output.writeUTF(details);
     output.writeUTF(intaveVersion);
     output.writeInt(violationLevel);
     output.writeLong(timestamp);
-    output.writeLong(sessionStart);
+  }
+
+  void readSessionStart(ByteArrayDataInput input) {
+    sessionStart = input.readLong();
   }
 
   @Override

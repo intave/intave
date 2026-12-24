@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.user.storage;
 
 import com.google.common.io.ByteArrayDataInput;
@@ -27,13 +38,23 @@ public final class PlayerStorage implements Storage {
     output.writeLong(id.getMostSignificantBits());
     output.writeLong(id.getLeastSignificantBits());
     output.writeLong(creation);
+    StorageViolationEvents history = null;
     for (Storage child : storageList.values()) {
       output.writeByte(child.id());
-      output.writeByte(child.version());
-      child.writeTo(output);
+      if (child instanceof LongTermViolationStorage) {
+        // Older readers cannot skip unknown sections. Keep the v1 layout in
+        // the stream and append session starts after their end marker.
+        history = ((LongTermViolationStorage) child).violations();
+        output.writeByte(1);
+        history.writeLegacyTo(output);
+      } else {
+        output.writeByte(child.version());
+        child.writeTo(output);
+      }
     }
     output.writeByte(-1);
     output.writeByte(-1);
+    if (history != null && !history.isEmpty()) history.writeSessionStarts(output);
   }
 
   private static final String INVALID_ID_ERROR = "Invalid entry fetched, expected %s but received id %s";
@@ -56,6 +77,7 @@ public final class PlayerStorage implements Storage {
       throw new IllegalStateException(errorMessage);
     }
     creation = input.readLong();
+    StorageViolationEvents history = null;
     do {
       int storageId = input.readByte();
       int storageVersion = input.readByte();
@@ -64,8 +86,18 @@ public final class PlayerStorage implements Storage {
       }
       Storage storage = storageList.get(storageId);
       if (storage == null) throw new IllegalStateException("Unknown player storage " + storageId);
-      storage.readFrom(input, storageVersion);
+      if (storage instanceof LongTermViolationStorage && storageVersion == 1) {
+        history = new StorageViolationEvents();
+        history.readFrom(input, storageVersion);
+      } else {
+        storage.readFrom(input, storageVersion);
+      }
     } while (true);
+    if (history != null) {
+      // Apply the matching session times before expired events are filtered.
+      if (!history.isEmpty()) history.readOptionalSessionStarts(input);
+      storageOf(LongTermViolationStorage.class).replaceHistory(history);
+    }
   }
 
   <T extends Storage> void append(Class<T> storageClass) {

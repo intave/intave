@@ -89,7 +89,9 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
         meta.breakProcess = true;
         meta.breakProcessStartTime = millis.getAsLong();
         meta.breakTickEnds = 0;
-        meta.startDelayMillis = remainingDelay(meta, meta.breakProcessStartTime);
+        // Tick ends ahead of START have already spent part of the backlog.
+        // Limit only the delay still available to this break.
+        meta.startDelayMillis = Math.min(remainingDelay(meta, meta.breakProcessStartTime), MAX_START_DELAY_MILLIS);
         meta.queuedDelayMillis = 0;
         meta.fastestDamage = blockDamage;
         // START tests for an instant break. Ordinary damage is accumulated by continueDestroyBlock.
@@ -150,7 +152,7 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     // uses up part of that delay. A normally spaced tick ends the previous backlog.
     long interval = now - meta.lastTickEndMillis;
     if (interval >= 50L) {
-      return Math.min(interval - 50L, MAX_START_DELAY_MILLIS);
+      return interval - 50L;
     }
     if (meta.queuedTickEnds >= MAX_CATCH_UP_TICKS) return 0;
     return Math.max(0L, meta.queuedDelayMillis - (50L - interval));

@@ -137,6 +137,10 @@ public final class LongTermViolationStorage implements Storage {
     if (storedVersion != 1 && storedVersion != version()) throw new IllegalStateException("Unknown history version " + storedVersion);
     StorageViolationEvents loaded = new StorageViolationEvents();
     loaded.readFrom(input, storedVersion);
+    replaceHistory(loaded);
+  }
+
+  synchronized void replaceHistory(StorageViolationEvents loaded) {
     interestingViolations = loaded;
     clearOldViolations();
   }
@@ -167,9 +171,10 @@ public final class LongTermViolationStorage implements Storage {
   }
 
   public synchronized StorageViolationEvents violations() {
+    clearOldViolations();
     StorageViolationEvents snapshot = new StorageViolationEvents();
     for (StorageViolationEvent entry : interestingViolations) {
-      if (entry.timePassedSince() < VIOLATION_ALLOWED_LIFETIME) snapshot.add(entry.copy());
+      snapshot.add(entry.copy());
     }
     return snapshot;
   }

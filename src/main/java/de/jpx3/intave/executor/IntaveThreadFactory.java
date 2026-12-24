@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.executor;
 
 import de.jpx3.intave.IntaveLogger;
@@ -22,8 +33,13 @@ public final class IntaveThreadFactory implements ThreadFactory {
     Thread thread = new Thread(intaveThreadGroup, wrapTask(runnable), newThreadName(), 0);
     thread.setDaemon(false);
     thread.setPriority(defaultPriority);
-    thread.setUncaughtExceptionHandler((threadx, exception) -> {
-      IntaveLogger.logger().error("Uncaught exception in thread " + threadx.getName(), exception);
+    thread.setUncaughtExceptionHandler((failedThread, exception) -> {
+      try {
+        IntaveLogger.logger().error("Uncaught exception in thread " + failedThread.getName(), exception);
+      } catch (Throwable loggingFailure) {
+        exception.printStackTrace(System.err);
+        loggingFailure.printStackTrace(System.err);
+      }
     });
     return thread;
   }

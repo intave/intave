@@ -1,9 +1,21 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.user.storage;
 
 import com.google.common.io.ByteArrayDataInput;
 import com.google.common.io.ByteArrayDataOutput;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.EOFException;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -12,6 +24,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public class StorageViolationEvents implements Storage, Iterable<StorageViolationEvent> {
+  private static final int SESSION_TABLE_VERSION = 1;
   private final Collection<StorageViolationEvent> parent;
 
   public StorageViolationEvents() {
@@ -108,6 +121,32 @@ public class StorageViolationEvents implements Storage, Iterable<StorageViolatio
     for (StorageViolationEvent violation : this) {
       violation.writeTo(output);
     }
+  }
+
+  void writeLegacyTo(ByteArrayDataOutput output) {
+    output.writeInt(size());
+    for (StorageViolationEvent violation : this) violation.writeLegacyTo(output);
+  }
+
+  void writeSessionStarts(ByteArrayDataOutput output) {
+    output.writeByte(SESSION_TABLE_VERSION);
+    output.writeInt(size());
+    for (StorageViolationEvent violation : this) output.writeLong(violation.sessionStart());
+  }
+
+  void readOptionalSessionStarts(ByteArrayDataInput input) {
+    int version;
+    try {
+      version = input.readUnsignedByte();
+    } catch (IllegalStateException failure) {
+      // Guava wraps EOF when the original record ends at the player terminator.
+      if (failure.getCause() instanceof EOFException) return;
+      throw failure;
+    }
+    if (version != SESSION_TABLE_VERSION || input.readInt() != size()) {
+      throw new IllegalStateException("Invalid player history session table");
+    }
+    for (StorageViolationEvent violation : this) violation.readSessionStart(input);
   }
 
   @Override

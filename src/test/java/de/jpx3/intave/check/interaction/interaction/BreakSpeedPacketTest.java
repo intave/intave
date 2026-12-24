@@ -300,6 +300,20 @@ final class BreakSpeedPacketTest {
     }
   }
 
+  @Test
+  void miningUsesTheDelayRemainingAtStartBeforeApplyingTheCatchUpLimit() throws Exception {
+    blockDamage = 8f / 3f / 30f; // Twelve damage ticks on deepslate.
+    for (int protocol : new int[]{774, 777}) {
+      // BacklogMiningGameTest: eight tick ends precede START in the same delivery.
+      // The next block takes five restart ticks and eleven more intervals until STOP.
+      assertEquals(0, queuedMiningBalance(protocol, 910, 8, 16, 340));
+      assertEquals(0, queuedMiningBalance(protocol, 610, 8, 16, 340));
+      assertEquals(1, queuedMiningBalance(protocol, 609, 8, 16, 340), "one millisecond short");
+      assertEquals(1, queuedMiningBalance(protocol, 910, 8, 10, 340), "one damage tick short");
+      assertEquals(1, queuedMiningBalance(protocol, 1500, 10, 16, 340), "too many queued ticks");
+    }
+  }
+
   private double queuedMiningBalance(int protocol, int gap, int queuedTicks, int breakTicks, int duration) throws Exception {
     User user = miningUser(protocol);
     for (int i = 0; i < 10; i++) miningTick(user);
@@ -456,6 +470,7 @@ final class BreakSpeedPacketTest {
   void aLongPauseCannotPayForMoreThanTenTicksOfMining() throws Exception {
     blockDamage = 0.05f; // Twenty damage ticks. Even with catch-up, 360 + 500 ms is too short.
     assertEquals(1, completionBalance(777, 5_000, 19, TARGET));
+    assertEquals(1, queuedMiningBalance(777, 5_000, 8, 19, 360));
   }
 
   private double completionBalance(int protocol, int gapMillis, int ticks, BlockPosition stop) throws Exception {
