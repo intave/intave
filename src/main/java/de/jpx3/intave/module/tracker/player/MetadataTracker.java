@@ -44,6 +44,7 @@ public final class MetadataTracker extends Module {
 		}
 		@Nullable Optional<BlockPosition> bedUpdate = packet.bedPosition();
 		@Nullable Boolean newGliding = newGlidingStatus(user, packet);
+		@Nullable Byte legacyFlags = user.protocolVersion() == ProtocolMetadata.VER_1_8 ? packet.entityFlags() : null;
 		@Nullable Pose newPose = user.meta().protocol().applyModernCollider() ? packet.pose() : null;
 		@Nullable Byte livingFlags = packet.livingFlags();
 		long itemUseSequence = user.meta().inventory().activeItemUseSequence();
@@ -59,6 +60,9 @@ public final class MetadataTracker extends Module {
 				abilities.ticksToLastHealthUpdate = 0;
 			}
 			MovementMetadata movement = user.meta().movement();
+			if (legacyFlags != null) {
+				movement.observeSelfSprintFlag((legacyFlags & 8) != 0);
+			}
 			InventoryMetadata inventory = user.meta().inventory();
 			if (bedUpdate != null) {
 				BlockPosition sleepingBedPosition = bedUpdate.orElse(null);

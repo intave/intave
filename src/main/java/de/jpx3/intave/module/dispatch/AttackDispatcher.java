@@ -135,7 +135,7 @@ public final class AttackDispatcher extends Module {
     double f = meta.abilities().attackDamage();
     double f1 = itemStack == null ? 0 : Math.max(itemStack.getEnchantmentLevel(Enchantment.DAMAGE_ARTHROPODS), itemStack.getEnchantmentLevel(Enchantment.DAMAGE_UNDEAD));
     double itemKnockback = itemStack == null ? 0 : itemStack.getEnchantmentLevel(Enchantment.KNOCKBACK);
-    boolean isSprinting = movementData.isSprinting();
+    boolean isSprinting = movementData.sprintingAtAttack();
 
     Entity entity = connectionData.entityBy(entityId);
     if (entity == null) {

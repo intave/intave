@@ -794,7 +794,22 @@ public final class MovementMetadata implements SimulationEnvironment {
     return baseSpeed;
   }
 
+  // On 1.8 self metadata writes the sprint bit before the next local attack.
+  // Local movement can start sprinting again without another START_SPRINTING.
+  private long attackSprintTick = -1;
+  private boolean attackSprintFlag;
+
+  public void observeSelfSprintFlag(boolean enabled) {
+    attackSprintTick = currentTick;
+    attackSprintFlag = enabled;
+  }
+
+  public boolean sprintingAtAttack() {
+    return attackSprintTick == currentTick ? attackSprintFlag : sprinting;
+  }
+
   public void setSprinting(boolean sprinting) {
+    attackSprintTick = -1;
     this.sprinting = sprinting;
     activeTick(SPRINT_CHANGE);
     AbilityMetadata abilities = user.meta().abilities();

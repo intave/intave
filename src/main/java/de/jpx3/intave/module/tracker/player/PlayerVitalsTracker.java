@@ -24,9 +24,11 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
+import de.jpx3.intave.user.meta.MovementMetadata;
 
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_15;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
 
 public final class PlayerVitalsTracker extends Module {
   private static final float INITIAL_HEALTH = (float) AttributeType.MAX_HEALTH.defaultValue();
@@ -75,7 +77,13 @@ public final class PlayerVitalsTracker extends Module {
 
     Modules.feedback().synchronize(user, event, () -> {
       if (foodLevel <= 6) {
-        user.meta().movement().setSprinting(false);
+        MovementMetadata movement = user.meta().movement();
+        // 1.8 processes clicks before onLivingUpdate checks hunger for movement.
+        boolean sprintingBeforeHunger = user.protocolVersion() == VER_1_8 && movement.sprintingAtAttack();
+        movement.setSprinting(false);
+        if (sprintingBeforeHunger) {
+          movement.observeSelfSprintFlag(true);
+        }
       }
       abilities.synchronizeVitals(health, foodLevel, saturation);
       emit(user);

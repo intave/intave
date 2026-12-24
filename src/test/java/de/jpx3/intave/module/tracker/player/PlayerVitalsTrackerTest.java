@@ -297,6 +297,25 @@ final class PlayerVitalsTrackerTest {
     }
 
     @Test
+    void lowFoodPreservesAcknowledgedSprintForLegacyAttacksUntilMovement() {
+      feedback.linker.linkSubscriptionsIn(new MetadataTracker());
+      User user = client(47);
+      var movement = user.meta().movement();
+      movement.setSprinting(false);
+      Packet flags = roundTrip(CLIENTBOUND, PacketType.Server.ENTITY_METADATA, 47, b -> {
+        VARINT.encode(b, user.player().getEntityId());
+        b.writeByte(0).writeByte(8).writeByte(127);
+      });
+      acknowledge(user, send(user, PacketType.Server.ENTITY_METADATA, flags, false).get(1));
+      assertTrue(movement.sprintingAtAttack());
+      acknowledge(user, send(user, UPDATE_HEALTH, health(user, 20, 6, 0), false).get(1));
+      assertFalse(movement.isSprinting());
+      assertTrue(movement.sprintingAtAttack());
+      movement.completeClientTick();
+      assertFalse(movement.sprintingAtAttack());
+    }
+
+    @Test
     void lowFoodStopsSprintingAtAcknowledgementAndRefillingDoesNotRestartIt() {
       for (int protocol : new int[]{47, 755, 777}) {
         for (int food : new int[]{6, 0}) {
@@ -307,6 +326,7 @@ final class PlayerVitalsTrackerTest {
           assertTrue(movement.isSprinting());
           acknowledge(user, hungry);
           assertFalse(movement.isSprinting());
+          assertEquals(protocol == 47, movement.sprintingAtAttack());
           assertEquals(food, emitted.get(0).foodLevel());
           assertEquals(20, user.meta().abilities().unsynchronizedFoodLevel);
           assertEquals(5, user.meta().abilities().unsynchronizedSaturation);

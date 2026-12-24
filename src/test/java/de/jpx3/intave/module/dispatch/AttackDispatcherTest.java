@@ -652,6 +652,118 @@ final class AttackDispatcherTest {
     }
   }
 
+  @Test
+  void acknowledgedLegacySprintClearAffectsOnlyTheCurrentAttackTick() throws Exception {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new MetadataTracker());
+      User user = sprintingAttacker(47);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        var movement = user.meta().movement();
+        MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, 47);
+        metadata.setEntityId(user.player().getEntityId());
+        metadata.setEntityFlags((byte) 0);
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, metadata));
+        PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+        assertTrue(movement.isSprinting());
+        MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, 47);
+        attack.setAction(EntityUseAction.ATTACK);
+        attack.setEntityId(42);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+        assertTrue(movement.allTickAmbiguousUpdates().stream().noneMatch(Reduce.class::isInstance));
+        movement.tickComplete(false, true, true);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+        assertTrue(movement.allTickAmbiguousUpdates().stream()
+          .anyMatch(update -> update instanceof Reduce reduce && reduce.mandatory()));
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  @Test
+  void legacySprintClearIsSupersededByNewSprintState() throws Exception {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      var movement = sprintingAttacker(47).meta().movement();
+      movement.observeSelfSprintFlag(false);
+      assertFalse(movement.sprintingAtAttack());
+      movement.setSprinting(true);
+      assertTrue(movement.sprintingAtAttack());
+      movement.observeSelfSprintFlag(false);
+      movement.observeSelfSprintFlag(true);
+      assertTrue(movement.sprintingAtAttack());
+      movement.setSprinting(false);
+      movement.observeSelfSprintFlag(true);
+      assertTrue(movement.sprintingAtAttack());
+      assertFalse(movement.isSprinting());
+      movement.tickComplete(true, true, true);
+      assertFalse(movement.sprintingAtAttack());
+    }
+  }
+
+  @Test
+  void unrelatedMetadataKeepsSprintReductionMandatory() throws Exception {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new MetadataTracker());
+      for (int scenario = 0; scenario < 5; scenario++) {
+        int protocol = scenario == 4 ? 107 : 47;
+        User user = sprintingAttacker(protocol);
+        UserRepository.manuallyRegisterUser(user.player(), user);
+        try {
+          MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+          metadata.setEntityId(user.player().getEntityId() + (scenario == 0 ? 1 : 0));
+          if (scenario == 1) metadata.setHealth(19);
+          else metadata.setEntityFlags((byte) (scenario == 2 ? 8 : 0));
+          var sent = PacketEventBus.dispatch(new PacketSendEvent(user, metadata));
+          if (scenario != 0 && scenario != 3) {
+            PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+          }
+          assertTrue(user.meta().movement().sprintingAtAttack(), "scenario " + scenario);
+          if (protocol == 47) {
+            MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, protocol);
+            attack.setAction(EntityUseAction.ATTACK);
+            attack.setEntityId(42);
+            PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+            assertTrue(user.meta().movement().allTickAmbiguousUpdates().stream()
+              .anyMatch(update -> update instanceof Reduce reduce && reduce.mandatory()));
+          }
+        } finally {
+          UserRepository.unregisterUser(user.player());
+        }
+      }
+    }
+  }
+
+  @Test
+  void acknowledgedLegacySprintStartRequiresAttackSlowdownBeforeLocalStart() throws Exception {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new MetadataTracker());
+      User user = sprintingAttacker(47);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        var movement = user.meta().movement();
+        movement.setSprinting(false);
+        MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, 47);
+        metadata.setEntityId(user.player().getEntityId());
+        metadata.setEntityFlags((byte) 8);
+        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, metadata));
+        PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+        assertFalse(movement.isSprinting());
+        MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, 47);
+        attack.setEntityId(42);
+        attack.setAction(EntityUseAction.ATTACK);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+        assertTrue(movement.allTickAmbiguousUpdates().stream()
+          .anyMatch(update -> update instanceof Reduce reduce && reduce.mandatory()));
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
   private static User sprintingAttacker(int protocol) {
     var world = FakeWorldFactory.createWorld((name, args) -> null);
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
