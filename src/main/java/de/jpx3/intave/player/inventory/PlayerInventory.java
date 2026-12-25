@@ -13,7 +13,9 @@ package de.jpx3.intave.player.inventory;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.item.EquipmentSlot;
+import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.item.ItemStack.AttackRange;
 import de.jpx3.intave.item.Itemlike;
 import de.jpx3.intave.packet.contract.immutable.HashedWindowClickPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
@@ -230,10 +232,34 @@ public final class PlayerInventory {
 		return pendingMainHandEquipment == 0 && equipmentSlot(EquipmentSlot.MAIN_HAND).isCertain();
 	}
 
+	/** Keep the last acknowledged count while the item and its components are certain. */
+	public synchronized @Nullable ItemStack interactionItem(PlayerHand hand) {
+		if (hand == PlayerHand.MAIN_HAND && pendingMainHandEquipment != 0) return null;
+		Slot slot = equipmentSlot(hand.equipmentSlot());
+		return slot.hasCertainItem() ? copyItem(slot) : null;
+	}
+
+	/** Null while the hand is unknown or changing. A known empty hand has no enchantments. */
+	public synchronized @Nullable ItemEnchantments mainHandEnchantments() {
+		return hasCertainMainHand() ? equipmentSlot(EquipmentSlot.MAIN_HAND).appliedEnchantments() : null;
+	}
+
 	public synchronized boolean hasStandardAttackRange() {
 		if (pendingMainHandEquipment != 0) return false;
 		Slot mainHand = equipmentSlot(EquipmentSlot.MAIN_HAND);
 		return mainHand.isCertain() && (mainHand.item() == null || !mainHand.item().hasAttackRange());
+	}
+
+	public synchronized @Nullable AttackRange mainHandAttackRange() {
+		Slot slot = equipmentSlot(EquipmentSlot.MAIN_HAND);
+		if (pendingMainHandEquipment != 0 || !slot.hasCertainAttackRange()) return null;
+		ItemStack hand = slot.item();
+		return hand == null ? AttackRange.STANDARD : hand.attackRange();
+	}
+
+	public synchronized @Nullable AttackRange mainHandSpearRange() {
+		ItemStack hand = equipmentSlot(EquipmentSlot.MAIN_HAND).item();
+		return hand != null && hand.vanillaSpear() ? mainHandAttackRange() : null;
 	}
 
 	public synchronized float minimumStabCharge() {

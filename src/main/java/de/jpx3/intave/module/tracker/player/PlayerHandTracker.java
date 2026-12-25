@@ -32,6 +32,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.user.meta.PunishmentMetadata;
 import org.bukkit.Material;
 import org.bukkit.entity.HumanEntity;
@@ -137,8 +138,8 @@ public class PlayerHandTracker extends Module {
       return;
     }
 
-    if (slot != inventoryData.handSlot() && user.meta().protocol().sendsClientTickEnd()) {
-      inventoryData.recordPreviousHeldItemForReach(inventoryData.heldItem());
+    if (slot != inventoryData.handSlot() && user.protocolVersion() >= ProtocolMetadata.VER_1_21_11) {
+      inventoryData.recordPreviousHeldItemForReach();
     }
 
     inventoryData.receiveHeldItemSlot(slot);

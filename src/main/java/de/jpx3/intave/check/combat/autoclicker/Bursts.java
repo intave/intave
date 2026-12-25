@@ -12,14 +12,105 @@
 package de.jpx3.intave.check.combat.autoclicker;
 
 import de.jpx3.intave.check.combat.Autoclicker;
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
+import de.jpx3.intave.packet.contract.immutable.HeldItemSlotInPacket;
+import de.jpx3.intave.share.BlockCacheEntry;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.MovementMetadata;
+import org.bukkit.Material;
 
 import java.util.ArrayList;
 import java.util.List;
 
+import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
+import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
+import static de.jpx3.intave.share.PlayerDigAction.START_DESTROY_BLOCK;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
+
 public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> {
   public Bursts(Autoclicker parentCheck) {
     super(parentCheck, BurstMeta.class);
+  }
+
+  @OnReceive(stage = BEFORE)
+  public void receiveDig(User user, BlockDigPacket packet) {
+    // From 26.3 the only ArmSwing is PUNCH. Older swings also represent item use.
+    if (user.protocolVersion() < VER_26_3) return;
+    BurstMeta meta = metaOf(user);
+    meta.abortedType = null;
+    if (packet.action() == START_DESTROY_BLOCK) {
+      meta.target = packet.blockPosition();
+      ItemStack item = user.meta().inventory().playerInventory().equipped(MAIN_HAND);
+      meta.digItem = item == null ? null : item.type();
+      return;
+    }
+    if (packet.action() == ABORT_DESTROY_BLOCK && meta.breakingBlock && user.meta().attack().inBreakProcess
+      && meta.target != null && meta.target.equals(packet.blockPosition())) {
+      BlockCacheEntry block = cachedBlock(user, meta.target);
+      if (block != null && !block.outlineShape().isEmpty()) {
+        meta.abortedType = block.type();
+        meta.lastMiningTick = meta.tickCount;
+        return;
+      }
+    }
+    meta.target = null;
+  }
+
+  @OnReceive(stage = BEFORE)
+  public void receiveInteraction(User user, EntityInteraction packet) {
+    metaOf(user).target = null;
+  }
+
+  @OnReceive(stage = BEFORE)
+  public void receiveSlot(User user, HeldItemSlotInPacket packet) {
+    metaOf(user).target = null;
+  }
+
+  @Override
+  protected boolean inBlockBreak(User user, BurstMeta meta, TickAction action, int intensity) {
+    if (meta.target == null || meta.abortedType == null) return meta.breakingBlock;
+    if (meta.tickCount - meta.lastMiningTick >= meta.historyLength) {
+      meta.target = null;
+      return meta.breakingBlock;
+    }
+    if (action == TickAction.NOTHING) return false;
+
+    // Holding attack while looking away sends ABORT. Returning to the same block can
+    // resume punches without another START. Rotation arrives after the dig in this tick.
+    BlockCacheEntry block = cachedBlock(user, meta.target);
+    if (block != null && block.type() == meta.abortedType && sameDigItem(user, meta)) {
+      boolean aiming = aimingAt(user, meta.target, block);
+      if (action == TickAction.PLACE && !aiming) return false;
+      if (action == TickAction.CLICK && intensity == 1 && aiming) {
+        meta.lastMiningTick = meta.tickCount;
+        return true;
+      }
+    }
+    meta.target = null;
+    return meta.breakingBlock;
+  }
+
+  private BlockCacheEntry cachedBlock(User user, BlockPosition target) {
+    return user.blockCache().peekStateAt(target.getX(), target.getY(), target.getZ());
+  }
+
+  private boolean sameDigItem(User user, BurstMeta meta) {
+    return meta.digItem == null ? user.meta().inventory().isKnownEmpty(MAIN_HAND)
+      : user.meta().inventory().hasEquipped(MAIN_HAND, meta.digItem);
+  }
+
+  private boolean aimingAt(User user, BlockPosition target, BlockCacheEntry block) {
+    MovementMetadata movement = user.meta().movement();
+    Position eyes = movement.interactionPosition().add(0, movement.eyeHeight(), 0);
+    Position end = eyes.add(movement.lookVector().clone().multiply(user.meta().abilities().blockInteractionRange()));
+    return block.outlineShape().clip(eyes, end, target, false) != null;
   }
 
   @Override
@@ -75,6 +166,9 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
   }
 
   public static class BurstMeta extends TickAlignedMeta {
-
+    private BlockPosition target;
+    private MinecraftKey digItem;
+    private Material abortedType;
+    private int lastMiningTick;
   }
 }

@@ -22,6 +22,7 @@ public enum AttributeType {
   MAX_HEALTH(VER_1_7_10, 20.0, "generic.max_health", "generic.maxHealth"),
   KNOCKBACK_RESISTANCE(VER_1_7_10, 0.0, "generic.knockback_resistance", "generic.knockbackResistance"),
   ATTACK_DAMAGE(VER_1_7_10, 1.0, "generic.attack_damage", "generic.attackDamage"),
+  ATTACK_KNOCKBACK(VER_1_21, 0.0, "generic.attack_knockback"),
   ATTACK_SPEED(VER_1_9, 4.0, "generic.attack_speed", "generic.attackSpeed"),
   ARMOR(VER_1_9, 0.0, "generic.armor"),
   ARMOR_TOUGHNESS(VER_1_9_1, 0.0, "generic.armor_toughness", "generic.armorToughness"),

@@ -542,12 +542,16 @@ final class PlayerUser implements User {
 
   @Override
   public void sendMessage(String message) {
-    if (message != null) deliverChat(player -> player.sendMessage(message));
+    if (message != null) {
+	    deliverChat(player -> player.sendMessage(message));
+    }
   }
 
   @Override
   public void sendRichMessage(BaseComponent message) {
-    if (message != null) deliverChat(player -> player.spigot().sendMessage(message));
+    if (message != null) {
+	    deliverChat(player -> player.spigot().sendMessage(message));
+    }
   }
 
   private void deliverChat(Consumer<Player> send) {

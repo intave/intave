@@ -14,7 +14,10 @@ package de.jpx3.intave.packet.wire.entity;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.packet.contract.immutable.NamedEntitySpawnPacket;
+import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.registry.PacketTypeRegistries;
+import de.jpx3.intave.share.RawVector3d;
+import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
 import org.junit.jupiter.api.Test;
 
@@ -46,6 +49,8 @@ final class EntitySpawnWirePacketTest {
         assertEquals(-0.5, packet.position().getX());
         assertEquals(64.25, packet.position().getY());
         assertEquals(-3, packet.position().getZ());
+        Rotation rotation = assertInstanceOf(Rotated.class, packet).rotation();
+        assertEquals(kind == SPAWN_ENTITY ? new Rotation(90, -45) : new Rotation(-45, 90), rotation, kind + " on " + protocol);
         assertNotNull(packet.typeData(), "Missing type for " + kind + " on " + protocol);
       }
     }
@@ -117,16 +122,16 @@ final class EntitySpawnWirePacketTest {
 
   private void writeRemaining(ByteBuf out, int protocol, Server kind, boolean baby) {
     if (kind == NAMED_ENTITY_SPAWN || kind == SPAWN_ENTITY_LIVING) {
-      out.writeShort(0x8112);
+      out.writeByte(-32).writeByte(64);
       if (kind == SPAWN_ENTITY_LIVING) out.writeByte(7).writeInt(100).writeShort(-12);
       else if (protocol <= 47) out.writeShort(3);
       if (baby) out.writeByte(12).writeByte(1);
       if (protocol < 573) out.writeByte(protocol <= 47 ? 127 : 255);
     } else if (protocol < 759) {
-      out.writeShort(0x8112).writeInt(1).writeShort(-9).writeShort(7).writeShort(3);
+      out.writeByte(-32).writeByte(64).writeInt(1).writeShort(-9).writeShort(7).writeShort(3);
     } else {
-      if (protocol >= 773) out.writeByte(0);
-      out.writeShort(0x8112).writeByte(7);
+      if (protocol >= 773) RawVector3d.LOW_PRECISION_STREAM_CODEC.encode(out, new RawVector3d(5, 0, -1));
+      out.writeByte(-32).writeByte(64).writeByte(7);
       VARINT.encode(out, 253);
       if (protocol < 773) out.writeShort(-9).writeShort(7).writeShort(3);
     }

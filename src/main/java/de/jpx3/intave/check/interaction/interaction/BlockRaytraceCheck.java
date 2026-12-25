@@ -28,7 +28,6 @@ import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.violation.Violation;
-import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -163,8 +162,7 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
       dumpHitbox(user, evaluation.targetLocation().getBlock());
     }
 
-    if (interaction.type() == INTERACT && ItemProperties.canItemBeUsed(user, interaction.itemInHand())
-      && !ItemProperties.isPotion(interaction.itemTypeInHand())) {
+    if (interaction.type() == INTERACT && interaction.immediateItemUse()) {
       // Usable items have already been forwarded while the raytrace was pending.
       user.meta().inventory().releaseItemNextTick();
       if (user.receives(MessageChannel.DEBUG_ITEM_USE)) {
@@ -329,7 +327,7 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     if (interaction.type() == BREAK) {
       violation = breaking.violationForMiss(user, trace, lookingAtTarget, targetName, hitName);
     } else if (interaction.type() == PLACE) {
-      String block = shortenTypeName(user.meta().inventory().heldItemType());
+      String block = shortenTypeName(interaction.itemTypeInHand());
       violation = placement.violationForMiss(user, trace, lookingAtTarget, block + " block on " + targetName + " block", hitName);
     }
 

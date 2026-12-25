@@ -23,6 +23,8 @@ final class Slot {
 	final int inventoryIndex;
 	private long order = -1;
 	private long pendingOrder = -1;
+	private boolean pendingCountOnly;
+	private boolean pendingKeepsReach;
 	private boolean known;
 	private ItemStack item;
 	private ItemEnchantments appliedEnchantments;
@@ -51,7 +53,7 @@ final class Slot {
 		return appliedEnchantments().enchantmentLevel(enchantment);
 	}
 
-	private ItemEnchantments appliedEnchantments() {
+	ItemEnchantments appliedEnchantments() {
 		if (item == null) return ItemEnchantments.EMPTY;
 		if (appliedEnchantments == null) {
 			appliedEnchantments = item.appliedEnchantments();
@@ -61,12 +63,33 @@ final class Slot {
 
 	void expectUpdate(long order, @Nullable ItemStack next) {
 		if (!isCertain() || !ItemStack.matches(item, next)) {
-			expectUpdate(order);
+			// Every unacknowledged replacement must agree, including intermediate stacks.
+			pendingCountOnly = hasCertainItem() && sameItem(next);
+			pendingKeepsReach = hasCertainAttackRange() && keepsReach(next);
+			pendingOrder = order;
 		}
 	}
 
 	void expectUpdate(long order) {
+		pendingCountOnly = false;
+		pendingKeepsReach = false;
 		pendingOrder = order;
+	}
+
+	boolean hasCertainItem() {
+		return isCertain() || pendingCountOnly;
+	}
+
+	private boolean sameItem(@Nullable ItemStack next) {
+		return item != null && next != null && item.sameItemAndComponents(next);
+	}
+
+	boolean hasCertainAttackRange() {
+		return known && (order >= pendingOrder || pendingKeepsReach);
+	}
+
+	private boolean keepsReach(@Nullable ItemStack next) {
+		return item != null && item.keepsAttackRange(next);
 	}
 
 	boolean isCertain() {
@@ -154,6 +177,12 @@ final class Slot {
 	private boolean set(long order, boolean known, @Nullable ItemStack item) {
 		if (order <= this.order) {
 			return false;
+		}
+		if (pendingCountOnly && (order >= pendingOrder || !sameItem(item))) {
+			pendingCountOnly = false;
+		}
+		if (pendingKeepsReach && (order >= pendingOrder || !keepsReach(item))) {
+			pendingKeepsReach = false;
 		}
 		this.order = order;
 		this.known = known;

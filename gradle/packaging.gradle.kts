@@ -15,12 +15,10 @@ val testSourceSet = sourceSets.getByName("test")
 val runtimeClasspath = configurations.named("runtimeClasspath")
 
 // Intave APIs go into both builds; third-party libraries are downloaded by the minimal build.
-val intaveApis = runtimeClasspath.get().incoming.artifactView {
-  componentFilter { it is ModuleComponentIdentifier && it.group == "ac.intave" }
-}.files
-val downloadableLibraries = runtimeClasspath.get().resolvedConfiguration.resolvedArtifacts
-  .filter { it.moduleVersion.id.group != "ac.intave" }
+// Use the same coordinates for both sets, including when testing a protocol release with --include-build.
+val (intaveApis, downloadableLibraries) = runtimeClasspath.get().resolvedConfiguration.resolvedArtifacts
   .sortedBy { it.moduleVersion.id.toString() }
+  .partition { it.moduleVersion.id.group == "ac.intave" }
 
 // Minimal JAR: plugin classes, Intave APIs and the generated download list.
 
@@ -40,7 +38,8 @@ val generateLibraryList = tasks.register("generateLibraryList") {
 mainSourceSet.resources.srcDir(generateLibraryList)
 
 val minimalJar = tasks.named<Jar>("jar") {
-  from(intaveApis.map { zipTree(it) }) {
+  dependsOn(runtimeClasspath)
+  from(intaveApis.map { zipTree(it.file) }) {
     include("ac/intave/**")
   }
   exclude("de/jpx3/classloader/native/**")

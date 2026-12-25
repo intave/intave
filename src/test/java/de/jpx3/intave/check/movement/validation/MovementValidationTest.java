@@ -13,6 +13,7 @@ package de.jpx3.intave.check.movement.validation;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
@@ -23,9 +24,20 @@ import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.config.ConfigurationService;
+import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
+import de.jpx3.intave.share.EntityUseAction;
+import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -48,6 +60,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementValidationTest {
@@ -63,6 +76,18 @@ final class MovementValidationTest {
   void setUp() throws Exception {
     modules = new NativeFeedbackTestSupport();
     modules.register(new PacketLogging());
+    createUser(774);
+
+    var plugin = ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
+    var config = new ConfigurationService();
+    field(ConfigurationService.class, "configuration").set(config, new YamlConfiguration());
+    field(IntavePlugin.class, "configService").set(plugin, config);
+    field(IntavePlugin.class, "singletonInstance").set(null, plugin);
+    check = new Movement();
+  }
+
+  private void createUser(int protocol) {
     var world = FakeWorldFactory.createWorld((name, args) -> name.equals("isChunkLoaded") ? true : null);
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getWorld" -> world;
@@ -70,7 +95,7 @@ final class MovementValidationTest {
       default -> null;
     });
     User base = UserFactory.createTestUserFor(player, (u, key) -> switch (key) {
-      case "protocolVersion" -> 774;
+      case "protocolVersion" -> protocol;
       case "justJoined" -> false;
       case "trustFactor" -> TrustFactor.RED;
       case "blockCache" -> cache;
@@ -87,14 +112,6 @@ final class MovementValidationTest {
     var movement = user.meta().movement();
     movement.setSimulator(Simulators.PLAYER);
     for (var metric : MoveMetric.values()) movement.setPast(metric, 120);
-
-    var plugin = ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
-    var config = new ConfigurationService();
-    field(ConfigurationService.class, "configuration").set(config, new YamlConfiguration());
-    field(IntavePlugin.class, "configService").set(plugin, config);
-    field(IntavePlugin.class, "singletonInstance").set(null, plugin);
-    check = new Movement();
   }
 
   @AfterEach
@@ -128,8 +145,7 @@ final class MovementValidationTest {
     assertTrue(violations.violationLevel.isEmpty());
   }
 
-  @Test
-  void missedAttackSlowdownOnGroundReportsAboveOffsetThreshold() throws Exception {
+  private void enableMovementReports() throws Exception {
     var plugin = IntavePlugin.singletonInstance();
     var trust = new TrustFactorService(plugin);
     TrustFactorConfiguration settings = (key, factor) -> 100;
@@ -138,6 +154,55 @@ final class MovementValidationTest {
     plugin.settings().set("check.movement.mitigation", "SILENT");
     check = new Movement();
     cache.horizontalFill(63);
+  }
+
+  @Test
+  void walkingBackwardsWithAKnockbackSwordDoesNotTriggerAnAttackSlowdown() throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("26.4"));
+    createUser(773);
+    enableMovementReports();
+    modules.linker.linkSubscriptionsIn(new AttackDispatcher());
+    user.meta().connection().enterEntity(new Entity(42,
+      new EntityTypeData("Player", HitboxSize.playerDefault(), 0, true, 11), true));
+    setHotbarItem(user, 0, "netherite_sword", "knockback");
+    var movement = user.meta().movement();
+    movement.setOnGround(true);
+    movement.setLastOnGround(true);
+    movement.input = new Input(false, true, false, false, false, false, false);
+    // On ordinary ground the client carries the previous step through friction,
+    // then adds walking input. The enchantment is evaluated only on the server.
+    double carry = -0.2 * (0.6F * 0.91F);
+    double step = carry - 0.98F * 0.1F;
+    movement.setBaseMotion(0, -0.08 * 0.98F, carry);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      var reports = modules.captureReports();
+      MutableEntityUsePacket attack = WirePackets.createPlayPacket(PacketType.Client.USE_ENTITY, 773);
+      attack.setEntityId(42);
+      attack.setAction(EntityUseAction.ATTACK);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+      movement.updateMovement(4, 64, 4 + step, 0, 0, true, false);
+      check.receiveMovement(user, true, false);
+      assertTrue(reports.isEmpty(), messages::getLast);
+      check.endMovement(user, true, false);
+      movement.setVerifiedLastPosition(movement.position(), "previous move");
+      movement.recordTickMovement(true, false);
+      user.meta().completeClientTick();
+
+      double nextStep = step * (0.6F * 0.91F) - 0.98F * 0.1F;
+      movement.updateMovement(4, 64, 4 + step + nextStep, 0, 0, true, false);
+      check.receiveMovement(user, true, false);
+      assertTrue(reports.isEmpty(), messages::getLast);
+      assertEquals(0, user.meta().violationLevel().physicsVL);
+      assertEquals(0, user.meta().violationLevel().physicsOffset);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void missedAttackSlowdownOnGroundReportsAboveOffsetThreshold() throws Exception {
+    enableMovementReports();
     var violations = user.meta().violationLevel();
     violations.physicsVL = 22.3;
 

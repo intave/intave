@@ -261,7 +261,7 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
 
   @OnReceive(priority = LATER)
   public void receiveWindowClick(User user, WindowClickPacket packet) {
-    recordWindowClick(user, packet, SampleTypes.slotUpdates(packet.itemMap(), SampleTypes::wireItem),
+    recordWindowClick(user, packet, SampleTypes.slotUpdates(packet.itemMap()),
       packet.hasCarriedItem(), SampleTypes.wireItem(packet.carriedItem()));
   }
 
@@ -336,7 +336,7 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
       : packetContainer < 0 ? 0 : packetContainer;
     InventoryUpdateEvent event = new InventoryUpdateEvent(
       container, packet.full(), packet.hasRevision() ? packet.revision().getAsInt() : null,
-      packet.hasCarriedItem() && !packet.full() ? Collections.emptyList() : SampleTypes.slotUpdates(packet.itemMap(), SampleTypes::wireItem),
+      packet.hasCarriedItem() && !packet.full() ? Collections.emptyList() : SampleTypes.slotUpdates(packet.itemMap()),
       packet.hasCarriedItem(), SampleTypes.wireItem(packet.carriedItem())
     );
     eventEmitter.accept(user, event);

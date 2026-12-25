@@ -37,6 +37,7 @@ import de.jpx3.intave.packet.wire.connection.ResourcePackStatusWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
@@ -105,8 +106,10 @@ public final class NativePacketTests extends IntegrationTests {
     try {
       cache.setClientSpeculationValue(world, 0, 64, 0, Material.AIR, 0, 37);
       cache.setClientSpeculationValue(world, 1, 64, 0, Material.AIR, 0, 38);
+      de.jpx3.intave.item.ItemStack stone = new de.jpx3.intave.item.ItemStack(
+        MinecraftKey.withDefaultNamespace("stone"), 1, user.protocolVersion());
       BlockInteraction placement = new BlockInteraction(0, null, world, player, null, 1,
-        InteractionType.PLACE, Material.STONE, new ItemStack(Material.STONE),
+        InteractionType.PLACE, Material.STONE, stone,
         PlayerHand.MAIN_HAND, null, 0.5F, 1F, 0.5F, 37);
       placement.setEmulated();
       placement.markPlacementEmulated();
@@ -156,7 +159,7 @@ public final class NativePacketTests extends IntegrationTests {
       assertEquals(MinecraftVersions.VER26_3.atOrAbove(), cache.isClientSpeculatingAt(0, 64, 0));
 
       BlockInteraction deferredPlacement = new BlockInteraction(1, null, world, player, null, 1,
-        InteractionType.PLACE, Material.STONE, new ItemStack(Material.STONE),
+        InteractionType.PLACE, Material.STONE, stone,
         PlayerHand.MAIN_HAND, null, 0.5F, 1F, 0.5F, 39);
       interactionMeta.speculativeInteraction = deferredPlacement;
       check.receivePong(user, new PongWirePacket(0));

@@ -77,6 +77,10 @@ public abstract class CommandStage {
         return;
       }
       link = findLink(nearest.matches().get(0));
+      if (link.exactSelector()) {
+        showInconclusiveCommandSelection(sender, Collections.singletonList(link));
+        return;
+      }
     }
     link.execute(sender, command.length > 1 ? command[1] : "");
   }

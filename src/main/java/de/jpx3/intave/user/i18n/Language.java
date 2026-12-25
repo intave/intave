@@ -11,13 +11,20 @@
 
 package de.jpx3.intave.user.i18n;
 
+import ac.intave.cloud.protocol.packets.player.KickReasons;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.resource.Resources;
+import net.md_5.bungee.api.chat.BaseComponent;
+import net.md_5.bungee.api.chat.TextComponent;
+import net.md_5.bungee.api.chat.TranslatableComponent;
+import net.md_5.bungee.chat.ComponentSerializer;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
@@ -77,7 +84,7 @@ public enum Language {
     this.aliases = aliases;
     templates = new Properties(fallback == null ? null : fallback.templates);
     String resource = resourcePath();
-    try (InputStream stream = Language.class.getResourceAsStream(resource)) {
+    try (InputStream stream = Resources.resourceFromJar(resource.substring(1)).read()) {
       if (stream == null) throw new IllegalStateException("Missing " + resource);
       templates.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
     } catch (IOException failure) {
@@ -131,6 +138,92 @@ public enum Language {
       if (lastTwo >= 3 && lastTwo <= 10) return text(key + ".few", count);
     }
     return text(key, count);
+  }
+
+  /** Resolve Intave keys per recipient, leaving Minecraft and resource pack translations for the client. */
+  public BaseComponent localize(BaseComponent message) {
+    return translate(copy(message));
+  }
+
+  private static BaseComponent copy(BaseComponent message) {
+    // Spigot 1.8 cannot duplicate a TranslatableComponent, even inside another component.
+    if (message instanceof TextComponent && message.getExtra() == null) {
+      return message.duplicate();
+    }
+    return ComponentSerializer.parse(ComponentSerializer.toString(message))[0];
+  }
+
+  private BaseComponent translate(BaseComponent message) {
+    List<BaseComponent> extras = message.getExtra();
+    if (extras != null) {
+      extras.replaceAll(this::translate);
+      message.setExtra(extras);
+    }
+    if (!(message instanceof TranslatableComponent)) {
+      return message;
+    }
+    TranslatableComponent translation = (TranslatableComponent) message;
+    List<BaseComponent> arguments = translation.getWith();
+    if (arguments != null) {
+      arguments.replaceAll(this::translate);
+      translation.setWith(arguments);
+    }
+    String key = translation.getTranslate();
+    if (!key.startsWith(KickReasons.INTAVE_PREFIX)) {
+      return translation;
+    }
+
+    TextComponent result = new TextComponent("");
+    // Older Spigot versions have no BaseComponent.copyFormatting.
+    result.setColor(translation.getColorRaw());
+    result.setBold(translation.isBoldRaw());
+    result.setItalic(translation.isItalicRaw());
+    result.setUnderlined(translation.isUnderlinedRaw());
+    result.setStrikethrough(translation.isStrikethroughRaw());
+    result.setObfuscated(translation.isObfuscatedRaw());
+    result.setClickEvent(translation.getClickEvent());
+    result.setHoverEvent(translation.getHoverEvent());
+    String name = key.substring(KickReasons.INTAVE_PREFIX.length());
+    String template = templates.getProperty(name, name)
+      .replace("{prefix}", IntavePlugin.prefix()).replace("{color}", IntavePlugin.defaultColor());
+    for (BaseComponent part : TextComponent.fromLegacyText(template)) {
+      TextComponent text = (TextComponent) part;
+      if (arguments != null) {
+        insertArguments(text, arguments);
+      }
+      result.addExtra(text);
+    }
+    if (extras != null) {
+      extras.forEach(result::addExtra);
+    }
+    return result;
+  }
+
+  // Keep each argument as a child of its styled text span so it inherits the surrounding formatting.
+  private void insertArguments(TextComponent part, List<BaseComponent> arguments) {
+    String value = part.getText();
+    Matcher matcher = PLACEHOLDER.matcher(value);
+    int start = 0;
+    while (matcher.find()) {
+      if (!Character.isDigit(matcher.group(1).charAt(0))) {
+        continue;
+      }
+      int index = Integer.parseInt(matcher.group(1));
+      if (index >= arguments.size()) {
+        continue;
+      }
+      String preceding = value.substring(start, matcher.start());
+      if (start == 0) {
+        part.setText(preceding);
+      } else if (!preceding.isEmpty()) {
+        part.addExtra(preceding);
+      }
+      part.addExtra(copy(arguments.get(index)));
+      start = matcher.end();
+    }
+    if (start > 0 && start < value.length()) {
+      part.addExtra(value.substring(start));
+    }
   }
 
   public String text(String key, Object... args) {

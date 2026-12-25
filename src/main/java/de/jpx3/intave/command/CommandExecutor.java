@@ -36,6 +36,7 @@ public final class CommandExecutor {
   private String[] selectors;
   private String usage, description, permission;
   private boolean hideInHelp;
+  private boolean playerOrConsole;
 
   private final Method targetMethod;
 
@@ -62,6 +63,7 @@ public final class CommandExecutor {
     description = subCommand.description();
     permission = subCommand.permission();
     hideInHelp = subCommand.hideInHelp();
+    playerOrConsole = subCommand.playerOrConsole();
     Forward forward = targetMethod.getDeclaredAnnotation(Forward.class);
     if (forward != null) {
       forwardClass = forward.target();
@@ -116,6 +118,9 @@ public final class CommandExecutor {
       return child != null && child.hasAccessibleCommand(sender);
     }
     if (senderType == ConsoleCommandSender.class) {
+      return sender instanceof ConsoleCommandSender;
+    }
+    if (playerOrConsole && !(sender instanceof Player)) {
       return sender instanceof ConsoleCommandSender;
     }
     if (senderType == User.class && !(sender instanceof Player)) {
@@ -193,6 +198,10 @@ public final class CommandExecutor {
 
   public boolean hideInHelp() {
     return hideInHelp;
+  }
+
+  boolean exactSelector() {
+    return targetMethod.getDeclaredAnnotation(SubCommand.class).exactSelector();
   }
 
   public String[] selectors() {

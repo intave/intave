@@ -21,7 +21,9 @@ import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.diagnostic.LatencyStudy;
-import de.jpx3.intave.klass.Lookup;
+import de.jpx3.intave.item.EquipmentSlot;
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.item.ItemStack.AttackRange;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.analysis.LatencyProfile;
@@ -38,6 +40,7 @@ import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketEvent;
+import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
@@ -47,12 +50,9 @@ import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
-import org.bukkit.inventory.ItemStack;
 
-import java.lang.reflect.Method;
 import java.util.*;
 import java.util.function.Function;
 
@@ -190,12 +190,9 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   }
 
   private String reachSnapshotDetails(User user, Attack attack) {
-    ItemStack heldItem = user.meta().inventory().heldItem();
-    String item = heldItem == null || heldItem.getType() == Material.AIR ? "empty hand"
-      : heldItem.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ');
     double base = Raytracing.reachDistanceOf(user);
     String limit = attack.reachKnown() ? formatDouble(attack.maximumReach(), 4) : "unknown";
-    return ChatColor.WHITE + "  " + item + ChatColor.GRAY + " (slot " + user.meta().inventory().handSlot() + ")"
+    return ChatColor.WHITE + "  " + attack.handDescription
       + ChatColor.GRAY + "  Limit " + ChatColor.WHITE + limit
       + (!attack.reachKnown() || base != attack.maximumReach() ? ChatColor.GRAY + "  Base " + ChatColor.WHITE + formatDouble(base, 4) : "")
       + (attack.hitboxMargin() > 0 ? ChatColor.GRAY + "  Margin " + ChatColor.WHITE + formatDouble(attack.hitboxMargin(), 4) : "")
@@ -730,8 +727,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   public static class Attack extends Action {
     // Two 0.5625 pushes and a possible 0.25 finishing push on 1.8, plus the pick margin.
     private static final double PISTON_REACH_ALLOWANCE = 1.5D;
-    private static final MinecraftVersion COMPONENT_VERSION = new MinecraftVersion("1.21.11");
-    private static boolean warned;
 
     private final int entityId;
     private final Entity target;
@@ -748,6 +743,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     private final double hitboxMargin;
     private final boolean reachKnown;
     private final boolean usedPreviousSpearReach;
+    private final String handDescription;
     private final long timestamp = System.currentTimeMillis();
 
     public Attack(
@@ -771,17 +767,24 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       this.pendingFeedbackPackets = pendingFeedbackPackets;
       this.playerPose = playerPose;
       InventoryMetadata inventory = user.meta().inventory();
-      double[] currentReach = resolveReach(user, inventory.heldItem());
-      ItemStack previousSpear = inventory.previousSpearThisTick();
-      boolean supportsItemReach = user.protocolVersion() >= ProtocolMetadata.VER_1_21_11
-        && !COMPONENT_VERSION.below();
-      double[] previousReach = previousSpear != null && supportsItemReach
-        ? resolveReach(user, previousSpear) : null;
-      this.usedPreviousSpearReach = usesPreviousReach(currentReach, previousReach);
-      double[] reach = usedPreviousSpearReach ? previousReach : currentReach;
+      PlayerInventory items = inventory.playerInventory();
+      boolean supportsItemReach = user.protocolVersion() >= ProtocolMetadata.VER_1_21_11;
+      boolean debugReach = user.receives(MessageChannel.DEBUG_REACH);
+      AttackRange current;
+      synchronized (items) {
+        current = supportsItemReach ? items.mainHandAttackRange() : AttackRange.STANDARD;
+        this.handDescription = debugReach ? describeHand(items) : "";
+      }
+      AttackRange previous = supportsItemReach ? inventory.previousSpearThisTick() : null;
+      double base = Raytracing.reachDistanceOf(user);
+      boolean creative = user.meta().abilities().inGameMode(GameMode.CREATIVE);
+      double currentLimit = current == null ? 0 : current.maximumReach(base, creative);
+      double previousLimit = previous == null ? 0 : previous.maximumReach(base, creative);
+      this.usedPreviousSpearReach = previous != null && (current == null || previousLimit > currentLimit);
+      AttackRange reach = usedPreviousSpearReach ? previous : current;
       this.reachKnown = reach != null;
-      this.maximumReach = reachKnown ? reach[0] : 0.0D;
-      this.hitboxMargin = reachKnown ? reach[1] : 0.0D;
+      this.maximumReach = usedPreviousSpearReach ? previousLimit : currentLimit;
+      this.hitboxMargin = reachKnown ? reach.hitboxMargin() : 0.0D;
       this.pistonExempt = reachKnown && target != null && target.pistonPositionUncertain()
         && withinPistonReach(user.meta().movement().eyeHeight(playerPose));
     }
@@ -834,7 +837,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       return pendingFeedbackPackets;
     }
 
-    private boolean reachKnown() {
+    boolean reachKnown() {
       return reachKnown;
     }
 
@@ -850,8 +853,13 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       return usedPreviousSpearReach;
     }
 
-    static boolean usesPreviousReach(double[] currentReach, double[] previousReach) {
-      return previousReach != null && (currentReach == null || previousReach[0] > currentReach[0]);
+    private static String describeHand(PlayerInventory items) {
+      String name = "unknown hand";
+      if (items.hasCertainMainHand()) {
+        ItemStack hand = items.equipped(EquipmentSlot.MAIN_HAND);
+        name = hand == null ? "empty hand" : hand.type().path().replace('_', ' ');
+      }
+      return name + ChatColor.GRAY + " (slot " + items.selectedHotbarSlot() + ")";
     }
 
     public long delay() {
@@ -860,86 +868,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
 
     public Pose pose() {
       return playerPose;
-    }
-
-    private static double[] resolveReach(User user, ItemStack heldItem) {
-      double normalReach = Raytracing.reachDistanceOf(user);
-      if (user.protocolVersion() < ProtocolMetadata.VER_1_21_11
-        || COMPONENT_VERSION.below()) {
-        return new double[]{normalReach, 0.0D};
-      }
-
-      if (heldItem == null || heldItem.getAmount() <= 0 || heldItem.getType() == Material.AIR) {
-        return new double[]{normalReach, 0.0D};
-      }
-
-      try {
-        Object component = ComponentAccess.attackRangeOf(heldItem);
-        if (component == null) {
-          return new double[]{normalReach, 0.0D};
-        }
-        boolean creative = user.meta().abilities().inGameMode(GameMode.CREATIVE);
-        Method maximumMethod = creative ? ComponentAccess.MAX_CREATIVE_RANGE : ComponentAccess.MAX_RANGE;
-        double maximum = ((Number) maximumMethod.invoke(component)).doubleValue();
-        double margin = ((Number) ComponentAccess.HITBOX_MARGIN.invoke(component)).doubleValue();
-        if (!Double.isFinite(maximum) || !Double.isFinite(margin)) {
-          return null;
-        }
-        maximum = Math.max(0.0D, Math.min(64.0D, maximum));
-        margin = Math.max(0.0D, Math.min(1.0D, margin));
-        return new double[]{maximum + margin, margin};
-      } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
-        warnOnce(exception);
-        return null;
-      }
-    }
-
-    private static synchronized void warnOnce(Throwable exception) {
-      if (!warned) {
-        warned = true;
-        IntaveLogger.logger().warn("Unable to read item attack range; skipping uncertain attack raytraces: " + exception);
-      }
-    }
-
-    private static final class ComponentAccess {
-      private static final Method NATIVE_STACK;
-      private static final Object ATTACK_RANGE;
-      private static final Method GET;
-      private static final Method MAX_RANGE;
-      private static final Method MAX_CREATIVE_RANGE;
-      private static final Method HITBOX_MARGIN;
-
-      static {
-        try {
-          Class<?> craftStack = Lookup.craftBukkitClass("inventory.CraftItemStack");
-          NATIVE_STACK = accessor(craftStack, "unwrap", "asNMSCopy", ItemStack.class);
-          Class<?> nativeStack = NATIVE_STACK.getReturnType();
-          ClassLoader loader = nativeStack.getClassLoader();
-          Class<?> type = Class.forName("net.minecraft.core.component.DataComponentType", true, loader);
-          Class<?> components = Class.forName("net.minecraft.core.component.DataComponents", true, loader);
-          Class<?> range = Class.forName("net.minecraft.world.item.component.AttackRange", true, loader);
-          ATTACK_RANGE = components.getField("ATTACK_RANGE").get(null);
-          GET = nativeStack.getMethod("get", type);
-          MAX_RANGE = accessor(range, "maxReach", "maxRange");
-          MAX_CREATIVE_RANGE = accessor(range, "maxCreativeReach", "maxCreativeRange");
-          HITBOX_MARGIN = range.getMethod("hitboxMargin");
-        } catch (ReflectiveOperationException exception) {
-          throw new IllegalStateException("Unable to resolve attack-range item component", exception);
-        }
-      }
-
-      private static Object attackRangeOf(ItemStack stack) throws ReflectiveOperationException {
-        return GET.invoke(NATIVE_STACK.invoke(null, stack), ATTACK_RANGE);
-      }
-
-      private static Method accessor(Class<?> type, String preferred, String fallback, Class<?>... parameters)
-        throws NoSuchMethodException {
-        try {
-          return type.getMethod(preferred, parameters);
-        } catch (NoSuchMethodException ignored) {
-          return type.getMethod(fallback, parameters);
-        }
-      }
     }
   }
 

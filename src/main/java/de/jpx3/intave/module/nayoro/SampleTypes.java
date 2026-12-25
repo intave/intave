@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.nayoro;
 
+import ac.intave.samples.event.EntityMoveEvent;
 import ac.intave.samples.event.EntityShieldBlockingEvent;
 import ac.intave.samples.event.EntitySpawnEvent;
 import ac.intave.samples.event.Event;
@@ -18,11 +19,11 @@ import ac.intave.samples.event.InventoryActionEvent.Action;
 import ac.intave.samples.share.*;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.item.HashedItemStack;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
-import org.bukkit.inventory.ItemStack;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -80,10 +81,16 @@ public final class SampleTypes {
   }
 
   public static void emitEntitySpawn(Entity entity, Consumer<Event> emit) {
+    ac.intave.samples.share.Position position = position(entity.position.toPosition());
+    de.jpx3.intave.share.Rotation angles = entity.rotation();
     emit.accept(new EntitySpawnEvent(
       entity.entityUuid(), entity.entityId(), entity.entityName(), hitboxSize(entity.typeData().size()),
-      null, position(entity.position.toPosition())
+      entity.playerName(), position
     ));
+    // Entity spawns start at zero rotation. Seed a stationary target even if it never moves.
+    if (!angles.isZero()) {
+      emit.accept(new EntityMoveEvent(entity.entityId(), position, position, rotation(angles), ac.intave.samples.share.Rotation.ZERO));
+    }
     PlayerHand blockingHand = entity.blockingHand();
     if (blockingHand != null) {
       emit.accept(new EntityShieldBlockingEvent(entity.entityId(), hand(blockingHand)));
@@ -111,36 +118,27 @@ public final class SampleTypes {
   }
 
   public static Item item(ItemStack itemStack) {
-    return item(Inventory.Item.fromItem(itemStack));
+    return itemStack == null ? Item.air() : wireItem(itemStack);
   }
 
   private static Item item(Inventory.Item item) {
     return new Item(
       item.type(), item.amount(), ItemCategory.valueOf(item.category().name()),
-      item.glowing(), item.baseQuality(), item.enchantmentQuality()
+      item.glowing(), item.baseQuality(), item.enchantmentQuality(), item.durabilityFraction()
     );
   }
 
-  /** Converts an empty Bukkit stack to the samples API's null-as-empty representation. */
-  public static Item nullableItem(ItemStack itemStack) {
-    if (itemStack == null || itemStack.getType() == org.bukkit.Material.AIR || itemStack.getAmount() <= 0) {
-      return null;
-    }
-    return item(itemStack);
-  }
-
   public static List<SlotUpdate> slotUpdates(Map<Integer, ItemStack> itemStacks) {
-    return slotUpdates(itemStacks, SampleTypes::nullableItem);
+    return slotUpdates(itemStacks, SampleTypes::wireItem);
   }
 
-  static Item wireItem(de.jpx3.intave.item.ItemStack stack) {
+  static Item wireItem(ItemStack stack) {
     return stack == null ? null : item(Inventory.Item.fromWireItem(stack));
   }
 
   static Item hashedItem(HashedItemStack stack, int protocol) {
     if (stack == null || stack.amount() <= 0 || "minecraft:air".equals(stack.type().fullKey())) return null;
-    // Click predictions carry the type and count, but only hashes for changed components.
-    return wireItem(new de.jpx3.intave.item.ItemStack(stack.type(), stack.amount(), protocol));
+    return item(Inventory.Item.fromHashedItem(stack, protocol));
   }
 
   static <T> List<SlotUpdate> slotUpdates(Map<Integer, T> itemStacks, Function<T, Item> convert) {

@@ -11,20 +11,37 @@
 
 package de.jpx3.intave.cloud;
 
+import ac.intave.cloud.protocol.Identity;
 import ac.intave.cloud.protocol.PacketRegistry;
 import ac.intave.cloud.protocol.packets.ServerboundCommand;
+import ac.intave.cloud.protocol.packets.base.ClientboundConfirmAttestations;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
+import ac.intave.cloud.protocol.packets.player.Ban;
+import ac.intave.cloud.protocol.packets.player.ClientboundBanRemoval;
+import ac.intave.cloud.protocol.packets.player.ClientboundBanSnapshot;
+import ac.intave.cloud.protocol.packets.player.ClientboundBanUpdate;
+import ac.intave.cloud.protocol.packets.player.ServerboundBanMatch;
+import ac.intave.cloud.protocol.packets.player.ServerboundBanSnapshotRequest;
+import ac.intave.cloud.protocol.packets.player.ClientboundKickPlayer;
+import ac.intave.cloud.protocol.packets.player.ClientboundPlayerBanResult;
+import ac.intave.cloud.protocol.packets.player.ClientboundPlayerBanResult.Status;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerInfoSuggestions;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
 import ac.intave.cloud.protocol.packets.player.ClientboundMessageChannels;
 import ac.intave.cloud.protocol.packets.player.ServerboundSetMessageChannels;
 import ac.intave.cloud.protocol.packets.player.ClientboundRequestPermissions;
 import ac.intave.cloud.protocol.packets.player.ClientboundSetPlayerId;
+import ac.intave.cloud.protocol.packets.player.KickReasons;
 import ac.intave.cloud.protocol.packets.player.ServerboundBroadcast;
 import ac.intave.cloud.protocol.packets.player.ServerboundICER;
 import ac.intave.cloud.protocol.packets.player.ServerboundMetadataUpdate;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerBan;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerBanList;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerBanUpload;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerUnban;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoRequest;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoSuggest;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerKicked;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogin;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerPermissions;
@@ -36,6 +53,7 @@ import com.google.common.util.concurrent.MoreExecutors;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.cloud.protocol.CloudToken;
 import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
 import de.jpx3.intave.cloud.request.CloudStorageGateaway;
 import de.jpx3.intave.executor.BackgroundExecutors;
@@ -74,17 +92,25 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import de.jpx3.intave.module.tracker.player.CloudStateNotify;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
@@ -98,11 +124,14 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 import java.util.function.IntSupplier;
 
 import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_BANS;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_UNBAN;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class CloudPlayerTest {
@@ -117,10 +146,12 @@ final class CloudPlayerTest {
   private boolean loaded;
   private boolean receivesAlerts;
   private boolean infoAllowed;
+  private Set<String> banPermissions = Set.of();
   private Binding binding;
   private MessageChannelSubscriptions channels;
   private final List<String> messages = new ArrayList<>();
-  private final Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class[]{Player.class},
+  private final List<String> kicks = new ArrayList<>();
+  private Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class[]{Player.class},
     (proxy, method, args) -> switch (method.getName()) {
       case "equals" -> proxy == args[0];
       case "getUniqueId" -> uuid;
@@ -128,9 +159,11 @@ final class CloudPlayerTest {
       case "getAddress" -> new InetSocketAddress("127.0.0.1", 25565);
       case "getEntityId" -> 1024;
       case "isOnline" -> true;
+      case "kickPlayer" -> { kicks.add((String) args[0]); yield null; }
       case "isOp" -> false;
       case "getEffectivePermissions" -> Set.of();
       case "hasPermission" -> receivesAlerts && ALERT_RECEIVE.equals(args[0])
+        || banPermissions.contains(args[0])
         || infoAllowed && Set.of("intave.command.info", "intave.command.history").contains(args[0]);
       default -> throw new AssertionError(method);
     });
@@ -139,6 +172,7 @@ final class CloudPlayerTest {
       case "id" -> uuid;
       case "binding" -> binding;
       case "meta" -> metadata;
+      case "language", "translation", "sendTranslatedMessage" -> InvocationHandler.invokeDefault(proxy, method, args);
       case "applyMessageChannels" -> {
         channels.apply((long) args[0], (Set<String>) args[1]);
         yield null;
@@ -194,6 +228,505 @@ final class CloudPlayerTest {
     }
     channel.pipeline().remove(StandardClientRetriever.class);
     channel.finishAndReleaseAll();
+  }
+
+  private void withBanConsole(BiConsumer<ConsoleCommandSender, List<String>> test) throws Exception {
+    var server = field(Bukkit.class, "server");
+    var previous = Bukkit.getServer();
+    var executor = field(Synchronizer.class, "synchronizationExecutor");
+    var previousExecutor = executor.get(null);
+    var singleton = field(IntavePlugin.class, "singletonInstance");
+    var previousPlugin = singleton.get(null);
+    var replies = new ArrayList<String>();
+    var console = (ConsoleCommandSender) Proxy.newProxyInstance(ConsoleCommandSender.class.getClassLoader(),
+      new Class[]{ConsoleCommandSender.class}, (proxy, method, args) -> {
+        assertEquals("sendMessage", method.getName());
+        replies.add((String) args[0]);
+        return null;
+      });
+    try {
+      singleton.set(null, pluginWithCloud());
+      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class[]{Server.class},
+        (proxy, method, args) -> switch (method.getName()) {
+          case "getPlayerExact" -> "Alice".equals(args[0]) ? player : null;
+          case "getConsoleSender" -> console;
+          default -> throw new AssertionError(method);
+        }));
+      executor.set(null, (Executor) Runnable::run);
+      test.accept(console, replies);
+    } finally {
+      server.set(null, previous);
+      singleton.set(null, previousPlugin);
+      executor.set(null, previousExecutor);
+    }
+  }
+
+  @Test
+  void banUsesTheLiveIdAndConsoleRepliesStayPrivate() throws Exception {
+    withBanConsole((console, replies) -> {
+      var command = BaseStage.singletonInstance();
+      command.execute(console, "ban Offline 1h");
+      assertTrue(replies.remove(0).contains("Offline"));
+      assertNull(channel.readOutbound());
+      for (var duration : Map.of("20s", 20, "5m", 300, "2H", 7200, "7d", 604800, "1w", 604800).entrySet()) {
+        command.execute(console, "ban Alice " + duration.getKey());
+        var ban = assertInstanceOf(ServerboundPlayerBan.class, channel.readOutbound());
+        assertTrue(ban.hasIdempotencyToken());
+        assertEquals(PLAYER_ID, ban.playerId());
+        assertEquals(duration.getValue(), ban.durationSeconds());
+      }
+      session.removeUserId(user);
+      command.execute(console, "unban Alice");
+      var unban = assertInstanceOf(ServerboundPlayerUnban.class, channel.readOutbound());
+      assertTrue(unban.hasIdempotencyToken());
+      assertEquals("Alice", unban.target());
+      command.execute(console, "bans");
+      var list = assertInstanceOf(ServerboundPlayerBanList.class, channel.readOutbound());
+      assertTrue(list.hasIdempotencyToken());
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.EMPTY));
+      channel.writeInbound(new ClientboundConfirmAttestations(list.requestId()));
+      assertEquals(List.of("[Intave] No active bans."), replies);
+      assertTrue(messages.isEmpty());
+      session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("PLAYER_BAN"));
+      command.execute(console, "bans");
+      assertTrue(replies.get(1).contains("unavailable"));
+      command.execute(console, "unban Alice");
+      assertTrue(replies.get(2).contains("unavailable"));
+      assertNull(channel.readOutbound());
+    });
+  }
+
+  @Test
+  void staffCanListAndRemoveLocalBansWithoutConsoleAccess() throws Exception {
+    field(Cloud.class, "session").set(cloud, null);
+    var bans = (LocalBans) field(Cloud.class, "localBans").get(cloud);
+    var bob = UUID.randomUUID();
+    bans.ban(bob, "Bob", null, 300);
+    withBanConsole((console, replies) -> {
+      var command = BaseStage.singletonInstance();
+      command.execute(player, "bans");
+      command.execute(player, "unban Bob");
+      banPermissions = Set.of(COMMAND_BANS, COMMAND_UNBAN);
+      command.execute(player, "ban Bob 1h");
+      assertEquals(3, messages.size());
+      assertTrue(messages.stream().allMatch(line -> line.contains("do not have permission")));
+      messages.clear();
+      command.execute(player, "bans");
+      assertTrue(messages.remove(0).contains("Bob [" + bob + "]"));
+      command.execute(player, "unban " + bob);
+      assertTrue(messages.remove(0).contains("Removed the local ban"));
+      command.execute(player, "bans");
+      assertEquals(List.of("[Intave] No active local bans."), messages);
+      assertTrue(replies.isEmpty());
+      assertNull(channel.readOutbound());
+    });
+  }
+
+  @Test
+  void cloudBanRepliesFollowTheIssuingSenderAndRespectRevocation() throws Exception {
+    banPermissions = Set.of(COMMAND_BANS, COMMAND_UNBAN);
+    withBanConsole((console, replies) -> {
+      var command = BaseStage.singletonInstance();
+      command.execute(console, "bans");
+      var consoleList = assertInstanceOf(ServerboundPlayerBanList.class, channel.readOutbound());
+      command.execute(player, "bans");
+      var staffList = assertInstanceOf(ServerboundPlayerBanList.class, channel.readOutbound());
+      command.execute(player, "unban Bob");
+      var unban = assertInstanceOf(ServerboundPlayerUnban.class, channel.readOutbound());
+      assertEquals("Bob", unban.target());
+
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.EMPTY));
+      channel.writeInbound(new ClientboundConfirmAttestations(consoleList.requestId()));
+      assertEquals("[Intave] No active bans.", replies.remove(0));
+      assertTrue(messages.isEmpty());
+
+      var bob = new Identity(UUID.randomUUID(), "Bob");
+      var carol = new Identity(UUID.randomUUID(), "Carol");
+      var id = UUID.randomUUID();
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.LISTED, new Ban(id, 1893456000000L, List.of(bob))));
+      channel.writeInbound(new ClientboundConfirmAttestations(UUID.randomUUID()));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.LIST_CONTINUATION, new Ban(id, 1893456000000L, List.of(bob, carol))));
+      channel.writeInbound(new ClientboundConfirmAttestations(staffList.requestId()));
+      assertTrue(messages.remove(0).contains("Bob [" + bob.id() + "]"));
+      assertTrue(messages.remove(0).contains("inherited from Bob"));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.UNBANNED, "Bob"));
+      channel.writeInbound(new ClientboundConfirmAttestations(unban.requestId()));
+      assertTrue(messages.remove(0).contains("Removed the ban for Bob"));
+
+      command.execute(player, "bans");
+      var revoked = assertInstanceOf(ServerboundPlayerBanList.class, channel.readOutbound());
+      banPermissions = Set.of();
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.EMPTY));
+      channel.writeInbound(new ClientboundConfirmAttestations(revoked.requestId()));
+      assertTrue(messages.isEmpty());
+      assertTrue(replies.isEmpty());
+    });
+  }
+
+  @Test
+  void unbanPermissionDoesNotExposeLateListsOrOtherTargets() throws Exception {
+    banPermissions = Set.of(COMMAND_UNBAN);
+    withBanConsole((console, replies) -> {
+      BaseStage.singletonInstance().execute(player, "unban Bob");
+      var unban = assertInstanceOf(ServerboundPlayerUnban.class, channel.readOutbound());
+      var ban = new Ban(UUID.randomUUID(), 1893456000000L, List.of(new Identity(uuid, "Alice")));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.LISTED, ban));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.UNBANNED, "Alice"));
+      channel.writeInbound(new ClientboundConfirmAttestations(UUID.randomUUID()));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.NOT_FOUND, "Bob"));
+      channel.writeInbound(new ClientboundConfirmAttestations(unban.requestId()));
+      assertEquals(List.of("[Intave] No active ban for Bob."), messages);
+      assertTrue(replies.isEmpty());
+    });
+  }
+
+  @Test
+  void unsolicitedBanRepliesRenderOnlyOnConsoleAndSkipRepeatedOriginals() throws Exception {
+    var alice = new Identity(uuid, "Alice");
+    var bob = new Identity(UUID.randomUUID(), "Bob");
+    var carol = new Identity(UUID.randomUUID(), "Carol");
+    var id = UUID.randomUUID();
+    withBanConsole((console, replies) -> {
+      long expires = System.currentTimeMillis() + 625_000;
+      var ban = new Ban(id, expires, List.of(alice));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.BANNED, ban));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.BANNED_WITH_IP, ban));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.LISTED, new Ban(id, expires, List.of(alice, bob))));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.LIST_CONTINUATION, new Ban(id, expires, List.of(alice, carol))));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.UNBANNED, "Bob"));
+      assertEquals(List.of(
+        "[Intave] Banned Alice for 10 minutes and 25 seconds. Account only.",
+        "[Intave] Banned Alice for 10 minutes and 25 seconds. Account and IP.",
+        "[Intave] Alice [" + uuid + "] ban expires in 10 minutes and 25 seconds",
+        "[Intave] Bob [" + bob.id() + "] ban expires in 10 minutes and 25 seconds (inherited from Alice)",
+        "[Intave] Carol [" + carol.id() + "] ban expires in 10 minutes and 25 seconds (inherited from Alice)",
+        "[Intave] Removed the ban for Bob and its inherited entries."
+      ), replies);
+      replies.clear();
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.NOT_FOUND, "Bob"));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.MULTIPLE_ACCOUNTS, "Alice"));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.MULTIPLE_BANS, "Bob"));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.PLAYER_OFFLINE));
+      channel.writeInbound(new ClientboundPlayerBanResult(Status.MISSING_UUID));
+      assertEquals(List.of(
+        "[Intave] No active ban for Bob.",
+        "[Intave] Multiple accounts match Alice. Use a UUID from /intave bans.",
+        "[Intave] Multiple bans cover Bob. Unban the original account from /intave bans.",
+        "[Intave] Ban failed. The player is no longer connected.",
+        "[Intave] Ban failed. The player has no UUID."
+      ), replies);
+      assertTrue(messages.isEmpty());
+    });
+  }
+
+  @Test
+  void localBansWorkWithoutACloudIdAndAreIgnoredOnceConnected() throws Exception {
+    var sessionField = field(Cloud.class, "session");
+    sessionField.set(cloud, null);
+    session.removeUserId(user);
+    metadata.protocol().setLocale("de_DE");
+    var command = BaseStage.singletonInstance();
+    withBanConsole((console, replies) -> {
+      command.execute(console, "ban Alice 30s");
+      assertEquals("[Intave] Locally banned Alice for 30 seconds.", replies.get(0));
+      var shared = player.getAddress().getAddress();
+      assertTrue(cloud.checkLogin(uuid, "Alice", shared) > 0);
+      assertEquals(0, cloud.checkLogin(UUID.randomUUID(), "Bob", shared));
+      cloud.playerLogin(player);
+      assertEquals(2, kicks.size());
+      kicks.forEach(this::assertGermanBan);
+      command.execute(console, "bans");
+      assertTrue(replies.get(1).contains(uuid.toString()));
+      assertFalse(replies.get(1).contains("127.0.0.1"));
+      assertNull(channel.readOutbound());
+    });
+
+    session.setUserId(uuid, PLAYER_ID);
+    sessionField.set(cloud, session);
+    withBanConsole((console, replies) -> {
+      cloud.playerLogin(player);
+      assertEquals(2, kicks.size());
+      command.execute(console, "bans");
+      assertInstanceOf(ServerboundPlayerBanList.class, channel.readOutbound());
+      command.execute(console, "unban Alice");
+      assertInstanceOf(ServerboundPlayerUnban.class, channel.readOutbound());
+      assertTrue(replies.isEmpty());
+      assertNull(channel.readOutbound());
+    });
+
+    sessionField.set(cloud, null);
+    withBanConsole((console, replies) -> {
+      command.execute(console, "unban " + uuid);
+      assertTrue(replies.get(0).contains("Removed the local ban"));
+      cloud.playerLogin(player);
+      assertEquals(2, kicks.size());
+      command.execute(console, "bans");
+      assertTrue(replies.get(1).contains("No active local bans"));
+      assertNull(channel.readOutbound());
+    });
+  }
+
+  private BanCache subscribeToBans(boolean shareAddresses) throws Exception {
+    byte[] token = {1, 2, 3};
+    var constructor = CloudToken.class.getDeclaredConstructor(String.class, int.class, byte[].class);
+    constructor.setAccessible(true);
+    field(Session.class, "cloudToken").set(session, constructor.newInstance("localhost", 25565, token));
+    var cache = (BanCache) field(Cloud.class, "banCache").get(cloud);
+    cache.configure(token, shareAddresses);
+    session.synchronizeBans(cache);
+    assertInstanceOf(ServerboundBanSnapshotRequest.class, channel.readOutbound());
+    return cache;
+  }
+
+  @Test
+  void defaultBanPolicyOnlyReportsTheAccountEvenWhenLoginAddressesAreEnabled() throws Exception {
+    assertTrue(cloud.config().privacy().annotateINetAdds());
+    assertFalse(cloud.config().shareBanIps());
+    subscribeToBans(cloud.config().shareBanIps());
+    var shared = player.getAddress().getAddress();
+    long expires = System.currentTimeMillis() + 600000;
+    var ban = new Ban(UUID.randomUUID(), expires, List.of(new Identity(uuid, "Alice")));
+    channel.writeInbound(new ClientboundBanSnapshot(0, 0, true, List.of(ban)));
+    session.observeBanKick(user, expires);
+    assertEquals(expires, cloud.checkLogin(uuid, "Alice", shared));
+    var attempt = assertInstanceOf(ServerboundBanMatch.class, channel.readOutbound());
+    assertEquals(uuid, attempt.identity().id());
+    assertNull(attempt.identity().address());
+    assertEquals(0, cloud.checkLogin(UUID.randomUUID(), "Bob", shared));
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void rejectsBeforeJoinAndReportsEachAttemptWithoutAnnouncingAPlayer() throws Exception {
+    subscribeToBans(true);
+    var notify = new CloudStateNotify();
+    notify.setPlugin(pluginWithCloud());
+    var address = player.getAddress().getAddress();
+    var alice = new Ban(UUID.randomUUID(), System.currentTimeMillis() + 600000, List.of(new Identity(uuid, "Alice")));
+    channel.writeInbound(new ClientboundBanSnapshot(0, 0, true, List.of(alice)));
+    var bob = UUID.randomUUID();
+    var allowed = new AsyncPlayerPreLoginEvent("Bob", address, bob);
+    notify.on(allowed);
+    assertEquals(AsyncPlayerPreLoginEvent.Result.ALLOWED, allowed.getLoginResult());
+    assertNull(channel.readOutbound());
+    for (UUID id : List.of(uuid, uuid, bob)) {
+      String name = uuid.equals(id) ? "Alice" : "Bob";
+      var event = new AsyncPlayerPreLoginEvent(name, address, id);
+      notify.on(event);
+      assertEquals(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, event.getLoginResult());
+      assertTrue(event.getKickMessage().contains("You can rejoin in "));
+      assertTrue(event.getKickMessage().contains(name + " / " + id));
+      var report = assertInstanceOf(ServerboundBanMatch.class, channel.readOutbound());
+      assertTrue(report.hasIdempotencyToken());
+      assertEquals(id, report.identity().id());
+      assertEquals(address, report.identity().address());
+      assertNull(channel.readOutbound());
+    }
+    var denied = new AsyncPlayerPreLoginEvent("Alice", address, uuid);
+    denied.disallow(AsyncPlayerPreLoginEvent.Result.KICK_WHITELIST, "Already denied");
+    notify.on(denied);
+    assertEquals("Already denied", denied.getKickMessage());
+    assertNull(channel.readOutbound());
+    channel.writeInbound(new ClientboundBanRemoval(1, alice.id()));
+    assertEquals(0, cloud.checkLogin(bob, "Bob", address));
+    assertEquals(0, cloud.checkLogin(uuid, "Alice", address));
+  }
+
+  @Test
+  void onlyTheMatchingBanLearnsAnAddressFromAnEarlyKick() throws Exception {
+    var cache = subscribeToBans(true);
+    var address = player.getAddress().getAddress();
+    var bob = UUID.randomUUID();
+    long expires = System.currentTimeMillis() + 600000;
+    var players = List.of(new Identity(uuid, "Alice"));
+    var alice = new Ban(UUID.randomUUID(), expires, players);
+    var later = new Ban(UUID.randomUUID(), expires + 10000, players);
+    channel.writeInbound(new ClientboundBanSnapshot(0, 0, true, List.of()));
+    withBanConsole((console, replies) -> channel.writeInbound(
+      new ClientboundKickPlayer(PLAYER_ID, KickReasons.ban(expires), UUID.randomUUID())));
+    channel.writeInbound(new ClientboundBanUpdate(1, alice));
+    assertEquals(expires, cloud.checkLogin(bob, "Bob", address));
+    assertInstanceOf(ServerboundBanMatch.class, channel.readOutbound());
+    channel.writeInbound(new ClientboundBanRemoval(2, alice.id()));
+    channel.writeInbound(new ClientboundBanUpdate(3, later));
+    assertEquals(0, cloud.checkLogin(bob, "Bob", address));
+    cache.disconnected(session);
+    session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("PLAYER_LOGIN"));
+    session.synchronizeBans(cache);
+    assertEquals(0, cloud.checkLogin(uuid, "Alice", address));
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void snapshotsReplaceAtomicallyAndRevisionGapsResubscribeWithoutLeakingAddresses() throws Exception {
+    var cache = subscribeToBans(false);
+    var address = player.getAddress().getAddress();
+    long expires = System.currentTimeMillis() + 600000;
+    var identity = new Identity(uuid, "Alice");
+    var alice = new Ban(UUID.randomUUID(), expires, List.of(identity));
+    var longer = new Ban(UUID.randomUUID(), expires + 1000, List.of(identity));
+    var expired = new Ban(UUID.randomUUID(), 1, List.of(identity));
+    channel.writeInbound(new ClientboundBanSnapshot(4, 0, false, List.of(alice)));
+    assertEquals(0, cloud.checkLogin(uuid, "Alice", address));
+    channel.writeInbound(new ClientboundBanSnapshot(4, 1, true, List.of(expired)));
+    channel.writeInbound(new ClientboundBanUpdate(5, longer));
+    assertEquals(expires + 1000, cloud.checkLogin(uuid, "Alice", address));
+    assertNull(assertInstanceOf(ServerboundBanMatch.class, channel.readOutbound()).identity().address());
+    assertEquals(0, cloud.checkLogin(UUID.randomUUID(), "Bob", address));
+    channel.writeInbound(new ClientboundBanRemoval(6, longer.id()));
+    channel.writeInbound(new ClientboundBanUpdate(5, longer));
+    channel.writeInbound(new ClientboundBanRemoval(8, alice.id()));
+    assertInstanceOf(ServerboundBanSnapshotRequest.class, channel.readOutbound());
+    channel.writeInbound(new ClientboundBanSnapshot(8, 0, false, List.of(expired)));
+    assertEquals(expires, cloud.checkLogin(uuid, "Alice", address));
+    assertInstanceOf(ServerboundBanMatch.class, channel.readOutbound());
+    channel.writeInbound(new ClientboundBanSnapshot(8, 1, true, List.of()));
+    assertEquals(0, cloud.checkLogin(uuid, "Alice", address));
+    channel.writeInbound(new ClientboundBanUpdate(9, alice));
+    cache.disconnected(session);
+    channel.writeInbound(new ClientboundBanRemoval(10, alice.id()));
+    assertEquals(expires, cloud.checkLogin(uuid, "Alice", address));
+    assertNull(channel.readOutbound());
+    cache.configure(new byte[]{4}, true);
+    assertEquals(0, cloud.checkLogin(uuid, "Alice", address));
+  }
+
+  @Test
+  void offlineUploadWaitsForNegotiationAndConfirmation() throws Exception {
+    byte[] token = {1, 2, 3};
+    var constructor = CloudToken.class.getDeclaredConstructor(String.class, int.class, byte[].class);
+    constructor.setAccessible(true);
+    field(Session.class, "cloudToken").set(session, constructor.newInstance("localhost", 25565, token));
+    var bans = new LocalBans(System::currentTimeMillis);
+    bans.configure(token, true);
+    bans.ban(uuid, "Alice", player.getAddress().getAddress(), 300);
+    session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("PLAYER_BAN"));
+    session.uploadBans(bans, true);
+    assertNull(channel.readOutbound());
+    session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("PLAYER_BAN_UPLOAD"));
+    session.uploadBans(bans, true);
+    var packet = assertInstanceOf(ServerboundPlayerBanUpload.class, channel.readOutbound());
+    assertTrue(packet.hasIdempotencyToken());
+    channel.writeInbound(new ClientboundConfirmAttestations(UUID.randomUUID()));
+    assertTrue(bans.list().get(0).startsWith("Alice "));
+    channel.writeInbound(new ClientboundConfirmAttestations(packet.requestId()));
+    assertEquals(List.of("No active local bans."), bans.list());
+    session.uploadBans(bans, true);
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void aStaleJoinCannotKickTheCurrentSessionForTheSameUuid() throws Exception {
+    field(Cloud.class, "session").set(cloud, null);
+    var bans = (LocalBans) field(Cloud.class, "localBans").get(cloud);
+    bans.ban(uuid, "Alice", player.getAddress().getAddress(), 300);
+    Player previous = player;
+    var components = capturePaperKicks();
+    cloud.playerLogin(previous);
+    assertTrue(components.isEmpty());
+    assertTrue(kicks.isEmpty());
+    cloud.playerLogin(player);
+    assertEquals(1, components.size());
+  }
+
+  @Test
+  void cloudAndOfflineBansDeliverLightRedPaperKicksForTheCurrentAccount() throws Exception {
+    var components = capturePaperKicks();
+    var bans = (LocalBans) field(Cloud.class, "localBans").get(cloud);
+    long expires = bans.ban(uuid, "Alice", player.getAddress().getAddress(), 625);
+    var request = UUID.randomUUID();
+    withBanConsole((console, replies) ->
+      channel.writeInbound(new ClientboundKickPlayer(PLAYER_ID, KickReasons.ban(expires), request)));
+    assertEquals(request, session.consumeKickRequest(uuid));
+    field(Cloud.class, "session").set(cloud, null);
+    cloud.playerLogin(player);
+    assertEquals(2, components.size());
+    for (Component component : components) {
+      var text = assertInstanceOf(net.kyori.adventure.text.TextComponent.class, component);
+      assertEquals(NamedTextColor.RED, text.color());
+      assertTrue(text.content().matches("You have been temporarily suspended for using prohibited client modifications\\."
+        + "\\nYou can rejoin in 10 minutes and \\d+ seconds\\.\\n\\n"), text.content());
+      assertEquals(List.of(Component.text("Alice / " + uuid, NamedTextColor.GRAY)), text.children());
+    }
+    assertTrue(kicks.isEmpty());
+  }
+
+  @Test
+  void oldClientsOnPaperGetTheLocalizedLightRedBan() throws Exception {
+    var components = capturePaperKicks();
+    metadata.protocol().setLocale("de_DE");
+    withCloudLogin(() -> metadata.protocol().setProtocolVersion(47));
+    session.setUserId(uuid, PLAYER_ID);
+    withBanConsole((console, replies) -> channel.writeInbound(
+      new ClientboundKickPlayer(PLAYER_ID, KickReasons.ban(System.currentTimeMillis() + 30_000), UUID.randomUUID())));
+    assertTrue(components.isEmpty());
+    assertEquals(1, kicks.size());
+    assertGermanBan(kicks.get(0));
+  }
+
+  private void assertGermanBan(String text) {
+    assertTrue(text.matches("§cDu wurdest vorübergehend gesperrt, weil du verbotene Client-Modifikationen verwendet hast\\."
+      + "\\nNoch \\d+ Sekunden, dann kannst du wieder beitreten\\.\\n\\n§7Alice / " + uuid), text);
+  }
+
+  @Test
+  void paperResolvesNestedIntaveKeysAndLeavesVanillaArgumentsTranslatable() throws Exception {
+    var components = capturePaperKicks();
+    var item = new net.md_5.bungee.api.chat.TranslatableComponent("item.minecraft.diamond");
+    var reason = KickReasons.intave("list.or", item, KickReasons.intave("argument.none"));
+    reason.addExtra(KickReasons.intave("argument.only", "Alice"));
+    reason.setBold(true);
+    withBanConsole((console, replies) -> {
+      metadata.protocol().setLocale("de_DE");
+      channel.writeInbound(new ClientboundKickPlayer(PLAYER_ID, reason, UUID.randomUUID()));
+      metadata.protocol().setLocale("en_US");
+      channel.writeInbound(new ClientboundKickPlayer(PLAYER_ID, reason, UUID.randomUUID()));
+    });
+    assertEquals(2, components.size());
+    String german = GsonComponentSerializer.gson().serialize(components.get(0));
+    String english = GsonComponentSerializer.gson().serialize(components.get(1));
+    assertTrue(german.contains("item.minecraft.diamond") && german.contains(" oder ") && german.contains("nichts"), german);
+    assertTrue(german.contains("nur ") && german.contains("Alice") && german.contains("\"bold\":true"), german);
+    assertFalse(german.contains("intave."), german);
+    assertTrue(english.contains(" or ") && english.contains("only "), english);
+    assertTrue(kicks.isEmpty());
+  }
+
+  public interface PaperPlayer extends Player {
+    void kick(Component reason);
+  }
+
+  private List<Component> capturePaperKicks() {
+    var components = new ArrayList<Component>();
+    var delegate = Proxy.getInvocationHandler(player);
+    player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class[]{PaperPlayer.class},
+      (proxy, method, args) -> {
+        if (!method.getName().equals("kick")) {
+          return delegate.invoke(proxy, method, args);
+        }
+        components.add((Component) args[0]);
+        return null;
+      });
+    return components;
+  }
+
+  @Test
+  void cloudKicksUseTheRecipientsLocaleAndKeepLiteralOperatorReasons() throws Exception {
+    var executor = field(Synchronizer.class, "synchronizationExecutor");
+    var previous = executor.get(null);
+    try {
+      executor.set(null, (Executor) Runnable::run);
+      metadata.protocol().setLocale("de_DE");
+      var request = UUID.randomUUID();
+      channel.writeInbound(new ClientboundKickPlayer(PLAYER_ID, KickReasons.ban(System.currentTimeMillis() + 30_000), request));
+      assertEquals(request, session.consumeKickRequest(uuid));
+      channel.writeInbound(new ClientboundKickPlayer(PLAYER_ID, KickReasons.intave("list.or", "A", "B"), UUID.randomUUID()));
+      channel.writeInbound(new ClientboundKickPlayer(PLAYER_ID, new TextComponent("Operator kick"), UUID.randomUUID()));
+      assertGermanBan(kicks.remove(0));
+      assertEquals(List.of("A oder B", "Operator kick"), kicks);
+    } finally {
+      executor.set(null, previous);
+    }
   }
 
   @Test
@@ -608,6 +1141,27 @@ final class CloudPlayerTest {
   }
 
   @Test
+  void aBanBeforeIdAssignmentUsesTheOriginalLoginEvenAfterLogout() throws ReflectiveOperationException {
+    withCloudLogin(() -> {
+      session.announceUser(user);
+      var first = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+      assertTrue(cloud.banPlayer(user, 7200));
+      session.sendUserLogout(user);
+      session.announceUser(user);
+      assertNull(channel.readOutbound());
+      channel.writeInbound(new ClientboundSetPlayerId(first.identity(), PLAYER_ID));
+      var ban = assertInstanceOf(ServerboundPlayerBan.class, channel.readOutbound());
+      assertEquals(PLAYER_ID, ban.playerId());
+      assertEquals(7200, ban.durationSeconds());
+      assertEquals(PLAYER_ID, assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound()).playerId());
+      var second = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+      channel.writeInbound(new ClientboundSetPlayerId(second.identity(), PLAYER_ID + 1));
+      assertMetadata(PLAYER_ID + 1, "Unknown", "Unknown");
+      assertNull(channel.readOutbound());
+    });
+  }
+
+  @Test
   void rejoinBeforeFirstIdLoadsStorageOnlyForTheNewLogin() throws ReflectiveOperationException {
     withCloudLogin(() -> {
       StorageLoader loader = new StorageLoader();
@@ -679,6 +1233,88 @@ final class CloudPlayerTest {
   }
 
   @Test
+  void kickBeforePlayerIdAssignmentStillReportsCommandsBeforeLogout() throws ReflectiveOperationException {
+    withCloudLogin(() -> {
+      session.announceUser(user);
+      var login = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+      assertTrue(cloud.requestPlayerStore(user, "settings", ignored -> fail("Player logged out")));
+      cloud.reportCommandExecution(user, "warn %player%", "warn Alice", "physics", "thresholds");
+      cloud.reportCommandExecution(user, "kick %player%", "kick Alice", "physics", "thresholds");
+      cloud.playerKicked(player, "Kicked by command");
+      session.sendUserLogout(user);
+      UserRepository.unregisterUser(player);
+      assertNull(channel.readOutbound());
+
+      channel.writeInbound(new ClientboundSetPlayerId(login.identity(), PLAYER_ID));
+      var warning = assertInstanceOf(ServerboundICER.class, channel.readOutbound());
+      assertEquals(PLAYER_ID, warning.playerId());
+      assertEquals("warn Alice", warning.command());
+      var kick = assertInstanceOf(ServerboundICER.class, channel.readOutbound());
+      assertEquals(PLAYER_ID, kick.playerId());
+      assertEquals("kick Alice", kick.command());
+      assertTrue(kick.hasIdempotencyToken());
+      var kicked = assertInstanceOf(ServerboundPlayerKicked.class, channel.readOutbound());
+      assertEquals(PLAYER_ID, kicked.playerId());
+      assertEquals("Kicked by command", kicked.reason());
+      assertEquals(PLAYER_ID, assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound()).playerId());
+      assertFalse(session.hasUserId(user));
+      assertNull(channel.readOutbound());
+    });
+  }
+
+  @Test
+  void rejoinBeforePlayerIdAssignmentKeepsCommandReportsWithTheirLogin() throws ReflectiveOperationException {
+    withCloudLogin(() -> {
+      session.announceUser(user);
+      var first = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+      cloud.reportCommandExecution(user, "kick %player%", "kick Alice", "physics", "thresholds");
+      session.sendUserLogout(user);
+      session.announceUser(user);
+      cloud.reportCommandExecution(user, "warn %player%", "warn Alice", "physics", "thresholds");
+
+      channel.writeInbound(new ClientboundSetPlayerId(first.identity(), PLAYER_ID));
+      var kick = assertInstanceOf(ServerboundICER.class, channel.readOutbound());
+      assertEquals(PLAYER_ID, kick.playerId());
+      assertEquals("kick Alice", kick.command());
+      assertEquals(PLAYER_ID, assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound()).playerId());
+      var second = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+      assertNull(channel.readOutbound());
+
+      channel.writeInbound(new ClientboundSetPlayerId(second.identity(), PLAYER_ID + 1));
+      assertMetadata(PLAYER_ID + 1, "Unknown", "Unknown");
+      var warning = assertInstanceOf(ServerboundICER.class, channel.readOutbound());
+      assertEquals(PLAYER_ID + 1, warning.playerId());
+      assertEquals("warn Alice", warning.command());
+      assertNull(channel.readOutbound());
+    });
+  }
+
+  @Test
+  void twoKicksBeforeTheFirstPlayerIdArrivesEachCloseTheirOwnLogin() throws ReflectiveOperationException {
+    withCloudLogin(() -> {
+      var commands = List.of("kick Alice first", "kick Alice second");
+      for (String command : commands) {
+        session.announceUser(user);
+        cloud.reportCommandExecution(user, command, command, "physics", "thresholds");
+        session.sendUserLogout(user);
+      }
+      UserRepository.unregisterUser(player);
+
+      for (int i = 0; i < commands.size(); i++) {
+        var login = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+        assertNull(channel.readOutbound());
+        channel.writeInbound(new ClientboundSetPlayerId(login.identity(), PLAYER_ID + i));
+        var report = assertInstanceOf(ServerboundICER.class, channel.readOutbound());
+        assertEquals(PLAYER_ID + i, report.playerId());
+        assertEquals(commands.get(i), report.command());
+        assertEquals(PLAYER_ID + i, assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound()).playerId());
+      }
+      assertFalse(session.hasUserId(user));
+      assertNull(channel.readOutbound());
+    });
+  }
+
+  @Test
   void commandReportsAreAttestedAndIndependentOfStorageSettings() {
     YamlConfiguration settings = new YamlConfiguration();
     settings.set("check.cloud.features.storage", false);
@@ -738,6 +1374,7 @@ final class CloudPlayerTest {
   @Test
   void cloudWritesRunOnTheBackgroundExecutorInSubmissionOrderAcrossLogout() throws Exception {
     List<Thread> writers = new ArrayList<>();
+    UUID kickRequest = UUID.randomUUID();
     channel.pipeline().addLast(new ChannelOutboundHandlerAdapter() {
       @Override
       public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
@@ -754,7 +1391,9 @@ final class CloudPlayerTest {
       });
       try {
         assertTrue(cloud.sendCommand(user, "test"));
-        cloud.reportCommandExecution(user, "warn %player%", "warn Alice", "physics", "thresholds");
+        session.rememberKickRequest(PLAYER_ID, kickRequest);
+        cloud.reportCommandExecution(user, "kick %player%", "kick Alice", "physics", "thresholds");
+        cloud.playerKicked(player, "Kicked");
         cloud.uploadSample(player, ByteBuffer.wrap(new byte[]{1}), UUID.randomUUID(), 0);
         assertTrue(cloud.setPlayerStore(user, "settings", new JsonObject()));
         session.sendUserLogout(user);
@@ -766,11 +1405,14 @@ final class CloudPlayerTest {
         resume.countDown();
       }
       Thread sender = worker.submit(Thread::currentThread).get(5, TimeUnit.SECONDS);
-      assertEquals(java.util.Collections.nCopies(7, sender), writers);
+      assertEquals(java.util.Collections.nCopies(8, sender), writers);
     }
 
     assertEquals(PLAYER_ID, assertInstanceOf(ServerboundCommand.class, channel.readOutbound()).playerId());
     assertEquals(PLAYER_ID, assertInstanceOf(ServerboundICER.class, channel.readOutbound()).playerId());
+    var kicked = assertInstanceOf(ServerboundPlayerKicked.class, channel.readOutbound());
+    assertEquals(PLAYER_ID, kicked.playerId());
+    assertEquals(kickRequest, kicked.requestUuid());
     assertEquals(PLAYER_ID, assertInstanceOf(ServerboundPassSample.class, channel.readOutbound()).playerId());
     assertEquals(PLAYER_ID, assertInstanceOf(ServerboundPlayerStoreSet.class, channel.readOutbound()).playerId());
     assertEquals(PLAYER_ID, assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound()).playerId());

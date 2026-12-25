@@ -3,7 +3,6 @@
 +Variables
 movement-mm -> check.movement.mitigation
 timer-tolerance -> check.timer.tolerance
-rejoin-delay -> rejoin.delay
 prefix -> layout.prefix
 verbose -> layout.verbose
 verbose-rtl -> layout.verbose-rtl

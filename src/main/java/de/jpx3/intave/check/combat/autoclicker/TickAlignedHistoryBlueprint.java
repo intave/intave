@@ -149,14 +149,18 @@ public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> ext
     return builder.toString();
   }
 
+  protected boolean inBlockBreak(User user, E meta, TickAction action, int intensity) {
+    return meta.breakingBlock;
+  }
+
   public final void append(User user, TickAction action, int intensity) {
-    TickAlignedMeta baseMeta = metaOf(user);
+    E baseMeta = metaOf(user);
 
     if (action == TickAction.NOTHING) {
       baseMeta.breakingBlock = false;
     }
     baseMeta.inBlockBreak.remove(0);
-    baseMeta.inBlockBreak.add(baseMeta.breakingBlock);
+    baseMeta.inBlockBreak.add(inBlockBreak(user, baseMeta, action, intensity));
     baseMeta.tickActions.remove(0);
 
 //    if (removed == TickAction.NOTHING || inBlockBreak) {

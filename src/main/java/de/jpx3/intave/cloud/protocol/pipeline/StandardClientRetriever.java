@@ -47,6 +47,7 @@ import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.player.ActionBar;
+import de.jpx3.intave.player.PlayerKick;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import io.netty.channel.ChannelHandlerContext;
@@ -424,6 +425,26 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 	}
 
 	@Override
+	public void onBanSnapshot(ClientboundBanSnapshot packet) {
+		session.receiveBanSnapshot(packet);
+	}
+
+	@Override
+	public void onBanUpdate(ClientboundBanUpdate packet) {
+		session.receiveBanUpdate(packet);
+	}
+
+	@Override
+	public void onBanRemoval(ClientboundBanRemoval packet) {
+		session.receiveBanRemoval(packet);
+	}
+
+	@Override
+	public void onPlayerBanResult(ClientboundPlayerBanResult packet) {
+		session.receiveBanResult(packet);
+	}
+
+	@Override
 	public void onKickPlayer(ClientboundKickPlayer packet) {
 		User user = session.userById(packet.playerId());
 		if (!user.hasPlayer()) {
@@ -432,12 +453,16 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 		}
 		Synchronizer.synchronize(user, () -> {
 			Player player = user.player();
-      String reason = packet.reason() == null ? "" : packet.reason();
-      if (player != null && player.isOnline()) {
-        session.rememberKickRequest(packet.playerId(), packet.requestUuid());
-        player.kickPlayer(reason);
-      }
-    });
+			if (player == null || !player.isOnline() || session.userById(packet.playerId()) != user) {
+				return;
+			}
+			session.rememberKickRequest(packet.playerId(), packet.requestUuid());
+			long expires = PlayerKick.banExpiry(packet.reason());
+			if (expires > 0) {
+				session.observeBanKick(user, expires);
+			}
+			PlayerKick.kick(user, packet.reason());
+		});
 	}
 
 	@Override

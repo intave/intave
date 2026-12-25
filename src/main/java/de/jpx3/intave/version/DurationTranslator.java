@@ -2,9 +2,31 @@ package de.jpx3.intave.version;
 
 import de.jpx3.intave.user.i18n.Language;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 public final class DurationTranslator {
+  public static String remaining(long millis, Language language) {
+    // Round up so an active ban never shows zero seconds.
+    long seconds = millis <= 0 ? 0 : 1 + (millis - 1) / 1000;
+    List<String> parts = new ArrayList<>(4);
+    if (seconds >= 86400) {
+      parts.add(language.quantity("duration.days", seconds / 86400));
+    }
+    if (seconds / 3600 % 24 != 0) {
+      parts.add(language.quantity("duration.hours", seconds / 3600 % 24));
+    }
+    if (seconds / 60 % 60 != 0) {
+      parts.add(language.quantity("duration.minutes", seconds / 60 % 60));
+    }
+    if (seconds % 60 != 0 || parts.isEmpty()) {
+      parts.add(language.quantity("duration.seconds", seconds % 60));
+    }
+    return join(language, parts);
+  }
+
   public static String translateMinutes(long duration) {
     return translateMinutes(duration, Language.ENGLISH);
   }
@@ -30,11 +52,21 @@ public final class DurationTranslator {
     if (major >= limit) return first;
     String second = language.quantity("duration." + minorUnit, minor);
     if (major == 0) return second;
-    if (language == Language.JAPANESE) return first + second;
-    if (language == Language.SIMPLIFIED_CHINESE || language == Language.TRADITIONAL_CHINESE || language == Language.VIETNAMESE) {
-      return first + " " + second;
+    return join(language, Arrays.asList(first, second));
+  }
+
+  private static String join(Language language, List<String> parts) {
+    if (parts.size() == 1) {
+      return parts.get(0);
     }
-    return language.text("list.and", first, second);
+    if (language == Language.JAPANESE) {
+      return String.join("", parts);
+    }
+    if (language == Language.SIMPLIFIED_CHINESE || language == Language.TRADITIONAL_CHINESE || language == Language.VIETNAMESE) {
+      return String.join(" ", parts);
+    }
+    int last = parts.size() - 1;
+    return language.text("list.and", String.join(", ", parts.subList(0, last)), parts.get(last));
   }
 
   public static String ago(long duration, Language language, boolean player) {

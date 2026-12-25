@@ -132,8 +132,8 @@ dependencies {
   )
 
   // Bundled libraries.
-  implementation("ac.intave:samples:0.0.18") { isTransitive = false }
-  implementation("ac.intave:cloud-protocol:0.0.18") { isTransitive = false }
+  implementation("ac.intave:samples:0.0.19") { isTransitive = false }
+  implementation("ac.intave:cloud-protocol:0.0.20") { isTransitive = false }
   implementation("it.unimi.dsi:fastutil:8.5.18")
   implementation("com.viaversion:nbt:5.4.1")
   implementation("net.bytebuddy:byte-buddy:1.18.2")
@@ -153,6 +153,7 @@ dependencies {
 
   // Test environment.
   testImplementation("org.spigotmc:spigot-api:26.3-R0.1-SNAPSHOT")
+  testImplementation("net.kyori:adventure-text-serializer-gson:4.14.0")
   testCompileOnly("org.jetbrains:annotations:23.1.0")
   testImplementation("io.netty:netty-handler:4.2.22.Final")
   testImplementation("org.junit.jupiter:junit-jupiter-api:5.10.2")
@@ -279,8 +280,9 @@ bukkit {
       }
     }
 
-    node("staff", "Investigate player violations.",
-      "alert.receive", "command.version", "command.info", "command.cps", "command.history", "command.violations"
+    node("staff", "Investigate player violations and view or remove bans.",
+      "alert.receive", "command.version", "command.info", "command.cps", "command.history", "command.violations",
+      "command.bans", "command.unban"
     )
     node("admin", "Manage checks, cloud operations and server diagnostics.",
       "staff", "command", "command.verbose", "command.check", "command.cloud", "command.diagnostics",
@@ -292,6 +294,8 @@ bukkit {
     node("command.info", "Look up online and offline players on this network.")
     node("command.cps", "Watch a player's click rate.")
     node("command.history", "Read a player's violation history.")
+    node("command.bans", "List active bans.")
+    node("command.unban", "Remove a ban and its inherited entries.")
     node("command.violations", "Receive verbose violation output.")
     node("command.debug", "Toggle live debug channels and overlays.")
     node("command.check.enable", "Enable a check.")

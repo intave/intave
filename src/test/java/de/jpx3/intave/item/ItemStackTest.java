@@ -121,6 +121,21 @@ final class ItemStackTest {
 	}
 
 	@Test
+	void remainingDurabilityDistinguishesWornToolsFromLegacyVariantData() {
+		var sword = new ItemStack(MinecraftKey.withDefaultNamespace("iron_sword"), 1, 47);
+		assertEquals(1.0F, sword.durabilityFraction());
+		sword.setLegacyData((short) 249);
+		assertEquals(1.0F / 250, sword.durabilityFraction());
+		assertEquals(0, sword.durabilityBarWidth().getAsInt());
+		sword.setLegacyData((short) 250);
+		assertEquals(0.0F, sword.durabilityFraction());
+
+		var wool = new ItemStack(MinecraftKey.withDefaultNamespace("wool"), 1, 47);
+		wool.setLegacyData((short) 14);
+		assertNull(wool.durabilityFraction());
+	}
+
+	@Test
 	void durabilityBarUsesTrackedDamageAndTheEffectiveMaximum() {
 		var damage = MinecraftKey.withDefaultNamespace("damage");
 		var max = MinecraftKey.withDefaultNamespace("max_damage");
@@ -128,33 +143,46 @@ final class ItemStackTest {
 		for (int protocol : new int[]{762, 765, 766, 777}) {
 			var bow = new ItemStack(MinecraftKey.withDefaultNamespace("bow"), 1, protocol);
 			assertFalse(bow.durabilityBarWidth().isPresent());
+			assertEquals(1.0F, bow.durabilityFraction());
 			if (protocol < 766) {
 				var tag = new CompoundTag();
 				tag.putInt("Damage", 192);
 				bow.setTag(tag);
 				assertEquals(7, bow.durabilityBarWidth().getAsInt());
+				assertEquals(0.5F, bow.durabilityFraction());
 				tag.putBoolean("Unbreakable", true);
 				bow.setTag(tag);
 			} else {
 				var worn = ItemComponentPatch.EMPTY.with(damage, ItemComponentValue.of(192));
 				bow.setComponents(worn);
 				assertEquals(7, bow.durabilityBarWidth().getAsInt());
+				assertEquals(0.5F, bow.durabilityFraction());
 				bow.setComponents(worn.without(max));
 				assertFalse(bow.durabilityBarWidth().isPresent());
+				assertNull(bow.durabilityFraction());
 				bow.setComponents(worn.without(damage));
 				assertFalse(bow.durabilityBarWidth().isPresent());
+				assertNull(bow.durabilityFraction());
 				bow.setComponents(worn.with(unbreakable, ItemComponentValue.EMPTY));
 			}
 			assertFalse(bow.durabilityBarWidth().isPresent());
+			assertNull(bow.durabilityFraction());
 		}
 		var custom = new ItemStack(MinecraftKey.withDefaultNamespace("paper"), 1, 777);
 		var worn = ItemComponentPatch.EMPTY.with(damage, ItemComponentValue.of(15));
 		custom.setComponents(worn);
 		assertFalse(custom.durabilityBarWidth().isPresent());
+		assertNull(custom.durabilityFraction());
 		custom.setComponents(worn.with(max, ItemComponentValue.of(60)));
 		assertEquals(10, custom.durabilityBarWidth().getAsInt());
+		assertEquals(0.75F, custom.durabilityFraction());
 		custom.setComponents(worn.with(max, ItemComponentValue.of(10)));
 		assertEquals(0, custom.durabilityBarWidth().getAsInt());
+		assertEquals(0.0F, custom.durabilityFraction());
+		custom.setComponents(custom.components().with(damage, ItemComponentValue.of(-1)));
+		assertEquals(1.0F, custom.durabilityFraction());
+		custom.setComponents(worn.with(max, ItemComponentValue.of(0)));
+		assertNull(custom.durabilityFraction());
 	}
 
 	@Test

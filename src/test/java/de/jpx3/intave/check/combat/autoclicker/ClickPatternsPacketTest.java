@@ -13,6 +13,8 @@ package de.jpx3.intave.check.combat.autoclicker;
 
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.combat.Autoclicker;
@@ -31,6 +33,8 @@ import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.BlockCacheEntry;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
@@ -43,7 +47,9 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Server;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -213,6 +219,88 @@ final class ClickPatternsPacketTest {
       assertEquals(223, bursts.metaOf(user).tickCount);
       assertEquals(0, reports.get());
     });
+  }
+
+  @Test
+  void lookingBackAtAnAbortedBlockCanResumePunchesWithoutAnotherStart() throws Exception {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      User user = miningUser(777);
+      // ResumedDigGameTest on 26.3. The first ten ticks of mining end with one ABORT.
+      // Each return to the same face produces 24 punches but no further dig packets.
+      for (int tick = 0; tick < 255; tick++) {
+        boolean initial = tick >= 10 && tick < 20;
+        boolean resumed = tick >= 26 && tick < 200 && (tick - 26) % 30 < 24;
+        user.meta().movement().setRotation(0, initial || resumed ? 0 : -34.5f);
+        if (tick == 10) {
+          mining(user, PlayerDigAction.START_DESTROY_BLOCK);
+          receive(user, PUNCH);
+        }
+        if (tick == 20) mining(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+        if (initial || resumed) receive(user, PUNCH);
+        receive(user, CLIENT_TICK_END);
+        assertEquals(initial || resumed, bursts.metaOf(user).inBlockBreak.getLast(), "tick " + tick);
+      }
+      assertEquals(255, bursts.metaOf(user).tickCount);
+      assertEquals(0, reports.get());
+    });
+  }
+
+  @Test
+  void anAbortCannotHideUnrelatedClickBursts() throws Exception {
+    enum Control { LOOKING_AWAY, ATTACK, SAME_VIEW, SLOT_CHANGE, ITEM_CHANGE, DOUBLE, ANIMATION, EXPIRED }
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      for (Control control : Control.values()) {
+        User user = miningUser(control == Control.ANIMATION ? 776 : 777);
+        Client swing = control == Control.ANIMATION ? ARM_ANIMATION : PUNCH;
+        int before = reports.get();
+        mining(user, PlayerDigAction.START_DESTROY_BLOCK);
+        receive(user, swing);
+        receive(user, CLIENT_TICK_END);
+        if (control != Control.SAME_VIEW) user.meta().movement().setRotation(0, -34.5f);
+        mining(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+        int nextWindow = control == Control.EXPIRED ? 80 : 40;
+        for (int tick = 1; tick < nextWindow; tick++) receive(user, CLIENT_TICK_END);
+        if (control != Control.LOOKING_AWAY) user.meta().movement().setRotation(0, 0);
+        if (control == Control.SLOT_CHANGE) selectSlot(user, 1);
+        if (control == Control.ITEM_CHANGE) {
+          user.meta().inventory().playerInventory().restoreContents(Collections.singletonMap(0, null));
+        }
+        for (int tick = 0; tick < 40; tick++) {
+          if (tick < 24) {
+            if (control == Control.ATTACK) receive(user, ATTACK_ENTITY);
+            if (control == Control.DOUBLE) receive(user, PUNCH);
+            receive(user, swing);
+          }
+          receive(user, CLIENT_TICK_END);
+        }
+        assertEquals(before + 1, reports.get(), control.name());
+      }
+    });
+  }
+
+  private User miningUser(int protocol) {
+    var shape = BlockShapes.cubeAt(0, 65, 2);
+    var obsidian = new BlockCacheEntry(shape, shape, Material.OBSIDIAN, 0);
+    BlockCache blocks = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(),
+      new Class<?>[]{BlockCache.class}, (proxy, method, args) -> {
+        assertEquals("peekStateAt", method.getName());
+        assertArrayEquals(new Object[]{0, 65, 2}, args);
+        return obsidian;
+      });
+    User user = UserFactory.createTestUserFor(player(), (ignored, method) -> switch (method) {
+      case "protocolVersion" -> protocol;
+      case "blockCache" -> blocks;
+      default -> null;
+    });
+    var pickaxe = new ItemStack(MinecraftKey.withDefaultNamespace("diamond_pickaxe"), 1, protocol);
+    user.meta().inventory().playerInventory().restoreContents(Map.of(0, pickaxe));
+    user.meta().movement().setPosition(0.5, 64, 0.5);
+    user.meta().movement().setRotation(0, 0);
+    return user;
   }
 
   @Test
@@ -441,6 +529,7 @@ final class ClickPatternsPacketTest {
   private static void mining(User user, PlayerDigAction action) {
     MutableBlockDigPacket dig = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
     dig.setAction(action);
+    dig.setBlockPosition(new BlockPosition(0, 65, 2));
     receive(user, BLOCK_DIG, dig);
     // Interaction normally updates this downstream of the click history's BEFORE listener.
     user.meta().attack().inBreakProcess = action == PlayerDigAction.START_DESTROY_BLOCK;
@@ -466,15 +555,18 @@ final class ClickPatternsPacketTest {
   }
 
   private User user(int protocol) {
+    return UserFactory.createTestUserFor(player(), protocol);
+  }
+
+  private Player player() {
     var world = FakeWorldFactory.createWorld((name, args) -> null);
     UUID id = UUID.randomUUID();
-    var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+    return FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getUniqueId" -> id;
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;
     });
-    return UserFactory.createTestUserFor(player, protocol);
   }
 
   private static void receive(User user, Client type) {

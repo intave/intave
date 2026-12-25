@@ -13,12 +13,27 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
+import de.jpx3.intave.player.PlayerKick;
+import de.jpx3.intave.user.i18n.Language;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
 public final class CloudStateNotify extends Module {
+  @BukkitEventSubscription(priority = EventPriority.HIGHEST)
+  public void on(AsyncPlayerPreLoginEvent login) {
+    if (login.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED || login.getUniqueId() == null) {
+      return;
+    }
+    long expires = plugin.cloud().checkLogin(login.getUniqueId(), login.getName(), login.getAddress());
+    if (expires > 0) {
+      login.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
+        PlayerKick.banMessage(Language.ENGLISH, login.getName(), login.getUniqueId(), expires).toLegacyText());
+    }
+  }
+
   @BukkitEventSubscription
   public void on(PlayerJoinEvent join) {
     plugin.cloud().playerLogin(join.getPlayer());

@@ -49,7 +49,7 @@ public final class EntityLookWirePacket {
 		return Collections.unmodifiableList(Arrays.asList(Protocol5.class, Protocol47.class, Protocol777.class));
 	}
 
-	static abstract class Base extends AbstractMutable implements EntityLookPacket, MutableSingleEntityAddressed {
+	static abstract class Base extends AbstractMutable implements EntityLookPacket, MutableSingleEntityAddressed, Rotated {
 		private int entityId;
 		byte yaw, pitch;
 		boolean onGround;
@@ -77,6 +77,10 @@ public final class EntityLookWirePacket {
 			return Collections.emptyList();
 		}
 
+		@Override
+		public Rotation rotation() {
+			return EntityPositionPath.unpackRotation(yaw, pitch);
+		}
 	}
 
 	static final class Protocol5 extends Base {
@@ -119,9 +123,7 @@ public final class EntityLookWirePacket {
 		}
 	}
 
-	static final class Protocol777 extends Base implements Rotated {
-		@Override public Rotation rotation() { return EntityPositionPath.unpackRotation(yaw, pitch); }
-
+	static final class Protocol777 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC = StreamCodec.compound(
 			VARINT, Protocol777::entityId, BOOLEAN, p -> p.onGround, BYTE, p -> p.yaw, BYTE, p -> p.pitch,
 			Protocol777::new

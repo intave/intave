@@ -15,21 +15,19 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.block.mining.MiningSpeed;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
-import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.InventoryMetadata;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
-import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import static de.jpx3.intave.check.interaction.interaction.InteractionType.BREAK;
@@ -55,11 +53,10 @@ public final class BlockBreakCheck extends CheckPart<Interaction> {
     PlayerDigAction action = packet.action();
     if (action == null) return null;
 
-    InventoryMetadata inventory = user.meta().inventory();
-    ItemStack heldItem = inventory.heldItem();
+    ItemStack heldItem = user.meta().inventory().playerInventory().interactionItem(PlayerHand.MAIN_HAND);
     boolean creative = user.meta().abilities().inGameMode(GameMode.CREATIVE);
     boolean blockAction = isBlockAction(action);
-    if (blockAction && creative && ItemProperties.isSwordItem(heldItem)) {
+    if (blockAction && creative && heldItem != null && heldItem.vanillaSword()) {
       if (parentCheck().raytraceEnabled()) {
         Violation violation = Violation.builderFor(Interaction.class)
           .forUser(user)
@@ -84,7 +81,7 @@ public final class BlockBreakCheck extends CheckPart<Interaction> {
     }
 
     Player player = user.player();
-    Material itemType = inventory.heldItemType();
+    Material itemType = heldItem == null ? Material.AIR : heldItem.bukkitMaterial().orElse(Material.AIR);
     float damage = MiningSpeed.damage(user, target);
     InteractionType type = damage < 1.0f && !creative && action != STOP_DESTROY_BLOCK ? START_BREAK : BREAK;
     if (IntaveControl.DEBUG_INTERACTION) {

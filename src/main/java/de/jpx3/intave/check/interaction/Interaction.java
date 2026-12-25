@@ -130,11 +130,11 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
         break;
       case FAILED_CRITICAL:
       case ENFORCE_ROUTING:
-        if (placement.shouldHold(user, interaction)) {
+        if (interaction.immediateItemUse()) {
+          interaction.doNotSendPacket();
+        } else {
           interaction.holdPlacement(user.binding(), event.packet());
           cancellable.setCancelled(true);
-        } else {
-          interaction.doNotSendPacket();
         }
         meta.interactionList.add(interaction);
         if (interaction.type() == PLACE) {
@@ -414,7 +414,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
       return;
     }
     if (correct && !abort) {
-      if (placement.collidesAtRaycast(user, hit)) {
+      if (placement.collidesAtRaycast(user, hit, interaction.itemTypeInHand())) {
         restoreTarget(user, interaction);
         return;
       }

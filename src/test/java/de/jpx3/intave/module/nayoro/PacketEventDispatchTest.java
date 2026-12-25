@@ -17,6 +17,7 @@ import ac.intave.samples.share.ItemCategory;
 import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.item.HashedItemStack;
+import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -244,6 +245,31 @@ final class PacketEventDispatchTest {
   }
 
   @Test
+  void recordsRemainingDurabilityForSlotsCursorAndHeldItems() {
+    User user = recordingUser(777);
+    var bow = new ItemStack(MinecraftKey.withDefaultNamespace("bow"), 1, 777);
+    bow.setComponents(bow.components()
+      .with(MinecraftKey.withDefaultNamespace("max_damage"), ItemComponentValue.of(100))
+      .with(MinecraftKey.withDefaultNamespace("damage"), ItemComponentValue.of(99)));
+    var codec = ItemStack.codecFor(777);
+    Packet packet = roundTrip(CLIENTBOUND, Server.WINDOW_ITEMS, 777, out -> {
+      out.writeByte(0).writeByte(6).writeByte(1);
+      codec.encode(out, bow);
+      codec.encode(out, new ItemStack(bow.type(), 1, 777));
+    });
+    PacketEventBus.dispatch(new PacketSendEvent(user, packet));
+    var update = assertInstanceOf(InventoryUpdateEvent.class, received.getFirst());
+    assertEquals(0.01F, update.slots().getFirst().item().durabilityFraction());
+    assertEquals(1.0F, update.carriedItem().durabilityFraction());
+
+    user.meta().inventory().playerInventory().update(777, 0, false, Map.of(36, bow), false, null).run();
+    MutableUseItemPacket use = WirePackets.createPlayPacket(USE_ITEM, 777);
+    use.setHand(PlayerHand.MAIN_HAND);
+    receive(user, USE_ITEM, use, false);
+    assertEquals(0.01F, assertInstanceOf(ItemActionEvent.class, received.getLast()).item().durabilityFraction());
+  }
+
+  @Test
   void recordsPredictionsForEachClickFormatAndInfersTheOpenOnce() {
     var stone = MinecraftKey.withDefaultNamespace("stone");
     for (int protocol : new int[]{47, 755, 769, 770, 777}) {
@@ -265,7 +291,9 @@ final class PacketEventDispatchTest {
           }
           out.writeShort(4).writeByte(0);
           if (protocol >= 770) {
-            HashedItemStack.codecFor(protocol).encode(out, new HashedItemStack(stone, 2, Map.of(), Set.of()));
+            HashedItemStack.codecFor(protocol).encode(out, new HashedItemStack(
+              MinecraftKey.withDefaultNamespace("bow"), 1, Map.of(MinecraftKey.withDefaultNamespace("damage"), 123), Set.of()
+            ));
           } else {
             out.writeByte(0);
           }
@@ -283,8 +311,9 @@ final class PacketEventDispatchTest {
       assertEquals(protocol == 755 ? null : Integer.valueOf(11), action.revision());
       assertEquals(protocol >= 755, action.carriedKnown());
       if (protocol >= 770) {
-        assertEquals("STONE", action.carriedItem().type());
-        assertEquals(2, action.carriedItem().amount());
+        assertEquals("BOW", action.carriedItem().type());
+        assertEquals(1, action.carriedItem().amount());
+        assertNull(action.carriedItem().durabilityFraction());
       } else {
         assertNull(action.carriedItem());
       }
@@ -293,6 +322,7 @@ final class PacketEventDispatchTest {
         assertNull(action.predictedSlots().get(0).item());
         assertEquals("STONE", action.predictedSlots().get(1).item().type());
         assertEquals(5, action.predictedSlots().get(1).item().amount());
+        assertNull(action.predictedSlots().get(1).item().durabilityFraction());
       } else {
         assertTrue(action.predictedSlots().isEmpty());
       }

@@ -39,7 +39,7 @@ public final class EntityRelativeMoveLookWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableEntityRelativeMoveLookPacket {
+	static abstract class Base extends AbstractMutable implements MutableEntityRelativeMoveLookPacket, Rotated {
 		protected int entityId = 0;
 		protected boolean onGround, stepped;
 		protected byte yaw, pitch;
@@ -97,6 +97,11 @@ public final class EntityRelativeMoveLookWirePacket {
 		@Override
 		public RawVector3d delta(int index) {
 			return steps.get(index).delta();
+		}
+
+		@Override
+		public Rotation rotation() {
+			return EntityPositionPath.unpackRotation(yaw, pitch);
 		}
 
 		@Override
@@ -301,7 +306,7 @@ public final class EntityRelativeMoveLookWirePacket {
 		return factory.create(entityId, onGround, stepped, startImmediately, steps, yaw, pitch);
 	}
 
-	static abstract class TimedBase extends Base implements EntityPositionPath.TimedDeltas, Rotated {
+	static abstract class TimedBase extends Base implements EntityPositionPath.TimedDeltas {
 		protected TimedBase() {
 			super();
 		}
@@ -314,7 +319,6 @@ public final class EntityRelativeMoveLookWirePacket {
 
 		@Override public boolean stepped() { return stepped; }
 		@Override public int tickOffset(int index) { return steps.get(index).delayTicks(); }
-		@Override public Rotation rotation() { return EntityPositionPath.unpackRotation(yaw, pitch); }
 
 		@Override
 		public void setSteps(List<? extends EntityRelativeMoveStep> value) {

@@ -68,7 +68,6 @@ final class ModuleLoader {
 
     // mitigate
     prepareModule("de.jpx3.intave.module.mitigate.CombatMitigator", defaultBoot);
-    prepareModule("de.jpx3.intave.module.mitigate.ReconDelayLimiter", lateBoot);
 
     // dispatch
     prepareModule("de.jpx3.intave.module.dispatch.AttackDispatcher", lateBoot);

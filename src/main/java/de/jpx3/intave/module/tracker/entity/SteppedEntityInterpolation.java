@@ -21,7 +21,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.function.Predicate;
 
-/** The position portion of the 26.3+ client's SteppedInterpolationHandler. */
+/** Position and rotation interpolation for the 26.3+ client's SteppedInterpolationHandler. */
 final class SteppedEntityInterpolation {
   private final int interval;
   private final int interpolationSteps;
@@ -53,6 +53,10 @@ final class SteppedEntityInterpolation {
 
   Rotation rotation() {
     return active() ? targetRotation : displayedRotation;
+  }
+
+  Rotation displayedRotation() {
+    return displayedRotation;
   }
 
   Position targetOr(Position current) {
@@ -115,6 +119,8 @@ final class SteppedEntityInterpolation {
         && targetRotation.pitch() == rotation.pitch()) return;
     } else {
       previous = new Step(current, displayedRotation, 0f);
+      // Spawns and snaps can change the displayed angles without queuing a step.
+      targetRotation = displayedRotation;
       elapsed = 1f;
     }
     beforeSnap = null;

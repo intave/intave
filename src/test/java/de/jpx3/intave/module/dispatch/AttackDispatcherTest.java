@@ -43,6 +43,8 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.chat.TitleWirePacket;
+import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -65,6 +67,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -760,6 +763,167 @@ final class AttackDispatcherTest {
           .anyMatch(update -> update instanceof Reduce reduce && reduce.mandatory()));
       } finally {
         UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  @Test
+  void legacyKnockbackFollowsTheSelectedPacketSlot() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new PlayerHandTracker());
+      // Numeric NBT, named NBT, components, then the 1.21 client boundary.
+      for (int protocol : new int[]{47, 765, 766, 767}) {
+        User user = sprintingAttacker(protocol);
+        user.meta().movement().setSprinting(false);
+        setHotbarItem(user, 1, "diamond_sword", "knockback");
+        UserRepository.manuallyRegisterUser(user.player(), user);
+        try {
+          assertEquals(Slowdown.NONE, attackPlayer(user));
+          PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(1)));
+          assertEquals(protocol == 767 ? Slowdown.NONE : Slowdown.MANDATORY, attackPlayer(user), "protocol " + protocol);
+          PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(0)));
+          assertEquals(Slowdown.NONE, attackPlayer(user));
+        } finally {
+          UserRepository.unregisterUser(user.player());
+        }
+      }
+    }
+  }
+
+  @Test
+  void legacyKnockbackIsOptionalUntilTheHandIsCertain() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      User user = sprintingAttacker(47);
+      user.meta().movement().setSprinting(false);
+      var inventory = user.meta().inventory().playerInventory();
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        inventory.selectHotbarSlot(1);
+        assertEquals(Slowdown.OPTIONAL, attackPlayer(user));
+        setHotbarItem(user, 1, "diamond_sword", "knockback");
+        assertEquals(Slowdown.MANDATORY, attackPlayer(user));
+        var clearHand = inventory.updateHandEquipment(PlayerHand.MAIN_HAND, null);
+        assertEquals(Slowdown.OPTIONAL, attackPlayer(user));
+        clearHand.getAsBoolean();
+        assertEquals(Slowdown.NONE, attackPlayer(user));
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  @Test
+  void pendingHandUpdateDoesNotRemoveAKnownSprintSlowdown() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      User user = sprintingAttacker(47);
+      setHotbarItem(user, 0, "diamond_sword", "knockback");
+      var inventory = user.meta().inventory().playerInventory();
+      var clearSlot = inventory.update(47, 0, false, Collections.singletonMap(36, null), false, null);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        assertEquals(Slowdown.MANDATORY, attackPlayer(user));
+        // A second hit in this tick could only slow the player through Knockback.
+        assertEquals(Slowdown.OPTIONAL, attackPlayer(user));
+        clearSlot.run();
+        assertEquals(Slowdown.NONE, attackPlayer(user));
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  @Test
+  void legacySprintHitWithZeroAttackDamageNeedsSharpnessAgainstPlayers() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      User user = sprintingAttacker(47);
+      user.meta().abilities().modifyBaseValue(AttributeType.ATTACK_DAMAGE, 0);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        for (String enchantment : new String[]{"smite", "bane_of_arthropods", "knockback"}) {
+          setHotbarItem(user, 0, "diamond_sword", enchantment);
+          assertEquals(Slowdown.NONE, attackPlayer(user), enchantment);
+        }
+        setHotbarItem(user, 0, "enchanted_book", "sharpness");
+        assertEquals(Slowdown.NONE, attackPlayer(user));
+        setHotbarItem(user, 0, "diamond_sword", "sharpness");
+        assertEquals(Slowdown.MANDATORY, attackPlayer(user));
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  private enum Slowdown { NONE, OPTIONAL, MANDATORY }
+
+  private static Slowdown attackPlayer(User user) {
+    var updates = user.meta().movement().allTickAmbiguousUpdates();
+    int before = updates.size();
+    MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, user.protocolVersion());
+    attack.setEntityId(42);
+    attack.setAction(EntityUseAction.ATTACK);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+    if (updates.size() == before) return Slowdown.NONE;
+    assertEquals(before + 1, updates.size());
+    Reduce reduce = assertInstanceOf(Reduce.class, updates.get(before));
+    return reduce.mandatory() ? Slowdown.MANDATORY : Slowdown.OPTIONAL;
+  }
+
+  @Test
+  void knockbackSwordStillRequiresAChargedSprintHitOnModernClients() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      MinecraftVersion.setCurrent(new MinecraftVersion("26.4"));
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      User user = sprintingAttacker(773);
+      setHotbarItem(user, 0, "netherite_sword", "knockback");
+      user.meta().abilities().modifyBaseValue(AttributeType.ATTACK_SPEED, 1.6);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        dispatch(user, CLIENT_TICK_END); // Equip the sword.
+        // At 1.6 attack speed the charge first exceeds 0.9 on tick 11.
+        for (int tick = 0; tick < 10; tick++) dispatch(user, CLIENT_TICK_END);
+        assertEquals(Slowdown.NONE, attackPlayer(user));
+
+        for (int tick = 0; tick < 11; tick++) dispatch(user, CLIENT_TICK_END);
+        assertEquals(Slowdown.MANDATORY, attackPlayer(user));
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  @Test
+  void attackKnockbackAttributeReducesWalkingMotionAfterAcknowledgement() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      MinecraftVersion.setCurrent(new MinecraftVersion("26.4"));
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new AttributeTracker());
+      // Check both the 1.21 generic.attack_knockback key and the later unprefixed key.
+      for (int protocol : new int[]{767, 773}) {
+        User user = sprintingAttacker(protocol);
+        user.meta().movement().setSprinting(false);
+        UserRepository.manuallyRegisterUser(user.player(), user);
+        try {
+          EntityAttributesPacket attributes = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, protocol, out -> {
+            VARINT.encode(out, user.player().getEntityId());
+            VARINT.encode(out, 1);
+            VARINT.encode(out, 3); // attack_knockback
+            out.writeDouble(1.0);
+            VARINT.encode(out, 0);
+          });
+          var sent = PacketEventBus.dispatch(new PacketSendEvent(user, attributes));
+          assertEquals(0.0, user.meta().abilities().attackKnockback());
+          assertEquals(Slowdown.NONE, attackPlayer(user));
+
+          PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+          assertEquals(1.0, user.meta().abilities().attackKnockback());
+          assertEquals(Slowdown.MANDATORY, attackPlayer(user));
+        } finally {
+          UserRepository.unregisterUser(user.player());
+        }
       }
     }
   }

@@ -19,14 +19,22 @@ import ac.intave.cloud.protocol.listener.Serverbound;
 import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
 import ac.intave.cloud.protocol.packets.base.ClientboundDisconnect;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
+import ac.intave.cloud.protocol.packets.player.ClientboundBanRemoval;
+import ac.intave.cloud.protocol.packets.player.ClientboundBanSnapshot;
+import ac.intave.cloud.protocol.packets.player.ClientboundBanUpdate;
+import ac.intave.cloud.protocol.packets.player.ServerboundBanMatch;
+import ac.intave.cloud.protocol.packets.player.ServerboundBanSnapshotRequest;
+import ac.intave.cloud.protocol.packets.player.ClientboundPlayerBanResult;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
 import ac.intave.cloud.protocol.packets.player.ClientboundViolationHistoryResponse;
 import ac.intave.cloud.protocol.packets.player.ServerboundViolationHistoryRequest;
 import ac.intave.cloud.protocol.packets.player.ServerboundMetadataUpdate;
 import ac.intave.cloud.protocol.packets.player.ServerboundPacketLog;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerBanUpload;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogin;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerLogout;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreGet;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerUnban;
 import ac.intave.cloud.protocol.packets.player.playtime.PlaytimeOfDay;
 import ac.intave.cloud.protocol.packets.player.violation.ViolationHistorySession;
 import ac.intave.cloud.protocol.pipeline.*;
@@ -62,6 +70,7 @@ import org.jetbrains.annotations.NotNull;
 
 import javax.crypto.Cipher;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.security.Key;
 import java.security.PublicKey;
 import java.util.*;
@@ -109,16 +118,16 @@ public final class Session {
 	private final Map<UUID, Long> userToPlayerId = new HashMap<>();
 	private final Long2ObjectMap<UUID> playerIdToUser = new Long2ObjectOpenHashMap<>();
 	private final Long2ObjectMap<PacketLogging.Recording> packetLogs = new Long2ObjectOpenHashMap<>();
-	private final Set<UUID> requestedPlayerIds = new HashSet<>();
-	private final Set<UUID> pendingPlayerLogouts = new HashSet<>();
-	private final Set<UUID> locallyOnlineUsers = new HashSet<>();
-	private final Map<UUID, Queue<LongConsumer>> pendingPlayerPackets = new HashMap<>();
+	private final Map<UUID, Deque<PendingPlayerLogin>> pendingLogins = new HashMap<>();
 	private final Map<UUID, UUID> pendingKickRequests = new ConcurrentHashMap<>();
 	private final Map<UUID, PendingConsumer<List<ViolationHistorySession>>> violationHistoryCallbacks = new ConcurrentHashMap<>();
 	private final Map<UUID, PendingConsumer<PlaytimeOfDay[]>> playtimeCallbacks = new ConcurrentHashMap<>();
 	private final Map<UUID, PendingConsumer<String>> incidentIdCallbacks = new ConcurrentHashMap<>();
 	private final Table<Long, String, PlayerStoreCallbacks> playerStoreCallbacks = HashBasedTable.create();
+	private final Map<AttestedPacket<Serverbound>, Consumer<List<ClientboundPlayerBanResult>>> banCallbacks = new HashMap<>();
+	private final List<ClientboundPlayerBanResult> banResults = new ArrayList<>();
 	private final ObjectStore objectStore;
+	private volatile BanCache banCache;
 	private final Attestations attestations = new Attestations();
 	private final Executor sendExecutor;
 
@@ -236,20 +245,25 @@ public final class Session {
 		pendingOutgoing.clear();
 		userToPlayerId.clear();
 		playerIdToUser.clear();
-		requestedPlayerIds.clear();
-		pendingPlayerLogouts.clear();
-		locallyOnlineUsers.clear();
-		pendingPlayerPackets.clear();
 		clearPendingRequests();
 	}
 
 	public void sendUserPacket(
 		User user, LongFunction<? extends Packet<Serverbound>> packetGenerator
 	) {
-		withPlayerId(user, id -> sendExecutor.execute(() -> sendPacketNow(packetGenerator.apply(id))));
+		withPlayerId(user, false, enqueuePacket(packetGenerator));
 	}
 
-	private synchronized void withPlayerId(User user, LongConsumer enqueue) {
+	/** Reports can outlive the player. Capture only the event data in the factory. */
+	void sendUserReport(User user, LongFunction<? extends AttestedPacket<Serverbound>> report) {
+		withPlayerId(user, true, enqueuePacket(report));
+	}
+
+	private LongConsumer enqueuePacket(LongFunction<? extends Packet<Serverbound>> generator) {
+		return id -> sendExecutor.execute(() -> sendPacketNow(generator.apply(id)));
+	}
+
+	private synchronized void withPlayerId(User user, boolean retainOnLogout, LongConsumer enqueue) {
 		if (!user.hasPlayer()) {
 			return;
 		}
@@ -257,8 +271,9 @@ public final class Session {
 		if (hasUserId(userId)) {
 			enqueue.accept(playerIdByUser(userId));
 		} else {
-			requestPlayerId(user, userId);
-			pendingPlayerPackets.computeIfAbsent(userId, key -> new ArrayDeque<>()).add(enqueue);
+			Deque<PendingPlayerLogin> logins = pendingLogins.get(userId);
+			PendingPlayerLogin login = logins == null ? requestPlayerId(user, userId) : logins.getLast();
+			login.enqueue(enqueue, retainOnLogout);
 		}
 	}
 
@@ -287,7 +302,7 @@ public final class Session {
 	void requestPlayerStore(User user, String key, Consumer<JsonObject> callback) {
 		Objects.requireNonNull(key, "key");
 		Objects.requireNonNull(callback, "callback");
-		withPlayerId(user, id -> {
+		withPlayerId(user, false, id -> {
 			playerStoreCallbacks.row(id).computeIfAbsent(key, ignored -> new PlayerStoreCallbacks()).add(callback);
 			sendPacket(new ServerboundPlayerStoreGet(id, key));
 		});
@@ -346,7 +361,6 @@ public final class Session {
 			return;
 		}
 		UUID userId = user.id();
-		locallyOnlineUsers.add(userId);
 		if (!hasUserId(userId)) {
 			requestPlayerId(user, userId);
 		}
@@ -363,11 +377,10 @@ public final class Session {
 
 	public synchronized void sendUserLogout(User user) {
 		UUID userId = user.id();
-		locallyOnlineUsers.remove(userId);
-		pendingPlayerPackets.remove(userId);
 		if (!hasUserId(userId)) {
-			if (requestedPlayerIds.contains(userId)) {
-				pendingPlayerLogouts.add(userId);
+			Deque<PendingPlayerLogin> logins = pendingLogins.get(userId);
+			if (logins != null) {
+				logins.getLast().logout();
 			}
 			return;
 		}
@@ -378,6 +391,140 @@ public final class Session {
 
 	public void sendPacket(Packet<Serverbound> packet) {
 		sendExecutor.execute(() -> sendPacketNow(packet));
+	}
+
+	boolean canSyncBans() {
+		return canSend(ServerboundBanSnapshotRequest.class) && canSend(ServerboundBanMatch.class)
+			&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundBanSnapshot.class))
+			&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundBanUpdate.class))
+			&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundBanRemoval.class));
+	}
+
+	synchronized void synchronizeBans(BanCache cache) {
+		if (!active()) {
+			return;
+		}
+		banCache = cache;
+		cache.start(this);
+	}
+
+	public void receiveBanSnapshot(ClientboundBanSnapshot packet) {
+		BanCache cache = banCache;
+		if (cache != null) {
+			cache.receive(this, packet);
+		}
+	}
+
+	public void receiveBanUpdate(ClientboundBanUpdate packet) {
+		BanCache cache = banCache;
+		if (cache != null) {
+			cache.receive(this, packet);
+		}
+	}
+
+	public void receiveBanRemoval(ClientboundBanRemoval packet) {
+		BanCache cache = banCache;
+		if (cache != null) {
+			cache.receive(this, packet);
+		}
+	}
+
+	public void observeBanKick(User user, long expires) {
+		BanCache cache = banCache;
+		if (cache == null) {
+			return;
+		}
+		InetSocketAddress address = user.player().getAddress();
+		if (address != null) {
+			cache.observeKick(this, user.id(), address.getAddress(), expires);
+		}
+	}
+
+	void sendBanRequest(AttestedPacket<Serverbound> packet, Consumer<List<ClientboundPlayerBanResult>> callback) {
+		sendExecutor.execute(() -> {
+			synchronized (this) {
+				if (!canSend(packet)) {
+					return;
+				}
+				banCallbacks.put(packet, callback);
+			}
+			attestations.add(new Attestation(packet, 3, 60, SECONDS, success -> completeBanRequest(packet, success)));
+			writePacket(packet);
+		});
+	}
+
+	// Monolith writes each command's results together, followed by its acknowledgement.
+	// Only the acknowledgement identifies the request, so process both on the same executor.
+	public void receiveBanResult(ClientboundPlayerBanResult result) {
+		sendExecutor.execute(() -> {
+			if (!bufferBanResult(result)) {
+				Cloud.showConsoleBanResult(result);
+			}
+		});
+	}
+
+	private synchronized boolean bufferBanResult(ClientboundPlayerBanResult result) {
+		if (banCallbacks.isEmpty()) {
+			return false;
+		}
+		switch (result.status()) {
+			case LISTED:
+			case LIST_CONTINUATION:
+			case EMPTY:
+				break;
+			default:
+				// Unban results carry the target. Ban creation always replies to the console.
+				if (result.target() == null) {
+					return false;
+				}
+		}
+		banResults.add(result);
+		return true;
+	}
+
+	private void completeBanRequest(AttestedPacket<Serverbound> packet, boolean success) {
+		Consumer<List<ClientboundPlayerBanResult>> callback;
+		List<ClientboundPlayerBanResult> results;
+		synchronized (this) {
+			callback = banCallbacks.remove(packet);
+			if (callback == null) {
+				return;
+			}
+			if (!success) {
+				if (banCallbacks.isEmpty()) {
+					banResults.clear();
+				}
+				return;
+			}
+			// A late reply to an expired request must never cross command permissions or targets.
+			String target = packet instanceof ServerboundPlayerUnban ? ((ServerboundPlayerUnban) packet).target() : null;
+			banResults.removeIf(result -> !Objects.equals(target, result.target()));
+			results = new ArrayList<>(banResults);
+			banResults.clear();
+		}
+		if (!results.isEmpty()) {
+			callback.accept(results);
+		}
+	}
+
+	void uploadBans(LocalBans bans, boolean shareAddresses) {
+		if (!canSend(ServerboundPlayerBanUpload.class)) {
+			return;
+		}
+		sendExecutor.execute(() -> {
+			CloudToken token = cloudToken;
+			if (token == null || !canSend(ServerboundPlayerBanUpload.class)) {
+				return;
+			}
+			bans.upload(token.token(), shareAddresses, (packet, confirmed) -> {
+				attestations.add(new Attestation(packet, 3, 60, SECONDS, success -> {
+					if (success) {
+						confirmed.run();
+					}
+				}));
+				writePacket(packet);
+			});
+		});
 	}
 
 	void flushExceptions(ExceptionCollector exceptions) {
@@ -647,30 +794,24 @@ public final class Session {
 		}
 		userToPlayerId.put(userId, playerId);
 		playerIdToUser.put(playerId, userId);
-		boolean login = requestedPlayerIds.remove(userId);
-
-		if (pendingPlayerLogouts.remove(userId)) {
-			sendPacket(new ServerboundPlayerLogout(playerId));
-			if (locallyOnlineUsers.contains(userId)) {
-				// Logout already cleared the old queue. Packets queued since then belong to the rejoin.
-				unmapPlayerId(userId);
-				announceUser(UserRepository.userOf(userId));
-			} else {
-				removeUserId(userId);
-			}
+		Deque<PendingPlayerLogin> logins = pendingLogins.get(userId);
+		if (logins == null) {
 			return;
 		}
-
-		if (login) {
+		PendingPlayerLogin login = logins.removeFirst();
+		if (logins.isEmpty()) {
+			pendingLogins.remove(userId);
+		}
+		if (!login.loggedOut) {
 			sendMetadataUpdate(UserRepository.userOf(userId));
 		}
-		Queue<LongConsumer> pending = pendingPlayerPackets.remove(userId);
-		if (pending == null) {
-			return;
-		}
-		LongConsumer enqueue;
-		while ((enqueue = pending.poll()) != null) {
-			enqueue.accept(playerId);
+		login.sendPending(playerId);
+		if (login.loggedOut) {
+			sendPacket(new ServerboundPlayerLogout(playerId));
+			unmapPlayerId(userId);
+			if (!logins.isEmpty()) {
+				sendPacket(logins.getFirst().request);
+			}
 		}
 	}
 
@@ -680,9 +821,7 @@ public final class Session {
 
 	private void removeUserId(UUID userId) {
 		unmapPlayerId(userId);
-		requestedPlayerIds.remove(userId);
-		pendingPlayerLogouts.remove(userId);
-		pendingPlayerPackets.remove(userId);
+		pendingLogins.remove(userId);
 	}
 
 	private void unmapPlayerId(UUID userId) {
@@ -703,7 +842,7 @@ public final class Session {
 
 	public synchronized boolean awaitingPlayerId(Identity identity) {
 		UUID userId = identity.id();
-		return userId != null && requestedPlayerIds.contains(userId);
+		return userId != null && pendingLogins.containsKey(userId);
 	}
 
 	public synchronized void clarifyUnknownPlayerId(User user, long id) {
@@ -722,15 +861,20 @@ public final class Session {
 		}
 	}
 
-	private void requestPlayerId(User user, UUID userId) {
-		if (requestedPlayerIds.add(userId)) {
-			try {
-				sendPacket(playerLogin(user, -1L));
-			} catch (RuntimeException exception) {
-				requestedPlayerIds.remove(userId);
-				throw exception;
-			}
+	private PendingPlayerLogin requestPlayerId(User user, UUID userId) {
+		Deque<PendingPlayerLogin> logins = pendingLogins.get(userId);
+		if (logins != null && !logins.getLast().loggedOut) {
+			return logins.getLast();
 		}
+		// Replies identify only the UUID. Send a rejoin after the previous login's logout.
+		PendingPlayerLogin login = new PendingPlayerLogin(playerLogin(user, -1L));
+		if (logins == null) {
+			sendPacket(login.request);
+			logins = new ArrayDeque<>();
+			pendingLogins.put(userId, logins);
+		}
+		logins.addLast(login);
+		return login;
 	}
 
 	private void writeToChannel(Channel currentChannel, Packet<Serverbound> packet) {
@@ -803,13 +947,50 @@ public final class Session {
 	}
 
 	private synchronized void clearPendingRequests() {
+		if (banCache != null) {
+			banCache.disconnected(this);
+			banCache = null;
+		}
 		packetLogs.values().forEach(PacketLogging.Recording::close);
 		packetLogs.clear();
+		pendingLogins.clear();
 		pendingKickRequests.clear();
 		violationHistoryCallbacks.clear();
 		playtimeCallbacks.clear();
 		incidentIdCallbacks.clear();
 		playerStoreCallbacks.clear();
+		banCallbacks.clear();
+		banResults.clear();
+	}
+
+	private static final class PendingPlayerLogin {
+		private final ServerboundPlayerLogin request;
+		private final List<LongConsumer> packets = new ArrayList<>();
+		private final List<LongConsumer> reports = new ArrayList<>();
+		private boolean loggedOut;
+
+		private PendingPlayerLogin(ServerboundPlayerLogin request) {
+			this.request = request;
+		}
+
+		void enqueue(LongConsumer packet, boolean retainOnLogout) {
+			if (loggedOut) {
+				return;
+			}
+			packets.add(packet);
+			if (retainOnLogout) {
+				reports.add(packet);
+			}
+		}
+
+		void logout() {
+			loggedOut = true;
+			packets.clear();
+		}
+
+		void sendPending(long playerId) {
+			(loggedOut ? reports : packets).forEach(packet -> packet.accept(playerId));
+		}
 	}
 
 	// Store replies carry only the player and key. Count expired reads to preserve reply order

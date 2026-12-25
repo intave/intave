@@ -53,7 +53,7 @@ public final class EntityPositionWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements Packet, MutableEntityPositionUpdate {
+	static abstract class Base extends AbstractMutable implements Packet, MutableEntityPositionUpdate, EntityPositionPath.AbsoluteMovement {
 		protected int entityId;
 		protected Position position;
 		protected Rotation rotation;
@@ -90,6 +90,12 @@ public final class EntityPositionWirePacket {
 		@Override
 		public Position absolutePosition(Position base) {
 			return position.immutable();
+		}
+
+		@Override
+		public UnaryOperator<Rotation> snapshotRotationUpdate() {
+			Rotation value = rotation.copy();
+			return ignored -> value;
 		}
 
 		@Override
@@ -195,7 +201,7 @@ public final class EntityPositionWirePacket {
 		boolean onGround();
 	}
 
-	static final class Protocol768 extends Base implements MutableEntityTeleportPacket, EntityPositionPath.AbsoluteMovement, TeleportChange {
+	static final class Protocol768 extends Base implements MutableEntityTeleportPacket, TeleportChange {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Base::entityId,

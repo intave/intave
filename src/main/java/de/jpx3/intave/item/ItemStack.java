@@ -33,7 +33,6 @@ import java.util.*;
 import static de.jpx3.intave.codec.JsonStreamCodecs.*;
 
 public final class ItemStack implements Itemlike {
-	private static final boolean HAS_NUMERIC_BUKKIT_MATERIALS = hasNumericBukkitMaterials();
 	public static final int DURABILITY_BAR_PIXELS = 13;
 	private static final int FIRST_COMPONENT_PROTOCOL = 766;
 	private static final MinecraftKey AIR = MinecraftKey.withDefaultNamespace("air");
@@ -105,7 +104,64 @@ public final class ItemStack implements Itemlike {
 	}
 
 	public boolean hasAttackRange() {
-		return protocol >= 774 && hasComponent(ATTACK_RANGE, "minecraft".equals(type.namespace()) && type.path().endsWith("_spear"));
+		return protocol >= 774 && hasComponent(ATTACK_RANGE, vanillaSpear());
+	}
+
+	/** A durability or count update can leave the client's reach unchanged. */
+	public boolean keepsAttackRange(@Nullable ItemStack next) {
+		return protocol >= 774 && next != null && protocol == next.protocol && type.equals(next.type)
+			&& components.removed().contains(ATTACK_RANGE) == next.components.removed().contains(ATTACK_RANGE)
+			&& Objects.equals(components.get(ATTACK_RANGE), next.components.get(ATTACK_RANGE));
+	}
+
+	/** An absent component uses the player attribute. A malformed override has no reliable reach. */
+	public @Nullable AttackRange attackRange() {
+		if (!hasAttackRange()) return AttackRange.STANDARD;
+		ItemComponentValue component = components.get(ATTACK_RANGE);
+		return component == null ? AttackRange.SPEAR : AttackRange.fromComponent(component);
+	}
+
+	public static final class AttackRange {
+		public static final AttackRange STANDARD = new AttackRange(0, 0, 0);
+		// The wire patch omits unchanged defaults from Item.Properties.spear.
+		private static final AttackRange SPEAR = new AttackRange(4.5, 6.5, 0.125);
+
+		private final double maximum;
+		private final double creativeMaximum;
+		private final double margin;
+
+		private AttackRange(double maximum, double creativeMaximum, double margin) {
+			this.maximum = maximum;
+			this.creativeMaximum = creativeMaximum;
+			this.margin = margin;
+		}
+
+		private static @Nullable AttackRange fromComponent(ItemComponentValue component) {
+			try {
+				double maximum = field(component, "max_reach");
+				double creative = field(component, "max_creative_reach");
+				double margin = field(component, "hitbox_margin");
+				if (!Double.isFinite(maximum) || !Double.isFinite(creative) || !Double.isFinite(margin)) return null;
+				return new AttackRange(Math.max(0, Math.min(64, maximum)), Math.max(0, Math.min(64, creative)),
+					Math.max(0, Math.min(1, margin)));
+			} catch (ClassCastException malformed) {
+				return null;
+			}
+		}
+
+		private static double field(ItemComponentValue component, String name) {
+			ItemComponentValue field = component.field(name);
+			return field == null ? Double.NaN : field.number().doubleValue();
+		}
+
+		public double maximumReach(double attributeReach, boolean creative) {
+			if (this == STANDARD) return attributeReach;
+			return (creative ? creativeMaximum : maximum) + margin;
+		}
+
+		public double hitboxMargin() {
+			return margin;
+		}
 	}
 
 	public MinecraftKey cooldownGroup() {
@@ -145,14 +201,30 @@ public final class ItemStack implements Itemlike {
 		return tag == null ? 0 : tag.getInt("Damage", 0);
 	}
 
+	private int damage() {
+		return protocol < 393 ? legacyDataOrZero() : tagOrComponentDamage();
+	}
+
+	private int maxDamage() {
+		int base = EquipmentDefaults.value("max_damage", type, 0);
+		if (!damageable(base)) return 0;
+		return usesComponents() ? componentInt(MAX_DAMAGE, base) : base;
+	}
+
+	/** Remaining durability before display rounding, or null if the stack cannot take damage. */
+	public @Nullable Float durabilityFraction() {
+		int maximum = maxDamage();
+		if (maximum <= 0) return null;
+		int used = Math.max(0, Math.min(damage(), maximum));
+		return (maximum - used) / (float) maximum;
+	}
+
 	/** Filled pixels in the inventory durability bar. A pristine or unbreakable stack has no bar. */
 	public OptionalInt durabilityBarWidth() {
-		int damage = protocol < 393 ? legacyDataOrZero() : tagOrComponentDamage();
+		int damage = damage();
 		if (damage <= 0) return OptionalInt.empty();
-		int base = EquipmentDefaults.value("max_damage", type, 0);
-		int maximum = usesComponents() ? componentInt(MAX_DAMAGE, base) : base;
-		boolean unbreakable = usesComponents() ? hasComponent(UNBREAKABLE, false) : tag != null && tag.getBoolean("Unbreakable", false);
-		if (maximum <= 0 || unbreakable) return OptionalInt.empty();
+		int maximum = maxDamage();
+		if (maximum <= 0) return OptionalInt.empty();
 		float pixelsUsed = Math.min(damage, maximum) * (float) DURABILITY_BAR_PIXELS / maximum;
 		return OptionalInt.of(Math.round(DURABILITY_BAR_PIXELS - pixelsUsed));
 	}
@@ -192,8 +264,7 @@ public final class ItemStack implements Itemlike {
 		boolean elytra = ELYTRA.equals(type);
 		if (protocol < 768) {
 			if (protocol < 107 || !elytra) return null;
-			int damage = protocol < 393 ? legacyDataOrZero() : tagOrComponentDamage();
-			return damage < componentInt(MAX_DAMAGE, 432) - 1 ? EquipmentSlot.CHEST : null;
+			return damage() < componentInt(MAX_DAMAGE, 432) - 1 ? EquipmentSlot.CHEST : null;
 		}
 
 		if (!hasComponent(GLIDER, elytra)) return null;
@@ -213,8 +284,7 @@ public final class ItemStack implements Itemlike {
 	}
 
 	public boolean isDamaged() {
-		int damage = protocol < 393 ? legacyDataOrZero() : tagOrComponentDamage();
-		return damage > 0 && damageable(EquipmentDefaults.value("max_damage", type, 0));
+		return damage() > 0 && damageable(EquipmentDefaults.value("max_damage", type, 0));
 	}
 
 	/** The flight power used for rocket tracking, or zero when this stack is not a rocket. */
@@ -272,7 +342,11 @@ public final class ItemStack implements Itemlike {
 		return protocol >= 770 && hasComponent(BLOCKS_ATTACKS, type.fullKey().equals("minecraft:shield"));
 	}
 
-	private boolean vanillaSpear() {
+	public boolean vanillaSword() {
+		return type.namespace().equals("minecraft") && type.path().endsWith("_sword");
+	}
+
+	public boolean vanillaSpear() {
 		return protocol >= 774 && type.namespace().equals("minecraft") && type.path().endsWith("_spear");
 	}
 
@@ -331,18 +405,22 @@ public final class ItemStack implements Itemlike {
 		if (MinecraftVersions.VER1_13_0.below()) {
 			int id = ItemRegistry.forProtocol(ServerProtocolVersion.current()).idOf(type);
 			if (id < 0) return Optional.empty();
-			if (HAS_NUMERIC_BUKKIT_MATERIALS) return Optional.ofNullable(Material.getMaterial(id));
+			if (LegacyBukkitMaterials.HAS_NUMERIC_IDS) return Optional.ofNullable(Material.getMaterial(id));
 		}
 		return Optional.ofNullable(Material.getMaterial(type.path().toUpperCase(Locale.ROOT)));
 	}
 
 	// Recordings can emulate a legacy server while running against a modern Bukkit API.
-	private static boolean hasNumericBukkitMaterials() {
-		try {
-			Material.class.getMethod("getMaterial", int.class);
-			return true;
-		} catch (NoSuchMethodException ignored) {
-			return false;
+	private static final class LegacyBukkitMaterials {
+		static final boolean HAS_NUMERIC_IDS = hasNumericIds();
+
+		private static boolean hasNumericIds() {
+			try {
+				Material.class.getMethod("getMaterial", int.class);
+				return true;
+			} catch (NoSuchMethodException ignored) {
+				return false;
+			}
 		}
 	}
 

@@ -11,17 +11,25 @@
 
 package de.jpx3.intave.cloud;
 
+import ac.intave.cloud.protocol.AttestedPacket;
+import ac.intave.cloud.protocol.Identity;
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
 import ac.intave.cloud.protocol.packets.ServerboundCommand;
 import ac.intave.cloud.protocol.packets.ServerboundRequestTrustfactor;
 import ac.intave.cloud.protocol.packets.base.ServerboundIncidentIdRequest;
+import ac.intave.cloud.protocol.packets.player.Ban;
+import ac.intave.cloud.protocol.packets.player.ClientboundPlayerBanResult;
+import ac.intave.cloud.protocol.packets.player.KickReasons;
 import ac.intave.cloud.protocol.packets.player.ServerboundBroadcast;
 import ac.intave.cloud.protocol.packets.player.ServerboundICER;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerBan;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerBanList;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoRequest;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoSuggest;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerKicked;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreSet;
+import ac.intave.cloud.protocol.packets.player.ServerboundPlayerUnban;
 import ac.intave.cloud.protocol.packets.player.ServerboundRequestPlaytime;
 import ac.intave.cloud.protocol.packets.player.ServerboundViolationHistoryRequest;
 import ac.intave.cloud.protocol.packets.player.playtime.PlaytimeOfDay;
@@ -41,14 +49,21 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.player.PlayerKick;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.i18n.Language;
+import de.jpx3.intave.user.i18n.MessageRecipient;
+import de.jpx3.intave.version.DurationTranslator;
 import net.md_5.bungee.api.chat.TextComponent;
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.List;
@@ -58,6 +73,8 @@ import java.util.function.Consumer;
 import java.util.function.LongFunction;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_BANS;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_UNBAN;
 
 @HighOrderService
 public final class Cloud {
@@ -65,6 +82,8 @@ public final class Cloud {
 	private static final int RECONNECT_COOLDOWN_HOURS = 12;
 
 	private final ObjectStore objectStore = new ObjectStore();
+	private final LocalBans localBans = new LocalBans(System::currentTimeMillis);
+	private final BanCache banCache = new BanCache(System::currentTimeMillis, localBans::addressKey);
 	private final CloudStorageGateaway storageGateway = new CloudStorageGateaway(this);
 	private final ExceptionCollector exceptions = new ExceptionCollector();
 
@@ -75,6 +94,8 @@ public final class Cloud {
 	private volatile boolean shuttingDown;
 
 	public void init() {
+		ShutdownTasks.add(localBans::clear);
+		ShutdownTasks.add(banCache::clear);
 		try {
 			objectStore.initialize();
 		} catch (Exception exception) {
@@ -85,7 +106,11 @@ public final class Cloud {
 	}
 
 	public void configInit(YamlConfiguration config) {
-		cloudConfig = CloudConfig.from(config);
+		CloudConfig settings = CloudConfig.from(config);
+		CloudToken token = settings.connectionSettings();
+		localBans.configure(token == null ? null : token.token(), settings.shareBanIps());
+		banCache.configure(token == null ? null : token.token(), settings.shareBanIps());
+		cloudConfig = settings;
 	}
 
 	public CloudConfig config() {
@@ -144,11 +169,16 @@ public final class Cloud {
 	}
 
 	private void onHandshakeCompleted(Session target) {
+		if (session != target || shuttingDown) {
+			return;
+		}
 		IntaveLogger.logger().info("Handshake with cloud completed");
 		if (reconnectAttempts > 0) {
 			reconnectAttempts = 0;
 			IntaveLogger.logger().info("Successfully reconnected to cloud");
 		}
+		target.uploadBans(localBans, cloudConfig.shareBanIps());
+		target.synchronizeBans(banCache);
 		setupPlayerStorage(target);
 		Synchronizer.synchronize(() -> UserRepository.applyOnAll(user ->
 			Synchronizer.synchronize(user, () -> announceUser(target, user))
@@ -256,9 +286,149 @@ public final class Cloud {
 		}
 	}
 
+	public boolean banPlayer(User user, int durationSeconds) {
+		if (!user.hasPlayer() || UserRepository.userOf(user.id()) != user) {
+			return false;
+		}
+		Player player = user.player();
+		if (!player.isOnline()) {
+			return false;
+		}
+		Session target = session;
+		if (target == null || !target.active()) {
+			localBans.ban(user.id(), player.getName(), banAddressOf(player), durationSeconds);
+			notifyConsole("Locally banned " + player.getName() + " for " + DurationTranslator.remaining(durationSeconds * 1000L, Language.ENGLISH) + ".");
+			Synchronizer.synchronize(user, () -> {
+				if (UserRepository.userOf(user.id()) == user && player.isOnline() && !isConnected()) {
+					checkLocalBan(user);
+				}
+			});
+			return true;
+		}
+		if (!target.canSend(ServerboundPlayerBan.class)) {
+			return false;
+		}
+		// If login is still in flight, send the ban before logout with that login's assigned ID.
+		target.sendUserReport(user, id -> new ServerboundPlayerBan(id, durationSeconds));
+		return true;
+	}
+
+	public boolean unbanPlayer(MessageRecipient sender, String target) {
+		if (!isConnected()) {
+			sender.sendMessage("[Intave] " + localBans.unban(target));
+			return true;
+		}
+		return sendBanRequest(sender, new ServerboundPlayerUnban(target), COMMAND_UNBAN);
+	}
+
+	public boolean listBans(MessageRecipient sender) {
+		if (!isConnected()) {
+			localBans.list().forEach(line -> sender.sendMessage("[Intave] " + line));
+			return true;
+		}
+		return sendBanRequest(sender, new ServerboundPlayerBanList(), COMMAND_BANS);
+	}
+
+	private static void notifyConsole(String message) {
+		Bukkit.getConsoleSender().sendMessage("[Intave] " + message);
+	}
+
+	static void showConsoleBanResult(ClientboundPlayerBanResult result) {
+		Synchronizer.synchronizeGlobal(() -> showBanResult(result, Cloud::notifyConsole, System.currentTimeMillis()));
+	}
+
+	private static void showBanResult(ClientboundPlayerBanResult result, Consumer<String> reply, long now) {
+		Ban ban = result.ban();
+		String remaining = ban == null ? null : DurationTranslator.remaining(ban.expiresAtMillis() - now, Language.ENGLISH);
+		String target = result.target();
+		switch (result.status()) {
+			case BANNED:
+			case BANNED_WITH_IP:
+				String scope = result.status() == ClientboundPlayerBanResult.Status.BANNED_WITH_IP
+					? "Account and IP." : "Account only.";
+				reply.accept("Banned " + ban.original().name() + " for " + remaining + ". " + scope);
+				break;
+			case LISTED:
+			case LIST_CONTINUATION:
+				int start = result.status() == ClientboundPlayerBanResult.Status.LIST_CONTINUATION ? 1 : 0;
+				for (int i = start; i < ban.players().size(); i++) {
+					Identity player = ban.players().get(i);
+					String source = i == 0 ? "" : " (inherited from " + ban.original().name() + ")";
+					reply.accept(player.name() + " [" + player.id() + "] ban expires in " + remaining + source);
+				}
+				break;
+			case EMPTY:
+				reply.accept("No active bans.");
+				break;
+			case UNBANNED:
+				reply.accept("Removed the ban for " + target + " and its inherited entries.");
+				break;
+			case NOT_FOUND:
+				reply.accept("No active ban for " + target + ".");
+				break;
+			case MULTIPLE_ACCOUNTS:
+				reply.accept("Multiple accounts match " + target + ". Use a UUID from /intave bans.");
+				break;
+			case MULTIPLE_BANS:
+				reply.accept("Multiple bans cover " + target + ". Unban the original account from /intave bans.");
+				break;
+			case PLAYER_OFFLINE:
+				reply.accept("Ban failed. The player is no longer connected.");
+				break;
+			case MISSING_UUID:
+				reply.accept("Ban failed. The player has no UUID.");
+				break;
+		}
+	}
+
+	private static InetAddress banAddressOf(Player player) {
+		if (!CloudConfig.INCLUDE_BAN_IPS) {
+			return null;
+		}
+		InetSocketAddress address = player.getAddress();
+		return address == null ? null : address.getAddress();
+	}
+
+	private boolean checkLocalBan(User user) {
+		Player player = user.player();
+		long expires = localBans.checkJoin(user.id(), player.getName(), banAddressOf(player));
+		if (expires == 0) {
+			return false;
+		}
+		PlayerKick.kick(user, KickReasons.ban(expires));
+		return true;
+	}
+
+	private boolean sendBanRequest(MessageRecipient sender, AttestedPacket<Serverbound> packet, String permission) {
+		Session target = session;
+		if (target == null || !target.canSend(packet)) {
+			return false;
+		}
+		target.sendBanRequest(packet, results -> {
+			Consumer<String> reply = line -> sender.sendMessage("[Intave] " + line);
+			Runnable deliver = () -> {
+				long now = System.currentTimeMillis();
+				results.forEach(result -> showBanResult(result, reply, now));
+			};
+			if (sender instanceof User) {
+				User user = (User) sender;
+				Synchronizer.synchronize(user, () -> {
+					if (UserRepository.userOf(user.id()) == user && user.player().hasPermission(permission)) {
+						deliver.run();
+					}
+				});
+			} else {
+				Synchronizer.synchronizeGlobal(deliver);
+			}
+		});
+		return true;
+	}
+
 	public boolean requestPlayerInfo(User viewer, String query, long targetId, long sessionId) {
 		Session target = session;
-		if (target == null || !target.canSend(ServerboundPlayerInfoRequest.class) || !viewer.hasPlayer()) return false;
+		if (target == null || !target.canSend(ServerboundPlayerInfoRequest.class) || !viewer.hasPlayer()) {
+			return false;
+		}
 		target.sendUserPacket(viewer, id -> new ServerboundPlayerInfoRequest(id, query, targetId, sessionId));
 		return true;
 	}
@@ -270,7 +440,9 @@ public final class Cloud {
 
 	public void suggestPlayerInfo(User viewer, UUID request, String prefix) {
 		Session target = session;
-		if (target == null || !target.canSend(ServerboundPlayerInfoSuggest.class) || !target.hasUserId(viewer)) return;
+		if (target == null || !target.canSend(ServerboundPlayerInfoSuggest.class) || !target.hasUserId(viewer)) {
+			return;
+		}
 		target.sendUserPacket(viewer, id -> new ServerboundPlayerInfoSuggest(id, request, prefix));
 	}
 
@@ -351,8 +523,7 @@ public final class Cloud {
 			return;
 		}
 		try {
-			// Queue before dispatch since the command itself can log the player out.
-			target.sendUserPacket(user, id -> new ServerboundICER(id, rawCommand, command, check, threshold));
+			target.sendUserReport(user, id -> new ServerboundICER(id, rawCommand, command, check, threshold));
 		} catch (RuntimeException exception) {
 			IntaveLogger.logger().warn("Failed to report command execution to cloud: " + Session.describeFailure(exception));
 		}
@@ -385,9 +556,25 @@ public final class Cloud {
 		return true;
 	}
 
+	/** Runs before the player or their locale exists. Never wait for a cloud response here. */
+	public long checkLogin(UUID id, String name, InetAddress address) {
+		long expiry = banCache.checkLogin(id, name, address);
+		if (!isConnected()) {
+			InetAddress localAddress = CloudConfig.INCLUDE_BAN_IPS ? address : null;
+			expiry = Math.max(expiry, localBans.checkJoin(id, name, localAddress));
+		}
+		return expiry;
+	}
+
 	public void playerLogin(Player player) {
 		User user = UserRepository.userOf(player);
+		if (!user.hasPlayer() || user.player() != player) {
+			return;
+		}
 		Session target = session;
+		if ((target == null || !target.active()) && checkLocalBan(user)) {
+			return;
+		}
 		if (target != null) {
 			target.announceUser(user);
 		}
@@ -412,16 +599,21 @@ public final class Cloud {
 	}
 
 	public void playerKicked(Player player, String reason) {
-		User user = UserRepository.userOf(player);
 		Session target = session;
 		UUID requestId = target == null ? null : target.consumeKickRequest(player.getUniqueId());
+		if (target == null || !target.canSend(ServerboundPlayerKicked.class)) {
+			return;
+		}
+		User user = UserRepository.userOf(player);
 		UUID finalRequestId = requestId == null ? UUID.randomUUID() : requestId;
 		String finalReason = reason == null ? "" : reason;
-		sendPlayerPacket(user, id -> new ServerboundPlayerKicked(id, finalReason, finalRequestId));
+		target.sendUserReport(user, id -> new ServerboundPlayerKicked(id, finalReason, finalRequestId));
 	}
 
 	private void heartbeat() {
 		objectStore.garbageCollect();
+		localBans.removeExpired();
+		banCache.heartbeat();
 		Session target = session;
 		if (target != null) {
 			target.garbageCollectCallbacks();

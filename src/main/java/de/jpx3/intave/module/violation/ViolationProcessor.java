@@ -43,6 +43,8 @@ import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.entity.Player;
 
 import java.util.*;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import static de.jpx3.intave.access.check.MitigationStrategy.SILENT;
@@ -311,7 +313,7 @@ public final class ViolationProcessor extends Module {
     String message = violation.message();
     String details = violation.details();
     double afterVL = violationContext.violationLevelAfter();
-    List<String> accepted = new ArrayList<>();
+    CommandBatch commands = new CommandBatch();
     ViolationPlaceholderContext placeholderContext = violationContext.placeholder(DetailScope.FULL);
     for (String rawCommand : violationContext.commands()) {
       String executedCommand = MessageFormatter.resolveCommandReplacements(player, rawCommand, placeholderContext);
@@ -319,25 +321,56 @@ public final class ViolationProcessor extends Module {
         IntaveCommandExecutionEvent.class,
         event -> event.copy(player, executedCommand, checkName, message, details, afterVL, false)
       );
-      scheduleCommand(user, rawCommand, threshold, commandTriggerEvent, accepted);
+      commands.add(rawCommand, commandTriggerEvent);
     }
-    violationContext.setCommands(accepted);
+    violationContext.setCommands(commands.accepted());
+    commands.schedule(
+      (raw, resolved) -> plugin.cloud().reportCommandExecution(user, raw, resolved, checkName, threshold),
+      this::dispatchCommand
+    );
   }
 
-  void scheduleCommand(User user, String rawCommand, String threshold, IntaveCommandExecutionEvent event, List<String> accepted) {
-    if (event.isCancelled()) {
-      return;
+  private void dispatchCommand(String command) {
+    try {
+      plugin.logger().commandExecution(command);
+      Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
+    } catch (RuntimeException exception) {
+      // One failing command must not prevent the remaining commands from running.
+      IntaveLogger.report("Failed to dispatch violation command", exception);
     }
-    // The event instance is reused for the next command.
-    String command = event.command();
-    String checkName = event.violationCheck();
-    accepted.add(command);
-    Synchronizer.synchronizeGlobal(() -> {
-      String resolvedCommand = MessageFormatter.formatCommand(command, this::isPluginCommand);
-      plugin.logger().commandExecution(resolvedCommand);
-      plugin.cloud().reportCommandExecution(user, rawCommand, resolvedCommand, checkName, threshold);
-      Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolvedCommand);
-    });
+  }
+
+  final class CommandBatch {
+    private final List<String> rawCommands = new ArrayList<>();
+    private final List<String> accepted = new ArrayList<>();
+
+    void add(String rawCommand, IntaveCommandExecutionEvent event) {
+      if (!event.isCancelled()) {
+        // The event instance is reused for the next command.
+        rawCommands.add(rawCommand);
+        accepted.add(event.command());
+      }
+    }
+
+    List<String> accepted() {
+      return accepted;
+    }
+
+    void schedule(BiConsumer<String, String> report, Consumer<String> dispatch) {
+      if (accepted.isEmpty()) {
+        return;
+      }
+      Synchronizer.synchronizeGlobal(() -> {
+        // Any command can synchronously log the player out, including the first one.
+        List<String> resolved = new ArrayList<>(accepted.size());
+        for (int i = 0; i < accepted.size(); i++) {
+          String command = MessageFormatter.formatCommand(accepted.get(i), ViolationProcessor.this::isPluginCommand);
+          report.accept(rawCommands.get(i), command);
+          resolved.add(command);
+        }
+        resolved.forEach(dispatch);
+      });
+    }
   }
 
   private boolean isPluginCommand(String label) {

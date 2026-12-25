@@ -8,13 +8,12 @@ config: THIS
 
 prefix: "&8[&c&lIntave&8]&7 "
 
+# Both defaults temporarily ban the account. With no cloud connection, bans apply locally.
 kick-commands:
-  - "intave internals kickip {player} &cYou have been kicked, as an account with your ip address was removed from the game"
-  - "kick {player} &cYou have been removed from the game based on data that was collected by the anti-cheat ({log-id})"
+  - "intave ban {player} 30s"
 
 ban-commands:
-  - "intave internals kickip {player} &cYou have been kicked, as an account with your ip address was removed from the game"
-  - "ban {player} Cheating / {log-id}"
+  - "intave ban {player} 12h"
 
 # Cloud token
 #   Required for cloud features, such as cloud-based detection, logging and cross-account analysis.
@@ -25,9 +24,6 @@ cloud-token: "ct_EXAMPLE-TOKEN"
 #   Choose between AGGRESSIVE, CAREFUL, LENIENT, BARELY and SILENT
 #   FALSE POSITIVES? -> REPORT THEM
 movement-mm: BARELY
-
-# Rejoin delay after issued kick (in seconds)
-rejoin-delay: 3600
 
 # Cloud privacy control
 #   HIGHEST_PRIVACY - only the most critical data is sent (player UUID and usage data)

@@ -326,7 +326,7 @@ public final class InteractionEmulator implements EventProcessor {
         SampleTypes.position(eyePosition), SampleTypes.position(endOfRaytrace),
         SampleTypes.hand(interaction.hand()),
         interaction.itemTypeInHand().name(),
-        interaction.itemInHand().getAmount(),
+        interaction.itemAmount(),
         SampleTypes.vector(new RawVector3d(interaction.facingX(), interaction.facingY(), interaction.facingZ()))
       );
       nayoro.emit(user, placeEvent);

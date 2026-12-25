@@ -15,6 +15,7 @@ import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.movement.environment.AttackCooldown;
 import de.jpx3.intave.check.movement.environment.AttackCooldown.ResetCause;
 import de.jpx3.intave.check.movement.update.Reduce;
+import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -24,6 +25,7 @@ import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.player.CooldownSubtitle;
 import de.jpx3.intave.player.DamageModify;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -31,12 +33,10 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
 import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.inventory.ItemStack;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.ATTACK_REDUCE;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.ENTITY_USE;
@@ -46,9 +46,13 @@ import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 import static de.jpx3.intave.share.PlayerDigAction.*;
 import static de.jpx3.intave.share.PlayerHand.MAIN_HAND;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21;
+import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
 import static org.bukkit.event.entity.EntityDamageEvent.DamageModifier.BLOCKING;
 
 public final class AttackDispatcher extends Module {
+  private static final MinecraftKey SHARPNESS = MinecraftKey.withDefaultNamespace("sharpness");
+  private static final MinecraftKey KNOCKBACK = MinecraftKey.withDefaultNamespace("knockback");
   public static boolean COMBAT_SAMPLING = true;
 
   @Override
@@ -58,7 +62,9 @@ public final class AttackDispatcher extends Module {
 
   @OnReceive(stage = BEFORE, priority = NORMAL)
   public void tickAttackCooldown(User user, OncePerTick packet, PacketReceiveEvent event) {
-    if (event.isCancelled() || !user.meta().movement().countsAsClientTick(packet)) return;
+    if (event.isCancelled() || !user.meta().movement().countsAsClientTick(packet)) {
+	    return;
+    }
     MetadataBundle meta = user.meta();
     AttackCooldown attackCooldown = meta.attack().attackCooldown();
     CooldownSubtitle subtitle = meta.attack().cooldownSubtitleForTick(user);
@@ -78,7 +84,9 @@ public final class AttackDispatcher extends Module {
 
   @OnReceive(stage = BEFORE)
   public void receiveDigAction(User user, BlockDigPacket packet, PacketReceiveEvent event) {
-    if (!user.meta().protocol().hasAttackCooldown()) return;
+    if (!user.meta().protocol().hasAttackCooldown()) {
+	    return;
+    }
     AttackMetadata attack = user.meta().attack();
     PlayerDigAction action = packet.action();
     if (action == START_DESTROY_BLOCK || action == STOP_DESTROY_BLOCK) {
@@ -94,9 +102,13 @@ public final class AttackDispatcher extends Module {
 
   @OnReceive(stage = BEFORE)
   public void receiveSwing(User user, ArmSwing packet, PacketReceiveEvent event) {
-    if (!user.meta().protocol().hasAttackCooldown() || packet.hand() != MAIN_HAND) return;
+    if (!user.meta().protocol().hasAttackCooldown() || packet.hand() != MAIN_HAND) {
+	    return;
+    }
     long digNumber = user.meta().attack().lastDigStartOrStopPacketNumber;
-    if (digNumber != 0 && event.incomingPacketNumber() == digNumber + 1) return;
+    if (digNumber != 0 && event.incomingPacketNumber() == digNumber + 1) {
+	    return;
+    }
     notePossibleReset(user, ResetCause.SWING);
   }
 
@@ -129,14 +141,6 @@ public final class AttackDispatcher extends Module {
       attackCooldown.reset(ResetCause.ATTACK);
     }
 
-    InventoryMetadata inventoryData = meta.inventory();
-    ItemStack itemStack = inventoryData.heldItem();
-
-    double f = meta.abilities().attackDamage();
-    double f1 = itemStack == null ? 0 : Math.max(itemStack.getEnchantmentLevel(Enchantment.DAMAGE_ARTHROPODS), itemStack.getEnchantmentLevel(Enchantment.DAMAGE_UNDEAD));
-    double itemKnockback = itemStack == null ? 0 : itemStack.getEnchantmentLevel(Enchantment.KNOCKBACK);
-    boolean isSprinting = movementData.sprintingAtAttack();
-
     Entity entity = connectionData.entityBy(entityId);
     if (entity == null) {
       return;
@@ -151,24 +155,44 @@ public final class AttackDispatcher extends Module {
         attackData.attackPastTicks = 0;
       }
       attackData.setLastAttackedEntityID(entityId);
-      boolean lastActiveInTick = movementData.ticks(ATTACK_REDUCE) == 0;
-      boolean forcedReduce = itemKnockback > 0
-        || isSprinting && definitelyCharged;
-      boolean unsureReduce = isSprinting && chargeUncertain;
-      if (entity.isPlayer && (f > 0 || f1 > 0) && (forcedReduce || unsureReduce)) {
-        // A successful reduction disables sprinting on the client. Only item knockback can
-        // therefore produce another reduction before the next client tick.
-        if (lastActiveInTick || itemKnockback > 0) {
-          movementData.queueTickAmbiguousUpdate(Reduce.openEnded(
-            lastActiveInTick, forcedReduce, movementData
-          ));
-          movementData.activeTick(ATTACK_REDUCE);
-          Modules.physicsTestRecorder().recordAttackReduction(
-            user, lastActiveInTick, forcedReduce
-          );
-        }
+      if (entity.isPlayer) {
+        queueAttackReduction(user, definitelyCharged, chargeUncertain);
       }
     }
+  }
+
+  private void queueAttackReduction(User user, boolean definitelyCharged, boolean chargeUncertain) {
+    MetadataBundle meta = user.meta();
+    MovementMetadata movement = meta.movement();
+    boolean canDamage = (float) meta.abilities().attackDamage() > 0.0F;
+    boolean unknownHand = false;
+    boolean knockbackWithoutSprint;
+    if (user.protocolVersion() >= VER_1_21) {
+      // Since 1.21, LivingEntity.getKnockback applies enchantments only on the server.
+      // The attacking client sees its attack knockback attribute and the charged sprint bonus.
+      float knockback = (float) meta.abilities().attackKnockback();
+      if (user.protocolVersion() >= VER_1_21_11) {
+        knockback /= 2.0F;
+      }
+      knockbackWithoutSprint = knockback > 0.0F;
+    } else {
+      ItemEnchantments hand = meta.inventory().playerInventory().mainHandEnchantments();
+      unknownHand = hand == null;
+      canDamage = canDamage || hand != null && hand.enchantmentLevel(SHARPNESS) > 0;
+      knockbackWithoutSprint = hand != null && hand.enchantmentLevel(KNOCKBACK) > 0;
+    }
+
+    // Applying a sprint reduction clears sprinting until the next client tick.
+    boolean first = movement.ticks(ATTACK_REDUCE) == 0;
+    boolean sprinting = first && movement.sprintingAtAttack();
+    boolean mandatory = canDamage && (knockbackWithoutSprint || sprinting && definitelyCharged);
+    boolean possible = unknownHand || canDamage && sprinting && chargeUncertain;
+    if (!mandatory && !possible) {
+      return;
+    }
+    movement.queueTickAmbiguousUpdate(Reduce.openEnded(first, mandatory, movement));
+    movement.activeTick(ATTACK_REDUCE);
+    Modules.physicsTestRecorder().recordAttackReduction(user, first, mandatory);
   }
 
   private void notePossibleReset(User user, ResetCause cause) {
@@ -179,7 +203,9 @@ public final class AttackDispatcher extends Module {
   }
 
   private void debugCooldown(User user, ResetCause action) {
-    if (!user.receives(MessageChannel.DEBUG_COOLDOWN)) return;
+    if (!user.receives(MessageChannel.DEBUG_COOLDOWN)) {
+	    return;
+    }
     MetadataBundle meta = user.meta();
     String actionLabel = "  §f⚔ §7" + action.label();
     if (!meta.protocol().hasAttackCooldown()) {

@@ -32,6 +32,12 @@ final class MinimalJarTest {
       assertNotNull(jar.getEntry("META-INF/intave/libraries.txt"));
       assertNull(jar.getEntry("META-INF/intave/bundled"));
       assertTrue(jar.stream().anyMatch(entry -> entry.getName().startsWith("ac/intave/")));
+      assertNotNull(jar.getEntry("ac/intave/cloud/protocol/packets/player/ServerboundPlayerBan.class"));
+      assertNotNull(jar.getEntry("ac/intave/cloud/protocol/packets/player/ServerboundPlayerUnban.class"));
+      assertNotNull(jar.getEntry("ac/intave/cloud/protocol/packets/player/ServerboundPlayerBanList.class"));
+      assertNotNull(jar.getEntry("ac/intave/cloud/protocol/packets/player/ServerboundPlayerBanUpload.class"));
+      assertNotNull(jar.getEntry("ac/intave/cloud/protocol/packets/player/Ban.class"));
+      assertNotNull(jar.getEntry("ac/intave/cloud/protocol/packets/player/ClientboundPlayerBanResult.class"));
       assertFalse(jar.stream().anyMatch(entry -> !entry.isDirectory()
         && entry.getName().startsWith("de/jpx3/classloader/native/")));
       assertNull(jar.getEntry("net/bytebuddy/ByteBuddy.class"));

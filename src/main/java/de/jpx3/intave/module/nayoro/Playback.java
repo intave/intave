@@ -17,6 +17,7 @@ import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Rotation;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -147,6 +148,13 @@ abstract class Playback extends SinkEnvironment {
   }
 
   @Override
+  public Rotation rotationOf(int entity) {
+    if (entity == mainPlayer().id()) return mainPlayer().rotation();
+    PlaybackEntity state = entities.get(entity);
+    return state == null ? null : state.rotation.copy();
+  }
+
+  @Override
   public HitboxSize hitboxSizeOf(int entity) {
     PlaybackEntity state = entities.get(entity);
     return state == null ? null : state.size;
@@ -177,6 +185,7 @@ abstract class Playback extends SinkEnvironment {
 
   private static final class PlaybackEntity {
     private final Position position = Position.mutableEmpty();
+    private final Rotation rotation = Rotation.zero();
     private HitboxSize size;
     private PlayerHand blockingHand;
     private double movement;
@@ -209,6 +218,9 @@ abstract class Playback extends SinkEnvironment {
         position.setZ(event.z());
       }
       event.setPosition(SampleTypes.position(position));
+      if (event.applyYaw()) rotation.setYaw(event.yaw());
+      if (event.applyPitch()) rotation.setPitch(event.pitch());
+      event.setRotation(SampleTypes.rotation(rotation));
       movement += Math.min(distance, 1);
       inSight = event.inSight();
     }

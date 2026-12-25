@@ -13,8 +13,12 @@ package de.jpx3.intave.module.nayoro;
 
 import ac.intave.samples.share.Block;
 import ac.intave.samples.share.BlockUpdate;
+import ac.intave.samples.share.ItemCategory;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.codec.JsonStreamCodecs;
+import de.jpx3.intave.item.ItemEnchantments;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.share.*;
 import org.bukkit.Material;
 import org.bukkit.util.Vector;
@@ -38,6 +42,43 @@ final class SampleTypesTest {
     assertEquals(ac.intave.samples.share.Hand.MAIN_HAND, SampleTypes.hand(PlayerHand.MAIN_HAND));
     assertEquals(ac.intave.samples.share.Hand.OFF_HAND, SampleTypes.hand(PlayerHand.OFF_HAND));
     assertNull(SampleTypes.hand(null));
+  }
+
+  @Test
+  void inventoryItemCodecKeepsZeroDurabilityDistinctFromMissingDurability() {
+    var codec = Inventory.Item.JSON_CODEC;
+    var legacy = JsonStreamCodecs.decodeFromString(codec, "{\"type\":\"BOW\",\"amount\":1}");
+    assertNull(legacy.durabilityFraction());
+    var worn = new Inventory.Item("BOW", 1, Inventory.ItemCategory.BOW, false, 1, 1, 0.0F);
+    String json = JsonStreamCodecs.encodeToString(codec, worn);
+    assertEquals(0.0F, JsonStreamCodecs.decodeFromString(codec, json).durabilityFraction());
+  }
+
+  @Test
+  void samplesNativeItemDataWithoutServerMaterialLookups() {
+    var sword = new ItemStack(MinecraftKey.withDefaultNamespace("golden_sword"), 1, 47);
+    sword.setLegacyData((short) 8);
+    sword.setEnchantments(ItemEnchantments.of(Map.of(MinecraftKey.withDefaultNamespace("sharpness"), 2)));
+
+    var item = SampleTypes.item(sword);
+    assertEquals("GOLDEN_SWORD", item.type());
+    assertEquals(ItemCategory.SWORD, item.category());
+    assertTrue(item.glowing());
+    assertEquals(0.75F, item.durabilityFraction());
+    assertEquals("AIR", SampleTypes.item(null).type());
+    assertNull(SampleTypes.item(null).durabilityFraction());
+    assertNull(SampleTypes.wireItem(null));
+  }
+
+  @Test
+  void nativeArmorNamesKeepTheirProtectionAndDurability() {
+    var gold = SampleTypes.item(new ItemStack(MinecraftKey.withDefaultNamespace("golden_helmet"), 1, 47));
+    var chain = SampleTypes.item(new ItemStack(MinecraftKey.withDefaultNamespace("chainmail_helmet"), 1, 777));
+    for (var helmet : List.of(gold, chain)) {
+      assertEquals(ItemCategory.HELMET, helmet.category());
+      assertEquals(2.0, helmet.baseQuality());
+      assertEquals(1.0F, helmet.durabilityFraction());
+    }
   }
 
   @Test

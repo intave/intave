@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class PlaybackEntityTest {
   @Test
-  void preservesInitialBlockingAndSizeThenResetsStateOnRemovalAndWorldChange() throws Exception {
+  void preservesInitialEntityStateThenResetsItOnRemovalAndWorldChange() throws Exception {
     try (NativeFeedbackTestSupport modules = new NativeFeedbackTestSupport()) {
       modules.register(new NayoroEventSubscriptionLinker(null));
       var world = FakeWorldFactory.createWorld((name, args) -> null);
@@ -49,6 +49,16 @@ final class PlaybackEntityTest {
       EntityTypeData type = new EntityTypeData("Player", SampleTypes.hitboxSize(crouching), 1, true, 0);
       Entity target = new Entity(7, type, true) {
         @Override
+        public String playerName() {
+          return "Remote";
+        }
+
+        @Override
+        public de.jpx3.intave.share.Rotation rotation() {
+          return new de.jpx3.intave.share.Rotation(-90, 15);
+        }
+
+        @Override
         public PlayerHand blockingHand() {
           return PlayerHand.OFF_HAND;
         }
@@ -58,12 +68,16 @@ final class PlaybackEntityTest {
       user.meta().connection().tracedEntities().add(target);
 
       ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-      try (RecordEventSink sink = new RecordEventSink(new LiveEnvironment(user), bytes)) {
+      LiveEnvironment live = new LiveEnvironment(user);
+      assertEquals(target.rotation(), live.rotationOf(7));
+      try (RecordEventSink sink = new RecordEventSink(live, bytes)) {
         sink.setupIfNeeded();
         new EntityShieldBlockingEvent(8, Hand.MAIN_HAND).accept(sink);
         new EntitySizeChangeEvent(8, crouching).accept(sink);
         new EntitySizeChangeEvent(7, HitboxSize.playerDefault()).accept(sink);
         new EntityMoveEvent(7, 1, new Position(0.25, 0, 0), Rotation.ZERO, true).accept(sink);
+        new EntityMoveEvent(7, 8, Position.ZERO, new Rotation(30, 0), true).accept(sink);
+        new EntityMoveEvent(7, 16, Position.ZERO, new Rotation(0, -45), true).accept(sink);
         new EntityShieldBlockingEvent(7, null).accept(sink);
         new EntityShieldBlockingEvent(7, Hand.MAIN_HAND).accept(sink);
         new EntityRemoveEvent(7).accept(sink);
@@ -78,32 +92,44 @@ final class PlaybackEntityTest {
       try {
         step(playback, PlayerInitEvent.class);
         step(playback, PropertiesEvent.class);
-        step(playback, EntitySpawnEvent.class);
+        assertEquals("Remote", step(playback, EntitySpawnEvent.class).playerName());
         assertTrue(playback.entities().contains(7));
         assertEquals(1.5F, playback.hitboxSizeOf(7).height());
+        EntityMoveEvent initial = step(playback, EntityMoveEvent.class);
+        assertTrue(initial.applyYaw() && initial.applyPitch());
+        assertFalse(initial.applyX() || initial.applyY() || initial.applyZ());
+        assertEquals(new Rotation(-90, 15), initial.rotation());
+        assertEquals(target.rotation(), playback.rotationOf(7));
+        assertFalse(playback.entityMoved(7, 0.01));
         step(playback, EntityShieldBlockingEvent.class);
         assertEquals(PlayerHand.OFF_HAND, playback.blockingHand(7));
         step(playback, EntitySizeChangeEvent.class);
         assertEquals(1.8F, playback.hitboxSizeOf(7).height());
         assertTrue(playback.isShieldRaised(7));
-        step(playback, EntityMoveEvent.class);
+        assertEquals(initial.rotation(), step(playback, EntityMoveEvent.class).rotation());
         assertEquals(64, playback.positionOf(7).getY());
         assertTrue(playback.inSight(7));
         assertTrue(playback.entityMoved(7, 0.25));
+        assertEquals(new Rotation(30, 15), step(playback, EntityMoveEvent.class).rotation());
+        assertEquals(new Rotation(30, -45), step(playback, EntityMoveEvent.class).rotation());
+        assertEquals(new Rotation(30, -45), SampleTypes.rotation(playback.rotationOf(7)));
         step(playback, EntityShieldBlockingEvent.class);
         assertFalse(playback.isShieldRaised(7));
         step(playback, EntityShieldBlockingEvent.class);
         assertEquals(PlayerHand.MAIN_HAND, playback.blockingHand(7));
         step(playback, EntityRemoveEvent.class);
         assertNull(playback.positionOf(7));
+        assertNull(playback.rotationOf(7));
         assertNull(playback.hitboxSizeOf(7));
         assertFalse(playback.isShieldRaised(7));
-        step(playback, EntitySpawnEvent.class);
+        assertNull(step(playback, EntitySpawnEvent.class).playerName());
+        assertEquals(Rotation.ZERO, SampleTypes.rotation(playback.rotationOf(7)));
         assertFalse(playback.isShieldRaised(7));
         assertFalse(playback.inSight(7));
         assertFalse(playback.entityMoved(7, 0.25));
         step(playback, WorldChangeEvent.class);
         assertTrue(playback.entities().isEmpty());
+        assertNull(playback.rotationOf(7));
         assertNull(playback.hitboxSizeOf(7));
         assertNull(playback.nextEvent());
       } finally {
@@ -112,9 +138,9 @@ final class PlaybackEntityTest {
     }
   }
 
-  private static void step(Playback playback, Class<? extends Event> type) {
-    Event event = playback.nextEvent();
-    assertInstanceOf(type, event);
+  private static <T extends Event> T step(Playback playback, Class<T> type) {
+    T event = assertInstanceOf(type, playback.nextEvent());
     playback.visitSelect(event);
+    return event;
   }
 }

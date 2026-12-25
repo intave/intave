@@ -45,6 +45,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 
@@ -58,20 +59,91 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_BANS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CPS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DEBUG;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_RECORD;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_HISTORY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INFO;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_UNBAN;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VERSION;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VIOLATIONS;
 
 public final class BaseStage extends CommandStage {
+  private static final String BAN_USAGE = "<player> <duration e.g. 30s, 15m, 2h, 7d, 1w>";
+  private static final String UNBAN_USAGE = "<player or UUID>";
+  private static final String BANS_UNAVAILABLE = "Intave Cloud bans are unavailable on this connection.";
   private static BaseStage singletonInstance;
 
   private BaseStage() {
     super(null, "/intave");
+  }
+
+  @SubCommand(selectors = "ban", exactSelector = true, usage = BAN_USAGE, description = "Temporarily ban an online player")
+  public void ban(ConsoleCommandSender console, String[] arguments) {
+    int seconds = arguments.length == 2 ? banSeconds(arguments[1]) : 0;
+    if (seconds == 0) {
+      MessageRecipient.of(console).sendTranslatedMessage("command.usage", commandPath() + "ban ", BAN_USAGE);
+      return;
+    }
+    Player player = Bukkit.getPlayerExact(arguments[0]);
+    User target = UserRepository.userOf(player);
+    if (!target.hasPlayer() || target.player() != player || !player.isOnline()) {
+      MessageRecipient.of(console).sendTranslatedMessage("argument.player", arguments[0]);
+      return;
+    }
+    if (!IntavePlugin.singletonInstance().cloud().banPlayer(target, seconds)) {
+	    console.sendMessage(BANS_UNAVAILABLE);
+    }
+  }
+
+  private static int banSeconds(String duration) {
+    if (!duration.matches("[0-9]+[sSmMhHdDwW]")) {
+	    return 0;
+    }
+    int unit;
+    switch (Character.toLowerCase(duration.charAt(duration.length() - 1))) {
+      case 's': unit = 1; break;
+      case 'm': unit = 60; break;
+      case 'h': unit = 3600; break;
+      case 'd': unit = 86400; break;
+      case 'w': unit = 604800; break;
+      default: return 0;
+    }
+    try {
+      return Math.multiplyExact(Integer.parseInt(duration.substring(0, duration.length() - 1)), unit);
+    } catch (NumberFormatException | ArithmeticException overflow) {
+      return 0;
+    }
+  }
+
+  @SubCommand(
+    selectors = "bans", exactSelector = true, description = "List active bans",
+    permission = COMMAND_BANS, playerOrConsole = true
+  )
+  public void bans(MessageRecipient sender, @Optional String[] arguments) {
+    if (arguments != null && arguments.length > 0) {
+      sender.sendTranslatedMessage("command.usage", commandPath() + "bans", "");
+      return;
+    }
+    if (!IntavePlugin.singletonInstance().cloud().listBans(sender)) {
+	    sender.sendMessage(BANS_UNAVAILABLE);
+    }
+  }
+
+  @SubCommand(
+    selectors = "unban", exactSelector = true, usage = UNBAN_USAGE, description = "Remove a ban and its inherited entries",
+    permission = COMMAND_UNBAN, playerOrConsole = true
+  )
+  public void unban(MessageRecipient sender, String[] arguments) {
+    if (arguments.length != 1 || !ServerboundPlayerInfoRequest.validName(arguments[0])) {
+      sender.sendTranslatedMessage("command.usage", commandPath() + "unban ", UNBAN_USAGE);
+      return;
+    }
+    if (!IntavePlugin.singletonInstance().cloud().unbanPlayer(sender, arguments[0])) {
+	    sender.sendMessage(BANS_UNAVAILABLE);
+    }
   }
 
   @SubCommand(
@@ -168,8 +240,12 @@ public final class BaseStage extends CommandStage {
   }
 
   private static String describePlayerList(User user, Player[] players) {
-    if (players.length == 0) return IntavePlugin.defaultColor() + user.translation("verbose.nobody");
-    if (players.length == 1) return ChatColor.RED + players[0].getName();
+    if (players.length == 0) {
+	    return IntavePlugin.defaultColor() + user.translation("verbose.nobody");
+    }
+    if (players.length == 1) {
+	    return ChatColor.RED + players[0].getName();
+    }
     String color = IntavePlugin.defaultColor();
     String names = Arrays.stream(players, 0, players.length - 1)
       .map(player -> ChatColor.RED + player.getName()).collect(Collectors.joining(color + ", "));
@@ -188,8 +264,12 @@ public final class BaseStage extends CommandStage {
     } else if (type != DebugType.PACKETS) {
       user.sendTranslatedMessage("debug.sort");
     } else {
-      if (!user.receives(type.channel)) debug(user, type);
-      if (user.receives(type.channel)) Modules.debugBoxes().sortPacketTraffic(user, sort);
+      if (!user.receives(type.channel)) {
+	      debug(user, type);
+      }
+      if (user.receives(type.channel)) {
+	      Modules.debugBoxes().sortPacketTraffic(user, sort);
+      }
     }
   }
 
@@ -218,7 +298,9 @@ public final class BaseStage extends CommandStage {
         return;
       }
       if (type == DebugType.POSITION) {
-        if (user.protocolVersion() < ProtocolMetadata.VER_1_19_4) ActionBar.sendActionBar(user, "");
+        if (user.protocolVersion() < ProtocolMetadata.VER_1_19_4) {
+	        ActionBar.sendActionBar(user, "");
+        }
         user.sendTranslatedMessage("debug.position.off");
         return;
       }
@@ -353,7 +435,9 @@ public final class BaseStage extends CommandStage {
     sender.sendTranslatedMessage("dump.server", serverVersion);
     sender.sendTranslatedMessage("dump.intave", intaveVersion);
 
-    if (!(sender instanceof User)) return;
+    if (!(sender instanceof User)) {
+	    return;
+    }
     TextComponent message = new TextComponent(sender.translation("dump.copy"));
     message.setColor(net.md_5.bungee.api.ChatColor.GRAY);
     message.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "Environment: `" + playerVersion + "`,`" + serverVersion + "`,`" + intaveVersion + "`"));
@@ -412,7 +496,9 @@ public final class BaseStage extends CommandStage {
       sender.sendTranslatedMessage("command.usage", "/intave history ", sender.translation("usage.history"));
       return;
     }
-    if (arguments != null && arguments.length > 0 && view.showCached(sender, playerName)) return;
+    if (arguments != null && arguments.length > 0 && view.showCached(sender, playerName)) {
+	    return;
+    }
     Player player = Bukkit.getPlayer(playerName);
     if (isOnline(player)) {
       User targetUser = UserRepository.userOf(player);
@@ -428,7 +514,9 @@ public final class BaseStage extends CommandStage {
       response.thenAccept(sessions -> {
         timeout.cancel();
         if (sessions == null || sessions.isEmpty()) {
-          if (sessions == null) sender.sendTranslatedMessage("history.localFallback");
+          if (sessions == null) {
+	          sender.sendTranslatedMessage("history.localFallback");
+          }
           view.showLocal(sender, name, violationStorage.violations());
         } else {
           view.showCloud(sender, name, sessions);
@@ -462,12 +550,20 @@ public final class BaseStage extends CommandStage {
     boolean live = arguments != null && arguments.length == 1 && arguments[0].equalsIgnoreCase("live");
     long targetId = 0, sessionId = 0;
     try {
-      if (!ServerboundPlayerInfoRequest.validName(query)) throw new IllegalArgumentException();
+      if (!ServerboundPlayerInfoRequest.validName(query)) {
+	      throw new IllegalArgumentException();
+      }
       if (arguments != null && !live) {
-        if (arguments.length > 2) throw new IllegalArgumentException();
+        if (arguments.length > 2) {
+	        throw new IllegalArgumentException();
+        }
         targetId = Long.parseLong(arguments[0]);
-        if (arguments.length == 2) sessionId = Long.parseLong(arguments[1]);
-        if (targetId <= 0 || sessionId < 0) throw new IllegalArgumentException();
+        if (arguments.length == 2) {
+	        sessionId = Long.parseLong(arguments[1]);
+        }
+        if (targetId <= 0 || sessionId < 0) {
+	        throw new IllegalArgumentException();
+        }
       }
     } catch (IllegalArgumentException invalid) {
       sender.sendTranslatedMessage("command.usage", "/intave info ", sender.translation("usage.player"));
@@ -479,7 +575,9 @@ public final class BaseStage extends CommandStage {
         sender.sendTranslatedMessage("command.denied");
         return;
       }
-      if (IntavePlugin.singletonInstance().cloud().requestPlayerInfo(viewer, query, targetId, sessionId)) return;
+      if (IntavePlugin.singletonInstance().cloud().requestPlayerInfo(viewer, query, targetId, sessionId)) {
+	      return;
+      }
     }
     // The console has no cloud player ID. Keep live diagnostics available during a cloud outage, too.
     Player target = Bukkit.getPlayerExact(query);

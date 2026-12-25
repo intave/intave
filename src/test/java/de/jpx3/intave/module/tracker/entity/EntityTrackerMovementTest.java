@@ -90,14 +90,36 @@ final class EntityTrackerMovementTest {
     send(user, NAMED_ENTITY_SPAWN, roundTrip(CLIENTBOUND, NAMED_ENTITY_SPAWN, protocol, out -> {
       VARINT.encode(out, ID);
       out.writeLong(id.getMostSignificantBits()).writeLong(id.getLeastSignificantBits());
-      out.writeZero(26).writeByte(255); // position, rotation, empty metadata
+      out.writeZero(24).writeByte(-64).writeByte(32).writeByte(255);
     }), false);
     send(user, PLAYER_INFO, roundTrip(CLIENTBOUND, PLAYER_INFO, protocol, out ->
       out.writeByte(4).writeByte(1).writeLong(id.getMostSignificantBits()).writeLong(id.getLeastSignificantBits())
     ), false);
     user.meta().connection().clientScoreboard().createTeam("remote", "", "", "reset", TeamCollisionRule.NEVER, List.of("Remote"));
     assertFalse(user.meta().connection().entityBy(ID).teamAllowsPush(user));
-    assertEquals(id, sampledSpawn(user).entityUuid());
+    assertEquals(new Rotation(-90, 45), user.meta().connection().entityBy(ID).rotation());
+    EntitySpawnEvent spawn = sampledSpawn(user);
+    assertEquals(id, spawn.entityUuid());
+    assertEquals("Player", spawn.name());
+    assertEquals("Remote", spawn.playerName());
+  }
+
+  @Test
+  void samplesEmbeddedPlayerNamesAndLeavesUnknownProfilesUnnamed() {
+    User legacy = client(5);
+    UUID id = UUID.randomUUID();
+    send(legacy, NAMED_ENTITY_SPAWN, roundTrip(CLIENTBOUND, NAMED_ENTITY_SPAWN, 5, out -> {
+      VARINT.encode(out, ID);
+      VARINT_STRING.encode(out, id.toString());
+      VARINT_STRING.encode(out, "Alex");
+      VARINT.encode(out, 0);
+      out.writeZero(12 + 2 + 2).writeByte(127);
+    }), false);
+    assertEquals("Alex", sampledSpawn(legacy).playerName());
+
+    User modern = client(776);
+    spawn(modern);
+    assertNull(sampledSpawn(modern).playerName());
   }
 
   @Test
@@ -110,7 +132,9 @@ final class EntityTrackerMovementTest {
       VARINT.encode(out, 53);
       out.writeDouble(1).writeDouble(64).writeDouble(3).writeZero(5);
     }), false);
-    assertEquals(uuid, sampledSpawn(modern).entityUuid());
+    EntitySpawnEvent spawn = sampledSpawn(modern);
+    assertEquals(uuid, spawn.entityUuid());
+    assertNull(spawn.playerName());
 
     User legacy = client(47);
     send(legacy, SPAWN_ENTITY_LIVING, roundTrip(CLIENTBOUND, SPAWN_ENTITY_LIVING, 47, out -> {
@@ -161,6 +185,8 @@ final class EntityTrackerMovementTest {
       acknowledge(user, third, REL_ENTITY_MOVE_LOOK);
       assertEquals(end, entity.position.newPosX);
       assertEquals(0, entity.pendingFeedbackPackets());
+      for (int tick = 0; tick < 3; tick++) entity.onUpdate();
+      assertEquals(new Rotation(7 * 360f / 256, 12 * 360f / 256), entity.rotation());
     }
   }
 
@@ -284,6 +310,60 @@ final class EntityTrackerMovementTest {
     assertEquals(nextX, entity.immediateServerPosition.getX());
     acknowledge(user, nextMove, REL_ENTITY_MOVE);
     assertEquals(nextX, entity.position.newPosX);
+  }
+
+  @Test
+  void positionSyncAndRelativeTeleportUseTheConfirmedRotationTarget() {
+    User user = client(776);
+    Entity entity = spawn(user);
+    entity.setResponseTracingEnabled(true);
+    Packet sync = roundTrip(CLIENTBOUND, ENTITY_POSITION_SYNC, 776, out -> {
+      VARINT.encode(out, ID);
+      out.writeDouble(-12.5).writeDouble(64).writeDouble(3).writeZero(24);
+      out.writeFloat(90).writeFloat(-30).writeBoolean(false);
+    });
+    Packet teleport = roundTrip(CLIENTBOUND, ENTITY_TELEPORT, 776, out -> {
+      VARINT.encode(out, ID);
+      out.writeDouble(100).writeDouble(64).writeDouble(3).writeZero(24);
+      out.writeFloat(15).writeFloat(20).writeInt(8).writeBoolean(false); // Relative yaw only.
+    });
+    var first = send(user, ENTITY_POSITION_SYNC, sync, false);
+    var second = send(user, ENTITY_TELEPORT, teleport, false);
+    assertEquals(Rotation.zero(), entity.rotation());
+    acknowledge(user, first, ENTITY_POSITION_SYNC);
+    entity.onUpdate();
+    assertEquals(new Rotation(30, -10), entity.rotation());
+    acknowledge(user, second, ENTITY_TELEPORT);
+    assertFalse(entity.isInterpolating());
+    assertEquals(new Rotation(105, 20), entity.rotation());
+  }
+
+  @Test
+  void positionOnlyStepsAfterASnapPreserveTheDisplayedRotation() {
+    for (int protocol : new int[]{777, 778}) {
+      User user = client(protocol);
+      Entity entity = spawn(user);
+      Packet sync = roundTrip(CLIENTBOUND, ENTITY_POSITION_SYNC, protocol, out -> {
+        VARINT.encode(out, ID);
+        out.writeByte(0).writeDouble(100).writeDouble(64).writeDouble(3);
+        out.writeFloat(90).writeFloat(-30);
+        if (protocol >= 778) out.writeFloat(0);
+        out.writeBoolean(true);
+      });
+      send(user, ENTITY_POSITION_SYNC, sync, false);
+      assertEquals(new Rotation(90, -30), entity.rotation());
+      Packet steps = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, protocol, out -> {
+        VARINT.encode(out, ID);
+        out.writeByte(4);
+        if (protocol >= 778) out.writeBoolean(false);
+        out.writeByte(1).writeShort(4096).writeZero(4);
+        out.writeByte(1).writeShort(4096).writeZero(4);
+      });
+      send(user, REL_ENTITY_MOVE, steps, false);
+      entity.onUpdate();
+      assertTrue(entity.position.posX > 100);
+      assertEquals(new Rotation(90, -30), entity.rotation());
+    }
   }
 
   @Test
@@ -475,7 +555,7 @@ final class EntityTrackerMovementTest {
 
   @Test
   void lookOnlyPacketsKeepTheirFeedbackAcrossTheFieldOrderChange() {
-    for (int protocol : new int[]{47, 776, 777}) {
+    for (int protocol : new int[]{47, 776, 777, 778}) {
       User user = client(protocol);
       Entity entity = spawn(user);
       entity.setResponseTracingEnabled(true);
@@ -491,6 +571,13 @@ final class EntityTrackerMovementTest {
       assertEquals(-12.5, entity.position.newPosX);
       assertTrue(entity.isInterpolating());
       if (protocol < 777) assertEquals(3, entity.position.newPosRotationIncrements);
+      assertEquals(Rotation.zero(), entity.rotation());
+      int ticks = protocol == 777 ? 2 : 3;
+      for (int tick = 1; tick <= ticks; tick++) {
+        entity.onUpdate();
+        assertEquals(-37 * 360f / 256 * tick / ticks, entity.rotation().yaw(), 1e-5);
+        assertEquals(90f * tick / ticks, entity.rotation().pitch(), 1e-5);
+      }
     }
   }
 

@@ -17,6 +17,7 @@ import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.environment.RiptideSpin;
 import de.jpx3.intave.item.EquipmentSlot;
+import de.jpx3.intave.item.ItemStack.AttackRange;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.MinecraftKey;
@@ -69,7 +70,7 @@ public final class InventoryMetadata {
   private volatile int pendingHotbarSlot = -1;
   public int pastSlotSwitch;
   private boolean inventoryOpen;
-  private ItemStack previousSpearThisTick;
+  private AttackRange previousSpearThisTick;
   private volatile boolean handActive;
   private volatile PlayerHand activeHand;
   private volatile long activeItemUseSequence;
@@ -272,11 +273,6 @@ public final class InventoryMetadata {
     return player == null ? null : player.getInventory().getItemInOffHand();
   }
 
-  @Nullable
-  public ItemStack itemInHand(@Nullable PlayerHand hand) {
-    return hand == PlayerHand.OFF_HAND ? offhandItem() : heldItem();
-  }
-
   public boolean usableItemInEitherHand() {
     return handUseProfile(PlayerHand.MAIN_HAND) != null || handUseProfile(PlayerHand.OFF_HAND) != null;
   }
@@ -330,14 +326,12 @@ public final class InventoryMetadata {
     return playerInventory.fireworkPower();
   }
 
-  public void recordPreviousHeldItemForReach(ItemStack item) {
-    previousSpearThisTick = item != null && item.getAmount() > 0
-      && item.getType().name().endsWith("_SPEAR")
-      ? item.clone() : null;
+  public void recordPreviousHeldItemForReach() {
+    previousSpearThisTick = playerInventory.mainHandSpearRange();
   }
 
   @Nullable
-  public ItemStack previousSpearThisTick() {
+  public AttackRange previousSpearThisTick() {
     return previousSpearThisTick;
   }
 

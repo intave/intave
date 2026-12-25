@@ -15,7 +15,6 @@ import de.jpx3.intave.access.check.event.IntaveCommandExecutionEvent;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.test.FakePlayerFactory;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ViolationMetadata;
 import org.junit.jupiter.api.Test;
 
@@ -30,26 +29,47 @@ final class ViolationProcessorTest {
   private final ViolationMetadata data = new ViolationMetadata();
 
   @Test
-  void cancelledCommandsScheduleNeitherDispatchNorCloudReport() throws ReflectiveOperationException {
+  void reportsAllAcceptedCommandsBeforeDispatchingAKick() throws ReflectiveOperationException {
     var executor = Synchronizer.class.getDeclaredField("synchronizationExecutor");
     executor.setAccessible(true);
     Object previous = executor.get(null);
     List<Runnable> scheduled = new ArrayList<>();
-    List<String> accepted = new ArrayList<>();
+    List<String> actions = new ArrayList<>();
     try {
       executor.set(null, (Executor) scheduled::add);
+      var cancelled = processor.new CommandBatch();
       var event = IntaveCommandExecutionEvent.empty();
       event.copy(FakePlayerFactory.createPlayer(), "warn Alice", "physics", "test", "", 10, false);
       event.setCancelled(true);
-      processor.scheduleCommand(UserRepository.fallback(), "warn %player%", "thresholds", event, accepted);
+      cancelled.add("warn %player%", event);
+      cancelled.schedule((raw, command) -> fail(), command -> fail());
       assertTrue(scheduled.isEmpty());
-      assertTrue(accepted.isEmpty());
+      assertTrue(cancelled.accepted().isEmpty());
 
+      var commands = processor.new CommandBatch();
+      event.setCancelled(false);
+      event.setCommand("kick Alice {log-id}");
+      commands.add("kick %player% {log-id}", event);
+      event.setCancelled(true);
+      commands.add("ban %player%", event);
       event.setCancelled(false);
       event.setCommand("intave internals staffalert Alice");
-      processor.scheduleCommand(UserRepository.fallback(), "warn %player%", "thresholds", event, accepted);
-      assertEquals(List.of("intave internals staffalert Alice"), accepted);
+      commands.add("warn %player%", event);
+      commands.schedule(
+        (raw, command) -> actions.add("report " + raw + " -> " + command),
+        command -> actions.add("dispatch " + command)
+      );
+      event.setCommand("unrelated");
+      assertEquals(List.of("kick Alice {log-id}", "intave internals staffalert Alice"), commands.accepted());
       assertEquals(1, scheduled.size());
+      assertTrue(actions.isEmpty());
+      scheduled.get(0).run();
+      assertEquals(List.of(
+        "report kick %player% {log-id} -> kick Alice No Log-Id",
+        "report warn %player% -> intave internals staffalert Alice",
+        "dispatch kick Alice No Log-Id",
+        "dispatch intave internals staffalert Alice"
+      ), actions);
     } finally {
       executor.set(null, previous);
     }

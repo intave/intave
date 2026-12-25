@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.command;
 
+import ac.intave.cloud.protocol.packets.player.KickReasons;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.user.i18n.Language;
@@ -19,6 +20,7 @@ import de.jpx3.intave.module.tracker.player.SettingsTracker;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableClientSettingsPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -56,6 +58,17 @@ final class MessageRecipientTest {
       var file = path.matcher(language.resourcePath());
       assertTrue(file.matches(), language.resourcePath());
       assertSame(language, Language.forLocale(file.group(1)), language.resourcePath());
+    }
+  }
+
+  @Test
+  void intaveComponentsUseTheSameLocaleAndPlaceholdersAsText() {
+    for (Language language : Language.values()) {
+      for (String key : List.of("ban.kick", "command.usage", "alerts.on", "list.or")) {
+        String expected = language.text(key, "Alice", "Bob");
+        var message = KickReasons.intave(key, "Alice", "Bob");
+        assertEquals(ChatColor.stripColor(expected), language.localize(message).toPlainText(), language + "/" + key);
+      }
     }
   }
 
@@ -189,6 +202,18 @@ final class MessageRecipientTest {
   }
 
   @Test
+  void remainingTimeRoundsUpAndOmitsEmptyUnits() {
+    assertEquals("10 minutes and 25 seconds", DurationTranslator.remaining(624_001, Language.ENGLISH));
+    assertEquals("one minute", DurationTranslator.remaining(60_000, Language.ENGLISH));
+    assertEquals("one second", DurationTranslator.remaining(1, Language.ENGLISH));
+    assertEquals("0 seconds", DurationTranslator.remaining(-1, Language.ENGLISH));
+    assertEquals("one day, 2 hours and 3 seconds", DurationTranslator.remaining(93_603_000, Language.ENGLISH));
+    assertEquals("eine Minute und eine Sekunde", DurationTranslator.remaining(61_000, Language.GERMAN));
+    assertEquals("22 секунды", DurationTranslator.remaining(22_000, Language.RUSSIAN));
+    assertEquals("10分25秒", DurationTranslator.remaining(625_000, Language.JAPANESE));
+  }
+
+  @Test
   void formatsFrenchAndPolishTimeQuantities() {
     assertEquals("0 minute", DurationTranslator.translateMinutes(0, Language.FRENCH));
     assertEquals("une heure et 2 minutes", DurationTranslator.translateMinutes(62 * 60_000, Language.FRENCH));
@@ -236,7 +261,7 @@ final class MessageRecipientTest {
 
   private Properties load(Language language) throws IOException {
     Properties messages = new Properties();
-    try (var stream = getClass().getResourceAsStream(language.resourcePath())) {
+    try (var stream = Resources.resourceFromJar(language.resourcePath().substring(1)).read()) {
       assertNotNull(stream);
       messages.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
     }

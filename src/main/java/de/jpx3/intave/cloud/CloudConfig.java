@@ -18,10 +18,17 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class CloudConfig {
+  // Match Monolith's opt-in without changing ordinary login metadata or IP mitigations.
+  static final boolean INCLUDE_BAN_IPS = Boolean.getBoolean("intave.bans.includeIps");
+
   private final CloudFeatures features = new CloudFeatures();
   private CloudToken connectionSettings;
   private String connectionError;
   private PrivacyMode privacyMode;
+
+  boolean shareBanIps() {
+    return INCLUDE_BAN_IPS && privacyMode.annotateINetAdds();
+  }
 
   public boolean isEnabled() {
     return hasConnectionSettings();

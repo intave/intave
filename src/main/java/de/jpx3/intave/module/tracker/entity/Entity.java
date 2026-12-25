@@ -48,6 +48,7 @@ public class Entity {
   private volatile EntityTypeData typeData;
   private final EntityTypeData spawnTypeData;
   private SteppedEntityInterpolation interpolation;
+  private float yaw, pitch, targetYaw, targetPitch;
   private PistonPosition pistonPosition = PistonPosition.TRACKED;
   private HorsePassengerAttachment horseAttachment;
   private boolean blockAlignedShulker;
@@ -472,6 +473,9 @@ public class Entity {
 
       setPosition(newPosX, newPosY, newPosZ);
       setShiftedPositionY(shiftedNewY);
+      int steps = position.newPosRotationIncrements;
+      yaw = steps == 1 ? targetYaw : yaw + ClientMath.wrapAngleTo180_float(targetYaw - yaw) / steps;
+      pitch = steps == 1 ? targetPitch : pitch + (targetPitch - pitch) / steps;
       --position.newPosRotationIncrements;
       pushDebug("LERP", position.newPosRotationIncrements, newPosX, newPosY, newPosZ);
       String detail = position.newPosRotationIncrements == 0 ? "final" : position.newPosRotationIncrements + " left";
@@ -572,7 +576,23 @@ public class Entity {
   }
 
   void setSpawnRotation(Rotation rotation) {
+    if (rotation == null) return;
     if (interpolation != null) interpolation.setDisplayedRotation(rotation);
+    else setRotationTarget(rotation);
+  }
+
+  /** The angles currently displayed by the observing client, including partial turns. */
+  public Rotation rotation() {
+    return interpolation == null ? new Rotation(yaw, pitch) : interpolation.displayedRotation().copy();
+  }
+
+  private void setRotationTarget(Rotation rotation) {
+    targetYaw = Float.isFinite(rotation.yaw()) ? rotation.yaw() % 360f : yaw;
+    targetPitch = Float.isFinite(rotation.pitch()) ? Math.max(-90f, Math.min(90f, rotation.pitch() % 360f)) : pitch;
+    if (position.newPosRotationIncrements == 0) {
+      yaw = targetYaw;
+      pitch = targetPitch;
+    }
   }
 
   public HorsePassengerAttachment horseAttachment() {
@@ -642,6 +662,7 @@ public class Entity {
         enqueueMovement(current, timed == null ? EntityPositionPath.linear(destination) : timed,
           rotation == null ? interpolation.rotation() : rotation);
       } else if (blockAlignedShulker) {
+        if (rotation != null) setRotationTarget(rotation);
         if (hasPosition) {
           BoundingBox before = currentBoxIfObserving();
           setShulkerPosition(end);
@@ -650,6 +671,7 @@ public class Entity {
       } else {
         BoundingBox before = currentBoxIfObserving();
         setRelativeMoveTarget(end.getX(), end.getY(), end.getZ());
+        if (rotation != null) setRotationTarget(rotation);
         emitHitboxChange(HitboxChange.Cause.RELATIVE_MOVE, null, before);
       }
     };
@@ -710,6 +732,7 @@ public class Entity {
         } else {
           confirmPosition(sent, protocol, teleport);
         }
+        setRotationTarget(rotation.apply(new Rotation(targetYaw, targetPitch)));
         return;
       }
       Position current = position.toPosition();
@@ -1013,6 +1036,12 @@ public class Entity {
   @Nullable
   public UUID entityUuid() {
     return entityUuid;
+  }
+
+  /** Profile name captured at spawn. Non-player scoreboard entries contain UUIDs instead. */
+  @Nullable
+  public String playerName() {
+    return isPlayer ? scoreboardEntry : null;
   }
 
   /**

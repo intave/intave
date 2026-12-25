@@ -6,6 +6,7 @@ import java.io.*;
 import java.nio.file.Files;
 
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
+import static java.nio.file.StandardOpenOption.TRUNCATE_EXISTING;
 import static java.nio.file.StandardOpenOption.WRITE;
 
 final class FileResource implements Resource {
@@ -63,7 +64,7 @@ final class FileResource implements Resource {
       tempFile.setReadable(true);
       tempFile.setWritable(true);
       tempFile.setExecutable(false);
-      OutputStream outputStream = Files.newOutputStream(tempFile.toPath(), WRITE);
+      OutputStream outputStream = Files.newOutputStream(tempFile.toPath(), WRITE, TRUNCATE_EXISTING);
       outputStream = new BufferedOutputStream(outputStream, 1024 * 5);
       outputStream = Resources.subscribeToClose(outputStream, () -> {
         try {

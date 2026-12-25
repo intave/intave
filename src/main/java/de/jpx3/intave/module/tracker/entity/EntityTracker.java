@@ -50,6 +50,7 @@ import de.jpx3.intave.user.meta.ProtocolMetadata;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import org.bukkit.ChatColor;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -158,11 +159,12 @@ public final class EntityTracker extends Module {
       String name = ((NamedEntitySpawnPacket) packet).profileName();
       if (name != null) playerName = name;
     }
-    Entity entity = processEntitySpawn(user, packet.entityId(), type, packet.position(), player, uuid, playerName);
+    Entity entity = new Entity(packet.entityId(), type, player, uuid, playerName);
     if (packet instanceof NamedEntitySpawnWirePacket.WithLivingFlags) {
       entity.setLivingFlags(((NamedEntitySpawnWirePacket.WithLivingFlags) packet).initialLivingFlags(user.protocolVersion()));
     }
-    if (packet instanceof Rotated) entity.setSpawnRotation(((Rotated) packet).rotation());
+    Rotation rotation = packet instanceof Rotated ? ((Rotated) packet).rotation() : null;
+    processEntitySpawn(user, entity, packet.position(), rotation);
   }
 
   @OnSend(priority = LATER)
@@ -232,11 +234,7 @@ public final class EntityTracker extends Module {
     ConnectionMetadata synchronizeData = user.meta().connection();
     Collection<Entity> entities = synchronizeData.entitiesForClientTick();
     for (Entity entity : entities) {
-      boolean interpolating = entity.isInterpolating();
-      observeHitboxChanges(user, entity, () -> entity.onUpdate(synchronizeData.relativeEntityTickSpeed()));
-      if (entity.tracingEnabled() && interpolating) {
-        nayoroEntityPositionUpdate(user, entity);
-      }
+      observeMovement(user, entity, entity.isInterpolating(), () -> entity.onUpdate(synchronizeData.relativeEntityTickSpeed()));
 
       if (!movement.isRiding(entity.entityId())) continue;
       if (!user.meta().protocol().supportsVehicleMovePackets()) {
@@ -331,9 +329,8 @@ public final class EntityTracker extends Module {
     int protocol = user.protocolVersion();
     EntityPositionPath.AbsoluteMovement movement = packet instanceof EntityPositionPath.AbsoluteMovement
       ? (EntityPositionPath.AbsoluteMovement) packet : null;
-    boolean stepped = protocol >= VER_26_3 && movement != null;
-    EntityPositionPath path = stepped ? movement.snapshotPath() : null;
-    UnaryOperator<Rotation> rotation = stepped ? movement.snapshotRotationUpdate() : UnaryOperator.identity();
+    EntityPositionPath path = movement == null ? null : movement.snapshotPath();
+    UnaryOperator<Rotation> rotation = movement == null ? UnaryOperator.identity() : movement.snapshotRotationUpdate();
     UnaryOperator<Position> position = packet.snapshotPositionUpdate();
     Function<Entity, EmptyFeedbackCallback> prepare = target -> target.preparePosition(user, position, path, rotation, protocol, teleport);
     if (entity == null) {
@@ -395,7 +392,9 @@ public final class EntityTracker extends Module {
       if (type == null) return null;
       boolean player = target instanceof Player;
       Entity entity = new Entity(id, type, player, target.getUniqueId(), player ? target.getName() : null);
-      entity.spawnAt(Position.of(target.getLocation()), protocol);
+      Location location = target.getLocation();
+      entity.spawnAt(Position.of(location), protocol);
+      entity.setSpawnRotation(new Rotation(location.getYaw(), location.getPitch()));
       entityTypeResolver.recoverDimensions(target, entity, protocol);
       if (target instanceof LivingEntity) {
 	      entity.health = (float) ((LivingEntity) target).getHealth();
@@ -437,12 +436,11 @@ public final class EntityTracker extends Module {
 	      return;
       }
       entity.verifiedPosition = false;
-      observeHitboxChanges(user, entity, update::success);
-      if (confirmsPosition) entity.confirmPositionAfterPiston();
-      if (absolute) {
-	      entity.clientSynchronized = true;
-      }
-      if (traced) nayoroEntityPositionUpdate(user, entity);
+      observeMovement(user, entity, traced, () -> {
+        update.success();
+        if (confirmsPosition) entity.confirmPositionAfterPiston();
+        if (absolute) entity.clientSynchronized = true;
+      });
     }, entity.feedbackTracker(), options);
   }
 
@@ -463,31 +461,31 @@ public final class EntityTracker extends Module {
     nayoro.emit(user, event);
   }
 
-  private void nayoroEntityPositionUpdate(User user, Entity entity) {
-    Nayoro nayoro = Modules.nayoro();
-    if (!nayoro.recordingActiveFor(user)) {
+  private static void observeMovement(User user, Entity entity, boolean sample, Runnable update) {
+    if (!sample || !recordingEntity(user, entity)) {
+      observeHitboxChanges(user, entity, update);
       return;
     }
+    // An acknowledgement can change only the interpolation target. Compare displayed values
+    // across this update so a later packet never repeats the previous tick's change flags.
     Entity.EntityPositionContext position = entity.position;
-    Entity.EntityPositionContext lastPosition = entity.lastPosition;
-    EntityMoveEvent event = new EntityMoveEvent(
-      entity.entityId(),
-      SampleTypes.position(position.toPosition()), SampleTypes.position(lastPosition.toPosition()),
-      new ac.intave.samples.share.Rotation(0, 0),
-      new ac.intave.samples.share.Rotation(0, 0)
-    );
-    nayoro.emit(user, event);
+    double x = position.posX, y = position.posY, z = position.posZ;
+    Rotation before = entity.rotation();
+    observeHitboxChanges(user, entity, update);
+    Rotation after = entity.rotation();
+    Modules.nayoro().emit(user, new EntityMoveEvent(
+      entity.entityId(), position.posX, position.posY, position.posZ, x, y, z,
+      after.yaw(), after.pitch(), before.yaw(), before.pitch()
+    ));
   }
 
   Entity processEntitySpawn(User user, int entityId, EntityTypeData type, Position spawn, boolean player) {
-    return processEntitySpawn(user, entityId, type, spawn, player, null, null);
+    return processEntitySpawn(user, new Entity(entityId, type, player), spawn, null);
   }
 
-  private Entity processEntitySpawn(
-    User user, int entityId, EntityTypeData type, Position spawn, boolean player, UUID uuid, String playerName
-  ) {
-    Entity entity = new Entity(entityId, type, player, uuid, playerName);
+  private Entity processEntitySpawn(User user, Entity entity, Position spawn, @Nullable Rotation rotation) {
     entity.spawnAt(spawn, user.protocolVersion());
+    entity.setSpawnRotation(rotation);
     registerEntity(user, entity);
     if (user.receives(MessageChannel.DEBUG_HITBOX_CHANGES) && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {
       DebugBoxRenderer debugBoxes = Modules.debugBoxes();

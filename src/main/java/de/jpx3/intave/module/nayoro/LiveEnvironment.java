@@ -16,6 +16,7 @@ import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 
 import java.util.Collections;
@@ -60,6 +61,14 @@ public final class LiveEnvironment implements Environment {
       return null;
     }
     return entity.position.toPosition();
+  }
+
+  @Override
+  @Nullable
+  public Rotation rotationOf(int id) {
+    if (id == player.id()) return player.rotation();
+    Entity entity = user.meta().connection().entityBy(id);
+    return entity == null || entity instanceof Entity.Destroyed ? null : entity.rotation();
   }
 
   @Override

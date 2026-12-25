@@ -37,7 +37,6 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
 
 import java.lang.reflect.Field;
 import java.util.*;
@@ -458,7 +457,7 @@ public final class DoorInteractionTests extends IntegrationTests {
     return emulator.emulate(new BlockInteraction(
       0, null, world, player,
       new BlockPosition(block.getX(), block.getY(), block.getZ()), 1, type,
-      Material.AIR, new ItemStack(Material.AIR), PlayerHand.MAIN_HAND, action,
+      Material.AIR, null, PlayerHand.MAIN_HAND, action,
       Float.NaN, Float.NaN, Float.NaN, -1
     ));
   }

@@ -13,14 +13,15 @@ package de.jpx3.intave.module.nayoro;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.codec.JsonStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemEnchantments;
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.item.Itemlike;
 import de.jpx3.intave.share.MinecraftKey;
-import org.bukkit.Material;
-import org.bukkit.enchantments.Enchantment;
-import org.bukkit.inventory.ItemStack;
 
 import java.io.IOException;
 import java.util.*;
@@ -64,14 +65,15 @@ public class Inventory {
     public static final StreamCodec<JsonReader, JsonWriter, Item> JSON_CODEC = object(
       values -> new Item(
         values.value(0), values.value(1), values.value(2),
-        values.value(3), values.value(4), values.value(5)
+        values.value(3), values.value(4), values.value(5), values.value(6)
       ),
       stringField("type", Item::type),
       integerField("amount", Item::amount),
       field("category", ItemCategory.JSON_CODEC, Item::category, ItemCategory.OTHER),
       booleanField("glowing", Item::glowing),
       doubleField("baseQuality", Item::baseQuality),
-      doubleField("enchantmentQuality", Item::enchantmentQuality)
+      doubleField("enchantmentQuality", Item::enchantmentQuality),
+      field("durabilityFraction", nullable(FLOAT), Item::durabilityFraction, null)
     );
     public static final StreamCodec<JsonReader, JsonWriter, Map<Integer, Item>> SLOT_MAP_JSON_CODEC =
       slotMapJsonCodec();
@@ -84,10 +86,19 @@ public class Inventory {
     private final boolean glowing;
     private final double baseQuality;
     private final double enchantmentQuality;
+    private final @Nullable Float durabilityFraction;
 
     public Item(
       String type, int amount, ItemCategory category,
       boolean glowing, double baseQuality, double enchantmentQuality
+    ) {
+      this(type, amount, category, glowing, baseQuality, enchantmentQuality, null);
+    }
+
+    public Item(
+      String type, int amount, ItemCategory category,
+      boolean glowing, double baseQuality, double enchantmentQuality,
+      @Nullable Float durabilityFraction
     ) {
       this.type = type;
       this.amount = amount;
@@ -95,6 +106,7 @@ public class Inventory {
       this.glowing = glowing;
       this.baseQuality = baseQuality;
       this.enchantmentQuality = enchantmentQuality;
+      this.durabilityFraction = durabilityFraction;
     }
 
     public String type() {
@@ -121,6 +133,10 @@ public class Inventory {
       return enchantmentQuality;
     }
 
+    public @Nullable Float durabilityFraction() {
+      return durabilityFraction;
+    }
+
     @Override
     public String toString() {
       if ("AIR".equalsIgnoreCase(type)) {
@@ -133,25 +149,24 @@ public class Inventory {
         ", glowing=" + glowing +
         ", baseQuality=" + baseQuality +
         ", enchantmentQuality=" + enchantmentQuality +
+        ", durabilityFraction=" + durabilityFraction +
         '}';
     }
 
-    public static Item fromItem(ItemStack item) {
-      if (item == null) {
-        return new Item("AIR", 0, ItemCategory.OTHER, false, 0.0, 0.0);
-      }
-      double[] strength = strengthOf(item);
-      return new Item(
-        item.getType().name(), item.getAmount(), ItemCategory.of(item),
-        isGlowing(item), strength[0], strength[1]
-      );
+    static Item fromWireItem(ItemStack stack) {
+      return fromStack(stack, stack.protocol(), stack.enchantments(), stack.durabilityFraction());
     }
 
-    static Item fromWireItem(de.jpx3.intave.item.ItemStack stack) {
-      Material type = stack.bukkitMaterial().orElse(null);
-      String name = type == null ? stack.type().path().toUpperCase(Locale.ROOT) : type.name();
-      ItemCategory category = ItemCategory.of(name, BlockStates.hasBlock(stack.protocol(), stack.type()));
-      ItemEnchantments enchantments = stack.enchantments();
+    static Item fromHashedItem(HashedItemStack stack, int protocol) {
+      // Click predictions carry only hashes for changed components, so wear is unknown.
+      return fromStack(stack, protocol, ItemEnchantments.EMPTY, null);
+    }
+
+    private static Item fromStack(
+      Itemlike stack, int protocol, ItemEnchantments enchantments, @Nullable Float durabilityFraction
+    ) {
+      String name = stack.type().path().toUpperCase(Locale.ROOT);
+      ItemCategory category = ItemCategory.of(name, BlockStates.hasBlock(protocol, stack.type()));
       double[] strength;
       if (category.isArmor()) {
         strength = armorValueOf(name, enchantments.enchantmentLevel(PROTECTION));
@@ -160,8 +175,8 @@ public class Inventory {
       } else {
         strength = new double[]{1.0, 1.0};
       }
-      return new Item(name, stack.amount(), category,
-        (type == null || CAN_BE_ENCHANTED.contains(type)) && enchantments.hasEnchantments(), strength[0], strength[1]);
+      return new Item(name, stack.amount(), category, enchantments.hasEnchantments(),
+        strength[0], strength[1], durabilityFraction);
     }
 
     private static StreamCodec<JsonReader, JsonWriter, Map<Integer, Item>> slotMapJsonCodec() {
@@ -241,10 +256,6 @@ public class Inventory {
       return attackDamage[slot];
     }
 
-    public static ItemCategory of(ItemStack item) {
-      return item == null ? OTHER : of(item.getType().name(), isBlock(item.getType()));
-    }
-
     private static ItemCategory of(String name, boolean block) {
       if (block) return BLOCK;
       if (name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE") || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS")) {
@@ -289,49 +300,6 @@ public class Inventory {
     public boolean isBlock() {
       return this == BLOCK;
     }
-
-    private static final Set<Material> IS_BLOCK_CACHE = new HashSet<>();
-    private static final Set<Material> IS_NOT_BLOCK_CACHE = new HashSet<>();
-
-    private static boolean isBlock(Material type) {
-      if (IS_BLOCK_CACHE.contains(type)) {
-        return true;
-      } else if (IS_NOT_BLOCK_CACHE.contains(type)) {
-        return false;
-      }
-      boolean isBlock = type.isBlock();
-      (isBlock ? IS_BLOCK_CACHE : IS_NOT_BLOCK_CACHE).add(type);
-      return isBlock;
-    }
-  }
-
-  private static final Set<Material> CAN_BE_ENCHANTED = new HashSet<>();
-
-  public static void populateCache() {
-    for (Material value : Material.values()) {
-      if (!value.isBlock()) {
-        for (Enchantment enchantment : Enchantment.values()) {
-          if (enchantment.canEnchantItem(new ItemStack(value))) {
-            CAN_BE_ENCHANTED.add(value);
-            break;
-          }
-        }
-      }
-    }
-  }
-
-  public static boolean isGlowing(ItemStack item) {
-    return CAN_BE_ENCHANTED.contains(item.getType()) && item.hasItemMeta() && item.getItemMeta().hasEnchants();
-  }
-
-  public static double[] strengthOf(ItemStack item) {
-    ItemCategory category = ItemCategory.of(item);
-    if (category.isArmor()) {
-      return armorValueOf(item.getType().name(), item.getEnchantmentLevel(Enchantment.PROTECTION_ENVIRONMENTAL));
-    } else if (category.isTool() || category.isSword()) {
-      return toolDamage(category, item.getType().name(), item.getEnchantmentLevel(Enchantment.DAMAGE_ALL));
-    }
-    return new double[]{1.0, 1.0};
   }
 
   private static double[] armorValueOf(String type, int protection) {
@@ -384,11 +352,9 @@ public class Inventory {
       this.toughness = toughness;
     }
 
-    public static ArmorMaterial of(Material type) {
-      return of(type.name());
-    }
-
     private static ArmorMaterial of(String name) {
+      if (name.startsWith("GOLDEN_")) return GOLD;
+      if (name.startsWith("CHAINMAIL_")) return CHAIN;
       int split = name.indexOf('_');
       if (split > 0) {
         try {
@@ -428,10 +394,6 @@ public class Inventory {
 
     public ItemCategory category() {
       return category;
-    }
-
-    public static EquipmentSlot of(Material type) {
-      return of(type.name());
     }
 
     private static EquipmentSlot of(String name) {

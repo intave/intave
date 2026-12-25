@@ -30,4 +30,8 @@ public @interface SubCommand {
   String permission() default "";
   String description() default "none";
   boolean hideInHelp() default false;
+  /** Restrict senders to permitted players and the local server console. */
+  boolean playerOrConsole() default false;
+  /** Suggest a misspelling instead of executing a destructive command. */
+  boolean exactSelector() default false;
 }

@@ -34,9 +34,16 @@ public final class Attestation {
 		AttestedPacket<Serverbound> packet,
 		int maximumRetries, long retryDelayValue, TimeUnit retryDelayUnit
 	) {
+		this(packet, maximumRetries, retryDelayValue, retryDelayUnit, success -> {});
+	}
+
+	public Attestation(
+		AttestedPacket<Serverbound> packet,
+		int maximumRetries, long retryDelayValue, TimeUnit retryDelayUnit, Consumer<Boolean> onComplete
+	) {
 		this.idempotencyKey = UUID.randomUUID();
 		this.packet = packet;
-		this.onComplete = aBoolean -> {};
+		this.onComplete = onComplete;
 		this.maximumRetries = maximumRetries;
 		this.retryDelayMillis = retryDelayUnit.toMillis(retryDelayValue);
 	}

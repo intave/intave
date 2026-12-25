@@ -72,6 +72,7 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.REL_ENTITY_MOVE;
 import static de.jpx3.intave.packet.contract.PacketType.Server.SPAWN_ENTITY;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class AttackRaytracePacketTest {
@@ -108,6 +109,31 @@ final class AttackRaytracePacketTest {
     binding.close();
     channel.finishAndReleaseAll();
     field(MinecraftVersion.class, "currentVersion").set(null, previousVersion);
+  }
+
+  @Test
+  void unknownHandSkipsItemReachUntilTheSlotIsConfirmed() throws ReflectiveOperationException {
+    User user = user(777);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      user.meta().inventory().playerInventory().selectHotbarSlot(1);
+      ByteBuf packet = packet(ATTACK_ENTITY).writeByte(42);
+      byte[] expected = ByteBufUtil.getBytes(packet);
+      assertTrue(channel.writeInbound(packet));
+      assertNextPacket(expected);
+      var actions = ((Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class)).queuedActions;
+      assertTrue(actions.isEmpty());
+
+      setHotbarItem(user, 1, "iron_spear");
+      assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
+      var attack = (Hitbox.Attack) actions.get(0);
+      setHotbarItem(user, 1, null);
+      assertEquals(4.625, attack.maximumReach());
+      assertEquals(0.125, attack.hitboxMargin());
+      assertEquals(3.0, new Hitbox.Attack(42, 0, user.meta().movement().pose(), user).maximumReach());
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
   }
 
   @Test
@@ -436,6 +462,7 @@ final class AttackRaytracePacketTest {
     });
     field(Binding.class, "user").set(binding, user);
     field(Binding.class, "protocolVersion").setInt(binding, protocol);
+    setHotbarItem(user, 0, null);
     user.meta().movement().activeTick(TELEPORT);
     user.meta().abilities().unsynchronizedHealth = 20;
     var entity = new Entity(42, new EntityTypeData("Zombie", HitboxSize.playerDefault(), 1, true, 0), false);

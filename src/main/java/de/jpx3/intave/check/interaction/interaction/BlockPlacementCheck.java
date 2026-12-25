@@ -18,6 +18,7 @@ import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
@@ -36,7 +37,6 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
-import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.OptionalInt;
@@ -74,34 +74,30 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     World world = player.getWorld();
     PlayerHand hand = packet.hand();
     if (hand == null) hand = PlayerHand.MAIN_HAND;
-    ItemStack item = inventory.itemInHand(hand);
-    Material itemType = item == null || (hand == PlayerHand.OFF_HAND && item.getAmount() == 0) ? Material.AIR : item.getType();
-    if (itemType == null) itemType = Material.AIR;
+    ItemStack item = inventory.playerInventory().interactionItem(hand);
+    Material itemType = item == null ? Material.AIR : item.bukkitMaterial().orElse(Material.AIR);
 
     Location placement = parentCheck().emulator().placementLocation(
       world, player, user.blockCache(), itemType, Direction.getFront(face), target.toLocation(world)
     );
     Material present = user.blockCache().typeAt(placement.getBlockX(), placement.getBlockY(), placement.getBlockZ());
-    boolean placing = itemType != Material.AIR && itemType.isBlock()
+    boolean placing = itemType != Material.AIR && itemType != present
+      && !user.meta().abilities().inGameMode(GameMode.ADVENTURE)
       && !BlockInteractionAccess.isClickable(clicked)
-      && !collides(user, placement, itemType)
-      && itemType != present
-      && !user.meta().abilities().inGameMode(GameMode.ADVENTURE);
+      && itemType.isBlock() && !collides(user, placement, itemType);
     InteractionType type = face == 255 ? EMPTY_INTERACT : (placing ? PLACE : INTERACT);
     if (IntaveControl.DEBUG_INTERACTION) {
       user.sendMessage(type + " " + itemType + " " + face + " " + present + "/" + itemType);
     }
-    return new BlockInteraction(
+    BlockInteraction interaction = new BlockInteraction(
       meta.nextInteractionId++, null, world, player, target, face, type, itemType, item, hand, null,
       x, y, z, sequence.orElse(-1)
     );
-  }
-
-  public boolean shouldHold(User user, BlockInteraction interaction) {
-    // Let usable items reach the server immediately, even when the target needs a second look.
-    return interaction.type() == EMPTY_INTERACT
-      || !ItemProperties.canItemBeUsed(user, user.meta().inventory().heldItem())
-      || ItemProperties.isPotion(interaction.itemTypeInHand());
+    // A cooldown or slot switch can change usability before the deferred raytrace.
+    if (type != EMPTY_INTERACT && !ItemProperties.isPotion(itemType) && ItemProperties.clientUseProfile(user, item) != null) {
+      interaction.allowImmediateItemUse();
+    }
+    return interaction;
   }
 
   public void checkEmulation(User user, Cancellable cancellable, BlockInteraction interaction) {
@@ -125,9 +121,8 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     }
   }
 
-  public boolean collidesAtRaycast(User user, MovingObjectPosition hit) {
-    Material material = user.meta().inventory().heldItemType();
-    if (!material.isBlock()) return false;
+  public boolean collidesAtRaycast(User user, MovingObjectPosition hit, Material material) {
+    if (material == Material.AIR || !material.isBlock()) return false;
     Player player = user.player();
     World world = player.getWorld();
     BlockPosition target = hit.getBlockPos();

@@ -127,6 +127,7 @@ final class BreakSpeedPacketTest {
     savedAccessor = accessor.get(null);
     accessor.set(null, Proxy.newProxyInstance(BlockAccessor.class.getClassLoader(), new Class<?>[]{BlockAccessor.class},
       (proxy, method, args) -> {
+        if (method.getName().equals("replacementPlace")) return false;
         assertEquals("wireStateId", method.getName());
         assertSame(block, args[0]);
         return VER1_13_0.below() ? InvocationHandler.invokeDefault(proxy, method, args) : serverStateId;
@@ -641,15 +642,99 @@ final class BreakSpeedPacketTest {
   @Test
   void creativeSwordBreakIsStoppedBeforeTheRaytraceQueue() throws Exception {
     linkInteraction();
-    ItemProperties.setup();
     User user = user(777);
     user.meta().abilities().setGameMode(GameMode.CREATIVE);
-    user.player().getInventory().setItem(0, new ItemStack(Material.DIAMOND_SWORD));
+    setHotbarItem(user, 0, "diamond_sword");
     var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
     assertTrue(dig(user, START_DESTROY_BLOCK, false).isCancelled());
     assertFalse(meta.isBreakingBlock);
     assertTrue(pendingInteractions(meta).isEmpty());
     assertFalse(dig(user, DROP_ITEM, false).isCancelled());
+  }
+
+  @Test
+  void creativeBreakIgnoresBukkitSwordAndUnconfirmedPacketSword() throws Exception {
+    var checks = new InteractionTestSupport();
+    User user = user(777);
+    user.meta().abilities().setGameMode(GameMode.CREATIVE);
+    user.player().getInventory().setItem(0, new ItemStack(Material.DIAMOND_SWORD));
+    blocks.horizontalFill(TARGET.getY());
+    var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
+    MutableBlockDigPacket packet = WirePackets.createPlayPacket(BLOCK_DIG, 777);
+    packet.setAction(START_DESTROY_BLOCK);
+    packet.setBlockPosition(TARGET);
+    var event = new TestCancellable();
+    setHotbarItem(user, 0, "diamond_pickaxe");
+    var dig = checks.breaking.prepare(user, event, packet, meta);
+    assertNotNull(dig);
+    assertEquals(Material.DIAMOND_PICKAXE, dig.itemTypeInHand());
+    assertFalse(event.isCancelled());
+
+    setHotbarItem(user, 0, "diamond_sword");
+    var update = user.meta().inventory().playerInventory().updateHandEquipment(PlayerHand.MAIN_HAND, null);
+    assertNotNull(checks.breaking.prepare(user, event, packet, meta));
+    assertFalse(event.isCancelled());
+    assertTrue(update.getAsBoolean());
+    assertEquals(Material.AIR, checks.breaking.prepare(user, event, packet, meta).itemTypeInHand());
+  }
+
+  @Test
+  void placementRoutesTheRequestedHandEvenAfterTheSlotChanges() throws Exception {
+    var checks = new InteractionTestSupport();
+    User user = user(777);
+    blocks.horizontalFill(TARGET.getY());
+    user.meta().abilities().setGameMode(GameMode.ADVENTURE);
+    setHotbarItem(user, 0, "shield");
+    setOffhandItem(user, null);
+    var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
+    var packet = placementPacket(777);
+    packet.setHand(PlayerHand.OFF_HAND);
+    var empty = checks.placement.prepare(user, new TestCancellable(), packet, meta);
+    assertEquals(Material.AIR, empty.itemTypeInHand());
+    assertFalse(empty.immediateItemUse());
+
+    setHotbarItem(user, 0, null);
+    setOffhandItem(user, "shield");
+    var shield = checks.placement.prepare(user, new TestCancellable(), packet, meta);
+    setOffhandItem(user, "potion");
+    user.meta().inventory().playerInventory().setCooldown(MinecraftKey.withDefaultNamespace("shield"), 10);
+    assertEquals(Material.SHIELD, shield.itemTypeInHand());
+    assertTrue(shield.immediateItemUse());
+
+    var potion = checks.placement.prepare(user, new TestCancellable(), packet, meta);
+    assertEquals(Material.POTION, potion.itemTypeInHand());
+    assertFalse(potion.immediateItemUse());
+
+    setOffhandItem(user, "shield");
+    var coolingDown = checks.placement.prepare(user, new TestCancellable(), packet, meta);
+    assertFalse(coolingDown.immediateItemUse());
+  }
+
+  @Test
+  void aPendingCountUpdateKeepsThePlacementItemButAReplacementDoesNot() throws Exception {
+    var checks = new InteractionTestSupport();
+    User user = user(777);
+    blocks.horizontalFill(TARGET.getY());
+    user.meta().abilities().setGameMode(GameMode.ADVENTURE);
+    var items = user.meta().inventory().playerInventory();
+    var dirt = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("dirt"), 8, 777);
+    items.update(777, 0, false, Map.of(45, dirt), false, null).run();
+    var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
+    var packet = placementPacket(777);
+    packet.setHand(PlayerHand.OFF_HAND);
+    var decrement = items.update(777, 0, false, Map.of(45, dirt.copyWithAmount(7)), false, null);
+    var original = checks.placement.prepare(user, new TestCancellable(), packet, meta);
+    assertEquals(Material.DIRT, original.itemTypeInHand());
+    decrement.run();
+    assertEquals(8, original.itemAmount());
+    assertEquals(7, checks.placement.prepare(user, new TestCancellable(), packet, meta).itemAmount());
+
+    var clear = items.updateHandEquipment(PlayerHand.OFF_HAND, null);
+    var restore = items.updateHandEquipment(PlayerHand.OFF_HAND, dirt);
+    assertEquals(Material.AIR, checks.placement.prepare(user, new TestCancellable(), packet, meta).itemTypeInHand());
+    assertTrue(clear.getAsBoolean());
+    assertTrue(restore.getAsBoolean());
+    assertEquals(Material.DIRT, checks.placement.prepare(user, new TestCancellable(), packet, meta).itemTypeInHand());
   }
 
   @Test

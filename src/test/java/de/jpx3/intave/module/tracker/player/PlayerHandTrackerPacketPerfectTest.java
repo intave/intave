@@ -165,12 +165,60 @@ final class PlayerHandTrackerPacketPerfectTest {
 		assertEquals(1, user.meta().inventory().handSlot());
 		assertFalse(user.meta().inventory().handActive());
 
-		user.meta().inventory().recordPreviousHeldItemForReach(new org.bukkit.inventory.ItemStack(Material.IRON_SPEAR));
+		setHotbarItem(user, 1, "iron_spear");
+		receive(user, HELD_ITEM_SLOT_IN, new HeldItemSlotWirePacket(0), false);
 		Packet end = roundTrip(SERVERBOUND, CLIENT_TICK_END, 777, out -> {});
 		receive(user, CLIENT_TICK_END, end, true);
 		assertNotNull(user.meta().inventory().previousSpearThisTick());
 		receive(user, CLIENT_TICK_END, end, false);
 		assertNull(user.meta().inventory().previousSpearThisTick());
+	}
+
+	@Test
+	void displacedPacketSpearSurvivesUntilTheServerSlotSwitchIsAcknowledged() {
+		feedback.linker.linkSubscriptionsIn(new InventoryTracker());
+		User user = user(777);
+		var inventory = user.meta().inventory();
+		var spear = new ItemStack(MinecraftKey.withDefaultNamespace("iron_spear"), 1, 777);
+		acknowledge(user, send(user, SET_SLOT, inventoryPacket(777, SET_SLOT, 0, 36, spear), false));
+
+		receive(user, HELD_ITEM_SLOT_IN, new HeldItemSlotWirePacket(1), false);
+		var previous = inventory.previousSpearThisTick();
+		assertNotNull(previous);
+		assertEquals(4.625, previous.maximumReach(3, false));
+		receive(user, HELD_ITEM_SLOT_IN, new HeldItemSlotWirePacket(1), false);
+		receive(user, HELD_ITEM_SLOT_IN, new HeldItemSlotWirePacket(2), true);
+		assertSame(previous, inventory.previousSpearThisTick());
+
+		var correction = send(user, HELD_ITEM_SLOT_OUT, carriedItemSlot(777, 2), false);
+		assertEquals(1, inventory.handSlot());
+		assertSame(previous, inventory.previousSpearThisTick());
+		acknowledge(user, correction);
+		assertEquals(2, inventory.handSlot());
+		assertNull(inventory.previousSpearThisTick());
+	}
+
+	@Test
+	void pendingDurabilityChangeKeepsReachButRangeRemovalWaitsForAcknowledgement() {
+		feedback.linker.linkSubscriptionsIn(new InventoryTracker());
+		User user = user(777);
+		var inventory = user.meta().inventory().playerInventory();
+		setHotbarItem(user, 0, "iron_spear");
+		var spear = new ItemStack(MinecraftKey.withDefaultNamespace("iron_spear"), 1, 777);
+		var damage = MinecraftKey.withDefaultNamespace("damage");
+		spear.setComponents(spear.components().with(damage, ItemComponentValue.of(1)));
+		var damageUpdate = send(user, SET_SLOT, inventoryPacket(777, SET_SLOT, 0, 36, spear), false);
+		assertFalse(inventory.hasCertainMainHand());
+		assertNotNull(inventory.mainHandAttackRange());
+		assertEquals(4.625, inventory.mainHandAttackRange().maximumReach(3, false));
+
+		spear.setComponents(spear.components().without(MinecraftKey.withDefaultNamespace("attack_range")));
+		var removal = send(user, SET_SLOT, inventoryPacket(777, SET_SLOT, 0, 36, spear), false);
+		assertNull(inventory.mainHandAttackRange());
+		acknowledge(user, damageUpdate);
+		assertNull(inventory.mainHandAttackRange());
+		acknowledge(user, removal);
+		assertEquals(3, inventory.mainHandAttackRange().maximumReach(3, false));
 	}
 
 	@Test

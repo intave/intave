@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.interaction.interaction;
 
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockAddressed;
@@ -25,7 +26,7 @@ import io.netty.buffer.Unpooled;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.OptionalInt;
 import java.util.function.BiConsumer;
@@ -41,7 +42,8 @@ public final class BlockInteraction {
   private final int targetDirection;
   private InteractionType type;
   private final Material itemTypeInHand;
-  private final ItemStack itemInHand;
+  private final int itemAmount;
+  private boolean immediateItemUse;
   private final PlayerHand hand;
   private final PlayerDigAction digType;
   private final float facingX, facingY, facingZ;
@@ -61,7 +63,7 @@ public final class BlockInteraction {
     World world, Player player,
     BlockPosition targetBlock, int targetDirection,
     InteractionType type,
-    Material itemTypeInHand, ItemStack itemInHand,
+    Material itemTypeInHand, @Nullable ItemStack itemInHand,
     PlayerHand hand, PlayerDigAction digType,
     float facingX, float facingY, float facingZ,
     int sequenceNumber
@@ -74,7 +76,7 @@ public final class BlockInteraction {
     this.targetDirection = targetDirection;
     this.type = type;
     this.itemTypeInHand = itemTypeInHand;
-    this.itemInHand = itemInHand;
+    this.itemAmount = itemInHand == null ? 0 : itemInHand.amount();
     this.hand = hand;
     this.digType = digType;
     this.facingX = facingX;
@@ -158,8 +160,16 @@ public final class BlockInteraction {
     return itemTypeInHand;
   }
 
-  public ItemStack itemInHand() {
-    return itemInHand;
+  public int itemAmount() {
+    return itemAmount;
+  }
+
+  void allowImmediateItemUse() {
+    immediateItemUse = true;
+  }
+
+  public boolean immediateItemUse() {
+    return immediateItemUse;
   }
 
   public PlayerHand hand() {

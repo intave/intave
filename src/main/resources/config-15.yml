@@ -33,12 +33,12 @@ punishment:
   high: BAN
 
 # Intave runs these commands from the console. {player} is the player's name.
+# Both defaults temporarily ban the account. With no cloud connection, bans apply locally.
 commands:
-  # By default, a kick also blocks rejoining for 5 minutes.
   kick:
-    - "intave internals tempban {player} 5m"
+    - "intave ban {player} 30s"
   ban:
-    - "intave internals tempban {player} 12h"
+    - "intave ban {player} 12h"
 
 # Staff need the intave.staff permission to receive alerts.
 alerts:

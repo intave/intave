@@ -49,7 +49,12 @@ final class CommandPermissionsTest {
     }
     assertEquals(Set.of(ADMIN, TRUST_GREEN), opDefaults);
     Set<String> staff = grants(nodes, STAFF);
-    assertEquals(Set.of(STAFF, ALERT_RECEIVE, COMMAND_VERSION, COMMAND_INFO, COMMAND_CPS, COMMAND_HISTORY, COMMAND_VIOLATIONS), staff);
+    assertEquals(Set.of(STAFF, ALERT_RECEIVE, COMMAND_VERSION, COMMAND_INFO, COMMAND_CPS, COMMAND_HISTORY,
+      COMMAND_VIOLATIONS, COMMAND_BANS, COMMAND_UNBAN), staff);
+    var player = sender(org.bukkit.entity.Player.class, staff, new ArrayList<>());
+    CommandStage root = BaseStage.singletonInstance();
+    assertTrue(root.tabComplete(player, "").containsAll(List.of("bans", "unban")));
+    assertFalse(root.canSuggest(player, "ban"));
     assertTrue(grants(nodes, COMMAND_INTERNALS).contains(ALERT_SEND));
     assertFalse(nodes.containsKey("intave.command.internals.animation"));
     assertFalse(nodes.containsKey("intave.command.notify"));
@@ -83,6 +88,44 @@ final class CommandPermissionsTest {
       }
     }
     return granted;
+  }
+
+  @Test
+  void onlyTheServerConsoleCanBanAndOnlyPlayersCanUseDelegatedBanPermissions() {
+    CommandStage root = BaseStage.singletonInstance();
+    var permissions = Set.of(ADMIN, STAFF, "intave.command.ban", COMMAND_BANS, COMMAND_UNBAN);
+    var messages = new ArrayList<String>();
+    var console = sender(ConsoleCommandSender.class, Set.of(), messages);
+    var player = sender(org.bukkit.entity.Player.class, permissions, messages);
+    var viewer = sender(org.bukkit.entity.Player.class, Set.of(COMMAND_BANS), messages);
+    assertEquals(List.of("bans"), root.tabComplete(viewer, ""));
+    assertFalse(root.canSuggest(viewer, "unban"));
+    for (String selector : List.of("ban", "bans", "unban")) {
+      assertTrue(root.canSuggest(console, selector));
+      assertTrue(root.tabComplete(console, "").contains(selector));
+      assertEquals(!selector.equals("ban"), root.canSuggest(player, selector));
+      assertEquals(!selector.equals("ban"), root.tabComplete(player, "").contains(selector));
+      for (var type : List.of(RemoteConsoleCommandSender.class,
+          org.bukkit.command.BlockCommandSender.class, CommandSender.class)) {
+        var sender = sender(type, permissions, messages);
+        assertFalse(root.canSuggest(sender, selector));
+        assertFalse(root.tabComplete(sender, "").contains(selector));
+      }
+    }
+    var remote = sender(RemoteConsoleCommandSender.class, permissions, messages);
+    for (String command : List.of("ban Alice 10m", "bans", "unban Alice")) {
+      root.execute(remote, command);
+      assertTrue(messages.remove(0).contains("do not have permission"));
+    }
+    for (String command : List.of("bann Alice 10m", "banss", "unbann Alice")) {
+      root.execute(console, command);
+      assertTrue(messages.remove(0).contains("Did you mean"), command);
+    }
+    for (String command : List.of("ban", "ban list", "bans extra", "ban Alice", "ban Alice 0s", "ban Alice -5m", "ban Alice 10",
+        "ban Alice 2147483647d", "ban Alice 99999999999s", "ban Alice 2h extra", "unban", "unban Alice extra")) {
+      root.execute(console, command);
+      assertTrue(messages.remove(0).contains("Usage:"), command);
+    }
   }
 
   @Test

@@ -15,6 +15,7 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Rotation;
 
 import java.util.Map;
 import java.util.Set;
@@ -29,6 +30,9 @@ public interface Environment {
   Set<Integer> entities();
   @Nullable
   Position positionOf(int entity);
+
+  @Nullable
+  Rotation rotationOf(int entity);
 
   @Nullable
   HitboxSize hitboxSizeOf(int entity);

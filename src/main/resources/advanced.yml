@@ -263,12 +263,6 @@ command:
   # Disable the command, vanish and Log4j filters to avoid 1.12 tab-completion kicks
   fix-tab-kicks: false
 
-rejoin:
-  # DO NOT DISABLE IN PRODUCTION
-  delay: 3600
-  refresh: true
-  message: "&cYou were removed recently, wait before connecting again"
-
 # You should disable any of these options **ONLY**
 # when experiencing serious problems and **ONLY** after reporting the issue to us.
 # Leaving any of these disabled can result in severely reduced security and stability.

@@ -100,7 +100,7 @@ public final class EntitySpawnWirePacket {
     ));
   }
 
-  static abstract class Base implements Packet, EntitySpawnData, EntityMetadataEntries {
+  static abstract class Base implements Packet, EntitySpawnData, EntityMetadataEntries, Rotated {
     private static final MinecraftKey BLOCK_DISPLAY = MinecraftKey.withDefaultNamespace("block_display");
     private static final MinecraftKey TEXT_DISPLAY = MinecraftKey.withDefaultNamespace("text_display");
     private static final MinecraftKey ITEM_DISPLAY = MinecraftKey.withDefaultNamespace("item_display");
@@ -133,7 +133,7 @@ public final class EntitySpawnWirePacket {
       if (hasUuid) uuid = readUuid(input);
       if (typeCodec != null) typeId = typeCodec.decode(input);
       position = positionCodec.decode(input);
-      readSpawnRotation(input);
+      readSpawnRotation(input.duplicate());
       remaining = ByteBufStreamCodecs.bytes(input, input.readableBytes());
     }
 
@@ -141,7 +141,16 @@ public final class EntitySpawnWirePacket {
 
     void writeUuid(ByteBuf output, UUID uuid) { ByteBufStreamCodecs.UUID.encode(output, uuid); }
 
-    void readSpawnRotation(ByteBuf input) {}
+    private void readSpawnRotation(ByteBuf tail) {
+      if (type() == Server.SPAWN_ENTITY) {
+        if (firstProtocol >= 773) RawVector3d.LOW_PRECISION_STREAM_CODEC.decode(tail);
+        pitch = tail.readByte();
+        yaw = tail.readByte();
+      } else {
+        yaw = tail.readByte();
+        pitch = tail.readByte();
+      }
+    }
 
     final void write(ByteBuf output) {
       VARINT.encode(output, entityId);
@@ -176,6 +185,7 @@ public final class EntitySpawnWirePacket {
     @Override public int entityId() { return entityId; }
     @Override public UUID entityUuid() { return hasUuid ? uuid : null; }
     @Override public Position position() { return position; }
+    @Override public Rotation rotation() { return EntityPositionPath.unpackRotation(yaw, pitch); }
 
     @Override
     public MinecraftKey entityType() {
@@ -466,33 +476,20 @@ public final class EntitySpawnWirePacket {
     @Override public boolean appliesTo(int protocol) { return protocol == 776; }
   }
 
-  abstract static class RotatedSpawn extends Base implements EntitySpawnPacket, Rotated {
-    @Override void readSpawnRotation(ByteBuf input) {
-      ByteBuf tail = input.duplicate();
-      RawVector3d.LOW_PRECISION_STREAM_CODEC.decode(tail);
-      pitch = tail.readByte();
-      yaw = tail.readByte();
-    }
-
-    @Override public Rotation rotation() { return EntityPositionPath.unpackRotation(yaw, pitch); }
-
-    RotatedSpawn(String version, int protocol) { super(version, VARINT, protocol); }
-  }
-
-  static final class Protocol777 extends RotatedSpawn {
+  static final class Protocol777 extends Base implements EntitySpawnPacket {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol777::new);
 
-    Protocol777() { super("26.3", 777); }
+    Protocol777() { super("26.3", VARINT, 777); }
     private Protocol777(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol == 777; }
   }
 
-  static final class Protocol778 extends RotatedSpawn {
+  static final class Protocol778 extends Base implements EntitySpawnPacket {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol778::new);
 
-    Protocol778() { super("26.4", 778); }
+    Protocol778() { super("26.4", VARINT, 778); }
     private Protocol778(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 778; }
   }

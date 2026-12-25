@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
+import ac.intave.samples.event.EntityMoveEvent;
 import ac.intave.samples.event.EntityShieldBlockingEvent;
 import ac.intave.samples.event.EntitySizeChangeEvent;
 import ac.intave.samples.event.EntitySpawnEvent;
@@ -45,6 +46,7 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.EntityLookWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
@@ -926,6 +928,45 @@ final class EntityDestroyFeedbackTest {
         assertEquals(8f, other.health);
         assertNull(client.channel.readOutbound());
       }
+    }
+  }
+
+  @Test
+  void samplesDisplayedTurnsOnlyAfterFeedbackAndKeepsRotationOnPositionOnlyMoves() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity player = client.spawn(10, "Player");
+      player.setResponseTracingEnabled(true);
+      client.user.meta().movement().setPast(TELEPORT, 5);
+      Queue<Event> samples = client.recordEvents();
+      client.write(Server.ENTITY_LOOK, EntityLookWirePacket.of(776, 10, (byte) 64, (byte) -32, true));
+      client.receive(PacketType.Client.CLIENT_TICK_END);
+      assertTrue(samples.isEmpty());
+      client.acknowledge();
+      EntityMoveEvent pending = assertInstanceOf(EntityMoveEvent.class, samples.remove());
+      assertFalse(pending.applyYaw() || pending.applyPitch());
+
+      for (int tick = 1; tick <= 3; tick++) {
+        client.receive(PacketType.Client.CLIENT_TICK_END);
+        EntityMoveEvent turn = assertInstanceOf(EntityMoveEvent.class, samples.remove());
+        assertEquals(10, turn.entityId());
+        assertFalse(turn.applyX() || turn.applyY() || turn.applyZ());
+        assertTrue(turn.applyYaw() && turn.applyPitch());
+        assertEquals(30f * tick, turn.yaw());
+        assertEquals(-15f * tick, turn.pitch());
+      }
+
+      client.write(Server.REL_ENTITY_MOVE, roundTrip(CLIENTBOUND, Server.REL_ENTITY_MOVE, 776,
+        out -> out.writeByte(10).writeShort(4096).writeZero(4).writeBoolean(true)));
+      client.acknowledge();
+      client.receive(PacketType.Client.CLIENT_TICK_END);
+      for (boolean moved : new boolean[]{false, true}) {
+        EntityMoveEvent move = assertInstanceOf(EntityMoveEvent.class, samples.remove());
+        assertEquals(moved, move.applyX());
+        assertFalse(move.applyYaw() || move.applyPitch());
+        assertEquals(90f, move.yaw());
+        assertEquals(-45f, move.pitch());
+      }
+      assertTrue(samples.isEmpty());
     }
   }
 

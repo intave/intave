@@ -172,6 +172,10 @@ public final class AbilityMetadata {
     return attributeValue(AttributeType.ATTACK_DAMAGE);
   }
 
+  public double attackKnockback() {
+    return boundedAttributeValue(AttributeType.ATTACK_KNOCKBACK, 0.0, 0.0, 5.0);
+  }
+
   public double attackSpeed() {
     return attributeValue(AttributeType.ATTACK_SPEED);
   }
