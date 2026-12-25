@@ -873,6 +873,77 @@ final class AttackDispatcherTest {
   }
 
   @Test
+  void switchingToAKnockbackSwordBoundsTheSprintHitChargeToOneTick() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      MinecraftVersion.setCurrent(new MinecraftVersion("1.21.10"));
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new PlayerHandTracker());
+      User user = sprintingAttacker(773);
+      setHotbarItem(user, 1, "netherite_sword", "knockback");
+      setHotbarItem(user, 2, "netherite_sword");
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        for (int tick = 0; tick < 5; tick++) {
+          dispatch(user, CLIENT_TICK_END);
+        }
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(1)));
+        assertEquals(Slowdown.OPTIONAL, attackPlayer(user));
+        user.meta().abilities().modifyBaseValue(AttributeType.ATTACK_SPEED, 1.6);
+        var cooldown = user.meta().attack().attackCooldown();
+        for (int tick = 1; tick <= 12; tick++) {
+          dispatch(user, CLIENT_TICK_END);
+          assertEquals(tick - 1, cooldown.minimumTicksSinceLastAttack());
+          assertEquals(tick, cooldown.sample(1.6, true).maxTicks());
+          assertEquals(tick >= 11, cooldown.possiblyCharged(1.6));
+          assertEquals(tick >= 12, cooldown.definitelyCharged(1.6));
+        }
+        // A different enchantment on the same item type keeps the charge.
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(2)));
+        assertEquals(Slowdown.MANDATORY, attackPlayer(user));
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  @Test
+  void onlyTheFirstHotbarSelectionCanHaveResetChargeLastTick() throws ReflectiveOperationException {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      MinecraftVersion.setCurrent(new MinecraftVersion("26.3"));
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new PlayerHandTracker());
+      User user = sprintingAttacker(777);
+      setHotbarItem(user, 1, null);
+      setHotbarItem(user, 2, "netherite_sword", "knockback");
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        var cooldown = user.meta().attack().attackCooldown();
+        for (int tick = 0; tick < 5; tick++) {
+          dispatch(user, CLIENT_TICK_END);
+        }
+        // The carried slot sync still shows an empty hand. The sword is selected later in this tick.
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(1)));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(2)));
+        assertTrue(cooldown.definitelyCharged(4.0));
+        dispatch(user, CLIENT_TICK_END);
+        assertEquals(0, cooldown.sample(4.0, true).maxTicks());
+
+        // A switch away and back can span two player ticks or fall entirely between them.
+        for (int tick = 0; tick < 11; tick++) {
+          dispatch(user, CLIENT_TICK_END);
+        }
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(1)));
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(2)));
+        dispatch(user, CLIENT_TICK_END);
+        assertEquals(0, cooldown.minimumTicksSinceLastAttack());
+        assertEquals(12, cooldown.sample(1.6, true).maxTicks());
+      } finally {
+        UserRepository.unregisterUser(user.player());
+      }
+    }
+  }
+
+  @Test
   void knockbackSwordStillRequiresAChargedSprintHitOnModernClients() throws ReflectiveOperationException {
     try (var runtime = new NativeFeedbackTestSupport()) {
       MinecraftVersion.setCurrent(new MinecraftVersion("26.4"));

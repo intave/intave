@@ -528,13 +528,18 @@ public final class Session {
 	}
 
 	void flushExceptions(ExceptionCollector exceptions) {
+		flushExceptions(exceptions, false);
+	}
+
+	void flushExceptions(ExceptionCollector exceptions, boolean immediateOnly) {
 		if (exceptions.isEmpty()) {
 			return;
 		}
 		sendExecutor.execute(() -> {
 			// A disconnect while waiting on the executor must leave the batch for the next session.
 			if (canSend(ServerboundExceptionReport.class)) {
-				exceptions.drain().forEach(this::sendPacketNow);
+				List<ServerboundExceptionReport> reports = immediateOnly ? exceptions.drainImmediate() : exceptions.drain();
+				reports.forEach(this::sendPacketNow);
 			}
 		});
 	}

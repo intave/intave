@@ -63,6 +63,9 @@ public final class AttackCooldown {
 	private final EnumSet<ResetCause> possibleResets = EnumSet.noneOf(ResetCause.class);
 	private ItemStack lastItemInMainHand;
 	private boolean lastItemKnown = true;
+	private boolean receivedSlotChange;
+	private ItemStack firstSelectedItem;
+	private boolean firstSelectedItemKnown;
 
 	public int minimumTicksSinceLastAttack() {
 		return minimumTicksSinceLastAttack;
@@ -72,7 +75,25 @@ public final class AttackCooldown {
 		tick(null, true);
 	}
 
-	/** The client compares only the hand it ends the tick with, including any acknowledged slot replacements. */
+	public void clientSlotChanged(PlayerInventory inventory) {
+		if (receivedSlotChange || remainingLoadTicks != 0) {
+			return;
+		}
+		receivedSlotChange = true;
+		synchronized (inventory) {
+			firstSelectedItem = inventory.equipped(EquipmentSlot.MAIN_HAND);
+			firstSelectedItemKnown = inventory.isKnown(EquipmentSlot.MAIN_HAND);
+		}
+		if (!lastItemKnown || !firstSelectedItemKnown || changesItem(lastItemInMainHand, firstSelectedItem)) {
+			possibleReset(ResetCause.ITEM, true);
+		}
+	}
+
+	private static boolean changesItem(@Nullable ItemStack previous, @Nullable ItemStack next) {
+		return previous == null ? next != null : next == null || !previous.keepsAttackCooldown(next);
+	}
+
+
 	public void tick(PlayerInventory inventory) {
 		synchronized (inventory) {
 			tick(inventory.equipped(EquipmentSlot.MAIN_HAND), inventory.isKnown(EquipmentSlot.MAIN_HAND));
@@ -95,9 +116,19 @@ public final class AttackCooldown {
 		}
 		if (!known || !lastItemKnown) {
 			possibleReset(ResetCause.ITEM, true);
-		} else if (lastItemInMainHand == null ? hand != null : hand == null || !lastItemInMainHand.keepsAttackCooldown(hand)) {
+		} else if (changesItem(lastItemInMainHand, hand)) {
 			reset(ResetCause.ITEM);
+			// Player.tick increments before comparing hands. If the switch was already
+			// observed last tick, this tick's increment survives even after an attack.
+			if (receivedSlotChange && (!firstSelectedItemKnown || !changesItem(firstSelectedItem, hand))) {
+				ticksSinceConfirmedReset = 1;
+			}
+		} else if (receivedSlotChange && (!firstSelectedItemKnown || changesItem(firstSelectedItem, hand))) {
+			// Switching back can also reset charge if the first selection spanned a tick.
+			possibleReset(ResetCause.ITEM, true);
 		}
+		receivedSlotChange = false;
+		firstSelectedItem = null;
 		lastItemInMainHand = hand;
 		lastItemKnown = known;
 	}
@@ -115,6 +146,8 @@ public final class AttackCooldown {
 
 	public void respawn(int clientProtocol) {
 		reset(ResetCause.RESPAWN);
+		receivedSlotChange = false;
+		firstSelectedItem = null;
 		lastItemInMainHand = null;
 		lastItemKnown = true;
 		if (clientProtocol >= VER_1_21_11) {

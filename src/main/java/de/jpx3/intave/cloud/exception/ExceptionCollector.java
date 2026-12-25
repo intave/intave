@@ -16,6 +16,7 @@ import com.google.common.base.Throwables;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,18 +49,23 @@ public final class ExceptionCollector {
     List<String> key = Arrays.asList(type, message, trace);
     synchronized (pending) {
       ServerboundExceptionReport previous = pending.get(key);
+      ServerboundExceptionReport report;
       if (previous == null) {
         if (pending.size() >= MAX_REPORTS) {
           return false;
         }
-        pending.put(key, new ServerboundExceptionReport(type, message, trace, 1, timestamp, timestamp));
-        return true;
+        report = new ServerboundExceptionReport(type, message, trace, 1, timestamp, timestamp);
+      } else {
+        int count = previous.count() == Integer.MAX_VALUE ? Integer.MAX_VALUE : previous.count() + 1;
+        report = new ServerboundExceptionReport(
+          previous.exceptionClass(), previous.message(), previous.stackTrace(), count,
+          Math.min(previous.firstOccurrence(), timestamp), Math.max(previous.lastOccurrence(), timestamp)
+        );
       }
-      int count = previous.count() == Integer.MAX_VALUE ? Integer.MAX_VALUE : previous.count() + 1;
-      pending.put(key, new ServerboundExceptionReport(
-        previous.exceptionClass(), previous.message(), previous.stackTrace(), count,
-        Math.min(previous.firstOccurrence(), timestamp), Math.max(previous.lastOccurrence(), timestamp)
-      ));
+      if (context == ExceptionContext.SIMULATED || (previous != null && previous.flushImmediately())) {
+        report.markSimulated();
+      }
+      pending.put(key, report);
       return true;
     }
   }
@@ -74,6 +80,21 @@ public final class ExceptionCollector {
     synchronized (pending) {
       List<ServerboundExceptionReport> reports = new ArrayList<>(pending.values());
       pending.clear();
+      return reports;
+    }
+  }
+
+  public List<ServerboundExceptionReport> drainImmediate() {
+    synchronized (pending) {
+      List<ServerboundExceptionReport> reports = new ArrayList<>();
+      Iterator<ServerboundExceptionReport> iterator = pending.values().iterator();
+      while (iterator.hasNext()) {
+        ServerboundExceptionReport report = iterator.next();
+        if (report.flushImmediately()) {
+          reports.add(report);
+          iterator.remove();
+        }
+      }
       return reports;
     }
   }

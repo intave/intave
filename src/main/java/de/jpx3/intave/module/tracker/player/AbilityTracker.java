@@ -72,7 +72,7 @@ public final class AbilityTracker extends Module {
     float walkingSpeed = packet.walkingSpeed();
     boolean flying = packet.flying();
     boolean allowedFlight = packet.flyingAllowed();
-    Runnable confirmMaterials = abilityData.recordInfiniteMaterials(packet.instantBuild());
+    Runnable confirmAbilities = abilityData.recordAbilities(packet.instantBuild(), allowedFlight);
     boolean critical = abilityData.allowFlying() && !allowedFlight && movement.criticalTeleportRateLimiter.tryAcquire();
     if (critical) {
       if (movement.criticalFlyingDisallowStacks++ == 0) {
@@ -84,8 +84,7 @@ public final class AbilityTracker extends Module {
     Modules.feedback().synchronize(user, event, () -> {
       abilityData.setWalkSpeed(walkingSpeed);
       abilityData.setFlySpeed(flyingSpeed);
-      abilityData.setAllowFlying(allowedFlight);
-      confirmMaterials.run();
+      confirmAbilities.run();
       abilityData.acknowledgeFlying(flying);
       if (critical) {
         if (movement.criticalFlyingDisallowStacks > 0) {

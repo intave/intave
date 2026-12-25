@@ -121,7 +121,7 @@ final class PlayerHandTrackerItemUseTest {
     User user = user(ProtocolMetadata.VER_1_21_11);
     var abilities = user.meta().abilities();
     abilities.setGameMode(GameMode.SURVIVAL);
-    var confirm = abilities.recordInfiniteMaterials(true);
+    var confirm = abilities.recordAbilities(true, false);
     var slots = user.meta().inventory().playerInventory();
     var held = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("elytra"), 3, user.protocolVersion());
     held.setComponents(ItemComponentPatch.EMPTY.without(MinecraftKey.withDefaultNamespace("max_damage"))

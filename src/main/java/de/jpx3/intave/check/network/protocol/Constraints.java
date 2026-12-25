@@ -37,6 +37,7 @@ import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.ProtocolVersionConverter;
 import org.bukkit.Material;
 
 import java.util.HashMap;
@@ -160,7 +161,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     return Violation.builderFor(Protocol.class)
       .forUser(user)
       .withTranslatedMessage("violation.unexpectedPacket")
-      .withDetails(order.conflict() + " after " + order.previous() + " on " + protocol + ", " + order.reason())
+      .withDetails(order.conflict() + " after " + order.previous() + " on " + ProtocolVersionConverter.versionByProtocolVersion(protocol) + "/" + protocol + ", " + order.reason())
       .withGranulars(granulars)
       .withVL(10)
       .build();
@@ -210,15 +211,26 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveSpectate(SpectateEntityPacket packet) {
-    if (order.active()) {
-	    order.targetEntity(Action.SPECTATE, packet.entityId());
+    if (canSpectate()) {
+      order.targetEntity(Action.SPECTATE, packet.entityId());
     }
+  }
+
+  private boolean canSpectate() {
+    if (!order.active()) {
+      return false;
+    }
+    if (!session.meta().abilities().maySendSpectatorAction()) {
+      order.reject(Action.SPECTATE, "spectator action outside spectator mode");
+      return false;
+    }
+    return true;
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveSpectatorAction(SpectatorActionPacket packet) {
-    if (!order.active()) {
-	    return;
+    if (!canSpectate()) {
+      return;
     }
     OptionalInt target = packet.spectateEntityId();
     if (target.isPresent()) {
@@ -401,19 +413,21 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveCommand(PlayerActionPacket packet) {
     if (!order.active()) {
-	    return;
+      return;
     }
     PlayerAction command = packet.playerAction();
+    // Cover both sides of an unacknowledged mount or dismount.
+    boolean mounted = sentVehicle != null || session.meta().movement().isInVehicle();
     // Through 1.21.5 the client sends shift changes just before its input packet.
     if (command.isSneakRelated()) {
-      order.observe(Action.SNEAK);
+      order.playerCommand(Action.SNEAK, mounted);
       return;
     }
     switch (command) {
-      case STOP_SLEEPING: order.observe(Action.LEAVE_BED); break;
-      case OPEN_INVENTORY: order.observe(Action.OPEN_INVENTORY); break;
-      case START_FALL_FLYING: order.observe(Action.FALL_FLYING); break;
-      case START_RIDING_JUMP: order.observe(Action.RIDING_JUMP); break;
+      case STOP_SLEEPING: order.playerCommand(Action.LEAVE_BED, mounted); break;
+      case OPEN_INVENTORY: order.playerCommand(Action.OPEN_INVENTORY, mounted); break;
+      case START_FALL_FLYING: order.playerCommand(Action.FALL_FLYING, mounted); break;
+      case START_RIDING_JUMP: order.playerCommand(Action.RIDING_JUMP, mounted); break;
       case STOP_RIDING_JUMP:
         order.reject(Action.STOP_RIDING_JUMP, "jump release uses START_RIDING_JUMP");
         break;
@@ -423,14 +437,19 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 	        order.reject(Action.SPRINT, "repeated " + command);
         }
         lastSprint = command;
-        order.observe(Action.SPRINT);
+        order.playerCommand(Action.SPRINT, mounted);
         break;
     }
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveAbilities(AbilityInPacket packet) {
-    order.observe(packet.requestedFlying() ? Action.FLIGHT_ON : Action.FLIGHT_OFF);
+    boolean flying = packet.requestedFlying();
+    if (flying && order.active() && !session.meta().abilities().mayRequestFlight()) {
+      order.reject(Action.FLIGHT_ON, "flight requested without permission");
+      return;
+    }
+    order.observe(flying ? Action.FLIGHT_ON : Action.FLIGHT_OFF);
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
@@ -505,7 +524,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   }
 
   private void receivedFeedback(KeyGenerator generator, Packet packet) {
-    if (!order.awaitingKeepAliveFeedback() && vehicleReplies == 0 && formerVehicleReplies == 0) {
+    if (!order.awaitingFeedback() && vehicleReplies == 0 && formerVehicleReplies == 0) {
 	    return;
     }
     Long key = generator.keyFromPacket(packet);
@@ -517,7 +536,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 	    return;
     }
     long sentAt = request.requestedAsNanos();
-    order.receivedFeedback(sentAt);
+    order.receivedFeedback(sentAt, session.meta().abilities().hasViewEntity);
     // Both handlers run on the client thread. Receipt of a later request
     // retires any vehicle corrections the client processed without replying.
     if (sentAt - lastVehicleCorrection > 0) {

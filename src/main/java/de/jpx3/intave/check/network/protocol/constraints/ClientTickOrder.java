@@ -18,6 +18,10 @@ import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.WindowClickType;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_1_1;
@@ -25,6 +29,8 @@ import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4;
 
 public final class ClientTickOrder {
+  private static final long KEEP_ALIVE_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30);
+
   private int protocol;
   private int phases;
   private Action previous;
@@ -38,6 +44,10 @@ public final class ClientTickOrder {
   private PlayerHand useHand;
   private boolean untargetedUse;
   private boolean slotSynchronized;
+  private boolean awaitingFirstFeedback;
+  private Action firstTickAction;
+  private Action beforeFirstTickAction;
+  private int phasesBeforeFirstTickAction;
   private boolean heldItemChanged;
   private boolean downAbort;
   private boolean formerVehiclePosition;
@@ -47,16 +57,15 @@ public final class ClientTickOrder {
   private BlockPosition mining;
   private Direction miningFace;
   private boolean unconfirmedMiningTool;
-  private boolean awaitingKeepAlive;
-  private long keepAliveId;
-  private long keepAliveSentAt;
-  private int keepAliveGraceTicks;
+  private final List<PendingKeepAlive> keepAlives = new ArrayList<>(2);
   private int dragType;
   private int dragContainer;
   private boolean dragHasSlots;
 
   public void reset(int protocol) {
-    if (this.protocol != protocol || protocol == 0) awaitingKeepAlive = false;
+    if (this.protocol != protocol || protocol == 0) {
+      keepAlives.clear();
+    }
     if (this.protocol != protocol || protocol == 0 || conflict != null) {
 	    clearMining();
     }
@@ -72,6 +81,8 @@ public final class ClientTickOrder {
     useHand = null;
     untargetedUse = false;
     slotSynchronized = false;
+    awaitingFirstFeedback = protocol != 0;
+    firstTickAction = null;
     heldItemChanged = false;
     downAbort = false;
     formerVehiclePosition = false;
@@ -86,9 +97,12 @@ public final class ClientTickOrder {
   }
 
   public void finish() {
-    if (awaitingKeepAlive && keepAliveGraceTicks >= 0 && keepAliveGraceTicks-- == 0) {
-      reject(Action.KEEP_ALIVE, "missing reply after acknowledged feedback and a complete tick");
-      awaitingKeepAlive = false;
+    for (int i = keepAlives.size() - 1; i >= 0; i--) {
+      PendingKeepAlive pending = keepAlives.get(i);
+      if (pending.graceTicks >= 0 && pending.graceTicks-- == 0) {
+        reject(Action.KEEP_ALIVE, "missing reply to " + pending.id + " after acknowledged feedback and a complete tick");
+        keepAlives.remove(i);
+      }
     }
     if (expected != null) {
 	    reject(Action.TICK_END, "missing " + expected);
@@ -107,6 +121,15 @@ public final class ClientTickOrder {
   }
 
   public void observe(Action action) {
+    observe(action, action.requiresTick());
+  }
+
+  public void playerCommand(Action action, boolean mounted) {
+    // Rider commands follow a different movement order. Leaving bed is a screen callback.
+    observe(action, !mounted && action != Action.LEAVE_BED);
+  }
+
+  private void observe(Action action, boolean requiresTick) {
     if (!active() || conflict != null) {
 	    return;
     }
@@ -151,10 +174,15 @@ public final class ClientTickOrder {
       }
       next = Phase.LATE_PICK.bit;
     }
+    if (awaitingFirstFeedback && firstTickAction == null && requiresTick) {
+      firstTickAction = action;
+      beforeFirstTickAction = previous == null ? Action.TICK_END : previous;
+      phasesBeforeFirstTickAction = phases;
+    }
     // startDestroyBlock does not sync the selected slot. A later sync can
     // invalidate the damage estimate made with the previously visible tool.
     if (action == Action.SLOT && unconfirmedMiningTool) {
-	    clearMining();
+      clearMining();
     }
     // gameMode.tick() synchronizes before the number keys. The first call to
     // ensureHasSentCarriedItem after those keys locks the selection for gameplay.
@@ -234,27 +262,66 @@ public final class ClientTickOrder {
   }
 
   public void sentKeepAlive(long id) {
-    if (!active()) return;
-    // Track only the latest challenge. Plugins may issue overlapping or duplicate IDs.
-    awaitingKeepAlive = true;
-    keepAliveId = id;
-    keepAliveSentAt = System.nanoTime();
-    keepAliveGraceTicks = -1;
+    if (!active()) {
+      return;
+    }
+    // Match ConnectionTracker's retention window if feedback stops entirely.
+    long now = System.nanoTime();
+    while (!keepAlives.isEmpty() && now - keepAlives.get(0).sentAt > KEEP_ALIVE_TIMEOUT_NANOS) {
+      keepAlives.remove(0);
+    }
+    keepAlives.add(new PendingKeepAlive(id, now));
   }
 
   public void receivedKeepAlive(long id) {
-    if (id == keepAliveId) awaitingKeepAlive = false;
+    // Plugins can reuse IDs. Each reply answers only the oldest matching send.
+    for (int i = 0; i < keepAlives.size(); i++) {
+      if (keepAlives.get(i).id == id) {
+        keepAlives.remove(i);
+        return;
+      }
+    }
   }
 
-  public boolean awaitingKeepAliveFeedback() {
-    return awaitingKeepAlive && keepAliveGraceTicks < 0;
+  public boolean awaitingFeedback() {
+    return awaitingFirstFeedback || awaitingKeepAliveFeedback();
   }
 
-  public void receivedFeedback(long requestSentAt) {
-    if (awaitingKeepAliveFeedback() && requestSentAt - keepAliveSentAt > 0) {
-      // sendDeferredPackets runs in gameMode.tick. Allow a complete tick after
-      // the main thread acknowledged a request sent after this keepalive.
-      keepAliveGraceTicks = 1;
+  private boolean awaitingKeepAliveFeedback() {
+    return !keepAlives.isEmpty() && keepAlives.get(keepAlives.size() - 1).graceTicks < 0;
+  }
+
+  public void receivedFeedback(long requestSentAt, boolean hasViewEntity) {
+    // The client drains queued ping and cookie requests before ticking, even on idle ticks.
+    // Report the first action in its original context, including when a required pair followed it.
+    if (awaitingFirstFeedback && firstTickAction != null && !hasViewEntity && conflict == null) {
+      String description = firstTickAction == Action.SLOT ? "slot change" : "gameplay action";
+      reject(firstTickAction, description + " before first matched " + previous);
+      previous = beforeFirstTickAction;
+      phases = phasesBeforeFirstTickAction;
+    }
+    awaitingFirstFeedback = false;
+    // sendDeferredPackets runs in gameMode.tick. Allow one complete tick from
+    // the first acknowledgement of a request sent after each challenge.
+    for (int i = 0; i < keepAlives.size(); i++) {
+      PendingKeepAlive pending = keepAlives.get(i);
+      if (requestSentAt - pending.sentAt <= 0) {
+        break;
+      }
+      if (pending.graceTicks < 0) {
+        pending.graceTicks = 1;
+      }
+    }
+  }
+
+  private static final class PendingKeepAlive {
+    private final long id;
+    private final long sentAt;
+    private int graceTicks = -1;
+
+    private PendingKeepAlive(long id, long sentAt) {
+      this.id = id;
+      this.sentAt = sentAt;
     }
   }
 
@@ -297,8 +364,10 @@ public final class ClientTickOrder {
       reject(Action.ABORT, "abort after mining phase");
       return;
     }
-    observe(Action.ABORT);
-    if (direction != null && direction != Direction.DOWN) {
+    // Only stopDestroyBlock sends an out-of-tick abort. It always uses DOWN.
+    boolean replacement = direction != null && direction != Direction.DOWN;
+    observe(Action.ABORT, replacement || !canAbortOutsideMining);
+    if (replacement) {
       replacementFace = direction;
       expect(Action.START_DESTROY);
     } else if (!canAbortOutsideMining) {
@@ -541,6 +610,31 @@ public final class ClientTickOrder {
 
     Action(Phase... destinations) {
       this.destinations = destinations;
+    }
+
+    private boolean requiresTick() {
+      switch (this) {
+        case SLOT:
+        case FLIGHT_ON:
+        case FLIGHT_OFF:
+        case ATTACK:
+        case SPECTATE:
+        case PUNCH:
+        case INTERACT_AT:
+        case INTERACT:
+        case USE_ITEM:
+        case USE_ITEM_ON:
+        case SWAP:
+        case DROP:
+        case STAB:
+        case RELEASE:
+        case START_DESTROY:
+        case STOP_DESTROY:
+        case CHANGE_DIRECTION:
+          return true;
+        default:
+          return false;
+      }
     }
 
     private boolean synchronizesSlot(int protocol) {

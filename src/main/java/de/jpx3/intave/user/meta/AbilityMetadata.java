@@ -58,9 +58,14 @@ public final class AbilityMetadata {
   private GameMode pendingGameMode = NOT_SET;
   // A client already online at enable may have received custom abilities.
   private boolean mayHaveInfiniteMaterials = true;
-  private long creativePermissionOrder;
+  // Game mode also changes the client's mayfly bit, independently of the
+  // server's explicit flight permission used for movement simulation.
+  private boolean clientMayFly = true;
+  private long permissionOrder;
   private long pendingGameModeGrant;
   private long pendingMaterialsGrant;
+  private long pendingFlightGrant;
+  private long pendingSpectatorGrant;
 
   private float flySpeed = 0.05f;
 
@@ -94,6 +99,7 @@ public final class AbilityMetadata {
       this.experienceLevel = player.getLevel();
       this.totalExperience = player.getTotalExperience();
       setupDefaultGameMode(player.getGameMode());
+      this.clientMayFly = allowFlying || gameMode == NOT_SET;
 
 	    this.flySpeed = player.getFlySpeed() / 2.0f;
 
@@ -407,29 +413,65 @@ public final class AbilityMetadata {
     return mayHaveInfiniteMaterials;
   }
 
-  public synchronized Runnable recordInfiniteMaterials(boolean allowed) {
-    return recordCreativePermission(allowed, false,
-      () -> mayHaveInfiniteMaterials = allowed);
+  public synchronized boolean mayRequestFlight() {
+    return clientMayFly || pendingFlightGrant != 0;
+  }
+
+  public synchronized boolean maySendSpectatorAction() {
+    return gameMode == NOT_SET || inGameModeIncludePending(GameMode.SPECTATOR) || pendingSpectatorGrant != 0;
+  }
+
+  public synchronized Runnable recordAbilities(boolean instantBuild, boolean flightAllowed) {
+    long order = ++permissionOrder;
+    if (instantBuild) {
+      pendingMaterialsGrant = order;
+    }
+    if (flightAllowed) {
+      pendingFlightGrant = order;
+    }
+    return confirmPermissions(order, () -> {
+      mayHaveInfiniteMaterials = instantBuild;
+      setAllowFlying(flightAllowed);
+    });
   }
 
   public synchronized Runnable recordGameMode(GameMode mode) {
     pendingGameMode = mode;
-    return recordCreativePermission(mode == GameMode.CREATIVE || mode == NOT_SET, true,
-      () -> setGameMode(mode));
+    long order = ++permissionOrder;
+    if (mode == GameMode.CREATIVE || mode == NOT_SET) {
+      pendingGameModeGrant = order;
+      pendingMaterialsGrant = order;
+    }
+    if (mode == GameMode.SPECTATOR || mode == NOT_SET) {
+      pendingSpectatorGrant = order;
+    }
+    if (grantsFlight(mode)) {
+      pendingFlightGrant = order;
+    }
+    return confirmPermissions(order, () -> setGameMode(mode));
   }
 
-  private Runnable recordCreativePermission(boolean grants, boolean changesGameMode, Runnable apply) {
-    long order = ++creativePermissionOrder;
-    if (grants) {
-      pendingMaterialsGrant = order;
-      if (changesGameMode) pendingGameModeGrant = order;
-    }
+  private boolean grantsFlight(GameMode mode) {
+    return mode == GameMode.CREATIVE || mode == GameMode.SPECTATOR || mode == NOT_SET;
+  }
+
+  private Runnable confirmPermissions(long order, Runnable apply) {
     return () -> {
       synchronized (this) {
         apply.run();
         // Receipt of this packet confirms all preceding grants. Later grants may already be visible.
-        if (order >= pendingGameModeGrant) pendingGameModeGrant = 0;
-        if (order >= pendingMaterialsGrant) pendingMaterialsGrant = 0;
+        if (order >= pendingGameModeGrant) {
+          pendingGameModeGrant = 0;
+        }
+        if (order >= pendingMaterialsGrant) {
+          pendingMaterialsGrant = 0;
+        }
+        if (order >= pendingFlightGrant) {
+          pendingFlightGrant = 0;
+        }
+        if (order >= pendingSpectatorGrant) {
+          pendingSpectatorGrant = 0;
+        }
       }
     };
   }
@@ -492,6 +534,7 @@ public final class AbilityMetadata {
 
   public void setAllowFlying(boolean allowFlying) {
     this.allowFlying = allowFlying;
+    this.clientMayFly = allowFlying;
   }
 
   public void setWalkSpeed(float walkSpeed) {
@@ -509,6 +552,7 @@ public final class AbilityMetadata {
       setFlying(true);
     }
     this.gameMode = gameMode;
+    this.clientMayFly = grantsFlight(gameMode);
     this.mayHaveInfiniteMaterials = gameMode == GameMode.CREATIVE || gameMode == NOT_SET;
   }
 

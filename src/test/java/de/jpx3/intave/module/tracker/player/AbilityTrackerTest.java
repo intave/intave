@@ -40,6 +40,7 @@ import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.share.GameMode.CREATIVE;
+import static de.jpx3.intave.share.GameMode.SPECTATOR;
 import static de.jpx3.intave.share.GameMode.SURVIVAL;
 import static de.jpx3.intave.share.GameStateChangeType.CHANGE_GAME_MODE;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
@@ -153,6 +154,37 @@ final class AbilityTrackerTest {
     assertTrue(data.inGameMode(SURVIVAL));
     h.acknowledgeNext();
     assertTrue(data.inGameMode(CREATIVE));
+  }
+
+  @Test
+  void onlyDeliveredGrantsAndAcknowledgedRevocationsChangeAllowedActions() {
+    Harness h = client(VER_26_1_1);
+    var data = h.user.meta().abilities();
+    var spectator = new GameStateChangeWirePacket(CHANGE_GAME_MODE.id(), SPECTATOR.id());
+    var grant = new AbilityOutWirePacket(4, 0.05F, 0.1F);
+    h.send(GAME_STATE_CHANGE, spectator, true);
+    h.send(ABILITIES_OUT, grant, true);
+    assertFalse(data.maySendSpectatorAction());
+    assertFalse(data.mayRequestFlight());
+
+    h.send(GAME_STATE_CHANGE, spectator, false);
+    h.send(GAME_STATE_CHANGE, new GameStateChangeWirePacket(CHANGE_GAME_MODE.id(), SURVIVAL.id()), false);
+    assertTrue(data.maySendSpectatorAction());
+    assertTrue(data.mayRequestFlight());
+    h.acknowledgeNext();
+    assertTrue(data.maySendSpectatorAction());
+
+    h.send(ABILITIES_OUT, grant, false);
+    h.acknowledgeNext();
+    assertFalse(data.maySendSpectatorAction());
+    assertTrue(data.mayRequestFlight());
+    assertFalse(data.allowFlying());
+    h.acknowledgeNext();
+    assertTrue(data.allowFlying());
+    h.send(ABILITIES_OUT, new AbilityOutWirePacket(0, 0.05F, 0.1F), false);
+    assertTrue(data.mayRequestFlight());
+    h.acknowledgeNext();
+    assertFalse(data.mayRequestFlight());
   }
 
   @Test

@@ -17,6 +17,7 @@ import de.jpx3.intave.cloud.Cloud;
 /** Only structured diagnostics belong here. Local log messages can contain connection details. */
 public final class ExceptionContext {
   public static final ExceptionContext DEFAULT = new ExceptionContext("");
+  public static final ExceptionContext SIMULATED = new ExceptionContext("");
   private static final int MAX_REPORTERS = 3;
   private static final int MAX_SYMBOL_LENGTH = 768;
 

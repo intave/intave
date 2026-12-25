@@ -58,7 +58,7 @@ final class DiagnosticsStageTest {
   }
 
   @Test
-  void consoleCanQueueOneIdentifiableTestReportWhenCloudReportingIsEnabled() throws ReflectiveOperationException {
+  void consoleSendsTheTestReportImmediatelyAndLeavesOtherReportsForTheHeartbeat() throws ReflectiveOperationException {
     var plugin = (IntavePlugin) ReflectionFactory.getReflectionFactory()
       .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
     var cloud = new Cloud();
@@ -83,16 +83,23 @@ final class DiagnosticsStageTest {
       setField(session, "channel", channel);
       session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("EXCEPTION_REPORT"));
       session.markStarted();
+      assertTrue(cloud.collectException(new IllegalStateException("background")));
       stage.execute(console, "simexception");
       assertEquals(Language.ENGLISH.text("simexception.queued"), messages.get(1));
-      var heartbeat = Cloud.class.getDeclaredMethod("heartbeat");
-      heartbeat.setAccessible(true);
-      heartbeat.invoke(cloud);
       var report = assertInstanceOf(ServerboundExceptionReport.class, channel.readOutbound());
+      assertTrue(report.flushImmediately());
       assertEquals(DiagnosticsStage.class.getName() + "$SimulatedException", report.exceptionClass());
       assertTrue(report.message().contains("/intave diagnostics simexception"));
       assertTrue(report.stackTrace().contains("DiagnosticsStage.simulateException"));
       assertEquals(1, report.count());
+      assertNull(channel.readOutbound());
+
+      var heartbeat = Cloud.class.getDeclaredMethod("heartbeat");
+      heartbeat.setAccessible(true);
+      heartbeat.invoke(cloud);
+      var background = assertInstanceOf(ServerboundExceptionReport.class, channel.readOutbound());
+      assertEquals("background", background.message());
+      assertFalse(background.flushImmediately());
       assertNull(channel.readOutbound());
     } finally {
       channel.finishAndReleaseAll();

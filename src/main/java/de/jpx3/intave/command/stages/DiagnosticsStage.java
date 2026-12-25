@@ -27,6 +27,7 @@ import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.cleanup.GarbageCollector;
 import de.jpx3.intave.cloud.Cloud;
+import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.Optional;
 import de.jpx3.intave.command.SubCommand;
@@ -725,7 +726,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   )
   public void simulateException(MessageRecipient sender) {
     Cloud cloud = plugin.cloud();
-    boolean queued = cloud != null && cloud.collectException(new SimulatedException());
+    boolean queued = cloud != null && cloud.collectException(new SimulatedException(), ExceptionContext.SIMULATED);
     sender.sendTranslatedMessage(queued ? "simexception.queued" : "simexception.failed");
   }
 

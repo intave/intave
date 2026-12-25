@@ -35,6 +35,8 @@ import ac.intave.cloud.protocol.packets.player.ServerboundViolationHistoryReques
 import ac.intave.cloud.protocol.packets.player.playtime.PlaytimeOfDay;
 import ac.intave.cloud.protocol.packets.player.violation.ViolationHistorySession;
 import ac.intave.cloud.protocol.packets.sampling.ServerboundPassSample;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntaveAccessor;
 import de.jpx3.intave.IntaveLogger;
@@ -84,6 +86,7 @@ public final class Cloud {
 	private final ObjectStore objectStore = new ObjectStore();
 	private final LocalBans localBans = new LocalBans(System::currentTimeMillis);
 	private final BanCache banCache = new BanCache(System::currentTimeMillis, localBans::addressKey);
+	private final Cache<UUID, Language> loginLanguages = CacheBuilder.newBuilder().maximumSize(16384).build();
 	private final CloudStorageGateaway storageGateway = new CloudStorageGateaway(this);
 	private final ExceptionCollector exceptions = new ExceptionCollector();
 
@@ -96,6 +99,7 @@ public final class Cloud {
 	public void init() {
 		ShutdownTasks.add(localBans::clear);
 		ShutdownTasks.add(banCache::clear);
+		ShutdownTasks.add(loginLanguages::invalidateAll);
 		try {
 			objectStore.initialize();
 		} catch (Exception exception) {
@@ -189,6 +193,7 @@ public final class Cloud {
 		if (session != target || UserRepository.userOf(user.id()) != user) {
 			return;
 		}
+		rememberLanguage(user);
 		target.announceUser(user);
 		if (Modules.storage().storageGateway() == storageGateway && !user.storageLoaded()) {
 			Modules.storage().requestStorageFor(user.player());
@@ -272,7 +277,12 @@ public final class Cloud {
 		CloudConfig config = cloudConfig;
 		// Exception messages and their cause chains may contain player data.
 		if (!shuttingDown && config != null && config.isEnabled() && config.privacy() == PrivacyMode.BEST_DETECTION) {
-			return exceptions.collect(failure, System.currentTimeMillis(), context);
+			boolean queued = exceptions.collect(failure, System.currentTimeMillis(), context);
+			Session target = session;
+			if (queued && context == ExceptionContext.SIMULATED && target != null) {
+				target.flushExceptions(exceptions, true);
+			}
+			return queued;
 		}
 		return false;
 	}
@@ -294,6 +304,7 @@ public final class Cloud {
 		if (!player.isOnline()) {
 			return false;
 		}
+		rememberLanguage(user);
 		Session target = session;
 		if (target == null || !target.active()) {
 			localBans.ban(user.id(), player.getName(), banAddressOf(player), durationSeconds);
@@ -556,7 +567,21 @@ public final class Cloud {
 		return true;
 	}
 
-	/** Runs before the player or their locale exists. Never wait for a cloud response here. */
+	// Brand updates can arrive before client settings. Don't overwrite a known language with a default.
+	private void rememberLanguage(User user) {
+		String locale = user.meta().protocol().reportedLocale();
+		if (locale != null && !locale.isEmpty()) {
+			loginLanguages.put(user.id(), Language.forLocale(locale));
+		}
+	}
+
+	/** Pre-login runs before the client sends its current language. */
+	public Language loginLanguage(UUID id) {
+		Language language = loginLanguages.getIfPresent(id);
+		return language == null ? banCache.language(id) : language;
+	}
+
+	/** Never wait for a cloud response during pre-login. */
 	public long checkLogin(UUID id, String name, InetAddress address) {
 		long expiry = banCache.checkLogin(id, name, address);
 		if (!isConnected()) {
@@ -571,6 +596,7 @@ public final class Cloud {
 		if (!user.hasPlayer() || user.player() != player) {
 			return;
 		}
+		rememberLanguage(user);
 		Session target = session;
 		if ((target == null || !target.active()) && checkLocalBan(user)) {
 			return;
@@ -581,8 +607,12 @@ public final class Cloud {
 	}
 
 	public void updatePlayerMetadata(User user) {
+		if (UserRepository.userOf(user.id()) != user) {
+			return;
+		}
+		rememberLanguage(user);
 		Session target = session;
-		if (target != null && UserRepository.userOf(user.id()) == user) {
+		if (target != null) {
 			target.sendMetadataUpdate(user);
 		}
 	}

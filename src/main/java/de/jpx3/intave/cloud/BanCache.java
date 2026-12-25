@@ -22,6 +22,7 @@ import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoRequest;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import de.jpx3.intave.cloud.protocol.CloudToken;
+import de.jpx3.intave.user.i18n.Language;
 
 import java.net.InetAddress;
 import java.util.Arrays;
@@ -110,6 +111,10 @@ final class BanCache {
     revision = -1;
     snapshotDeadline = clock.getAsLong() + TimeUnit.MINUTES.toMillis(1);
     source.sendPacket(new ServerboundBanSnapshotRequest());
+  }
+
+  synchronized Language language(UUID id) {
+    return active.languages.getOrDefault(id, Language.ENGLISH);
   }
 
   synchronized void receive(Session session, ClientboundBanSnapshot packet) {
@@ -277,11 +282,16 @@ final class BanCache {
   private static final class Index {
     private final Map<UUID, Entry> byId = new HashMap<>();
     private final Map<UUID, Set<Entry>> byAccount = new HashMap<>();
+    private final Map<UUID, Language> languages = new HashMap<>();
     private final Map<String, Set<Entry>> byAddress = new HashMap<>();
 
     void add(Ban ban, Cache<UUID, Kick> observed) {
       Entry entry = byId.computeIfAbsent(ban.id(), id -> new Entry(ban));
       for (Identity player : ban.players()) {
+        String locale = ban.language(player.id());
+        if (locale != null) {
+          languages.put(player.id(), Language.forLocale(locale));
+        }
         if (entry.accounts.add(player.id())) {
           byAccount.computeIfAbsent(player.id(), id -> new HashSet<>()).add(entry);
         }
@@ -332,6 +342,9 @@ final class BanCache {
     void unlink(Entry entry) {
       for (UUID id : entry.accounts) {
         unlink(byAccount, id, entry);
+        if (!byAccount.containsKey(id)) {
+          languages.remove(id);
+        }
       }
       for (String key : entry.addresses) {
         unlink(byAddress, key, entry);

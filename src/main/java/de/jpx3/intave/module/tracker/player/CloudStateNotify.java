@@ -29,8 +29,9 @@ public final class CloudStateNotify extends Module {
     }
     long expires = plugin.cloud().checkLogin(login.getUniqueId(), login.getName(), login.getAddress());
     if (expires > 0) {
+      Language language = plugin.cloud().loginLanguage(login.getUniqueId());
       login.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
-        PlayerKick.banMessage(Language.ENGLISH, login.getName(), login.getUniqueId(), expires).toLegacyText());
+        PlayerKick.banMessage(language, login.getName(), login.getUniqueId(), expires).toLegacyText());
     }
   }
 

@@ -133,7 +133,7 @@ dependencies {
 
   // Bundled libraries.
   implementation("ac.intave:samples:0.0.19") { isTransitive = false }
-  implementation("ac.intave:cloud-protocol:0.0.20") { isTransitive = false }
+  implementation("ac.intave:cloud-protocol:0.0.21") { isTransitive = false }
   implementation("it.unimi.dsi:fastutil:8.5.18")
   implementation("com.viaversion:nbt:5.4.1")
   implementation("net.bytebuddy:byte-buddy:1.18.2")

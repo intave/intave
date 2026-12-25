@@ -138,11 +138,15 @@ public class PlayerHandTracker extends Module {
       return;
     }
 
-    if (slot != inventoryData.handSlot() && user.protocolVersion() >= ProtocolMetadata.VER_1_21_11) {
+    boolean changed = slot != inventoryData.handSlot();
+    if (changed && user.protocolVersion() >= ProtocolMetadata.VER_1_21_11) {
       inventoryData.recordPreviousHeldItemForReach();
     }
 
     inventoryData.receiveHeldItemSlot(slot);
+    if (changed && user.meta().protocol().hasAttackCooldown()) {
+      user.meta().attack().attackCooldown().clientSlotChanged(inventoryData.playerInventory());
+    }
     if (inventoryData.handActive() && !inventoryData.offhandItemPrimary()) {
       if (inventoryData.handUseProfile(PlayerHand.MAIN_HAND) == null) {
         inventoryData.blockNextArrow = true;

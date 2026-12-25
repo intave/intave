@@ -202,10 +202,20 @@ final class ExceptionCollectorTest {
       session.flushExceptions(exceptions);
       assertTrue(queue.isEmpty());
 
-      exceptions.collect(new RuntimeException(), 1);
+      exceptions.collect(new RuntimeException("background"), 1);
+      var simulation = new RuntimeException("simulation");
+      exceptions.collect(simulation, 1, ExceptionContext.SIMULATED);
+      session.flushExceptions(exceptions, true);
+      exceptions.collect(simulation, 2, ExceptionContext.SIMULATED);
       session.flushExceptions(exceptions);
+      assertEquals(2, queue.size());
       channel.close();
-      queue.remove().run();
+      queue.forEach(Runnable::run);
+
+      var reports = exceptions.drainImmediate();
+      assertEquals(1, reports.size());
+      assertEquals(2, reports.get(0).count());
+      assertTrue(reports.get(0).flushImmediately());
       assertEquals(1, drainCount());
     } finally {
       channel.finishAndReleaseAll();

@@ -21,6 +21,7 @@ import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.feedback.key.KeyGenerators;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
@@ -256,6 +257,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   @Test
   void constraintsAllowBothMovementBranchesAndRejectMixedSprintOrder() {
     var user = user(778);
+    user.meta().abilities().setAllowFlying(true);
     linker.linkSubscriptionsIn(new Constraints(user, check));
     receive(user, CLIENT_TICK_END);
     flight(user, true);
@@ -417,6 +419,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   void constraintsPlaceLegacySneakChangesBeforeInput() {
     for (int protocol = 768; protocol <= 770; protocol++) {
       var user = user(protocol);
+      user.meta().abilities().setAllowFlying(true);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);
       receive(user, CLIENT_TICK_END);
@@ -480,7 +483,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
     var violation = constraints.buildViolation(user);
     assertEquals("thresholds", violation.threshold());
     assertEquals("sent unexpected packet", violation.message());
-    assertEquals("PUNCH after INPUT on 778, out of order or repeated", violation.details());
+    assertEquals("PUNCH after INPUT on 26.4/778, out of order or repeated", violation.details());
     assertEquals(10, violation.addedViolationPoints());
     assertEquals(List.of("kick test"), check.configuration().settings().thresholdsBy(violation.threshold()).get(10));
 
@@ -498,6 +501,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   void constraintsEnforcePerTickFlightAndJumpLimitsOnEveryProfile() {
     for (int protocol = FIRST_PROTOCOL; protocol <= LAST_PROTOCOL; protocol++) {
       var user = user(protocol);
+      user.meta().abilities().setAllowFlying(true);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);
       receive(user, CLIENT_TICK_END);
@@ -733,6 +737,272 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   }
 
   @Test
+  void firstMatchedReplyAfterTickEndConfirmsEarlySlotChanges() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(Modules.feedback());
+      forEachProfile(user -> {
+        sendPing(user, 7);
+        receive(user, POSITION);
+        receive(user, CLIENT_TICK_END);
+        receive(user, HELD_ITEM_SLOT_IN);
+        receive(user, CHUNK_BATCH_RECEIVED);
+        pong(user, 7);
+        assertTrue(diagnostics.isEmpty());
+        assertEquals(0, user.meta().connection().feedbackQueue().size());
+        endWithConflict(user, "after=TICK_END unexpected=SLOT");
+
+        receive(user, LOOK);
+        receive(user, CLIENT_TICK_END);
+        sendPing(user, 8);
+        pong(user, 7); // A duplicate cannot close the interval.
+        receive(user, HELD_ITEM_SLOT_IN);
+        pong(user, 8);
+        endWithConflict(user, "slot change before first matched PONG");
+
+        // An idle client also establishes a boundary with CLIENT_TICK_END.
+        receive(user, CLIENT_TICK_END);
+        Packet cookie = KeyGenerators.COOKIE.packetFor(user, 9);
+        PacketEventBus.dispatch(new PacketSendEvent(user, cookie));
+        receive(user, HELD_ITEM_SLOT_IN);
+        PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, cookie));
+        endWithConflict(user, "slot change before first matched COOKIE");
+
+        sendPing(user, 10);
+        receive(user, HELD_ITEM_SLOT_IN);
+        receive(user, PLAYER_INPUT);
+        attack(user);
+        pong(user, 10);
+        endWithConflict(user, "after=INPUT unexpected=ATTACK");
+      });
+    }
+  }
+
+  @Test
+  void firstMatchedReplyChecksGameplayAcrossTickEnd() throws Exception {
+    forEachFeedbackProfile(user -> {
+      int protocol = user.protocolVersion();
+      user.meta().abilities().setAllowFlying(true);
+      expectBeforeFeedback(user, "FLIGHT_ON", () -> flight(user, true));
+      expectBeforeFeedback(user, "FLIGHT_OFF", () -> flight(user, false));
+      expectBeforeFeedback(user, "INTERACT_AT", () -> interact(user, MAIN_HAND));
+      expectBeforeFeedback(user, "ATTACK", () -> {
+        attack(user);
+        animate(user);
+      });
+      if (protocol >= 775) {
+        user.meta().abilities().recordGameMode(GameMode.SPECTATOR).run();
+        Client type = protocol == 775 ? SPECTATE_ENTITY : SPECTATOR_ACTION;
+        Packet spectate = roundTrip(SERVERBOUND, type, protocol, out -> VARINT.encode(out, protocol == 775 ? 0 : 1));
+        expectBeforeFeedback(user, "SPECTATE", () -> receive(user, type, spectate));
+      }
+      if (protocol >= 776) {
+        expectBeforeFeedback(user, "SPECTATE", () -> receive(user, SPECTATOR_ACTION));
+      }
+      if (protocol >= 777) {
+        expectBeforeFeedback(user, "PUNCH", () -> receive(user, PUNCH));
+      }
+      expectBeforeFeedback(user, "USE_ITEM_ON", () -> use(user, USE_ITEM_ON, 1));
+      expectBeforeFeedback(user, "USE_ITEM", () -> use(user, USE_ITEM, 2));
+      expectBeforeFeedback(user, "SPRINT", () -> command(user, PlayerAction.START_SPRINTING));
+      expectBeforeFeedback(user, "FALL_FLYING", () -> command(user, PlayerAction.START_FALL_FLYING));
+      if (protocol < 771) {
+        expectBeforeFeedback(user, "SNEAK", () -> command(user, PlayerAction.PRESS_SHIFT_KEY));
+      }
+    });
+  }
+
+  @Test
+  void firstMatchedReplyChecksDigActionsAndTheirRequiredAnimations() throws Exception {
+    forEachFeedbackProfile(user -> {
+      expectBeforeFeedback(user, "SWAP", () -> dig(user, PlayerDigAction.SWAP_HELD_ITEMS));
+      expectBeforeFeedback(user, "DROP", () -> dig(user, PlayerDigAction.DROP_ITEM));
+      expectBeforeFeedback(user, "DROP", () -> dig(user, PlayerDigAction.DROP_ALL_ITEMS));
+      expectBeforeFeedback(user, "RELEASE", () -> dig(user, PlayerDigAction.RELEASE_USE_ITEM));
+      expectBeforeFeedback(user, "START_DESTROY", () -> {
+        mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.UP, 1);
+        animate(user);
+      });
+      expectBeforeFeedback(user, "STOP_DESTROY", () -> {
+        mine(user, PlayerDigAction.STOP_DESTROY_BLOCK, Direction.UP, 2);
+        animate(user);
+      });
+      if (user.protocolVersion() >= 774) {
+        expectBeforeFeedback(user, "STAB", () -> {
+          dig(user, PlayerDigAction.STAB);
+          if (user.protocolVersion() < 777) {
+            animate(user);
+          }
+        });
+      }
+      if (user.protocolVersion() >= 777) {
+        expectBeforeFeedback(user, "CHANGE_DIRECTION", () -> {
+          mine(user, PlayerDigAction.CHANGE_DESTROY_DIRECTION, Direction.UP, 0);
+          animate(user);
+        });
+      } else {
+        expectBeforeFeedback(user, "ABORT", () -> mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.DOWN, 0));
+      }
+      expectBeforeFeedback(user, "ABORT", () -> {
+        mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.NORTH, 0);
+        mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.NORTH, 3);
+        animate(user);
+      });
+    });
+  }
+
+  @Test
+  void feedbackAllowsScreenActionsAndServerCorrections() throws Exception {
+    forEachFeedbackProfile(user -> {
+      sendPing(user, 1);
+      command(user, PlayerAction.STOP_SLEEPING);
+      receive(user, WINDOW_CLICK);
+      if (user.protocolVersion() < 777) {
+        receive(user, ARM_ANIMATION);
+      }
+      pong(user, 1);
+      receive(user, CLIENT_TICK_END);
+
+      if (user.protocolVersion() >= 777) {
+        sendPing(user, 2);
+        MutableTeleportAcceptPacket accept = packet(user, TELEPORT_ACCEPT);
+        accept.setTeleportId(42);
+        accept.setPositionAndRotation(new PositionAndRotation(0, 64, 0, 0, 0));
+        receive(user, TELEPORT_ACCEPT, accept);
+        mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.DOWN, 0);
+        pong(user, 2);
+        receive(user, CLIENT_TICK_END);
+
+        sendPing(user, 3);
+        mine(user, PlayerDigAction.ABORT_DESTROY_BLOCK, Direction.DOWN, 0);
+        if (user.protocolVersion() >= 778) {
+          dig(user, PlayerDigAction.CANCEL_USE_ITEM);
+        }
+        pong(user, 3);
+        receive(user, CLIENT_TICK_END);
+      }
+    });
+  }
+
+  @Test
+  void gameplayBetweenRepliesOnlyCountsBeforeTheFirstMatchInTheSameTick() throws Exception {
+    forEachFeedbackProfile(user -> {
+      sendPing(user, 1);
+      attack(user);
+      animate(user);
+      pong(user, 123); // Unmatched.
+      receive(user, POSITION);
+      receive(user, CLIENT_TICK_END);
+
+      pong(user, 1);
+      sendPing(user, 2);
+      use(user, USE_ITEM, 1);
+      pong(user, 2);
+      receive(user, CLIENT_TICK_END);
+
+      user.meta().abilities().hasViewEntity = true;
+      sendPing(user, 3);
+      interact(user, MAIN_HAND);
+      pong(user, 3);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      user.meta().abilities().hasViewEntity = false;
+      expectBeforeFeedback(user, "INTERACT_AT", () -> interact(user, MAIN_HAND));
+    });
+  }
+
+  @Test
+  void feedbackExemptsOnlyMountedCommandsAndReportsTheFirstGameplayAction() throws Exception {
+    forEachFeedbackProfile(user -> {
+      mount(user, 42);
+      sendPing(user, 1);
+      command(user, PlayerAction.OPEN_INVENTORY);
+      command(user, PlayerAction.START_RIDING_JUMP);
+      command(user, PlayerAction.START_SPRINTING);
+      pong(user, 1);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+      Packet cookie = KeyGenerators.COOKIE.packetFor(user, 2);
+      PacketEventBus.dispatch(new PacketSendEvent(user, cookie));
+      command(user, PlayerAction.OPEN_INVENTORY);
+      attack(user);
+      animate(user);
+      interact(user, MAIN_HAND);
+      PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, cookie));
+      endWithConflict(user, "after=OPEN_INVENTORY unexpected=ATTACK");
+
+      var movement = user.meta().movement();
+      var horse = new Entity(42, new EntityTypeData("Horse", HitboxSize.of(1.4F, 1.6F), 1, true, 0), false);
+      horse.setPosition(0, 64, 0);
+      movement.setLastPosition(new Position(0, 64, 0));
+      movement.setVehicle(horse);
+      MutableMountEntityPacket dismount = WirePackets.createPlayPacket(PacketType.Server.MOUNT, user.protocolVersion());
+      dismount.setEntityId(42);
+      dismount.setPassengerIds(new int[0]);
+      PacketEventBus.dispatch(new PacketSendEvent(user, dismount));
+      sendPing(user, 3);
+      command(user, PlayerAction.STOP_SPRINTING);
+      pong(user, 3);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+      movement.dismountRidingEntity("Dismount", false);
+      expectBeforeFeedback(user, "SPRINT", () -> command(user, PlayerAction.START_SPRINTING));
+    });
+  }
+
+  private void forEachFeedbackProfile(Consumer<User> scenario) throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(Modules.feedback());
+      forEachProfile(scenario);
+    }
+  }
+
+  private void expectBeforeFeedback(User user, String action, Runnable sendAction) {
+    sendPing(user, 7);
+    receive(user, POSITION);
+    receive(user, CLIENT_TICK_END);
+    sendAction.run();
+    pong(user, 7);
+    endWithConflict(user, "after=TICK_END unexpected=" + action + " ");
+  }
+
+  @Test
+  void slotChangesRequireConfirmationBeforeTheNextTickBoundary() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(Modules.feedback());
+      forEachProfile(user -> {
+        receive(user, POSITION);
+        receive(user, CLIENT_TICK_END);
+        sendPing(user, 7);
+        receive(user, HELD_ITEM_SLOT_IN);
+        pong(user, 123); // Unmatched.
+        keepAliveReply(user, 81L);
+        receive(user, CLIENT_TICK_END);
+        pong(user, 7); // Too late to confirm the previous slot.
+        receive(user, HELD_ITEM_SLOT_IN);
+        sendPing(user, 8);
+        pong(user, 8); // The first valid reply already preceded the slot.
+        receive(user, CLIENT_TICK_END);
+
+        user.meta().abilities().hasViewEntity = true;
+        sendPing(user, 9);
+        receive(user, HELD_ITEM_SLOT_IN);
+        pong(user, 9);
+        receive(user, CLIENT_TICK_END);
+        user.meta().abilities().hasViewEntity = false;
+
+        sendPing(user, 10);
+        receive(user, HELD_ITEM_SLOT_IN);
+        receive(user, CONFIGURATION_ACK);
+        pong(user, 10);
+        receive(user, CLIENT_TICK_END);
+        assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      });
+    }
+  }
+
+  @Test
   void keepAliveWaitsForLaterClientThreadFeedbackAndACompleteTick() throws Exception {
     try (var feedback = new NativeFeedbackTestSupport()) {
       feedback.linker.linkSubscriptionsIn(Modules.feedback());
@@ -763,6 +1033,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
         pong(user, 10);
         sendKeepAlive(user, 83L); // The earlier pong cannot establish receipt of the duplicate.
         receive(user, CLIENT_TICK_END);
+        keepAliveReply(user, 83L);
         receive(user, CLIENT_TICK_END);
         keepAliveReply(user, 83L);
         sendKeepAlive(user, 84L);
@@ -773,6 +1044,43 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
         receive(user, CLIENT_TICK_END);
       });
     }
+  }
+
+  @Test
+  void keepAlivesHaveIndependentDeadlinesEvenWhenIdsAreReused() throws Exception {
+    forEachFeedbackProfile(user -> {
+      sendKeepAlive(user, 91L);
+      sendKeepAlive(user, 92L);
+      sendPing(user, 7);
+      keepAliveReply(user, 92L);
+      pong(user, 7);
+      receive(user, CLIENT_TICK_END);
+      sendPing(user, 8);
+      pong(user, 8);
+      endWithConflict(user, "missing reply to 91 ");
+
+      sendKeepAlive(user, 93L);
+      sendPing(user, 9);
+      sendKeepAlive(user, 93L);
+      pong(user, 9);
+      keepAliveReply(user, 93L);
+      receive(user, CLIENT_TICK_END);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      sendPing(user, 10);
+      pong(user, 10);
+      receive(user, CLIENT_TICK_END);
+      endWithConflict(user, "missing reply to 93 ");
+
+      sendKeepAlive(user, 94L);
+      sendPing(user, 11);
+      keepAliveReply(user, 94L);
+      sendKeepAlive(user, 94L);
+      pong(user, 11);
+      receive(user, CLIENT_TICK_END);
+      receive(user, CLIENT_TICK_END);
+      keepAliveReply(user, 94L);
+    });
   }
 
   private void sendKeepAlive(User user, long id) {
@@ -1150,7 +1458,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       use(user, USE_ITEM_ON, 7);
       receive(user, CLIENT_TICK_END);
       user.meta().abilities().setGameMode(GameMode.SURVIVAL);
-      var grant = user.meta().abilities().recordInfiniteMaterials(true);
+      var grant = user.meta().abilities().recordAbilities(true, false);
       mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 8);
       animate(user);
       use(user, USE_ITEM_ON, 9);
@@ -1459,10 +1767,74 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   }
 
   @Test
+  void flightRequiresPermissionOnlyWhenTurningItOn() {
+    forEachProfile(user -> {
+      var abilities = user.meta().abilities();
+      abilities.recordGameMode(GameMode.SURVIVAL).run();
+      flight(user, false);
+      receive(user, CLIENT_TICK_END);
+      flight(user, true);
+      endWithConflict(user, "flight requested without permission");
+
+      var grant = abilities.recordAbilities(false, true);
+      var revoke = abilities.recordAbilities(false, false);
+      flight(user, true);
+      receive(user, CLIENT_TICK_END);
+      grant.run();
+      flight(user, true);
+      receive(user, CLIENT_TICK_END);
+      revoke.run();
+      flight(user, true);
+      endWithConflict(user, "flight requested without permission");
+
+      abilities.recordGameMode(GameMode.CREATIVE).run();
+      flight(user, true);
+      receive(user, CLIENT_TICK_END);
+      abilities.recordAbilities(true, false).run();
+      flight(user, true);
+      endWithConflict(user, "flight requested without permission");
+    });
+  }
+
+  @Test
+  void spectatorActionsRequireSpectatorModeEvenWithoutATarget() {
+    forEachProfile(user -> {
+      int protocol = user.protocolVersion();
+      if (protocol < 775) {
+        return;
+      }
+      Client type = protocol == 775 ? SPECTATE_ENTITY : SPECTATOR_ACTION;
+      Packet target = roundTrip(SERVERBOUND, type, protocol, out -> VARINT.encode(out, 42));
+      var abilities = user.meta().abilities();
+      abilities.recordGameMode(GameMode.CREATIVE).run();
+      receive(user, type, target);
+      endWithConflict(user, "spectator action outside spectator mode");
+      if (protocol >= 776) {
+        receive(user, type);
+        endWithConflict(user, "spectator action outside spectator mode");
+      }
+
+      var enter = abilities.recordGameMode(GameMode.SPECTATOR);
+      var leave = abilities.recordGameMode(GameMode.SURVIVAL);
+      receive(user, type, target);
+      receive(user, CLIENT_TICK_END);
+      enter.run();
+      receive(user, type, target);
+      receive(user, CLIENT_TICK_END);
+      leave.run();
+      receive(user, type, target);
+      endWithConflict(user, "spectator action outside spectator mode");
+    });
+  }
+
+  @Test
   void spectatorPacketsUseAttackOrderWithoutAnAnimation() {
     forEachProfile(user -> {
       int protocol = user.protocolVersion();
-      if (protocol < 775) return;
+      if (protocol < 775) {
+        return;
+      }
+      user.meta().abilities().recordGameMode(GameMode.SPECTATOR).run();
       Client type = protocol == 775 ? SPECTATE_ENTITY : SPECTATOR_ACTION;
       Packet spectate = roundTrip(SERVERBOUND, type, protocol, out -> VARINT.encode(out, protocol == 775 ? 0 : 1));
       if (protocol >= 776) {
@@ -1498,7 +1870,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       blockType = Material.STONE;
       var user = user(protocol, cache);
       user.meta().abilities().recordGameMode(GameMode.SURVIVAL).run();
-      user.meta().abilities().recordInfiniteMaterials(false).run();
+      user.meta().abilities().recordAbilities(false, false).run();
       setHotbarItem(user, 0, null);
       var constraints = new Constraints(user, check);
       linker.linkSubscriptionsIn(constraints);

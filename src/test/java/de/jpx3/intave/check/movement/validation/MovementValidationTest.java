@@ -30,11 +30,15 @@ import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
+import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.client.ClientTickEndWirePacket;
+import de.jpx3.intave.packet.wire.entity.AttackEntityWirePacket;
+import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.Input;
@@ -176,28 +180,84 @@ final class MovementValidationTest {
     movement.setBaseMotion(0, -0.08 * 0.98F, carry);
     UserRepository.manuallyRegisterUser(user.player(), user);
     try {
-      var reports = modules.captureReports();
       MutableEntityUsePacket attack = WirePackets.createPlayPacket(PacketType.Client.USE_ENTITY, 773);
       attack.setEntityId(42);
       attack.setAction(EntityUseAction.ATTACK);
       PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
-      movement.updateMovement(4, 64, 4 + step, 0, 0, true, false);
-      check.receiveMovement(user, true, false);
-      assertTrue(reports.isEmpty(), messages::getLast);
-      check.endMovement(user, true, false);
-      movement.setVerifiedLastPosition(movement.position(), "previous move");
-      movement.recordTickMovement(true, false);
-      user.meta().completeClientTick();
-
-      double nextStep = step * (0.6F * 0.91F) - 0.98F * 0.1F;
-      movement.updateMovement(4, 64, 4 + step + nextStep, 0, 0, true, false);
-      check.receiveMovement(user, true, false);
-      assertTrue(reports.isEmpty(), messages::getLast);
-      assertEquals(0, user.meta().violationLevel().physicsVL);
-      assertEquals(0, user.meta().violationLevel().physicsOffset);
+      assertStepsAfterHit(step, -0.98F * 0.1F, false);
     } finally {
       UserRepository.unregisterUser(user.player());
     }
+  }
+
+  @Test
+  void sprintHitWithSwordSelectedOnPreviousTickKeepsFullMotion() throws Exception {
+    checkSwordSwitchHit(false);
+  }
+
+  @Test
+  void sprintHitWithSwordSelectedDuringAttackTickReducesMotion() throws Exception {
+    checkSwordSwitchHit(true);
+  }
+
+  private void checkSwordSwitchHit(boolean charged) throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("26.3"));
+    createUser(777);
+    enableMovementReports();
+    modules.linker.linkSubscriptionsIn(new PlayerHandTracker());
+    modules.linker.linkSubscriptionsIn(new AttackDispatcher());
+    user.meta().connection().enterEntity(new Entity(42,
+      new EntityTypeData("Player", HitboxSize.playerDefault(), 0, true, 11), true));
+    setHotbarItem(user, 0, null);
+    setHotbarItem(user, 1, "netherite_sword", "knockback");
+    var movement = user.meta().movement();
+    movement.setOnGround(true);
+    movement.setLastOnGround(true);
+    movement.setSprinting(true);
+    movement.input = new Input(true, false, false, false, false, false, true);
+    // The 26.3 client sprints from rest for four steps before pressing the sword key.
+    double acceleration = (double) 0.98F * (float) (0.1F * (1.0D + 0.3F));
+    double carry = 0;
+    int steps = charged ? 4 : 5;
+    for (int tick = 0; tick < steps; tick++) {
+      carry = (carry + acceleration) * (0.6F * 0.91F);
+    }
+    movement.setBaseMotion(0, -0.08 * 0.98F, carry);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      for (int tick = 0; tick < 1 + steps; tick++) {
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, new ClientTickEndWirePacket()));
+      }
+      // The slot packet precedes the attack in both cases. Only a key press on
+      // the previous tick has already reset the client's attack strength.
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, new HeldItemSlotWirePacket(1)));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, new AttackEntityWirePacket(42)));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(PacketType.Client.PUNCH, 777)));
+      double step = (charged ? carry * 0.6 : carry) + acceleration;
+      assertStepsAfterHit(step, acceleration, charged);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  private void assertStepsAfterHit(double step, double acceleration, boolean reduced) throws Exception {
+    var reports = modules.captureReports();
+    var movement = user.meta().movement();
+    movement.updateMovement(4, 64, 4 + step, 0, 0, true, false);
+    check.receiveMovement(user, true, false);
+    assertTrue(reports.isEmpty(), messages::getLast);
+    assertEquals(reduced, movement.ticks(MoveMetric.ATTACK_REDUCE_APPLIED) > 0);
+    check.endMovement(user, true, false);
+    movement.setVerifiedLastPosition(movement.position(), "previous move");
+    movement.recordTickMovement(true, false);
+    user.meta().completeClientTick();
+
+    double nextStep = step * (0.6F * 0.91F) + acceleration;
+    movement.updateMovement(4, 64, 4 + step + nextStep, 0, 0, true, false);
+    check.receiveMovement(user, true, false);
+    assertTrue(reports.isEmpty(), messages::getLast);
+    assertEquals(0, user.meta().violationLevel().physicsVL);
+    assertEquals(0, user.meta().violationLevel().physicsOffset);
   }
 
   @Test

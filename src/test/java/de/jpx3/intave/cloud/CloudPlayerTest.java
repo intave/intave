@@ -105,6 +105,7 @@ import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import de.jpx3.intave.module.tracker.player.CloudStateNotify;
+import de.jpx3.intave.user.i18n.Language;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
@@ -425,12 +426,17 @@ final class CloudPlayerTest {
     sessionField.set(cloud, null);
     session.removeUserId(user);
     metadata.protocol().setLocale("de_DE");
+    var notify = new CloudStateNotify();
+    notify.setPlugin(pluginWithCloud());
     var command = BaseStage.singletonInstance();
     withBanConsole((console, replies) -> {
       command.execute(console, "ban Alice 30s");
       assertEquals("[Intave] Locally banned Alice for 30 seconds.", replies.get(0));
       var shared = player.getAddress().getAddress();
-      assertTrue(cloud.checkLogin(uuid, "Alice", shared) > 0);
+      var event = new AsyncPlayerPreLoginEvent("Alice", shared, uuid);
+      notify.on(event);
+      assertEquals(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, event.getLoginResult());
+      assertGermanBan(event.getKickMessage());
       assertEquals(0, cloud.checkLogin(UUID.randomUUID(), "Bob", shared));
       cloud.playerLogin(player);
       assertEquals(2, kicks.size());
@@ -483,17 +489,86 @@ final class CloudPlayerTest {
     assertTrue(cloud.config().privacy().annotateINetAdds());
     assertFalse(cloud.config().shareBanIps());
     subscribeToBans(cloud.config().shareBanIps());
+    metadata.protocol().setLocale("de_DE");
+    cloud.playerLogin(player);
     var shared = player.getAddress().getAddress();
-    long expires = System.currentTimeMillis() + 600000;
+    long expires = System.currentTimeMillis() + 30000;
     var ban = new Ban(UUID.randomUUID(), expires, List.of(new Identity(uuid, "Alice")));
     channel.writeInbound(new ClientboundBanSnapshot(0, 0, true, List.of(ban)));
     session.observeBanKick(user, expires);
-    assertEquals(expires, cloud.checkLogin(uuid, "Alice", shared));
+    var notify = new CloudStateNotify();
+    notify.setPlugin(pluginWithCloud());
+    var login = new AsyncPlayerPreLoginEvent("Alice", shared, uuid);
+    notify.on(login);
+    assertGermanBan(login.getKickMessage());
     var attempt = assertInstanceOf(ServerboundBanMatch.class, channel.readOutbound());
     assertEquals(uuid, attempt.identity().id());
     assertNull(attempt.identity().address());
     assertEquals(0, cloud.checkLogin(UUID.randomUUID(), "Bob", shared));
     assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void freshServerRestoresPerAccountBanLanguagesWithoutWaitingForLogin() throws Exception {
+    subscribeToBans(false);
+    UserRepository.unregisterUser(player);
+    var notify = new CloudStateNotify();
+    notify.setPlugin(pluginWithCloud());
+    long expires = System.currentTimeMillis() + 30000;
+    var bob = UUID.randomUUID();
+    var ban = new Ban(UUID.randomUUID(), expires, List.of(new Identity(uuid, "Alice"), new Identity(bob, "Bob")),
+      Map.of(uuid, "de_DE", bob, "ja_jp"));
+    channel.writeInbound(new ClientboundBanSnapshot(4, 0, false, List.of(ban)));
+    assertEquals(Language.ENGLISH, cloud.loginLanguage(uuid));
+    channel.writeInbound(new ClientboundBanSnapshot(4, 1, true, List.of()));
+    assertEquals(Language.JAPANESE, cloud.loginLanguage(bob));
+    var event = new AsyncPlayerPreLoginEvent("Alice", player.getAddress().getAddress(), uuid);
+    notify.on(event);
+    assertEquals(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, event.getLoginResult());
+    assertGermanBan(event.getKickMessage());
+    assertEquals(uuid, assertInstanceOf(ServerboundBanMatch.class, channel.readOutbound()).identity().id());
+
+    var updated = new Ban(ban.id(), expires, ban.players(), Map.of(uuid, "fr-FR", bob, "ja_jp"));
+    channel.writeInbound(new ClientboundBanUpdate(5, updated));
+    assertEquals(Language.FRENCH, cloud.loginLanguage(uuid));
+    channel.writeInbound(new ClientboundBanUpdate(4, ban));
+    assertEquals(Language.FRENCH, cloud.loginLanguage(uuid));
+    channel.writeInbound(new ClientboundBanRemoval(6, ban.id()));
+    assertEquals(Language.ENGLISH, cloud.loginLanguage(uuid));
+    assertEquals(Language.ENGLISH, cloud.loginLanguage(bob));
+  }
+
+  @Test
+  void preLoginUsesTheLastReportedLanguageAfterThePlayerIsGone() throws Exception {
+    subscribeToBans(false);
+    var notify = new CloudStateNotify();
+    notify.setPlugin(pluginWithCloud());
+    var tracker = new SettingsTracker();
+    tracker.setPlugin(pluginWithCloud());
+    metadata.protocol().setLocale("en_US");
+    cloud.playerLogin(player);
+    MutableClientSettingsPacket options = WirePackets.createPlayPacket(PacketType.Client.SETTINGS, 771);
+    options.setLocale("de_de");
+    tracker.receiveClientOptions(user, options);
+    assertInstanceOf(ServerboundMetadataUpdate.class, channel.readOutbound());
+    session.sendUserLogout(user);
+    assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound());
+    UserRepository.unregisterUser(player);
+
+    var other = UUID.randomUUID();
+    var ban = new Ban(UUID.randomUUID(), System.currentTimeMillis() + 30000,
+      List.of(new Identity(uuid, "Alice"), new Identity(other, "Bob")), Map.of(uuid, "en_US"));
+    channel.writeInbound(new ClientboundBanSnapshot(1, 0, true, List.of(ban)));
+    var shared = player.getAddress().getAddress();
+    var alice = new AsyncPlayerPreLoginEvent("Alice", shared, uuid);
+    notify.on(alice);
+    assertEquals(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, alice.getLoginResult());
+    assertGermanBan(alice.getKickMessage());
+    assertEquals(uuid, assertInstanceOf(ServerboundBanMatch.class, channel.readOutbound()).identity().id());
+    var bob = new AsyncPlayerPreLoginEvent("Bob", shared, other);
+    notify.on(bob);
+    assertTrue(bob.getKickMessage().contains("You can rejoin in "));
+    assertEquals(other, assertInstanceOf(ServerboundBanMatch.class, channel.readOutbound()).identity().id());
   }
 
   @Test
