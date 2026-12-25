@@ -15,8 +15,11 @@ import de.jpx3.intave.block.mining.MiningSpeed;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.network.Protocol;
+import de.jpx3.intave.check.network.protocol.constraints.ChunkBatchOrder;
 import de.jpx3.intave.check.network.protocol.constraints.ClientTickOrder;
 import de.jpx3.intave.check.network.protocol.constraints.ClientTickOrder.Action;
+import de.jpx3.intave.check.network.protocol.constraints.ScreenHistory;
+import de.jpx3.intave.check.network.protocol.constraints.ScreenHistory.Menu;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.FeedbackRequest;
 import de.jpx3.intave.module.feedback.key.KeyGenerator;
@@ -59,6 +62,10 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   private int protocol;
   private long tick;
   private int remainingLoadTicks;
+  private int loadReplies;
+  private long lastLoad;
+  private final ChunkBatchOrder batches = new ChunkBatchOrder();
+  private final ScreenHistory screens = new ScreenHistory();
   private final ClientTickOrder order = new ClientTickOrder();
   private Input lastInput;
   private PlayerAction lastSprint;
@@ -72,20 +79,29 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   public Constraints(User user, Protocol parentCheck) {
     super(user, parentCheck);
+    reset(user, false);
   }
 
   @OnSend(state = PLAY, stage = AFTER)
   public void sendLogin(User user, JoinGamePacket packet) {
-    beginLoad(user);
+    reset(user, true);
+    beginLoad();
   }
 
   @OnSend(state = PLAY, stage = AFTER)
   public void sendRespawn(User user, RespawnPacket packet) {
-    beginLoad(user);
+    if (session != user || protocol != user.protocolVersion()) {
+      reset(user, false);
+    }
+    // A previous load may still reply before the client processes this respawn.
+    loadReplies = remainingLoadTicks != 0 ? loadReplies + 1 : 1;
+    resetPlayer();
+    screens.reset(true);
+    beginLoad();
   }
 
-  private void beginLoad(User user) {
-    reset(user);
+  private void beginLoad() {
+    lastLoad = System.nanoTime();
     // 1.21.2–3 have no PlayerLoaded. 1.21.4–10 can resume without sending it.
     if (protocol >= VER_1_21_11) {
       remainingLoadTicks = WAIT_FOR_PLAYER_LOADED;
@@ -96,12 +112,19 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveConfigurationAck(ConfigurationAckPacket packet) {
-    reset(null);
+    reset(null, false);
   }
 
-  private void reset(User user) {
+  private void reset(User user, boolean joined) {
     session = user;
     protocol = user == null ? 0 : user.protocolVersion();
+    loadReplies = 1;
+    batches.reset(joined);
+    screens.reset(joined);
+    resetPlayer();
+  }
+
+  private void resetPlayer() {
     tick = 0;
     remainingLoadTicks = 0;
     order.reset(0);
@@ -116,6 +139,11 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveLoaded(PlayerLoadedPacket packet) {
+    if (loadReplies == 0) {
+      order.rejectResponse(Action.PLAYER_LOADED, "duplicate player loaded without a new load");
+      return;
+    }
+    loadReplies--;
     remainingLoadTicks = 0;
     order.observe(Action.PLAYER_LOADED);
   }
@@ -123,15 +151,19 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveTickEnd(User user, ClientTickEndPacket packet) {
     if (session != user || protocol != user.protocolVersion()) {
-      reset(user);
+      reset(user, false);
     }
-    if (protocol < VER_1_21_2 || protocol > VER_26_4_1) {
+    if (!supported()) {
       return;
     }
     if (remainingLoadTicks > 0) {
       remainingLoadTicks--;
     }
     if (remainingLoadTicks != 0) {
+      if (order.conflict() != null) {
+        report(user);
+        order.reset(0);
+      }
       return;
     }
     // The first marker after a transition only establishes a boundary.
@@ -141,6 +173,10 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     }
     tick++;
     order.reset(protocol);
+  }
+
+  private boolean supported() {
+    return protocol >= VER_1_21_2 && protocol <= VER_26_4_1;
   }
 
   private void report(User user) {
@@ -468,10 +504,40 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveMenu(WindowAddressed packet) {
     if (packet instanceof WindowClickHeaderPacket) {
-	    order.click((WindowClickHeaderPacket) packet);
+      order.click((WindowClickHeaderPacket) packet);
+    } else if (packet instanceof ContainerSlotStatePacket) {
+      if (!screens.possible(Menu.CRAFTER, packet.containerId())) {
+        order.reject(Action.CRAFTER_TOGGLE, "no crafter open in container " + packet.containerId());
+      }
+      order.toggleCrafter((ContainerSlotStatePacket) packet);
+    } else if (packet instanceof WindowCloseInPacket) {
+      order.closeWindow(packet.containerId(), screens);
     } else {
-	    order.observe(Action.MENU);
+      order.observe(Action.MENU);
     }
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendMenu(WindowOpen packet) {
+    if (supported()) {
+      screens.sentMenu(packet);
+    }
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendClose(WindowCloseOutPacket packet) {
+    if (supported()) {
+      screens.sentClose();
+    }
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveBeacon(SetBeaconPacket packet) {
+    if (!screens.possible(Menu.BEACON, null)) {
+      order.reject(Action.BEACON, "no beacon menu open");
+    }
+    order.observe(Action.BEACON);
+    order.expect(Action.WINDOW_CLOSE);
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
@@ -487,6 +553,29 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveSign(SignUpdatePacket packet) {
     order.observe(Action.SIGN);
+    if (!screens.updateSign(packet)) {
+      order.reject(Action.SIGN, "no matching sign editor for " + packet.blockPosition()
+        + (packet.frontText() ? " front" : " back"));
+    }
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendSignEditor(OpenSignEditorPacket packet) {
+    if (supported()) {
+      screens.sentEditor(packet);
+    }
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendBatch(ChunkBatchFinishedPacket packet) {
+    if (supported()) {
+      batches.sent(packet.batchSize());
+    }
+  }
+
+  @OnReceive(state = PLAY, stage = BEFORE)
+  public void receiveBatch(ChunkBatchReceivedPacket packet) {
+    batches.received(packet.desiredChunksPerTick(), order);
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
@@ -524,7 +613,8 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   }
 
   private void receivedFeedback(KeyGenerator generator, Packet packet) {
-    if (!order.awaitingFeedback() && vehicleReplies == 0 && formerVehicleReplies == 0) {
+    if (!order.awaitingFeedback() && vehicleReplies == 0 && formerVehicleReplies == 0
+      && !screens.awaitingFeedback() && loadReplies <= 1) {
 	    return;
     }
     Long key = generator.keyFromPacket(packet);
@@ -536,6 +626,11 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 	    return;
     }
     long sentAt = request.requestedAsNanos();
+    if (loadReplies > 1 && sentAt - lastLoad > 0) {
+      loadReplies = 1;
+    }
+    screens.confirmedThrough(sentAt);
+    batches.synchronize();
     order.receivedFeedback(sentAt, session.meta().abilities().hasViewEntity);
     // Both handlers run on the client thread. Receipt of a later request
     // retires any vehicle corrections the client processed without replying.

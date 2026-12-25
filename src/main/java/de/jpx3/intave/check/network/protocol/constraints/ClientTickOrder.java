@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.network.protocol.constraints;
 
+import de.jpx3.intave.packet.contract.immutable.ContainerSlotStatePacket;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.BlockPosition;
@@ -61,6 +62,9 @@ public final class ClientTickOrder {
   private int dragType;
   private int dragContainer;
   private boolean dragHasSlots;
+  private int crafterContainer;
+  private int crafterSlot;
+  private boolean enablingSlot;
 
   public void reset(int protocol) {
     if (this.protocol != protocol || protocol == 0) {
@@ -113,8 +117,15 @@ public final class ClientTickOrder {
   }
 
   public void reject(Action action, String reason) {
-    if (!active() || conflict != null) {
-	    return;
+    if (active()) {
+      rejectResponse(action, reason);
+    }
+  }
+
+  // Server responses can be verified even before the first full gameplay tick.
+  public void rejectResponse(Action action, String reason) {
+    if (conflict != null) {
+      return;
     }
     conflict = action;
     this.reason = reason;
@@ -484,7 +495,35 @@ public final class ClientTickOrder {
     observe(Action.USE_ITEM);
   }
 
+  public void toggleCrafter(ContainerSlotStatePacket packet) {
+    observe(Action.CRAFTER_TOGGLE);
+    crafterContainer = packet.containerId();
+    crafterSlot = packet.slot();
+    enablingSlot = packet.enabled();
+    if (crafterSlot < 0 || crafterSlot >= 9) {
+      reject(Action.CRAFTER_TOGGLE, "invalid crafter slot " + crafterSlot);
+    }
+    expect(Action.WINDOW_CLICK);
+  }
+
+  public void closeWindow(int id, ScreenHistory screens) {
+    boolean beacon = expected == Action.WINDOW_CLOSE;
+    if (beacon && !screens.possible(ScreenHistory.Menu.BEACON, id)) {
+      reject(Action.WINDOW_CLOSE, "beacon closed with wrong container " + id);
+    }
+    observe(beacon ? Action.WINDOW_CLOSE : Action.MENU);
+    screens.closed(id, beacon);
+  }
+
   public void click(WindowClickHeaderPacket packet) {
+    if (expected == Action.WINDOW_CLICK) {
+      // CrafterScreen enables a disabled slot on hotbar swaps. Only pickup can disable it.
+      boolean swap = enablingSlot && packet.clickType() == WindowClickType.SWAP;
+      if (packet.containerId() != crafterContainer || packet.slot() != crafterSlot
+        || (!swap && packet.clickType() != WindowClickType.PICKUP)) {
+        reject(Action.WINDOW_CLICK, "expected crafter click in " + crafterContainer + " slot " + crafterSlot);
+      }
+    }
     observe(Action.WINDOW_CLICK);
     if (!active() || conflict != null) {
 	    return;
@@ -604,7 +643,7 @@ public final class ClientTickOrder {
     VEHICLE(Phase.VEHICLE),
     LEAVE_BED(Phase.REPLY), CANCEL_USE(Phase.REPLY),
     ABORT, SWING, WINDOW_CLICK, MENU, CREATIVE_SLOT, TEXT, SIGN, SETTINGS, CLIENT_COMMAND, PONG, COOKIE,
-    BLOCK_DIG, STOP_RIDING_JUMP, QUICK_CRAFT, KEEP_ALIVE, TICK_END;
+    BLOCK_DIG, STOP_RIDING_JUMP, QUICK_CRAFT, KEEP_ALIVE, CHUNK_BATCH, CRAFTER_TOGGLE, BEACON, WINDOW_CLOSE, TICK_END;
 
     private final Phase[] destinations;
 

@@ -63,6 +63,8 @@ final class WirePacketCatalog {
 			ChunkBatchStartWirePacket.class,
 			ChunkBatchFinishedWirePacket.class,
 			ChunkBatchReceivedWirePacket.class,
+			ContainerSlotStateWirePacket.class,
+			SetBeaconWirePacket.class,
 			HandshakeWirePacket.class,
 			JoinGameWirePacket.class,
 			LoginDisconnectWirePacket.class,
@@ -162,6 +164,7 @@ final class WirePacketCatalog {
 		packets.addAll(MenuButtonWirePacket.registeredClasses());
 		packets.addAll(MultiBlockChangeWirePacket.registeredClasses());
 		packets.addAll(OpenScreenWirePacket.registeredClasses());
+		packets.addAll(OpenSignEditorWirePacket.registeredClasses());
 		packets.addAll(PlaceRecipeWirePacket.registeredClasses());
 		packets.addAll(PlayerActionWirePacket.registeredClasses());
 		packets.addAll(PlayerGroundWirePacket.registeredClasses());

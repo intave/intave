@@ -201,15 +201,13 @@ public final class FeedbackReceiver extends Module {
         Violation violation = Violation.builderFor(Protocol.class)
           .forUser(user)
           .withTranslatedMessage("violation.bundleTicks")
-          .withCustomThreshold("experimental") // experimental for now
           .withDetails("group: " + reply.groupId() + ", position: " + reply.position())
-          .withVL(1) // we debug for now
+          .withVL(50)
           .build();
         Modules.violationProcessor().processViolation(violation);
-      } /*else*/
-//      if (FaultKicks.FEEDBACK_FAULTS) {
-//        user.kick("Bundled feedback crossed a client tick boundary");
-//      }
+      } else if (FaultKicks.FEEDBACK_FAULTS) {
+        user.kick("Bundled feedback crossed a client tick boundary");
+      }
     }
     connection.pendingBundleGroup = bundled && reply.position() == FeedbackPosition.BEFORE ? reply.groupId() : -1;
     connection.bundleCrossedTickEnd = false;
