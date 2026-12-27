@@ -138,6 +138,34 @@ public final class ByteBufStreamCodecs {
 		return indexCodec.beforeAndAfter(index -> enumValue(values, index), Enum::ordinal);
 	}
 
+	public static <T extends Enum<T>> StreamCodec<ByteBuf, ByteBuf, T> enumCodec(Class<T> enumType) {
+		return enumCodec(enumType.getEnumConstants());
+	}
+
+	public static <T extends Enum<T>> StreamCodec<ByteBuf, ByteBuf, T> namedEnumCodec(Class<T> enumType) {
+		return STRING.beforeAndAfter(name -> {
+			try {
+				return Enum.valueOf(enumType, name);
+			} catch (IllegalArgumentException e) {
+				throw new IllegalArgumentException("Unknown enum constant " + enumType.getSimpleName() + "." + name, e);
+			}
+		}, Enum::name);
+	}
+
+	public static <T extends Enum<T>> StreamCodec<ByteBuf, ByteBuf, T> namedRestrictedEnumCodec(Class<T> enumType, Set<T> allowed) {
+		return namedEnumCodec(enumType).beforeAndAfter(value -> {
+			if (!allowed.contains(value)) {
+				throw new IllegalArgumentException("Enum constant " + enumType.getSimpleName() + "." + value + " is not allowed");
+			}
+			return value;
+		}, t -> {
+			if (!allowed.contains(t)) {
+				throw new IllegalArgumentException("Enum constant " + enumType.getSimpleName() + "." + t + " is not allowed");
+			}
+			return t;
+		});
+	}
+
 	public static <T> StreamCodec<ByteBuf, ByteBuf, List<T>> listCodecOf(StreamCodec<ByteBuf, ByteBuf, T> elementCodec, Function<Integer, List<T>> listFactory) {
 		return elementCodec.toListCodec(ByteBufStreamCodecs.INTEGER, listFactory);
 	}

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.world;
 
+import com.viaversion.nbt.tag.CompoundTag;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.World;
@@ -29,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorldHeightTest {
@@ -36,6 +38,21 @@ class WorldHeightTest {
   @BeforeEach
   void setupVersion() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+  }
+
+  @Test
+  void boundsCodecStoresHeightRelativeToTheMinimum() {
+    WorldHeight.Bounds bounds = new WorldHeight.Bounds(-64, 320);
+    CompoundTag dimension = new CompoundTag();
+    dimension.putString("effects", "minecraft:overworld");
+    assertSame(dimension, WorldHeight.Bounds.NBT_CODEC.encodeInto(dimension, bounds));
+
+    assertEquals(-64, dimension.getInt("min_y"));
+    assertEquals(384, dimension.getInt("height"));
+    assertEquals("minecraft:overworld", dimension.getString("effects"));
+    WorldHeight.Bounds decoded = WorldHeight.Bounds.NBT_CODEC.decode(dimension);
+    assertEquals(bounds.minimum, decoded.minimum);
+    assertEquals(bounds.maximumExclusive, decoded.maximumExclusive);
   }
 
   @Test

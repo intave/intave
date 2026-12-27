@@ -13,19 +13,42 @@ package de.jpx3.intave.item;
 
 import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.ListTag;
-import com.viaversion.nbt.tag.NumberTag;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.codec.NbtCodec;
+import de.jpx3.intave.codec.NbtCodecs;
+import de.jpx3.intave.codec.NbtCodecs.NbtEntryListCodec;
 import de.jpx3.intave.share.MinecraftKey;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static de.jpx3.intave.codec.NbtCodecs.INTEGER;
+import static de.jpx3.intave.codec.NbtCodecs.SHORT;
+import static de.jpx3.intave.codec.NbtCodecs.entryListCodec;
 
 public final class ItemEnchantments {
 	public static final ItemEnchantments EMPTY = new ItemEnchantments(Collections.emptyMap());
 
+	private static final int FIRST_STRING_ID_PROTOCOL = 393;
+	private static final NbtCodec<Integer> LEGACY_LEVEL_CODEC = SHORT.beforeAndAfter(Short::intValue, level -> {
+		if (!fitsInShort(level)) {
+			throw new IllegalArgumentException("Legacy enchantment level does not fit a short: " + level);
+		}
+		return level.shortValue();
+	});
+	private static final NbtCodec<Integer> LEVEL_CODEC = NbtCodecs.of(
+		level -> fitsInShort(level) ? SHORT.encode(level.shortValue()) : INTEGER.encode(level),
+		INTEGER::decodeOrNull
+	);
+	private static final NbtEntryListCodec<MinecraftKey, Integer> STRING_ID_CODEC = entryListCodec(
+		"id", MinecraftKey.NBT_CODEC, "lvl", LEVEL_CODEC, 0
+	);
+	private static final Map<EnchantmentRegistry, NbtEntryListCodec<MinecraftKey, Integer>> LEGACY_CODECS = new ConcurrentHashMap<>();
+
 	private final Map<MinecraftKey, Integer> levels;
 
 	private ItemEnchantments(Map<MinecraftKey, Integer> levels) {
-		this.levels = levels;
+		this.levels = Collections.unmodifiableMap(levels);
 	}
 
 	public static ItemEnchantments of(Map<MinecraftKey, Integer> levels) {
@@ -36,57 +59,41 @@ public final class ItemEnchantments {
 		levels.forEach((key, level) -> copy.put(
 			Objects.requireNonNull(key, "enchantment"), Objects.requireNonNull(level, "level")
 		));
-		return new ItemEnchantments(Collections.unmodifiableMap(copy));
+		return new ItemEnchantments(copy);
 	}
 
 	public static ItemEnchantments fromNbt(@Nullable ListTag<CompoundTag> list, int protocol) {
-		if (list == null) {
+		if (list == null || list.isEmpty()) {
 			return EMPTY;
 		}
-		Map<MinecraftKey, Integer> levels = new LinkedHashMap<>();
-		for (CompoundTag entry : list) {
-			MinecraftKey key;
-			if (protocol < 393) {
-				NumberTag id = entry.getNumberTag("id");
-				key = id == null ? null : EnchantmentRegistry.forProtocol(protocol).keyById(id.asShort());
-			} else {
-				String id = entry.getString("id", "");
-				key = id.isEmpty() ? null : MinecraftKey.parse(id);
-			}
-			NumberTag level = entry.getNumberTag("lvl");
-			if (key != null) {
-				levels.put(key, level == null ? 0 : protocol < 393 ? (int) level.asShort() : level.asInt());
-			}
-		}
-		return of(levels);
+		Map<MinecraftKey, Integer> levels = nbtCodec(protocol).decode(list);
+		return levels.isEmpty() ? EMPTY : new ItemEnchantments(levels);
 	}
 
-	/** Returns a detached NBT list in the protocol's enchantment format. */
 	public ListTag<CompoundTag> toNbt(int protocol) {
-		ListTag<CompoundTag> list = new ListTag<>(CompoundTag.class);
-		for (Map.Entry<MinecraftKey, Integer> enchantment : levels.entrySet()) {
-			CompoundTag entry = new CompoundTag();
-			if (protocol < 393) {
-				int id = EnchantmentRegistry.forProtocol(protocol).idOf(enchantment.getKey());
-				if (id < 0) {
-					throw new IllegalArgumentException("Unknown legacy enchantment " + enchantment.getKey());
-				}
-				entry.putShort("id", (short) id);
-			} else {
-				entry.putString("id", enchantment.getKey().fullKey());
-			}
-			int level = enchantment.getValue();
-			if (protocol < 393 && (level < Short.MIN_VALUE || level > Short.MAX_VALUE)) {
-				throw new IllegalArgumentException("Legacy enchantment level does not fit a short: " + level);
-			}
-			if (level >= Short.MIN_VALUE && level <= Short.MAX_VALUE) {
-				entry.putShort("lvl", (short) level);
-			} else {
-				entry.putInt("lvl", level);
-			}
-			list.add(entry);
+		return nbtCodec(protocol).encode(levels);
+	}
+
+	private static NbtEntryListCodec<MinecraftKey, Integer> nbtCodec(int protocol) {
+		if (protocol >= FIRST_STRING_ID_PROTOCOL) {
+			return STRING_ID_CODEC;
 		}
-		return list;
+		return LEGACY_CODECS.computeIfAbsent(EnchantmentRegistry.forProtocol(protocol), ItemEnchantments::legacyCodec);
+	}
+
+	private static NbtEntryListCodec<MinecraftKey, Integer> legacyCodec(EnchantmentRegistry registry) {
+		NbtCodec<MinecraftKey> numericIdCodec = SHORT.beforeAndAfter(registry::keyById, enchantment -> {
+			int id = registry.idOf(enchantment);
+			if (id < 0) {
+				throw new IllegalArgumentException("Unknown legacy enchantment " + enchantment);
+			}
+			return (short) id;
+		});
+		return entryListCodec("id", numericIdCodec, "lvl", LEGACY_LEVEL_CODEC, 0);
+	}
+
+	private static boolean fitsInShort(int level) {
+		return level >= Short.MIN_VALUE && level <= Short.MAX_VALUE;
 	}
 
 	public Map<MinecraftKey, Integer> levels() {

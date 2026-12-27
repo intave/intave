@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.world;
 
+import de.jpx3.intave.codec.NbtCodec;
 import de.jpx3.intave.share.opt.CopyOnWriteIdentityMap;
 import org.bukkit.World;
 
@@ -18,6 +19,10 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.Objects;
+
+import static de.jpx3.intave.codec.NbtCodecs.INTEGER;
+import static de.jpx3.intave.codec.NbtCodecs.compound;
+import static de.jpx3.intave.codec.NbtCodecs.requiredField;
 
 public final class WorldHeight {
   private static final MethodHandle MINIMUM_HEIGHT_ACCESSOR = minimumHeightAccessor();
@@ -73,11 +78,16 @@ public final class WorldHeight {
   }
 
   public static final class Bounds {
+    public static final NbtCodec<Bounds> NBT_CODEC = compound(
+      requiredField("min_y", INTEGER, bounds -> bounds.minimum),
+      requiredField("height", INTEGER, bounds -> bounds.maximumExclusive - bounds.minimum),
+      (minimum, height) -> new Bounds(minimum, minimum + height)
+    );
     public static final Bounds UNBOUNDED = new Bounds(Integer.MIN_VALUE, Integer.MAX_VALUE);
     public final int minimum;
     public final int maximumExclusive;
 
-    private Bounds(int minimum, int maximumExclusive) {
+    Bounds(int minimum, int maximumExclusive) {
       this.minimum = minimum;
       this.maximumExclusive = maximumExclusive;
     }

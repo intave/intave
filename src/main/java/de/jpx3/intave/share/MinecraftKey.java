@@ -12,10 +12,15 @@
 package de.jpx3.intave.share;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
+import de.jpx3.intave.codec.NbtCodec;
+import de.jpx3.intave.codec.NbtCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import io.netty.buffer.ByteBuf;
 
 public final class MinecraftKey {
+  public static final NbtCodec<MinecraftKey> NBT_CODEC = NbtCodecs.STRING.beforeAndAfter(
+    name -> name.isEmpty() ? null : MinecraftKey.parse(name), MinecraftKey::fullKey
+  );
   public static final StreamCodec<ByteBuf, ByteBuf, MinecraftKey> STREAM_CODEC = ByteBufStreamCodecs.VARINT_STRING.beforeAndAfter(
     MinecraftKey::parse, MinecraftKey::fullKey
   );
