@@ -16,8 +16,13 @@ import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.interaction.scaffold.*;
 import de.jpx3.intave.check.interaction.scaffold.clicking.Stability;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
+import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
 public final class Scaffold extends Check {
@@ -65,6 +70,25 @@ public final class Scaffold extends Check {
   public void on(BlockPlaceEvent place) {
     User user = userOf(place.getPlayer());
     decrementer.decrement(user, 0.1);
+  }
+
+  public boolean isBridgingPlacement(Block block, Player player) {
+    Position position = Position.of(player.getLocation());
+    if (position.distance(block.getX(), block.getY() + 1.0, block.getZ()) >= 1.3) {
+      return false;
+    }
+
+    int neighbors = 0;
+    for (Direction direction : Direction.Plane.HORIZONTAL) {
+      Block neighbor = block.getRelative(direction.normalX(), 0, direction.normalZ());
+      if (neighbor.getType() != Material.AIR) {
+        neighbors++;
+        if (neighbors >= 2) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   public void applyPlacementAnalysisDamageCancel(User user, String checkId) {

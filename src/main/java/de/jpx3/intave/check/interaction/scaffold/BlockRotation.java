@@ -22,10 +22,10 @@ import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.GameMode;
 import org.bukkit.Material;
 
 import java.util.ArrayList;
@@ -51,7 +51,7 @@ public final class BlockRotation extends PlayerCheckPart<Scaffold> {
 
 		BlockPosition blockPosition = packet.blockPosition();
 
-		if (blockPosition == null || movement.isInVehicle()) {
+		if (blockPosition == null || movement.isInVehicle() || packet.isDirectItemUseRequest() || !user.canInspectBlockTarget(blockPosition)) {
 			return;
 		}
 

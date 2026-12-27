@@ -25,8 +25,6 @@ import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.Material;
-import org.bukkit.block.Block;
-import org.bukkit.util.Vector;
 
 import java.util.LinkedList;
 import java.util.List;
@@ -328,16 +326,6 @@ public class SmartSpeed extends PlayerCheckPart<Scaffold> {
 			first = false;
 		}
 		return lockedOnX || lockedOnZ;
-	}
-
-	private boolean blockAgainstWasPlaced(User user, Block blockAgainst) {
-		Vector vector = blockAgainst.getLocation().toVector();
-		for (Placement placement : placementHistory) {
-			if (placement.position().distanceTo(vector) == 0) {
-				return true;
-			}
-		}
-		return false;
 	}
 
   /*

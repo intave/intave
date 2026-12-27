@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.check.interaction.scaffold;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckConfiguration;
 import de.jpx3.intave.check.CheckPart;
@@ -35,6 +33,8 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.Unpooled;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static de.jpx3.intave.check.movement.environment.MoveMetric.BLOCK_PLACEMENT;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
@@ -231,6 +232,51 @@ final class PlacementAnalysisPacketTest {
     packet.setHitPosition(cursor);
     receive(user, USE_ITEM_ON, packet, false);
     assertEquals(expected ? 1 : 0, reports - before, () -> "protocol " + user.protocolVersion() + ", cursor " + cursor);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void backSnapRequiresRecentBlockPlacementAndTeleportGrace() throws Exception {
+    var server = field(Bukkit.class, "server");
+    var savedServer = server.get(null);
+    var pool = field(Modules.class, "pool").get(null);
+    var modules = (Map<Class<?>, Object>) field(pool.getClass(), "moduleClassMappings").get(pool);
+    var savedProcessor = modules.put(ViolationProcessor.class, new ViolationProcessor());
+    try {
+      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
+        (proxy, method, args) -> {
+          if (method.getName().equals("getPlayer")) reports++;
+          return null;
+        }));
+      for (int protocol : new int[]{47, 776}) {
+        assertBackSnapReports(protocol, 100, 100, 0);
+        assertBackSnapReports(protocol, 20, 100, 0);
+        assertBackSnapReports(protocol, 0, 2, 0);
+        assertBackSnapReports(protocol, 19, 6, 1);
+        assertBackSnapReports(protocol, 0, 100, 1);
+      }
+    } finally {
+      server.set(null, savedServer);
+      if (savedProcessor == null) modules.remove(ViolationProcessor.class);
+      else modules.put(ViolationProcessor.class, savedProcessor);
+    }
+  }
+
+  private void assertBackSnapReports(int protocol, int placementAge, int teleportAge, int expected) {
+    User user = user(protocol);
+    var movement = user.meta().movement();
+    movement.setPast(BLOCK_PLACEMENT, placementAge);
+    movement.setPast(TELEPORT, teleportAge);
+    Client tickPacket = protocol >= 768 ? CLIENT_TICK_END : FLYING;
+    int before = reports;
+    // Push (0, 10) -> (45, 55) -> (0, 10) into Snap's history, then trigger evaluation on the next tick.
+    for (float[] rot : new float[][]{{0, 10}, {45, 55}, {0, 10}, {0, 10}}) {
+      movement.setLastRotation(movement.rotation());
+      movement.setRotation(rot[0], rot[1]);
+      receive(user, tickPacket);
+    }
+    assertEquals(expected, reports - before,
+      () -> "protocol=" + protocol + " placementAge=" + placementAge + " teleportAge=" + teleportAge);
   }
 
   @Test

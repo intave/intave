@@ -25,12 +25,12 @@ import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.GameMode;
 import org.bukkit.Material;
 
 import java.util.ArrayList;
@@ -62,7 +62,7 @@ public class RotationFlick extends PlayerCheckPart<Scaffold> {
 		AbilityMetadata abilities = user.meta().abilities();
 		BlockPosition blockPosition = packet.blockPosition();
 
-		if (blockPosition == null || movement.isInVehicle()) {
+		if (blockPosition == null || movement.isInVehicle() || packet.isDirectItemUseRequest() || !user.canInspectBlockTarget(blockPosition)) {
 			return;
 		}
 
@@ -100,7 +100,7 @@ public class RotationFlick extends PlayerCheckPart<Scaffold> {
 		Position eyePosition = user.meta().movement().position().add(0, eyeHeight, 0);
 
 		Position blockMidpoint = new Position(blockPosition.getX() + 0.5, blockPosition.getY() + 0.5, blockPosition.getZ() + 0.5);
-		blockMidpoint = blockMidpoint.add(direction.normalVec().clone().multiply(0.5));
+		blockMidpoint = blockMidpoint.relative(direction, 0.5);
 
 		Position[] edgeMidpoints = new Position[4];
 

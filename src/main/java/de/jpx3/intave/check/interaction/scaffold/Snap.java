@@ -27,6 +27,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
 import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.BLOCK_PLACEMENT;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
@@ -110,7 +111,8 @@ public final class Snap extends PlayerCheckPart<Scaffold> {
 ////      player.sendMessage(ChatColor.RED + "3rd degree snap");
 //    }
 
-		if (yawMotion(1) > 30 && pitchMotion(1) > 30) {
+		if (movementData.ticksPast(BLOCK_PLACEMENT) < 20 && movementData.ticksPast(TELEPORT) > 5
+			&& yawMotion(1) > 30 && pitchMotion(1) > 30) {
 			if (Math.abs(yawMotion(1) - yawMotion(2)) < 5 && Math.abs(pitchMotion(1) - pitchMotion(2)) < 5) {
 				if (absYawDiff(yawAt(1), yawAt(3)) < 3 && absPitchDiff(pitchAt(1), pitchAt(3)) < 3) {
 					Violation violation = Violation.builderFor(Scaffold.class)

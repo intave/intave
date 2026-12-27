@@ -60,6 +60,7 @@ import de.jpx3.intave.trustfactor.TrustFactorConfiguration;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
+import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.version.ServerProtocolVersion;
@@ -663,7 +664,33 @@ public interface User extends MessageRecipient {
     Synchronizer.synchronize(this, player()::updateInventory);
   }
 
-  /** Sends the loaded block's state from the owning region or Bukkit's main thread. */
+  /**
+   * Returns whether a client-supplied block target is close enough to inspect without
+   * risking distant chunk loads or block-cache thrashing.
+   */
+  default boolean canInspectBlockTarget(BlockPosition target) {
+    if (target == null) {
+      return false;
+    }
+    MovementMetadata movement = meta().movement();
+    double maxDistance = Math.max(16.0, meta().abilities().blockInteractionRange() + 4.0);
+    double maxDistanceSquared = maxDistance * maxDistance;
+    double targetX = target.getX() + 0.5;
+    double targetY = target.getY() + 0.5;
+    double targetZ = target.getZ() + 0.5;
+    double dx = movement.positionX() - targetX;
+    double dy = movement.positionY() - targetY;
+    double dz = movement.positionZ() - targetZ;
+    if (dx * dx + dy * dy + dz * dz <= maxDistanceSquared) {
+      return true;
+    }
+    double ldx = movement.lastPositionX() - targetX;
+    double ldy = movement.lastPositionY() - targetY;
+    double ldz = movement.lastPositionZ() - targetZ;
+    return ldx * ldx + ldy * ldy + ldz * ldz <= maxDistanceSquared;
+  }
+
+  /** Native block state IDs are only valid for a client using the server protocol. */
   default boolean sendBlockUpdate(Location location) {
     // A queued refresh may outlive a region change. Even a loaded chunk can belong to another thread.
     if (!Synchronizer.isOwnedByCurrentRegion(location)) return false;

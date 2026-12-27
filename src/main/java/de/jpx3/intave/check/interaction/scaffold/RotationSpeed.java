@@ -21,12 +21,12 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -132,8 +132,8 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 		if (placementHistory.size() >= QUEUE_SIZE) {
 			placementHistory.remove(0);
 		}
-		Vector blockPosition = place.getBlock().getLocation().toVector();
-		Vector blockAgainstPosition = blockAgainst.getLocation().toVector();
+		BlockPosition blockPosition = new BlockPosition(place.getBlock().getLocation());
+		BlockPosition blockAgainstPosition = new BlockPosition(blockAgainst.getLocation());
 		placementHistory.add(new PlacedBlock(blockPosition, blockAgainstPosition));
 	}
 
@@ -176,7 +176,7 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 		for (PlacedBlock current : blocks) {
 			if (previous != null) {
 				connections++;
-				if (current.placedAgainstPosition.distance(previous.position) == 0
+				if (current.placedAgainstPosition.equals(previous.position)
 					&& current.position.getBlockY() == previous.position.getBlockY()) {
 					placedAgainstHorizontallyCount++;
 				}
@@ -187,11 +187,10 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 	}
 
 	public static class PlacedBlock {
-		// position measured as ints
-		private final Vector position;
-		private final Vector placedAgainstPosition;
+		private final BlockPosition position;
+		private final BlockPosition placedAgainstPosition;
 
-		public PlacedBlock(Vector position, Vector placedAgainstPosition) {
+		public PlacedBlock(BlockPosition position, BlockPosition placedAgainstPosition) {
 			this.placedAgainstPosition = placedAgainstPosition;
 			this.position = position;
 		}

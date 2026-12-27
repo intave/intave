@@ -22,11 +22,9 @@ import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.player.effect.Effects;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.block.Block;
-import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
@@ -43,7 +41,7 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 	private static final int DIRECTION_EVAL_LENGTH = 5;
 
 	private final List<Long> placementSpeedHistory = GarbageCollector.watch(new ArrayList<>());
-	private final List<Location> placementHistory = GarbageCollector.watch(new ArrayList<>());
+	private final PlacementHistory placementHistory = new PlacementHistory(DIRECTION_EVAL_LENGTH);
 	private long lastPlacement;
 	private long lastHardFaultClick;
 
@@ -68,7 +66,7 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 		Block block = place.getBlockPlaced();
 		Block blockAgainst = place.getBlockAgainst();
 
-		if (blockUnderPlayer(block, player) && blockCollisions(block) < 2) {
+		if (parentCheck().isBridgingPlacement(block, player)) {
 			List<Long> placementSpeedHistory = this.placementSpeedHistory;
 
 			if (placementSpeedHistory.size() >= CHECK_LENGTH) {
@@ -84,7 +82,7 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 
 			if (placementSpeedHistory.size() >= CHECK_LENGTH) {
 				double average = placementSpeedHistory.stream().mapToDouble(value -> value).average().orElse(500);
-				boolean inOneLine = isOneLine(this.placementHistory);
+				boolean inOneLine = placementHistory.isStraight(2);
 
 				boolean noSneaking = System.currentTimeMillis() - movementData.lastTimeSneaking > 8000;
 				boolean recentJump = System.currentTimeMillis() - movementData.lastTimeJumped < 750;
@@ -127,62 +125,7 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 		}
 
 		if (!place.isCancelled()) {
-			List<Location> placementHistory = this.placementHistory;
-			if (placementHistory.size() >= DIRECTION_EVAL_LENGTH) {
-				placementHistory.remove(0);
-			}
-			placementHistory.add(block.getLocation());
+			placementHistory.add(new BlockPosition(block.getX(), block.getY(), block.getZ()));
 		}
 	}
-
-	private boolean blockUnderPlayer(Block block, Player player) {
-		return block.getLocation().clone().add(0, 1, 0).distance(player.getLocation()) < 1.3;
-	}
-
-	private int blockCollisions(Block block) {
-		int collisions = 0;
-
-		if (!block.getRelative(BlockFace.SOUTH).getType().equals(Material.AIR)) collisions++;
-		if (!block.getRelative(BlockFace.EAST).getType().equals(Material.AIR)) collisions++;
-		if (!block.getRelative(BlockFace.NORTH).getType().equals(Material.AIR)) collisions++;
-		if (!block.getRelative(BlockFace.WEST).getType().equals(Material.AIR)) collisions++;
-
-		return collisions;
-	}
-
-	private boolean isOneLine(List<Location> blocks) {
-		int lastBlockX = 0,
-			lastBlockY = 0,
-			lastBlockZ = 0;
-		boolean lockedOnX = false,
-			lockedOnZ = false;
-		boolean first = true;
-		int yTolerance = 2;
-		for (Location block : blocks) {
-			if (!first) {
-				if (lastBlockY != block.getY()) {
-					if (yTolerance-- <= 0) {
-						return false;
-					}
-				} else {
-					if (lastBlockX == block.getX()) {
-						lockedOnX = true;
-					} else if (lockedOnX) {
-						return false;
-					}
-					if (lastBlockZ == block.getZ()) {
-						lockedOnZ = true;
-					} else if (lockedOnZ) {
-						return false;
-					}
-				}
-			}
-			lastBlockX = block.getBlockX();
-			lastBlockY = block.getBlockY();
-			lastBlockZ = block.getBlockZ();
-			first = false;
-		}
-		return lockedOnX || lockedOnZ;
-	}
-
 }

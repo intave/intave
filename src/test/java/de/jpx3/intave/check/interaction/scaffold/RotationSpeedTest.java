@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.interaction.scaffold;
 
-import org.bukkit.util.Vector;
+import de.jpx3.intave.share.BlockPosition;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -71,13 +71,13 @@ class RotationSpeedTest {
   void verticalStackIsNotABridge() {
     List<RotationSpeed.PlacedBlock> history = new ArrayList<>();
     for (int y = 64; y < 68; y++) {
-      history.add(new RotationSpeed.PlacedBlock(new Vector(0, y, 0), new Vector(0, y - 1, 0)));
+      history.add(new RotationSpeed.PlacedBlock(new BlockPosition(0, y, 0), new BlockPosition(0, y - 1, 0)));
     }
     assertFalse(RotationSpeed.isBridgeCreation(history));
   }
 
   private static RotationSpeed.PlacedBlock placement(int x) {
-    return new RotationSpeed.PlacedBlock(new Vector(x, 64, 0), new Vector(x - 1, 64, 0));
+    return new RotationSpeed.PlacedBlock(new BlockPosition(x, 64, 0), new BlockPosition(x - 1, 64, 0));
   }
 
   @Test

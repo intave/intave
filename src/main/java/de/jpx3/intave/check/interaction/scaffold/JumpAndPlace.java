@@ -19,12 +19,11 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.User;
 import org.bukkit.Material;
-import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.util.Vector;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -39,7 +38,7 @@ import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 // this does not work yet, like at all
 
 public final class JumpAndPlace extends PlayerCheckPart<Scaffold> {
-	private final List<Vector> lastBlocksPlaced = new CopyOnWriteArrayList<>();
+	private final List<BlockPosition> lastBlocksPlaced = new CopyOnWriteArrayList<>();
 	private boolean startSneakInThisTick;
 	private boolean stopSneakInThisTick;
 	private boolean sneakChangedInThisTick;
@@ -118,9 +117,9 @@ public final class JumpAndPlace extends PlayerCheckPart<Scaffold> {
 	@BukkitEventSubscription
 	public void on(BlockPlaceEvent place) {
 		Player player = place.getPlayer();
-		User user = userOf(player);
 
-		if (place.getBlock().getY() < player.getLocation().getBlockY() && isOneLine(lastBlocksPlaced) && blockAgainstWasPlaced(user, place.getBlockAgainst())) {
+		if (place.getBlock().getY() < player.getLocation().getBlockY()
+			&& isOneLine(lastBlocksPlaced) && lastBlocksPlaced.contains(new BlockPosition(place.getBlockAgainst().getLocation()))) {
 			if (violationLevel > 5) {
 				Violation violation = Violation.builderFor(Scaffold.class)
 					.forPlayer(player).withDefaultThreshold()
@@ -139,10 +138,10 @@ public final class JumpAndPlace extends PlayerCheckPart<Scaffold> {
 		if (lastBlocksPlaced.size() > 5) {
 			lastBlocksPlaced.remove(0);
 		}
-		lastBlocksPlaced.add(place.getBlock().getLocation().toVector());
+		lastBlocksPlaced.add(new BlockPosition(place.getBlock().getLocation()));
 	}
 
-	private boolean isOneLine(List<? extends Vector> blocks) {
+	private boolean isOneLine(List<BlockPosition> blocks) {
 		int lastBlockX = 0,
 			lastBlockY = 0,
 			lastBlockZ = 0;
@@ -150,7 +149,7 @@ public final class JumpAndPlace extends PlayerCheckPart<Scaffold> {
 			lockedOnZ = false;
 		boolean first = true;
 		int yTolerance = 2;
-		for (Vector block : blocks) {
+		for (BlockPosition block : blocks) {
 			if (!first) {
 				if (lastBlockY != block.getY()) {
 					if (yTolerance-- <= 0) {
@@ -175,15 +174,5 @@ public final class JumpAndPlace extends PlayerCheckPart<Scaffold> {
 			first = false;
 		}
 		return lockedOnX || lockedOnZ;
-	}
-
-	private boolean blockAgainstWasPlaced(User user, Block blockAgainst) {
-		Vector vector = blockAgainst.getLocation().toVector();
-		for (Vector location : lastBlocksPlaced) {
-			if (location.distance(vector) == 0) {
-				return true;
-			}
-		}
-		return false;
 	}
 }
