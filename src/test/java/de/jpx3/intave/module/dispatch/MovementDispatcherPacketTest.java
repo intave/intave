@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
@@ -22,12 +20,12 @@ import de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator;
 import de.jpx3.intave.check.movement.search.RedoSimulationSearch;
 import de.jpx3.intave.check.movement.search.ThreeTickSimulationSearch;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.MetadataTracker;
+import de.jpx3.intave.module.tracker.player.PlayerVitalsTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.PacketType.Server;
@@ -45,6 +43,7 @@ import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.GameStateChangeType;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Motion;
@@ -54,6 +53,8 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.ByteBuf;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -477,6 +478,40 @@ final class MovementDispatcherPacketTest {
       assertEquals(before, movement.position());
       assertEquals(tick, movement.currentTick());
     }
+  }
+
+  @Test
+  void cancelsMovementWhileRespawnHealthFeedbackIsUnacknowledged() throws Exception {
+    withQueuedSynchronization(scheduled -> {
+      feedback.linker.linkSubscriptionsIn(new MetadataTracker());
+      feedback.linker.linkSubscriptionsIn(new PlayerVitalsTracker());
+      for (int protocol : new int[]{47, 777}) {
+        User user = client(protocol);
+        var movement = user.meta().movement();
+        Position before = movement.position();
+        MutableEntityMetadataPacket death = WirePackets.createPlayPacket(ENTITY_METADATA, protocol);
+        death.setEntityId(SELF);
+        death.setHealth(0);
+        acknowledge(user, PacketEventBus.dispatch(new PacketSendEvent(user, death)).get(1));
+        assertTrue(user.isDead());
+        assertTrue(user.isDeadOnServer());
+
+        var respawn = WirePackets.<Packet>createPlayPacket(RESPAWN, protocol);
+        var respawnSent = PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
+        // Server considers the player alive, but feedback has not been acknowledged yet.
+        assertFalse(user.isDeadOnServer());
+        assertTrue(user.isDead());
+
+        var withheldMove = receive(user, Client.POSITION, b -> b.writeDouble(5).writeDouble(64).writeDouble(0).writeByte(0));
+        assertTrue(withheldMove.isCancelled());
+        assertEquals(before, movement.position());
+
+        // Once the client acknowledges the respawn feedback, movement is no longer blocked by dead state.
+        acknowledge(user, respawnSent.get(1));
+        assertFalse(user.isDead());
+        assertFalse(user.isDeadOnServer());
+      }
+    });
   }
 
   @Test

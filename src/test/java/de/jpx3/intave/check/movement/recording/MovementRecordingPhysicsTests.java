@@ -32,7 +32,7 @@ import de.jpx3.intave.check.movement.search.ThreeTickSimulationSearch;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.check.movement.update.MotionUpdate;
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.check.movement.update.PistonActionUpdate;
 import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
@@ -1894,7 +1894,7 @@ final class MovementRecordingPhysicsTests {
 					}
 					// Live velocity packets are applied by UpdateBrancher after
 					// retained post-tick motion candidates have been selected.
-					MotionUpdate update = MotionUpdate.replacement(motion, metadata);
+					SetOrAddMotion update = SetOrAddMotion.replacement(motion, metadata);
 					update.setRunNotAfter(metadata.currentTick() + duration - 1);
 					metadata.queueTickAmbiguousUpdate(update);
 					metadata.baseMotionXBeforeVelocity = metadata.baseMotionX;

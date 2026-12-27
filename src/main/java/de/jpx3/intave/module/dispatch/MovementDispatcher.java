@@ -25,7 +25,7 @@ import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.environment.Pose;
-import de.jpx3.intave.check.movement.update.MotionUpdate;
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.check.movement.update.PistonActionUpdate;
 import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
 import de.jpx3.intave.check.network.Timer;
@@ -261,8 +261,12 @@ public final class MovementDispatcher extends Module {
       movement.ignoreMovement(packet, IgnoredMovement.CANCEL);
       return;
     }
-    if (event.isCancelled() || user.isDead()) {
+    if (event.isCancelled()) {
       movement.ignoreMovement(packet, IgnoredMovement.FORWARD);
+      return;
+    }
+    if (user.isDead()) {
+      movement.ignoreMovement(packet, user.isDeadOnServer() ? IgnoredMovement.FORWARD : IgnoredMovement.CANCEL);
       return;
     }
     Position position = packet.position();
@@ -779,7 +783,7 @@ public final class MovementDispatcher extends Module {
       ReentrantLock feedbackAndTeleportLock = user.meta().connection().feedbackAndTeleportLock;
       feedbackAndTeleportLock.lock();
       try {
-        MotionUpdate velocity = MotionUpdate.pendingOverride(finalVelocity);
+        SetOrAddMotion velocity = SetOrAddMotion.pendingOverride(finalVelocity);
         movementData.queueVelocityUpdate(velocity);
         PhysicsTestRecorder recorder = Modules.physicsTestRecorder();
         AtomicReference<PhysicsTestRecorder.VelocityCapture> recordingVelocity = new AtomicReference<>(null);
@@ -822,7 +826,7 @@ public final class MovementDispatcher extends Module {
     movement.pendingVelocityPackets.incrementAndGet();
     user.meta().connection().feedbackAndTeleportLock.lock();
     try {
-      MotionUpdate update = MotionUpdate.pendingAddition(knockback);
+      SetOrAddMotion update = SetOrAddMotion.pendingAddition(knockback);
       movement.queueVelocityUpdate(update);
       Modules.feedback().doubleSynchronize(user, event, knockback,
         () -> {

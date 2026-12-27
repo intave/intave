@@ -17,14 +17,14 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 
 import java.util.concurrent.locks.Lock;
 
-public final class MotionUpdate extends TickAmbiguousUpdate {
+public final class SetOrAddMotion extends TickAmbiguousUpdate {
   private final Motion motion;
   private final boolean additive;
   private volatile CausalConstraint constraint;
   private volatile boolean corrected;
   private long sentBeforeTeleport = Long.MAX_VALUE;
 
-  private MotionUpdate(Motion motion, boolean additive, CausalConstraint constraint) {
+  private SetOrAddMotion(Motion motion, boolean additive, CausalConstraint constraint) {
     this.motion = motion.copy();
     this.additive = additive;
     this.constraint = constraint;
@@ -91,8 +91,8 @@ public final class MotionUpdate extends TickAmbiguousUpdate {
 
   @Override
   public boolean equals(Object obj) {
-    if (!(obj instanceof MotionUpdate)) return false;
-    MotionUpdate other = (MotionUpdate) obj;
+    if (!(obj instanceof SetOrAddMotion)) return false;
+    SetOrAddMotion other = (SetOrAddMotion) obj;
     return additive == other.additive
       && motion.equals(other.motion)
       && constraint.equals(other.constraint);
@@ -108,21 +108,21 @@ public final class MotionUpdate extends TickAmbiguousUpdate {
     return "MotionUpdate{motion=" + motion + ", additive=" + additive + ", at=" + constraint + "}";
   }
 
-  public static MotionUpdate replacement(Motion motion, MovementMetadata movement) {
-    return new MotionUpdate(motion, false, CausalConstraint.openEnded(
+  public static SetOrAddMotion replacement(Motion motion, MovementMetadata movement) {
+    return new SetOrAddMotion(motion, false, CausalConstraint.openEnded(
       movement.currentTick(), movement.newSequenceNumber()));
   }
 
-  public static MotionUpdate pendingOverride(Motion motion) {
+  public static SetOrAddMotion pendingOverride(Motion motion) {
     return pending(motion, false);
   }
 
-  public static MotionUpdate pendingAddition(Motion motion) {
+  public static SetOrAddMotion pendingAddition(Motion motion) {
     return pending(motion, true);
   }
 
-  private static MotionUpdate pending(Motion motion, boolean additive) {
-    return new MotionUpdate(motion, additive,
+  private static SetOrAddMotion pending(Motion motion, boolean additive) {
+    return new SetOrAddMotion(motion, additive,
       CausalConstraint.openEnded(Long.MAX_VALUE, Long.MAX_VALUE)
     );
   }

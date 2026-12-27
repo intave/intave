@@ -18,7 +18,6 @@ public interface WorldBorder {
 	BlockShape shape();
 	default void sampleTime() {}
 
-	/** Advance the client level at tick end on 1.21.11 and later. */
 	void tick();
 
 	WorldBorder withCenterAt(

@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.version.ProtocolVersions;
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
@@ -34,7 +34,6 @@ import de.jpx3.intave.check.movement.simulator.BoatSimulator;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.check.movement.update.MotionUpdate;
 import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.executor.RateLimiter;
@@ -89,7 +88,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   private final User user;
   public final BlockTrustChain placementTrustChain = new BlockTrustChain();
   public final List<TickAmbiguousUpdate> tickAmbiguousUpdates = new LinkedList<>();
-  public final List<MotionUpdate> pendingVelocityUpdates = new ArrayList<>();
+  public final List<SetOrAddMotion> pendingVelocityUpdates = new ArrayList<>();
   public float width = 0.6f, height = 1.8f;
   public float stepHeight = 0.6f;
   public double stepHeightThisMove = 0d;
@@ -1071,7 +1070,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     tickAmbiguousUpdates.add(update);
   }
 
-  public void queueVelocityUpdate(MotionUpdate update) {
+  public void queueVelocityUpdate(SetOrAddMotion update) {
     Lock lock = user.meta().connection().feedbackAndTeleportLock;
     lock.lock();
     try {
@@ -1091,7 +1090,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public Motion applyPendingVelocity(Motion baseMotion, long afterTeleportSequence) {
     SimulationEnvironment next = mutableView();
     next.setBaseMotion(baseMotion.copy());
-    for (MotionUpdate update : pendingVelocityUpdates) {
+    for (SetOrAddMotion update : pendingVelocityUpdates) {
       if (!update.expired(this) && update.sentBeforeTeleport() > afterTeleportSequence) {
         update.applyTo(next);
       }

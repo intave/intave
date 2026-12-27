@@ -11,17 +11,17 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranch;
 import de.jpx3.intave.check.movement.branch.MovementSearchInput;
 import de.jpx3.intave.check.movement.branch.UpdateBrancher;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
-import de.jpx3.intave.check.movement.update.MotionUpdate;
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
@@ -43,7 +43,7 @@ class SetbackVelocityOrderingTest {
         for (boolean feedbackReceived : new boolean[] {false, true}) {
           Harness h = new Harness(legacy);
           if (!beforeRequest) h.request();
-          MotionUpdate velocity = h.velocity();
+          SetOrAddMotion velocity = h.velocity();
           if (feedbackReceived) velocity.activate(h.movement);
           if (beforeRequest) h.request();
           h.send();
@@ -78,7 +78,7 @@ class SetbackVelocityOrderingTest {
 
   @Test void doesNotReplayVelocityAlreadyIncorporatedByTheSimulation() {
     Harness h = new Harness(false);
-    MotionUpdate velocity = h.velocity();
+    SetOrAddMotion velocity = h.velocity();
     velocity.activate(h.movement);
     h.movement.setActiveSequence(velocity.constraint().sequenceNumber());
     h.request();
@@ -92,7 +92,7 @@ class SetbackVelocityOrderingTest {
       Harness h = new Harness(legacy);
       h.request();
       h.send();
-      MotionUpdate velocity = h.velocity();
+      SetOrAddMotion velocity = h.velocity();
       velocity.activate(h.movement);
       velocity.canNotRunAfterThisTick(h.movement);
       h.controller.onResendTimeout(h.user);
@@ -108,7 +108,7 @@ class SetbackVelocityOrderingTest {
       Harness h = new Harness(false);
       h.request();
       h.send();
-      MotionUpdate velocity = additive ? h.explosion() : h.velocity();
+      SetOrAddMotion velocity = additive ? h.explosion() : h.velocity();
       velocity.activate(h.movement);
       velocity.canNotRunAfterThisTick(h.movement);
       for (int tick = 0; tick < 3; tick++) h.movement.tickComplete(true, false, true);
@@ -132,7 +132,7 @@ class SetbackVelocityOrderingTest {
   @Test void transactionTriggeredGroundOnlyTickCannotDiscardVelocity() {
     for (boolean additive : new boolean[] {false, true}) {
       Harness h = new Harness(true);
-      MotionUpdate velocity = additive ? h.explosion() : h.velocity();
+      SetOrAddMotion velocity = additive ? h.explosion() : h.velocity();
       velocity.activate(h.movement);
       velocity.canNotRunAfterThisTick(h.movement);
 
@@ -156,7 +156,7 @@ class SetbackVelocityOrderingTest {
   @Test void externalTeleportStillSupersedesScheduledCorrectionAndOldVelocity() {
     Harness h = new Harness(false);
     h.request();
-    MotionUpdate velocity = h.velocity();
+    SetOrAddMotion velocity = h.velocity();
     velocity.activate(h.movement);
     h.controller.teleport(h.user, PositionMoveRotation.withoutRotation(TARGET, Motion.newEmpty()),
       Relative.RELATIVE_ROTATION);
@@ -172,7 +172,7 @@ class SetbackVelocityOrderingTest {
 
   @Test void externalTeleportRetryPreservesOnlyVelocitySentAfterTheTeleport() {
     Harness h = new Harness(false);
-    MotionUpdate older = h.velocity();
+    SetOrAddMotion older = h.velocity();
     h.controller.teleport(h.user, PositionMoveRotation.withoutRotation(TARGET, CORRECTION),
       Relative.RELATIVE_ROTATION);
     h.explosion();
@@ -196,14 +196,14 @@ class SetbackVelocityOrderingTest {
       movement.setVerifiedLastPosition(TARGET, "velocity regression baseline");
     }
 
-    MotionUpdate velocity() {
-      MotionUpdate update = MotionUpdate.pendingOverride(VELOCITY);
+    SetOrAddMotion velocity() {
+      SetOrAddMotion update = SetOrAddMotion.pendingOverride(VELOCITY);
       movement.queueVelocityUpdate(update);
       return update;
     }
 
-    MotionUpdate explosion() {
-      MotionUpdate update = MotionUpdate.pendingAddition(EXPLOSION);
+    SetOrAddMotion explosion() {
+      SetOrAddMotion update = SetOrAddMotion.pendingAddition(EXPLOSION);
       movement.queueVelocityUpdate(update);
       return update;
     }
