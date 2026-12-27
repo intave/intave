@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.movement.branch;
 
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.user.User;
@@ -56,6 +57,11 @@ final class KeypressBrancher extends MovementSearchBrancher {
     }
 
     if (protocol.sendsInputs()) {
+      if (input.simulator() == Simulators.BOAT) {
+        Input paddles = movement.boatInput;
+        outputBranches.add(inputBranch.withKeypress(paddles.forward(), paddles.strafe()));
+        return;
+      }
       Input sentInput = movement.input;
       int forward = sentInput.forward();
       int strafe = sentInput.strafe();

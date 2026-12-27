@@ -23,7 +23,6 @@ import de.jpx3.intave.math.SinusCache;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
@@ -33,6 +32,8 @@ import javax.annotation.Nullable;
 
 import static de.jpx3.intave.share.ClientMath.ceil;
 import static de.jpx3.intave.share.ClientMath.floor;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21;
 
 public final class BoatSimulator extends BaseSimulator {
   @Override
@@ -45,10 +46,10 @@ public final class BoatSimulator extends BaseSimulator {
     Status boatStatus = boatStatus(user, environment);
     if (previousBoatStatus == Status.IN_AIR && boatStatus != Status.IN_AIR && boatStatus != Status.ON_LAND) {
       boatStatus = Status.IN_WATER;
+      environment.setBoatWaterLevel(environment.boundingBox().maxY);
     }
     environment.setPreviousBoatStatus(previousBoatStatus);
     environment.setBoatStatus(boatStatus);
-    environment.setBoatGlide(boatGlide(user, environment));
     return motion;
   }
 
@@ -61,12 +62,20 @@ public final class BoatSimulator extends BaseSimulator {
     Timings.CHECK_PHYSICS_SIMULATOR.start();
     Timings.CHECK_PHYSICS_SIMULATOR_BOAT.start();
 
-    updateMotion(environment, motion);
-    controlBoat(environment, configuration, motion);
+    double waterEntryOffset = 0;
+    if (enteringWater(environment)) {
+      waterEntryOffset = enterWater(user, environment, motion);
+    } else {
+      updateMotion(environment, motion);
+    }
+    controlBoat(user.meta().movement().vehicleRotation().yaw(), configuration, motion);
     SimulationResult collision = Colliders.collision(
       user, environment, motion, environment.inWeb(),
-      environment.verifiedLastPositionX(), environment.verifiedLastPositionY(), environment.verifiedLastPositionZ()
+      environment.verifiedLastPositionX(), environment.verifiedLastPositionY() + waterEntryOffset, environment.verifiedLastPositionZ()
     );
+    if (waterEntryOffset != 0) {
+      collision = collision.withVerticalOffset(waterEntryOffset);
+    }
 
     Timings.CHECK_PHYSICS_SIMULATOR_BOAT.stop();
     Timings.CHECK_PHYSICS_SIMULATOR.stop();
@@ -81,13 +90,9 @@ public final class BoatSimulator extends BaseSimulator {
     } else if (this.checkInWater(user, environment)) {
       return Status.IN_WATER;
     } else {
-      float glide = this.boatGlide(user, environment);
-      if (glide > 0.0F) {
-        environment.setBoatGlide(glide);
-        return Status.ON_LAND;
-      } else {
-        return Status.IN_AIR;
-      }
+      float glide = boatGlide(user, environment.boundingBox());
+      environment.setBoatGlide(glide);
+      return glide > 0.0F ? Status.ON_LAND : Status.IN_AIR;
     }
   }
 
@@ -99,24 +104,23 @@ public final class BoatSimulator extends BaseSimulator {
     int maxY = ceil(boundingBox.minY + 0.001D);
     int minZ = floor(boundingBox.minZ);
     int maxZ = ceil(boundingBox.maxZ);
-    boolean flag = false;
-    double waterLevel = Double.MIN_VALUE;
+    boolean inWater = false;
+    // Since 1.17 the client can sample a surface below zero. Double.MIN_VALUE is positive.
+    double waterLevel = user.meta().protocol().cavesAndCliffsUpdate() ? -Double.MAX_VALUE : Double.MIN_VALUE;
     for (int x = minX; x < maxX; ++x) {
       for (int y = minY; y < maxY; ++y) {
         for (int z = minZ; z < maxZ; ++z) {
-//          Fluid fluid = Fluids.fluidAt(user, x, y, z);
           Fluid fluid = Fluids.fluidAt(user, x, y, z);
-//          if (fluid.isOfWater()) {
           if (fluid.isOfWater()) {
-            float f = y + fluid.height();
-            waterLevel = Math.max(f, waterLevel);
-            flag |= boundingBox.minY < f;
+            float surface = y + fluid.height();
+            waterLevel = Math.max(surface, waterLevel);
+            inWater |= boundingBox.minY < surface;
           }
         }
       }
     }
     environment.setBoatWaterLevel(waterLevel);
-    return flag;
+    return inWater;
   }
 
   @Nullable
@@ -146,51 +150,71 @@ public final class BoatSimulator extends BaseSimulator {
     return flag ? Status.UNDER_WATER : null;
   }
 
-  private void updateMotion(SimulationEnvironment environment, Motion context) {
-    //TODO: Missing `hasNoGravity` check: double d1 = this.hasNoGravity() ? 0.0D : (double) -0.04F;
-    double d1 = -0.04f;
-    double d2 = 0.0D;
-    float momentum = 0.05F;
+  private boolean enteringWater(SimulationEnvironment environment) {
+    return environment.previousBoatStatus() == Status.IN_AIR && environment.boatStatus() == Status.IN_WATER;
+  }
 
-    Status boatStatus = environment.boatStatus();
-    if (environment.previousBoatStatus() == Status.IN_AIR && boatStatus != Status.IN_AIR && boatStatus != Status.ON_LAND) {
-//      this.waterLevel = this.getPosYHeight(1.0D);
-//      this.setPosition(this.getPosX(), (double) (this.getWaterLevelAbove() - this.getHeight()) + 0.101D, this.getPosZ());
-      context.motionY = 0;
-//      this.lastYd = 0.0D;
-    } else {
-      switch (boatStatus) {
-        case IN_WATER:
-          d2 = (environment.boatWaterLevel() - environment.verifiedLastPositionY()) / environment.height();
-          momentum = 0.9f;
-          break;
-        case UNDER_FLOWING_WATER:
-          d1 = -0.0007;
-          momentum = 0.9F;
-          break;
-        case UNDER_WATER:
-          d2 = 0.01F;
-          momentum = 0.45F;
-          break;
-        case IN_AIR:
-          momentum = 0.9f;
-          break;
-        case ON_LAND:
-          momentum = environment.boatGlide();
-          break;
-      }
+  private double enterWater(User user, SimulationEnvironment environment, Motion motion) {
+    // AbstractBoat.floatBoat repositions the hull before paddling and moving.
+    BoundingBox hull = environment.boundingBox();
+    double targetY = waterLevelAbove(user, hull, motion.motionY) - environment.height() + 0.101D;
+    double offset = targetY - environment.verifiedLastPositionY();
+    if (user.protocolVersion() >= VER_1_21 && Collision.present(user, environment, hull.move(0, offset, 0))) {
+      return 0;
+    }
+    motion.motionY = 0;
+    return offset;
+  }
 
-      context.motionX *= momentum;
-      context.motionY += d1;
-      context.motionZ *= momentum;
-      if (d2 > 0.0D) {
-        context.motionY = (context.motionY + d2 * 0.06153846016296973D) * 0.75D;
+  private float waterLevelAbove(User user, BoundingBox hull, double lastMotionY) {
+    int maxY = ceil(hull.maxY - lastMotionY);
+    for (int y = floor(hull.maxY); y < maxY; y++) {
+      float height = 0;
+      for (int x = floor(hull.minX); x < ceil(hull.maxX); x++) {
+        for (int z = floor(hull.minZ); z < ceil(hull.maxZ); z++) {
+          Fluid fluid = VolatileBlockAccess.fluidAccess(user, x, y, z);
+          if (fluid.isOfWater()) {
+            height = Math.max(height, fluid.heightAt(user, x, y, z));
+          }
+        }
       }
+      if (height < 1.0F) {
+        return y + height;
+      }
+    }
+    return maxY + 1;
+  }
+
+  private void updateMotion(SimulationEnvironment environment, Motion motion) {
+    double gravity = -0.04F;
+    double buoyancy = 0;
+    float momentum = 0.9F;
+    switch (environment.boatStatus()) {
+      case IN_WATER:
+        buoyancy = (environment.boatWaterLevel() - environment.verifiedLastPositionY()) / environment.height();
+        break;
+      case UNDER_FLOWING_WATER:
+        gravity = -0.0007;
+        break;
+      case UNDER_WATER:
+        buoyancy = 0.01F;
+        momentum = 0.45F;
+        break;
+      case ON_LAND:
+        momentum = environment.boatGlide();
+        break;
+    }
+
+    motion.motionX *= momentum;
+    motion.motionY += gravity;
+    motion.motionZ *= momentum;
+    if (buoyancy > 0) {
+      motion.motionY = (motion.motionY + buoyancy * 0.06153846016296973D) * 0.75D;
     }
   }
 
   private void controlBoat(
-    SimulationEnvironment environment,
+    float boatYaw,
     MovementConfiguration configuration,
     Motion context
   ) {
@@ -213,38 +237,43 @@ public final class BoatSimulator extends BaseSimulator {
       f -= 0.005F;
     }
 
-    float rotationYaw = environment.rotationYaw();
-    context.motionX += SinusCache.sin(-rotationYaw * ((float) Math.PI / 180F), false) * f;
-    context.motionZ += SinusCache.cos(rotationYaw * ((float) Math.PI / 180F), false) * f;
+    float heading = boatYaw * (float) (Math.PI / 180.0);
+    context.motionX += SinusCache.sin(-heading, false) * f;
+    context.motionZ += SinusCache.cos(heading, false) * f;
   }
 
-  private float boatGlide(User user, SimulationEnvironment environment) {
-    BoundingBox axisalignedbb = BoundingBox.fromPosition(user, environment, environment.position());
-    BoundingBox axisalignedbb1 = new BoundingBox(axisalignedbb.minX, axisalignedbb.minY - 0.001D, axisalignedbb.minZ, axisalignedbb.maxX, axisalignedbb.minY, axisalignedbb.maxZ);
-    int minX = ClientMath.floor(axisalignedbb1.minX) - 1;
-    int maxX = ClientMath.ceil(axisalignedbb1.maxX) + 1;
-    int minY = ClientMath.floor(axisalignedbb1.minY) - 1;
-    int maxY = ClientMath.ceil(axisalignedbb1.maxY) + 1;
-    int minZ = ClientMath.floor(axisalignedbb1.minZ) - 1;
-    int maxZ = ClientMath.ceil(axisalignedbb1.maxZ) + 1;
+  private float boatGlide(User user, BoundingBox hull) {
+    // AbstractBoat samples contact just under the hull before moving this tick.
+    BoundingBox support = new BoundingBox(hull.minX, hull.minY - 0.001D, hull.minZ, hull.maxX, hull.minY, hull.maxZ);
+    int minX = floor(support.minX) - 1;
+    int maxX = ceil(support.maxX) + 1;
+    int minY = floor(support.minY) - 1;
+    int maxY = ceil(support.maxY) + 1;
+    int minZ = floor(support.minZ) - 1;
+    int maxZ = ceil(support.maxZ) + 1;
     float slipperiness = 0.0F;
     int collisions = 0;
 
     for (int x = minX; x < maxX; ++x) {
       for (int z = minZ; z < maxZ; ++z) {
-        int j2 = (x != minX && x != maxX - 1 ? 0 : 1) + (z != minZ && z != maxZ - 1 ? 0 : 1);
-
-        if (j2 != 2) {
-          for (int y = minY; y < maxY; ++y) {
-            if (j2 <= 0 || y != minY && y != maxY - 1) {
-              BoundingBox boundingBox = new BoundingBox(x, y, z, x + 1, y + 1, z + 1);
-              if (Collision.present(user, environment, boundingBox)) {
-                Material material = VolatileBlockAccess.typeAccess(user, x, y, z);
-                slipperiness += BlockProperties.of(material).slipperiness();
-                ++collisions;
-              }
-            }
+        boolean edgeX = x == minX || x == maxX - 1;
+        boolean edgeZ = z == minZ || z == maxZ - 1;
+        if (edgeX && edgeZ) {
+          continue;
+        }
+        for (int y = minY; y < maxY; ++y) {
+          if ((edgeX || edgeZ) && (y == minY || y == maxY - 1)) {
+            continue;
           }
+          if (!VolatileBlockAccess.collisionShapeAccess(user, x, y, z).intersectsWith(support)) {
+            continue;
+          }
+          Material material = VolatileBlockAccess.typeAccess(user, x, y, z);
+          if (user.protocolVersion() >= VER_1_13 && (material.name().equals("LILY_PAD") || material.name().equals("WATER_LILY"))) {
+            continue;
+          }
+          slipperiness += BlockProperties.of(material).slipperiness();
+          ++collisions;
         }
       }
     }
@@ -268,7 +297,12 @@ public final class BoatSimulator extends BaseSimulator {
   ) {
     BoundingBox boundingBox = BoundingBox.fromPosition(user, environment, position);
     environment.setBoundingBox(boundingBox);
-    return motion.copy();
+    Motion next = motion.copy();
+    SimulationResult result = environment.simulationResult();
+    if (enteringWater(environment) && result != null && result.actualMotion() != null) {
+      next.motionY = result.actualMotion().motionY;
+    }
+    return next;
   }
 
   @Override

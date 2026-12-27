@@ -102,9 +102,9 @@ public final class SimulationResult {
 		return travelOffset;
 	}
 
-	// The position packet includes both Entity.move calls. Collision response only uses the second.
-	public SimulationResult withGroundLift(double lift) {
-		return new SimulationResult(actualMotion, offsetMotion.copy().add(0, lift, 0), intermittentResult,
+	// A position change before travel affects the packet displacement but not the travel velocity.
+	public SimulationResult withVerticalOffset(double offset) {
+		return new SimulationResult(actualMotion, offsetMotion.copy().add(0, offset, 0), intermittentResult,
 			onGround, collidedHorizontally, collidedVertically, resetMotionX, resetMotionZ,
 			step, edgeSneak, yStepHeight, travelOffset, pistonPush);
 	}

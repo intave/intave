@@ -267,6 +267,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   private volatile Position verifiedPosition;
   public volatile Input input = Input.none();
   public volatile Input lastInput = Input.none();
+  public Input boatInput = Input.none();
   private @NotNull WorldBorder worldBorder = WorldBorder.createDefault();
   public final MaskedMotionTolerance maskedMotionTolerance = new MaskedMotionTolerance();
 
@@ -1988,6 +1989,9 @@ public final class MovementMetadata implements SimulationEnvironment {
           }
         }
         finishScheduledCorrection(recoveryGeneration);
+        if (this.vehicle == null || vehicle == null || this.vehicle.entityId() != vehicle.entityId()) {
+          boatInput = Input.none();
+        }
         this.vehicle = vehicle;
         setSimulator(vehicle != null && !vehicle.hasTypeData() ? Simulators.PLAYER : Simulators.selectFor(this));
         setPose(pose);
@@ -2184,6 +2188,10 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void completeClientTick() {
+    // The client ticks the boat before LocalPlayer.rideTick supplies the next paddle input.
+    if (simulator == Simulators.BOAT) {
+      boatInput = tickHadPosition ? input : Input.none();
+    }
     if (pistonTick != PistonTick.EMPTY && user.meta().protocol().sendsClientTickEnd()) {
       pistonTick.finish(this, simulatedPistonTick == pistonTick);
     }

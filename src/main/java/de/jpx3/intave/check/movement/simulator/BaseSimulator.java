@@ -487,7 +487,7 @@ class BaseSimulator extends Simulator {
     SimulationResult collisionResult = Colliders.collision(user, environment, motion, environment.inWeb(), positionX, positionY, positionZ);
     RiptideSpin spin = environment.riptideSpin();
     if (spin != null && spin.launching(environment.currentTick())) {
-      collisionResult = collisionResult.withGroundLift(spin.lift(environment.currentTick()));
+      collisionResult = collisionResult.withVerticalOffset(spin.lift(environment.currentTick()));
     }
     Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER.stop();
     Timings.CHECK_PHYSICS_SIMULATOR_BASE.stop();
