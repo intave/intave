@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.module.debug;
 
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 
@@ -30,14 +30,14 @@ final class HitboxChangeOverlay implements DebugOverlay.Ticking {
   private static final int MAX_CHANGES = 6;
   private static final int VISIBLE_TICKS = 60;
 
-  private static final MinecraftKey LERP_MATERIAL = MinecraftKey.withDefaultNamespace("light_blue_concrete");
-  private static final MinecraftKey SNAP_RECONCILE_MATERIAL = MinecraftKey.withDefaultNamespace("yellow_concrete");
-  private static final MinecraftKey CLIENT_DIMENSIONS_MATERIAL = MinecraftKey.withDefaultNamespace("magenta_concrete");
-  private static final MinecraftKey RELATIVE_MOVE_MATERIAL = MinecraftKey.withDefaultNamespace("lime_concrete");
-  private static final MinecraftKey TELEPORT_MATERIAL = MinecraftKey.withDefaultNamespace("red_concrete");
-  private static final MinecraftKey POSITION_SYNC_MATERIAL = MinecraftKey.withDefaultNamespace("orange_concrete");
-  private static final MinecraftKey METADATA_MATERIAL = MinecraftKey.withDefaultNamespace("purple_concrete");
-  private static final MinecraftKey SPAWN_MATERIAL = MinecraftKey.withDefaultNamespace("white_concrete");
+  private static final Material LERP_MATERIAL = Material.LIGHT_BLUE_CONCRETE;
+  private static final Material SNAP_RECONCILE_MATERIAL = Material.YELLOW_CONCRETE;
+  private static final Material CLIENT_DIMENSIONS_MATERIAL = Material.MAGENTA_CONCRETE;
+  private static final Material RELATIVE_MOVE_MATERIAL = Material.LIME_CONCRETE;
+  private static final Material TELEPORT_MATERIAL = Material.RED_CONCRETE;
+  private static final Material POSITION_SYNC_MATERIAL = Material.ORANGE_CONCRETE;
+  private static final Material METADATA_MATERIAL = Material.PURPLE_CONCRETE;
+  private static final Material SPAWN_MATERIAL = Material.WHITE_CONCRETE;
 
   private Integer targetEntityId;
   private int sequence;
@@ -99,7 +99,7 @@ final class HitboxChangeOverlay implements DebugOverlay.Ticking {
         entry.frame = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false);
         entry.label = new InspectionLabel(allocate.applyAsInt(1));
         BoundingBox box = entry.change.newBox();
-        int stateId = BlockStates.stateOf(protocol, materialFor(entry.change.cause()), Collections.emptyMap()).id();
+        int stateId = Blocks.forProtocol(protocol).defaultStateId(materialFor(entry.change.cause()));
         entry.frame.update(protocol, stateId, box, packet -> PacketSender.sendSilently(user, packet));
         entry.label.update(
           user,
@@ -136,7 +136,7 @@ final class HitboxChangeOverlay implements DebugOverlay.Ticking {
   }
 
   private static Entity nearestEntity(User user) {
-    int selfId = user.player().getEntityId();
+    int selfId = user.entityId();
     Position viewer = user.meta().movement().position();
     Entity nearest = null;
     double nearestSquared = Double.POSITIVE_INFINITY;
@@ -152,7 +152,7 @@ final class HitboxChangeOverlay implements DebugOverlay.Ticking {
     return nearest;
   }
 
-  private static MinecraftKey materialFor(Entity.HitboxChange.Cause cause) {
+  private static Material materialFor(Entity.HitboxChange.Cause cause) {
     switch (cause) {
       case LERP:
         return LERP_MATERIAL;

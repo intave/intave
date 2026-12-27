@@ -11,14 +11,15 @@
 
 package de.jpx3.intave.block.cache;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -79,34 +80,34 @@ class BlockPredictionAcknowledgementTest {
   void serverUpdateWaitsForTheOriginalAcknowledgementDespiteNewerPlacements() {
     predict(0, Material.AIR, Material.STONE, 10);
     predict(1, Material.AIR, Material.DIRT, 12);
-    assertTrue(cache.updateClientSpeculationValue(world, 0, 64, 0, Material.COBBLESTONE, 3));
+    assertTrue(cache.deferInvalidationUntilAck(new BlockPosition(0, 64, 0)));
     assertEquals(Material.STONE, cache.typeAt(0, 64, 0));
 
     cache.moveClientSpeculationsToOverride(world, 10);
     assertFalse(cache.isClientSpeculatingAt(0, 64, 0));
-    assertEquals(Material.COBBLESTONE, cache.typeAt(0, 64, 0));
-    assertEquals(3, cache.variantIndexAt(0, 64, 0));
+    assertFalse(cache.currentlyInOverride(0, 64, 0));
+    assertNull(cache.peekStateAt(0, 64, 0));
     assertTrue(cache.isClientSpeculatingAt(1, 64, 0));
   }
 
   @Test
-  void repeatedPredictionRetainsTheLatestServerUpdate() {
+  void repeatedPredictionRetainsThePendingInvalidation() {
     predict(0, Material.AIR, Material.STONE, 10);
-    assertTrue(cache.updateClientSpeculationValue(world, 0, 64, 0, Material.COBBLESTONE, 3));
+    assertTrue(cache.deferInvalidationUntilAck(new BlockPosition(0, 64, 0)));
     predict(0, Material.STONE, Material.DIRT, 11);
 
     cache.moveClientSpeculationsToOverride(world, 10);
     assertEquals(Material.DIRT, cache.typeAt(0, 64, 0));
     cache.moveClientSpeculationsToOverride(world, 11);
-    assertEquals(Material.COBBLESTONE, cache.typeAt(0, 64, 0));
-    assertEquals(3, cache.variantIndexAt(0, 64, 0));
+    assertFalse(cache.currentlyInOverride(0, 64, 0));
+    assertNull(cache.peekStateAt(0, 64, 0));
   }
 
   @Test
   void serverUpdateAfterAcknowledgementIsNotRetainedAsAPrediction() {
     predict(0, Material.AIR, Material.STONE, 10);
     cache.moveClientSpeculationsToOverride(world, 10);
-    assertFalse(cache.updateClientSpeculationValue(world, 0, 64, 0, Material.DIRT, 0));
+    assertFalse(cache.deferInvalidationUntilAck(new BlockPosition(0, 64, 0)));
     cache.override(world, 0, 64, 0, Material.DIRT, 0, "UPDATE");
     cache.moveClientSpeculationsToOverride(world, 10);
     assertEquals(Material.DIRT, cache.typeAt(0, 64, 0));

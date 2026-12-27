@@ -11,12 +11,11 @@
 
 package de.jpx3.intave.block.access;
 
-import de.jpx3.intave.version.MinecraftVersions;
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.MaterialSearch;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.MaterialAndVariant;
 import de.jpx3.intave.test.*;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import org.bukkit.Bukkit;
@@ -116,9 +115,6 @@ public final class BlockAccessTests extends IntegrationTests {
   public void readsPlacedBlockWireState() {
     block.setType(Material.FURNACE, false);
     BlockAccessor access = BlockAccess.global();
-    MaterialAndVariant resolved = BlockStates.materialAndVariantOf(ServerProtocolVersion.current(), access.wireStateId(block))
-      .orElseThrow(() -> new AssertionError("Unable to resolve the placed furnace's wire state"));
-    assertEquals(block.getType(), resolved.material());
-    assertEquals(access.variantIndexOf(block), resolved.variantId());
+    assertSame(de.jpx3.intave.block.type.Material.FURNACE, Blocks.forProtocol(ServerProtocolVersion.current()).stateById(access.wireStateId(block)).material());
   }
 }

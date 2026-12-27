@@ -11,13 +11,14 @@
 
 package de.jpx3.intave.block.interact;
 
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.type.MaterialSearch;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.share.BlockCacheEntry;
+import de.jpx3.intave.share.DoubleBlockHalf;
 import de.jpx3.intave.share.PositionedBlockState;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 
 import java.util.*;
@@ -105,9 +106,9 @@ final class DoorInteractionInteractionPatch implements BlockInteractionPatch {
     Map<String, Comparable<?>> clickedProperties =
       BlockVariantRegister.propertiesOf(material, variant);
     boolean clickedUpper;
-    if (isHalf(clickedProperties, "upper")) {
+    if (DoubleBlockHalf.UPPER.matches(clickedProperties)) {
       clickedUpper = true;
-    } else if (isHalf(clickedProperties, "lower")) {
+    } else if (DoubleBlockHalf.LOWER.matches(clickedProperties)) {
       clickedUpper = false;
     } else {
       return Collections.emptyList();
@@ -127,8 +128,8 @@ final class DoorInteractionInteractionPatch implements BlockInteractionPatch {
       BlockVariantRegister.propertiesOf(material, upper.variantIndex());
     Comparable<?> lowerOpen = lowerProperties.get("open");
     Comparable<?> upperOpen = upperProperties.get("open");
-    if (!isHalf(lowerProperties, "lower")
-      || !isHalf(upperProperties, "upper")
+    if (!DoubleBlockHalf.LOWER.matches(lowerProperties)
+      || !DoubleBlockHalf.UPPER.matches(upperProperties)
       || !(lowerOpen instanceof Boolean)
       || !lowerOpen.equals(upperOpen)) {
       return interactModernBlock(blockX, blockY, blockZ, material, variant);
@@ -171,10 +172,5 @@ final class DoorInteractionInteractionPatch implements BlockInteractionPatch {
 
   private static boolean validPair(Material material, BlockCacheEntry lower, BlockCacheEntry upper) {
     return lower.type() == material && upper.type() == material;
-  }
-
-  private static boolean isHalf(Map<String, Comparable<?>> properties, String expected) {
-    Comparable<?> half = properties.get("half");
-    return half != null && expected.equalsIgnoreCase(String.valueOf(half));
   }
 }

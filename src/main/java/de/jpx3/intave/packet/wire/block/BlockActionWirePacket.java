@@ -11,12 +11,13 @@
 
 package de.jpx3.intave.packet.wire.block;
 
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.Block;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockActionPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.MinecraftKey;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Arrays;
@@ -81,13 +82,14 @@ public final class BlockActionWirePacket {
 		}
 
 		@Override
-		public MinecraftKey blockType() {
-			return BlockStates.blockKey(registryProtocol, registryProtocol < 393 ? blockId & 4095 : blockId);
+		public Material blockType() {
+			Block block = Blocks.forProtocol(registryProtocol).blockById(registryProtocol < 393 ? blockId & 4095 : blockId);
+			return block == null ? null : block.material();
 		}
 
 		@Override
-		public void setBlockType(MinecraftKey key) {
-			blockId = BlockStates.blockId(registryProtocol, key);
+		public void setBlockType(Material material) {
+			blockId = Blocks.forProtocol(registryProtocol).blockId(material);
 			markMutated();
 		}
 

@@ -11,12 +11,9 @@
 
 package de.jpx3.intave.module.tracker.block;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.state.BlockStates;
-import de.jpx3.intave.block.variant.BlockVariant;
-import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
 import de.jpx3.intave.packet.contract.Packet;
@@ -35,7 +32,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,58 +47,43 @@ import static org.junit.jupiter.api.Assertions.*;
 final class BlockUpdateTrackerTest {
   private NativeFeedbackTestSupport feedback;
   private final List<Player> players = new ArrayList<>();
-  private Map<Material, Map<Integer, BlockVariant>> variants;
-  private Map<Material, Map<Integer, BlockVariant>> savedVariants;
 
   @BeforeEach
-  @SuppressWarnings("unchecked")
   void setUp() throws Exception {
     feedback = new NativeFeedbackTestSupport();
     feedback.linker.linkSubscriptionsIn(new BlockUpdateTracker());
-    var variantsField = BlockVariantRegister.class.getDeclaredField("blockVariants");
-    variantsField.setAccessible(true);
-    variants = (Map<Material, Map<Integer, BlockVariant>>) variantsField.get(null);
-    savedVariants = new HashMap<>(variants);
-    BlockVariant simpleVariant = (BlockVariant) Proxy.newProxyInstance(BlockVariant.class.getClassLoader(),
-      new Class<?>[]{BlockVariant.class}, (proxy, method, args) -> method.getName().equals("properties") ? Map.of() : null);
-    variants.put(Material.STONE, Map.of(42, simpleVariant));
-    variants.put(Material.valueOf("GRANITE"), Map.of(43, simpleVariant));
-    BlockStates.invalidateMaterialAndVariantCache();
   }
 
   @AfterEach
   void tearDown() throws Exception {
     players.forEach(UserRepository::unregisterUser);
-    variants.clear();
-    variants.putAll(savedVariants);
-    BlockStates.invalidateMaterialAndVariantCache();
     feedback.close();
   }
 
   @Test
-  void nearbyChangesWaitForFeedbackAndCaptureTheSentStateAcrossVersions() {
+  void nearbyChangesWaitForFeedbackAndCaptureTheSentPositionAcrossVersions() {
     for (int protocol : new int[]{47, 107, 340, 393, 498, 754, 758, 759, 764, 777}) {
       Harness h = client(protocol);
-      var packet = h.single(1, "granite");
+      var packet = h.single(1, Material.GRANITE);
       h.send(BLOCK_CHANGE, packet, false);
       assertTrue(h.calls.isEmpty());
       assertEquals(1, h.user.meta().connection().pendingBlockUpdates.pending());
-      packet.setBlockUpdate(h.update(20, "stone"));
+      packet.setBlockUpdate(h.update(20, Material.STONE));
       h.acknowledge();
-      assertEquals(List.of("unlockOverride", "override", "invalidateCacheAround"), h.mutations());
-      var update = h.call("override");
-      assertEquals(1, update.get(1));
-      assertEquals(Material.valueOf("GRANITE"), update.get(4));
-      assertEquals(43, update.get(5)); // The server's variant index, independent of the wire ID.
+      assertEquals(List.of("unlockOverride", "invalidateOverride", "invalidateCacheAround"), h.mutations());
+      assertEquals(List.of(1, 64, 0), h.call("invalidateOverride"));
       assertEquals(0, h.user.meta().connection().pendingBlockUpdates.pending());
     }
   }
 
   @Test
-  void resolvesModernWireStateToTheServersVariantIndex() {
+  void unknownStateIdsOnlyInvalidateThePosition() {
     Harness h = client(47);
-    h.send(BLOCK_CHANGE, h.single(20, "stone"), false);
-    assertEquals(42, h.call("override").get(5));
+    var packet = h.single(20, Material.STONE);
+    packet.setBlockUpdate(new BlockUpdate(new BlockPosition(20, 64, 0), 4095));
+    h.send(BLOCK_CHANGE, packet, false);
+    assertEquals(List.of(20, 64, 0), h.call("invalidateOverride"));
+    assertEquals(0, h.count("override"));
     assertTrue(h.pending.isEmpty());
   }
 
@@ -110,55 +91,54 @@ final class BlockUpdateTrackerTest {
   void distantChangesApplyImmediatelyButAMixedBatchWaitsTogether() {
     for (int protocol : new int[]{47, 754, 777}) {
       Harness h = client(protocol);
-      h.send(BLOCK_CHANGE, h.single(8, "stone"), false);
+      h.send(BLOCK_CHANGE, h.single(8, Material.STONE), false);
       assertTrue(h.pending.isEmpty());
-      assertEquals(1, h.count("override"));
+      assertEquals(1, h.count("invalidateOverride"));
       h.calls.clear();
       MutableMultiBlockChangePacket packet = WirePackets.createPlayPacket(MULTI_BLOCK_CHANGE, protocol);
-      packet.setBlockUpdates(List.of(h.update(1, "stone"), h.update(12, "granite")));
+      packet.setBlockUpdates(List.of(h.update(1, Material.STONE), h.update(12, Material.GRANITE)));
       h.send(MULTI_BLOCK_CHANGE, packet, false);
       assertTrue(h.calls.isEmpty());
-      packet.setBlockUpdates(List.of(h.update(4, "stone")));
+      packet.setBlockUpdates(List.of(h.update(4, Material.STONE)));
       h.acknowledge();
-      assertEquals(2, h.count("override"));
+      assertEquals(2, h.count("invalidateOverride"));
       assertEquals(0, h.user.meta().connection().pendingBlockUpdates.pending());
     }
   }
 
   @Test
-  void batchesApplyRepeatedAndChangingStatesInPacketOrder() {
+  void batchesInvalidateRepeatedPositionsInPacketOrder() {
     Harness h = client(777);
     MutableMultiBlockChangePacket packet = WirePackets.createPlayPacket(MULTI_BLOCK_CHANGE, 777);
-    packet.setBlockUpdates(List.of(h.update(32, "stone"), h.update(33, "stone"),
-      h.update(32, "granite"), h.update(34, "granite"), h.update(35, "stone")));
+    packet.setBlockUpdates(List.of(h.update(32, Material.STONE), h.update(33, Material.STONE),
+      h.update(32, Material.GRANITE), h.update(34, Material.GRANITE), h.update(35, Material.STONE)));
     h.send(MULTI_BLOCK_CHANGE, packet, false);
-    var applied = h.calls.stream().filter(call -> call.name.equals("override")).toList();
-    assertEquals(List.of(32, 33, 32, 34, 35), applied.stream().map(call -> call.args.get(1)).toList());
-    assertEquals(List.of(42, 42, 43, 43, 42), applied.stream().map(call -> call.args.get(5)).toList());
+    var applied = h.calls.stream().filter(call -> call.name.equals("invalidateOverride")).toList();
+    assertEquals(List.of(32, 33, 32, 34, 35), applied.stream().map(call -> call.args.get(0)).toList());
+    assertEquals(0, h.count("override"));
     assertTrue(h.pending.isEmpty());
   }
 
   @Test
-  void batchesSkipOnlyStatesMissingFromTheServerProtocol() {
-    MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
+  void batchesInvalidateAllPositionsRegardlessOfServerMaterials() {
     Harness h = client(774);
     MutableMultiBlockChangePacket packet = WirePackets.createPlayPacket(MULTI_BLOCK_CHANGE, 774);
-    packet.setBlockUpdates(List.of(h.update(32, "stone"), h.update(33, "cactus_flower"),
-      h.update(34, "cactus_flower"), h.update(35, "granite")));
+    packet.setBlockUpdates(List.of(h.update(32, Material.STONE), h.update(33, Material.CACTUS_FLOWER),
+      h.update(34, Material.CACTUS_FLOWER), h.update(35, Material.GRANITE)));
     h.send(MULTI_BLOCK_CHANGE, packet, false);
-    var applied = h.calls.stream().filter(call -> call.name.equals("override")).toList();
-    assertEquals(List.of(32, 35), applied.stream().map(call -> call.args.get(1)).toList());
-    assertEquals(List.of(42, 43), applied.stream().map(call -> call.args.get(5)).toList());
+    var applied = h.calls.stream().filter(call -> call.name.equals("invalidateOverride")).toList();
+    assertEquals(List.of(32, 33, 34, 35), applied.stream().map(call -> call.args.get(0)).toList());
+    assertEquals(0, h.count("override"));
   }
 
   @Test
-  void olderDigAcknowledgementsStillDeliverBlockStates() {
+  void olderDigAcknowledgementsStillInvalidateCachedBlocks() {
     for (int protocol : new int[]{498, 578, 754, 758}) {
       Harness h = client(protocol);
-      h.send(BLOCK_BREAK_ACK, new BlockBreakAckWirePacket(h.update(1, "stone"), PlayerDigAction.STOP_DESTROY_BLOCK, false), false);
+      h.send(BLOCK_BREAK_ACK, new BlockBreakAckWirePacket(h.update(1, Material.STONE), PlayerDigAction.STOP_DESTROY_BLOCK, false), false);
       assertTrue(h.calls.isEmpty());
       h.acknowledge();
-      assertEquals(1, h.count("override"));
+      assertEquals(1, h.count("invalidateOverride"));
     }
   }
 
@@ -167,10 +147,10 @@ final class BlockUpdateTrackerTest {
     for (int protocol : new int[]{758, 759, 760, 777}) {
       Harness h = client(protocol);
       h.speculative = true;
-      h.send(BLOCK_CHANGE, h.single(1, "stone"), false);
+      h.send(BLOCK_CHANGE, h.single(1, Material.STONE), false);
       h.acknowledge();
-      assertEquals(protocol >= 760 ? 1 : 0, h.count("updateClientSpeculationValue"));
-      assertEquals(protocol >= 760 ? 0 : 1, h.count("override"));
+      assertEquals(protocol >= 760 ? 1 : 0, h.count("deferInvalidationUntilAck"));
+      assertEquals(protocol >= 760 ? 0 : 1, h.count("invalidateOverride"));
       if (protocol < 759) continue;
       var ack = new BlockChangedAckWirePacket(12);
       h.send(BLOCK_CHANGED_ACK, ack, false);
@@ -249,7 +229,7 @@ final class BlockUpdateTrackerTest {
   @Test
   void cancelledPacketsNeverChangeBlocksOrChunks() {
     Harness h = client(777);
-    h.send(BLOCK_CHANGE, h.single(1, "stone"), true);
+    h.send(BLOCK_CHANGE, h.single(1, Material.STONE), true);
     h.send(BLOCK_CHANGED_ACK, new BlockChangedAckWirePacket(8), true);
     h.send(MAP_CHUNK, h.chunk(0, 0), true);
     h.user.meta().connection().pendingClientChunkLoad(1, 0).run();
@@ -310,7 +290,7 @@ final class BlockUpdateTrackerTest {
         (proxy, method, args) -> {
           calls.add(new Call(method.getName(), args == null ? List.of() : Arrays.asList(args)));
           return switch (method.getName()) {
-            case "updateClientSpeculationValue" -> speculative;
+            case "deferInvalidationUntilAck" -> speculative;
             case "hasOverridesInBounds" -> hasOverrides;
             default -> method.getReturnType() == boolean.class ? false : null;
           };
@@ -335,14 +315,13 @@ final class BlockUpdateTrackerTest {
       calls.clear();
     }
 
-    private BlockUpdate update(int x, String name) {
-      var state = BlockStates.stateOf(user.protocolVersion(), MinecraftKey.withDefaultNamespace(name), Map.of());
-      return new BlockUpdate(new BlockPosition(x, 64, 0), state.id());
+    private BlockUpdate update(int x, Material material) {
+      return new BlockUpdate(new BlockPosition(x, 64, 0), Blocks.forProtocol(user.protocolVersion()).defaultStateId(material));
     }
 
-    private MutableSingleBlockChangePacket single(int x, String name) {
+    private MutableSingleBlockChangePacket single(int x, Material material) {
       MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(BLOCK_CHANGE, user.protocolVersion());
-      packet.setBlockUpdate(update(x, name));
+      packet.setBlockUpdate(update(x, material));
       return packet;
     }
 
@@ -384,7 +363,7 @@ final class BlockUpdateTrackerTest {
     }
 
     private List<String> mutations() {
-      return calls.stream().map(Call::name).filter(name -> !name.equals("updateClientSpeculationValue")).toList();
+      return calls.stream().map(Call::name).filter(name -> !name.equals("deferInvalidationUntilAck")).toList();
     }
   }
 

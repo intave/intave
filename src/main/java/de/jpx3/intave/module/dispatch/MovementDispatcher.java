@@ -13,8 +13,8 @@ package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.special.BedWakeupPositionSearch;
@@ -63,10 +63,10 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.user.meta.MovementMetadata.IgnoredMovement;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.world.border.WorldBorder;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.BlockPistonExtendEvent;
@@ -487,7 +487,7 @@ public final class MovementDispatcher extends Module {
       violationLevelData.wrappedNoSlowdownVL = Math.max(0, violationLevelData.wrappedNoSlowdownVL - 0.08);
     }
 
-    Material scheduledItemRelease =
+    org.bukkit.Material scheduledItemRelease =
       inventoryData.deferScheduledItemReleaseUntilTickEnd(hasMovement);
     if (scheduledItemRelease != null) {
       user.sendItemRelease(scheduledItemRelease);
@@ -845,11 +845,13 @@ public final class MovementDispatcher extends Module {
   @OnSend
   public void onBlockAction(User user, BlockActionPacket packet, PacketSendEvent event) {
     if (event.isCancelled()) return;
-    MinecraftKey block = packet.blockType();
+    Material block = packet.blockType();
     BlockPosition blockPosition = packet.blockPosition();
-    if (block == null || !block.namespace().equals("minecraft") || blockPosition == null) return;
+    if (block == null || blockPosition == null) {
+      return;
+    }
 
-    if (block.path().endsWith("shulker_box")) {
+    if (block.name().endsWith("SHULKER_BOX")) {
       int openCount = packet.data();
       if (user.protocolVersion() < VER_1_11 || (openCount != 0 && openCount != 1)) return;
       BlockVariant variant = VolatileBlockAccess.variantAccess(user, blockPosition);
@@ -857,7 +859,7 @@ public final class MovementDispatcher extends Module {
       if (facing != null) {
         queueShulkerBoxAction(user, event, blockPosition, facing, openCount == 1);
       }
-    } else if (block.path().equals("piston") || block.path().equals("sticky_piston")) {
+    } else if (block == Material.PISTON || block == Material.STICKY_PISTON) {
       int facingIndex = packet.data() & 7;
       if (facingIndex > 5) {
         return;
@@ -870,7 +872,7 @@ public final class MovementDispatcher extends Module {
       }
 
       boolean extending = action == 0;
-      boolean sticky = block.path().equals("sticky_piston");
+      boolean sticky = block == Material.STICKY_PISTON;
       MovementMetadata movement = user.meta().movement();
       // A player may be close to a moved block even if the piston base is farther away.
       double dxToPiston = blockPosition.getX() + 0.5 - movement.positionX;

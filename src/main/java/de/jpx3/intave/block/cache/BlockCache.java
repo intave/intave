@@ -142,7 +142,8 @@ public interface BlockCache {
 
   void setClientSpeculationValue(World world, int posX, int posY, int posZ, Material type, int variant, int sequenceNumber);
 
-  default boolean updateClientSpeculationValue(World world, int posX, int posY, int posZ, Material type, int variant) {
+  /** A wire update supersedes the retained state, but the client keeps its prediction until acknowledgement. */
+  default boolean deferInvalidationUntilAck(BlockPosition position) {
     return false;
   }
 

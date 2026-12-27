@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.collision.modifier;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.collision.CollisionOrigin;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
@@ -24,7 +25,6 @@ import org.bukkit.Material;
 public final class PowderSnowCollisionModifier extends CollisionModifier {
   private static final MinecraftKey LEATHER_BOOTS = MinecraftKey.withDefaultNamespace("leather_boots");
   private static final BlockShape FALLING_SHAPE = BoundingBox.originFromX16(0.0, 0.0, 0.0, 16.0, 0.9F * 16.0, 16.0);
-  private static final BlockShape POWDER_SNOW_FROM_ABOVE = BlockShapes.originCube();
 
   @Override
   public BlockShape modify(
@@ -41,16 +41,19 @@ public final class PowderSnowCollisionModifier extends CollisionModifier {
     int posY,
     int posZ
   ) {
+    return localCollisionShape(user, environment, posY).contextualized(posX, posY, posZ);
+  }
+
+  public static BlockShape localCollisionShape(@Nullable User user, SimulationEnvironment environment, int posY) {
     if (environment.fallDistance() > 2.5) {
-      return FALLING_SHAPE.contextualized(posX, posY, posZ);
+      return FALLING_SHAPE;
     }
-    if (canWalkOnPowderSnow(user)
-      && environment.verifiedLastPositionY() > (double) posY + 1 - 9.999999747378752E-6
+    if (user != null && canWalkOnPowderSnow(user)
+      && environment.verifiedLastPositionY() > (double) posY + 1 - (double) 1.0E-5F
       && !environment.isSneaking()) {
-      return POWDER_SNOW_FROM_ABOVE.contextualized(posX, posY, posZ);
-    } else {
-      return BlockShapes.emptyShape();
+      return BlockShapes.originCube();
     }
+    return BlockShapes.emptyShape();
   }
 
   public static boolean canWalkOnPowderSnow(User user) {

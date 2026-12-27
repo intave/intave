@@ -14,7 +14,8 @@ package de.jpx3.intave.module.nayoro;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.codec.JsonStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.HashedItemStack;
@@ -166,7 +167,9 @@ public class Inventory {
       Itemlike stack, int protocol, ItemEnchantments enchantments, @Nullable Float durabilityFraction
     ) {
       String name = stack.type().path().toUpperCase(Locale.ROOT);
-      ItemCategory category = ItemCategory.of(name, BlockStates.hasBlock(protocol, stack.type()));
+      Material material = Material.getMaterial(name);
+      boolean block = material != null && stack.type().namespace().equals("minecraft") && Blocks.forProtocol(protocol).get(material) != null;
+      ItemCategory category = ItemCategory.of(name, block);
       double[] strength;
       if (category.isArmor()) {
         strength = armorValueOf(name, enchantments.enchantmentLevel(PROTECTION));

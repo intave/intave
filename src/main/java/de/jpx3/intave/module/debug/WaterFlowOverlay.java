@@ -11,13 +11,13 @@
 
 package de.jpx3.intave.module.debug;
 
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
-import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.WorldHeight;
@@ -33,7 +33,7 @@ import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 /** One viewer's markers, accessed on the connection event loop. */
 final class WaterFlowOverlay implements DebugOverlay.Ticking {
-  private static final MinecraftKey MATERIAL = MinecraftKey.withDefaultNamespace("cyan_concrete");
+  private static final Material MATERIAL = Material.CYAN_CONCRETE;
   private static final int RADIUS = 4;
   private static final int MAX_MARKERS = 32;
   private static final long REFRESH_INTERVAL = TimeUnit.MILLISECONDS.toNanos(200);
@@ -69,7 +69,7 @@ final class WaterFlowOverlay implements DebugOverlay.Ticking {
     BlockPosition center = user.meta().movement().position().toBlockPosition();
     FluidFlow flow = Fluids.suitableFluidflowFor(user);
     boolean displays = user.protocolVersion() >= VER_1_19_4;
-    int stateId = displays ? BlockStates.stateOf(user.protocolVersion(), MATERIAL, Collections.emptyMap()).id() : 0;
+    int stateId = displays ? Blocks.forProtocol(user.protocolVersion()).defaultStateId(MATERIAL) : 0;
     Set<BlockPosition> stale = new HashSet<>(markers.keySet());
     IntStream.Builder removed = IntStream.builder();
     int count = 0;

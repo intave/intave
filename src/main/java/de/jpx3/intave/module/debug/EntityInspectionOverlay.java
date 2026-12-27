@@ -11,7 +11,8 @@
 
 package de.jpx3.intave.module.debug;
 
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.share.*;
@@ -21,7 +22,6 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import de.jpx3.intave.world.raytrace.UniversalRaytracer;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
@@ -34,7 +34,7 @@ import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 final class EntityInspectionOverlay implements DebugOverlay.Ticking {
   private static final UniversalRaytracer RAYTRACER = new UniversalRaytracer();
-  private static final MinecraftKey MATERIAL = MinecraftKey.withDefaultNamespace("light_blue_concrete");
+  private static final Material MATERIAL = Material.LIGHT_BLUE_CONCRETE;
   private int ticksUntilSample;
   private Entity lastChatTarget;
   private Map<Integer, String> lastChatMetadata;
@@ -88,7 +88,7 @@ final class EntityInspectionOverlay implements DebugOverlay.Ticking {
       if (frame == null) {
         frame = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false);
         label = new InspectionLabel(allocate.applyAsInt(1));
-        stateId = BlockStates.stateOf(user.protocolVersion(), MATERIAL, Collections.emptyMap()).id();
+        stateId = Blocks.forProtocol(user.protocolVersion()).defaultStateId(MATERIAL);
       }
       frame.update(user.protocolVersion(), stateId, box, packet -> PacketSender.sendSilently(user, packet));
       label.update(user, Position.of(box.centerX(), box.maxY + 0.08, box.centerZ()), describe(user, target, box, nearestSquared).component());

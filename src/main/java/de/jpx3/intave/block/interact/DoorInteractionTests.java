@@ -12,7 +12,6 @@
 package de.jpx3.intave.block.interact;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.shape.BlockShape;
@@ -24,12 +23,14 @@ import de.jpx3.intave.check.interaction.interaction.InteractionEmulator;
 import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.DoubleBlockHalf;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.test.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -556,12 +557,12 @@ public final class DoorInteractionTests extends IntegrationTests {
     Set<Integer> variants = BlockVariantRegister.variantIdsOf(door);
     for (Integer lowerVariant : variants) {
       Map<String, Comparable<?>> lower = BlockVariantRegister.propertiesOf(door, lowerVariant);
-      if (!isHalf(lower, "lower") || !Boolean.FALSE.equals(lower.get("open"))) {
+      if (!DoubleBlockHalf.LOWER.matches(lower) || !Boolean.FALSE.equals(lower.get("open"))) {
         continue;
       }
       for (Integer upperVariant : variants) {
         Map<String, Comparable<?>> upper = BlockVariantRegister.propertiesOf(door, upperVariant);
-        if (isHalf(upper, "upper") && sameExceptHalf(lower, upper)) {
+        if (DoubleBlockHalf.UPPER.matches(upper) && sameExceptHalf(lower, upper)) {
           return new DoorPair(door, lowerVariant, upperVariant);
         }
       }
@@ -587,11 +588,6 @@ public final class DoorInteractionTests extends IntegrationTests {
     normalizedFirst.remove("half");
     normalizedSecond.remove("half");
     return normalizedFirst.equals(normalizedSecond);
-  }
-
-  private static boolean isHalf(Map<String, Comparable<?>> properties, String expected) {
-    Comparable<?> half = properties.get("half");
-    return half != null && expected.equalsIgnoreCase(String.valueOf(half));
   }
 
   private static final class DoorPair {

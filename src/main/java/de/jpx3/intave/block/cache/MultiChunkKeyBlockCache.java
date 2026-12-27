@@ -37,6 +37,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -50,7 +51,7 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   private final Player player;
   private final ShapeResolverPipeline shapeResolver;
   private final BlockStore blockCache;
-  private final Map<BlockPosition, BlockCacheEntry> speculativeHeads = new ConcurrentHashMap<>(8);
+  private final Map<BlockPosition, Optional<BlockCacheEntry>> speculativeHeads = new ConcurrentHashMap<>(8);
   private final Map<BlockPosition, Integer> speculativeSequenceNumbers = new ConcurrentHashMap<>(8);
   private final HashSet<Long> speculationKeys = new HashSet<>(8);
 
@@ -176,7 +177,7 @@ final class MultiChunkKeyBlockCache implements BlockCache {
     BlockPosition position = BlockPosition.of(posX, posY, posZ);
     speculativeSequenceNumbers.compute(position, (key, old) -> old == null || seq > old ? seq : old);
     // ClientLevel retains the old state only for the first prediction at this position.
-    speculativeHeads.putIfAbsent(position, blockCacheEntry);
+    speculativeHeads.putIfAbsent(position, Optional.of(blockCacheEntry));
     speculationKeys.add(bigKey(posX, posY, posZ));
     if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
       user.sendMessage(ChatColor.LIGHT_PURPLE + "SPECULATING " + ChatColor.AQUA+ type + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + position + " sequence=" + seq);
@@ -185,25 +186,8 @@ final class MultiChunkKeyBlockCache implements BlockCache {
   }
 
   @Override
-  public boolean updateClientSpeculationValue(World world, int posX, int posY, int posZ, Material type, int variant) {
-    if (speculativeHeads.isEmpty()) {
-      return false;
-    }
-    BlockPosition position = BlockPosition.of(posX, posY, posZ);
-    if (!speculativeHeads.containsKey(position)) {
-      return false;
-    }
-    User user = UserRepository.userOf(player);
-    BlockCacheEntry blockCacheEntry;
-    if (type == Material.AIR || !WorldHeight.contains(world, posY)) {
-      blockCacheEntry = BlockCacheEntry.empty();
-    } else {
-      BlockShape outlineShape = shapeResolver.outlineShapeOf(world, user, type, variant, posX, posY, posZ);
-      BlockShape collisionShape = shapeResolver.collisionShapeOf(world, user, type, variant, posX, posY, posZ);
-      blockCacheEntry = new BlockCacheEntry(outlineShape, collisionShape, type, variant);
-    }
-    // Server block updates change the retained state, never the prediction's sequence.
-    return speculativeHeads.replace(position, blockCacheEntry) != null;
+  public boolean deferInvalidationUntilAck(BlockPosition position) {
+    return speculativeHeads.replace(position, Optional.empty()) != null;
   }
 
   @Override
@@ -216,9 +200,8 @@ final class MultiChunkKeyBlockCache implements BlockCache {
 
   @Override
   public void moveClientSpeculationsToOverride(World world, int seqReq) {
-    for (Map.Entry<BlockPosition, BlockCacheEntry> speculativeHead : speculativeHeads.entrySet()) {
+    for (Map.Entry<BlockPosition, Optional<BlockCacheEntry>> speculativeHead : speculativeHeads.entrySet()) {
       BlockPosition blockPosition = speculativeHead.getKey();
-      BlockCacheEntry blockCacheEntry = speculativeHead.getValue();
       int sequenceNumber = speculativeSequenceNumbers.getOrDefault(blockPosition, -1);
       int posX = blockPosition.getX();
       int posY = blockPosition.getY();
@@ -226,13 +209,19 @@ final class MultiChunkKeyBlockCache implements BlockCache {
       if (sequenceNumber > seqReq) {
         User user = UserRepository.userOf(player);
         if (IntaveControl.BLOCK_CACHE_DEBUG || user.receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
-          user.sendMessage(ChatColor.LIGHT_PURPLE + "SKIP APPLYING " + ChatColor.AQUA + blockCacheEntry.type() + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + blockPosition + " " + sequenceNumber + " > " + seqReq);
-          Modules.debugBoxes().recordBlockCacheEvent(user, blockPosition, "Skipped " + blockCacheEntry.type() + " #" + sequenceNumber + " > #" + seqReq);
+          String pending = speculativeHead.getValue().map(entry -> entry.type().name()).orElse("invalidation");
+          user.sendMessage(ChatColor.LIGHT_PURPLE + "SKIP APPLYING " + ChatColor.AQUA + pending + ChatColor.LIGHT_PURPLE + " at " + ChatColor.GRAY + blockPosition + " " + sequenceNumber + " > " + seqReq);
+          Modules.debugBoxes().recordBlockCacheEvent(user, blockPosition, "Skipped " + pending + " #" + sequenceNumber + " > #" + seqReq);
         }
         continue;
       }
       unlockOverride(posX, posY, posZ);
-      override(world, posX, posY, posZ, blockCacheEntry.type(), blockCacheEntry.variantIndex(), "CL_SPEC_FIN_" + sequenceNumber);
+      if (speculativeHead.getValue().isPresent()) {
+        BlockCacheEntry retained = speculativeHead.getValue().get();
+        override(world, posX, posY, posZ, retained.type(), retained.variantIndex(), "CL_SPEC_FIN_" + sequenceNumber);
+      } else {
+        invalidateOverride(posX, posY, posZ);
+      }
       invalidateCacheAround(posX, posY, posZ);
       speculativeHeads.remove(blockPosition);
       speculationKeys.remove(bigKey(posX, posY, posZ));

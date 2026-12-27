@@ -1,5 +1,7 @@
 package de.jpx3.intave.block.shape;
 
+import de.jpx3.intave.block.BlockProperties;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -65,6 +67,50 @@ final class BlockShapeCodecTest {
 		);
 		BlockShape decoded = roundTrip(merged);
 		assertSameBoxes(merged, decoded);
+	}
+
+	@Test
+	void shiftedCompoundShapeKeepsItsGaps() {
+		BlockShape base = BlockShapes.merge(
+			BoundingBox.originFromX16(0, 0, 0, 4, 16, 16),
+			BoundingBox.originFromX16(12, 0, 0, 16, 16, 16)
+		);
+		BlockShape shape = new ShiftedBlockShape(base, -0.25, 0, 0.125);
+		BlockShape decoded = roundTrip(shape);
+		assertSameBoxes(shape, decoded);
+		assertTrue(decoded.strictlyInside(-0.125, 0.5, 0.5));
+		assertFalse(decoded.strictlyInside(0.25, 0.5, 0.5));
+	}
+
+	@Test
+	void positionDependentOffsetsSurviveSerializationAndPlacementAtAnotherBlock() {
+		BlockProperties properties = BlockProperties.builder()
+			.offsetType(BlockProperties.OffsetType.XYZ)
+			.maxHorizontalOffset(0.125F)
+			.build();
+		BlockShape shape = new ShiftedBlockShape(BlockShapes.originCube(), properties);
+		BlockShape decoded = roundTrip(shape);
+		assertSameBoxes(shape.contextualized(BlockPosition.ORIGIN), decoded.contextualized(BlockPosition.ORIGIN));
+		BlockPosition position = new BlockPosition(7, 64, -3);
+		BlockShape world = roundTrip(decoded.contextualized(position));
+		assertSameBoxes(shape.contextualized(position), world);
+		assertSameBoxes(shape.contextualized(BlockPosition.ORIGIN), world.normalized(position).contextualized(BlockPosition.ORIGIN));
+	}
+
+	@Test
+	void fixedOffsetsRoundTripInLocalAndWorldCoordinates() {
+		BlockShape local = new ShiftedBlockShape(BlockShapes.originCube(), 0.125, -0.25, 0.375);
+		BlockPosition position = new BlockPosition(-3, 64, 7);
+		BlockShape decoded = roundTrip(local);
+		assertInstanceOf(ShiftedBlockShape.class, decoded);
+		assertTrue(decoded.outline().isOriginBox());
+		assertSameBoxes(local, decoded);
+
+		BlockShape world = roundTrip(decoded.contextualized(position));
+		assertFalse(world.outline().isOriginBox());
+		assertSame(world, world.contextualized(position));
+		assertSameBoxes(local.contextualized(position), world);
+		assertSameBoxes(local, world.normalized(position));
 	}
 
 	@Test

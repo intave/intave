@@ -38,6 +38,7 @@ public interface BlockShape {
       .subtype(4, ArrayBlockShape.class, () -> ArrayBlockShape.STREAM_CODEC)
       .subtype(5, MergeBlockShape.class, () -> MergeBlockShape.STREAM_CODEC)
       .subtype(6, ComparisonAlertShape.class, () -> ComparisonAlertShape.STREAM_CODEC)
+      .subtype(7, ShiftedBlockShape.class, () -> ShiftedBlockShape.STREAM_CODEC)
       .build();
   StreamCodec<JsonReader, JsonWriter, BlockShape> JSON_CODEC = JsonStreamCodecs.lazy(() ->
     JsonStreamCodecs.listCodecOf(BoundingBox.JSON_CODEC).beforeAndAfter(
@@ -51,6 +52,7 @@ public interface BlockShape {
   double max(Direction.Axis axis);
 
   boolean intersectsWith(BoundingBox boundingBox);
+
   BlockShape contextualized(int posX, int posY, int posZ);
 
   default BlockShape contextualized(BlockPosition position) {
@@ -81,6 +83,10 @@ public interface BlockShape {
   }
 
   BoundingBox outline();
+
+  default BlockShape optimized() {
+    return BlockShapes.optimize(this);
+  }
 
   List<BoundingBox> elementaryBoxes();
 

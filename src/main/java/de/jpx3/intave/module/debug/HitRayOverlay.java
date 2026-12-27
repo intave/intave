@@ -11,24 +11,23 @@
 
 package de.jpx3.intave.module.debug;
 
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
-import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 
-import java.util.Collections;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
 final class HitRayOverlay implements DebugOverlay.Ticking {
-  private static final MinecraftKey MATERIAL = MinecraftKey.withDefaultNamespace("lime_concrete");
+  private static final Material MATERIAL = Material.LIME_CONCRETE;
   private static final int VISIBLE_TICKS = 20;
   private int ticksRemaining;
   private Position origin;
@@ -57,7 +56,7 @@ final class HitRayOverlay implements DebugOverlay.Ticking {
     int protocol = user.protocolVersion();
     if (displayedOrigin == null) {
       entityId = allocate.applyAsInt(1);
-      stateId = BlockStates.stateOf(protocol, MATERIAL, Collections.emptyMap()).id();
+      stateId = Blocks.forProtocol(protocol).defaultStateId(MATERIAL);
       PacketSender.sendSilently(user, EntitySpawnWirePacket.blockDisplay(protocol, entityId, UUID.randomUUID(), origin));
     } else if (!origin.equals(displayedOrigin)) {
       PacketSender.sendSilently(user, EntityPositionWirePacket.teleport(protocol, entityId, origin));

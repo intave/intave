@@ -13,10 +13,7 @@ package de.jpx3.intave.share;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
-import de.jpx3.intave.codec.JsonStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-
-import java.util.List;
 
 import static de.jpx3.intave.codec.JsonStreamCodecs.field;
 import static de.jpx3.intave.codec.JsonStreamCodecs.object;
@@ -27,8 +24,6 @@ public final class PositionedBlockState {
     field("state", BlockCacheEntry.JSON_CODEC, PositionedBlockState::state, BlockCacheEntry.empty()),
     PositionedBlockState::new
   );
-  public static final StreamCodec<JsonReader, JsonWriter, List<PositionedBlockState>> LIST_JSON_CODEC =
-    JsonStreamCodecs.listCodecOf(JSON_CODEC);
 
   private final BlockPosition position;
   private final BlockCacheEntry state;

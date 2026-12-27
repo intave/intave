@@ -12,8 +12,8 @@
 package de.jpx3.intave.check.combat;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.MetaCheck;
@@ -33,7 +33,6 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
-import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -42,6 +41,7 @@ import de.jpx3.intave.trustfactor.TrustFactorService;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
@@ -252,7 +252,7 @@ final class PistonReachTest {
 
   private PacketReceiveEvent piston(BlockPosition base, Direction facing) {
     MutableBlockActionPacket action = WirePackets.createPlayPacket(BLOCK_ACTION, 47);
-    action.setBlockType(MinecraftKey.withDefaultNamespace("piston"));
+    action.setBlockType(Material.PISTON);
     action.setBlockPosition(base);
     action.setAction(0);
     action.setData(facing.getIndex());

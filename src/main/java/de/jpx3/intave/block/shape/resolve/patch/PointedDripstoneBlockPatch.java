@@ -7,6 +7,7 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.DripstoneThickness;
 import de.jpx3.intave.user.User;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -77,9 +78,5 @@ final class PointedDripstoneBlockPatch extends BlockShapePatch {
   public boolean appliesTo(Material material) {
     String name = material.name();
     return name.endsWith("_DRIPSTONE") || name.equals("SULFUR_SPIKE");
-  }
-
-  public enum DripstoneThickness {
-    TIP_MERGE, TIP, FRUSTUM, MIDDLE, BASE
   }
 }

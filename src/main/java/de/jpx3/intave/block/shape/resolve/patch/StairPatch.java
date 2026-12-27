@@ -1,13 +1,14 @@
 package de.jpx3.intave.block.shape.resolve.patch;
 
 import com.google.common.collect.Lists;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.StairsShape;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
 import net.minecraft.server.v1_12_R1.*;
 import org.bukkit.Material;
 import org.bukkit.craftbukkit.v1_12_R1.CraftWorld;
@@ -95,21 +96,21 @@ class StairPatch extends BlockShapePatch {
     boolean top = data.get(HALF) == BlockStairs.EnumHalf.TOP;
     shapes.add(top ? AABB_SLAB_TOP : AABB_SLAB_BOTTOM);
     // Calculate the stair shape as the one in the BlockData is wrong
-    BlockStairs.EnumStairShape stairShape = calculateStairShape(data, world, pos);
+    StairsShape stairShape = calculateStairShape(data, world, pos);
     // Inner and Normal stairs
-    if (stairShape == BlockStairs.EnumStairShape.STRAIGHT
-      || stairShape == BlockStairs.EnumStairShape.INNER_LEFT
-      || stairShape == BlockStairs.EnumStairShape.INNER_RIGHT) {
+    if (stairShape == StairsShape.STRAIGHT
+      || stairShape == StairsShape.INNER_LEFT
+      || stairShape == StairsShape.INNER_RIGHT) {
       shapes.add(collQuarterBlock(data));
     }
     // 3 quarter stairs (outer stairs)
-    if (stairShape != BlockStairs.EnumStairShape.STRAIGHT) {
+    if (stairShape != StairsShape.STRAIGHT) {
       shapes.add(collEightBlock(data, stairShape));
     }
     return shapes;
   }
 
-  private EnumStairShape calculateStairShape(IBlockData nativeData, IBlockAccess access, BlockPosition pos) {
+  private StairsShape calculateStairShape(IBlockData nativeData, IBlockAccess access, BlockPosition pos) {
     EnumDirection nativeFace = nativeData.get(FACING);
     // Check for outer shape
     IBlockData data = access.getType(pos.shift(nativeFace));
@@ -117,9 +118,9 @@ class StairPatch extends BlockShapePatch {
       EnumDirection direction = data.get(FACING);
       if (direction.k() != nativeData.get(FACING).k() && differentFace(nativeData, access, pos, direction.opposite())) {
         if (direction == nativeFace.f()) {
-          return BlockStairs.EnumStairShape.OUTER_LEFT;
+          return StairsShape.OUTER_LEFT;
         }
-        return BlockStairs.EnumStairShape.OUTER_RIGHT;
+        return StairsShape.OUTER_RIGHT;
       }
     }
     // Check for inner or normal shape
@@ -128,12 +129,12 @@ class StairPatch extends BlockShapePatch {
       EnumDirection direction = shiftedFaceData.get(FACING);
       if (direction.k() != nativeData.get(FACING).k() && differentFace(nativeData, access, pos, direction)) {
         if (direction == nativeFace.f()) {
-          return BlockStairs.EnumStairShape.INNER_LEFT;
+          return StairsShape.INNER_LEFT;
         }
-        return BlockStairs.EnumStairShape.INNER_RIGHT;
+        return StairsShape.INNER_RIGHT;
       }
     }
-    return BlockStairs.EnumStairShape.STRAIGHT;
+    return StairsShape.STRAIGHT;
   }
 
   private boolean differentFace(IBlockData nativeData, IBlockAccess access, BlockPosition pos, EnumDirection direction) {
@@ -156,7 +157,7 @@ class StairPatch extends BlockShapePatch {
     }
   }
 
-  private static BoundingBox collEightBlock(IBlockData data, EnumStairShape shape) {
+  private static BoundingBox collEightBlock(IBlockData data, StairsShape shape) {
     EnumDirection nativeFace = data.get(FACING);
     EnumDirection actualBlockFace;
     switch (shape) {

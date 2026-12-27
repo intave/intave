@@ -11,12 +11,9 @@
 
 package de.jpx3.intave.share;
 
-import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
-import de.jpx3.intave.version.ServerProtocolVersion;
 import io.netty.buffer.ByteBuf;
-import org.bukkit.Material;
 
 import java.util.*;
 
@@ -116,31 +113,5 @@ public final class BlockUpdate {
 
 	public int stateId() {
 		return stateId;
-	}
-
-	/**
-	 * Resolve using the protocol of the encoded packet, after Intave's block variants have been indexed.
-	 *
-	 * @return the server's material and variant, or empty if the wire state has no equivalent on the server
-	 * @throws IllegalArgumentException      if the protocol or wire state ID is unknown
-	 * @throws IllegalStateException         if the server's block variants have not been indexed
-	 * @throws UnsupportedOperationException if the indexed variants do not include the translated state
-	 */
-	public Optional<MaterialAndVariant> resolveFor(int protocolVersion) {
-		return BlockStates.materialAndVariantOf(protocolVersion, stateId);
-	}
-
-	public Optional<MaterialAndVariant> resolve() {
-		return resolveFor(ServerProtocolVersion.current());
-	}
-
-	public Optional<Material> material(int protocolVersion) {
-		return resolveFor(protocolVersion).map(MaterialAndVariant::material);
-	}
-
-	public OptionalInt variantId(int protocolVersion) {
-		Optional<MaterialAndVariant> resolve = resolveFor(protocolVersion);
-		return resolve.map(materialAndVariant -> OptionalInt.of(materialAndVariant.variantId()))
-			.orElseGet(OptionalInt::empty);
 	}
 }

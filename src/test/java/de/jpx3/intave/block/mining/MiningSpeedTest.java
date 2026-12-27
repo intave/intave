@@ -11,7 +11,8 @@
 
 package de.jpx3.intave.block.mining;
 
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
@@ -26,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 final class MiningSpeedTest {
   @Test
   void vanillaDefaultsDistinguishMiningSpeedFromHarvestTierAcrossVersions() {
-    for (int protocol : BlockStates.supportedProtocolVersions()) {
+    for (int protocol : Blocks.supportedProtocolVersions()) {
       MiningBlock stone = MiningBlock.get(protocol, "stone");
       assertEquals(1.5f, stone.hardness, "protocol " + protocol);
       assertTrue(stone.requiresTool);
@@ -64,7 +65,7 @@ final class MiningSpeedTest {
   void patchedToolResolvesTheFirstMatchingSpeedAndDropRulesIndependently() {
     int protocol = 777;
     var stone = MiningBlock.get(protocol, "stone");
-    int id = BlockStates.blockId(protocol, MinecraftKey.withDefaultNamespace("stone"));
+    int id = Blocks.forProtocol(protocol).blockId(Material.STONE);
     var blocks = ItemComponentValue.fields(Map.of("ids", ItemComponentValue.list(List.of(ItemComponentValue.of(id)))));
     var rules = ItemComponentValue.list(List.of(
       ItemComponentValue.fields(Map.of("blocks", blocks, "correct_for_drops", ItemComponentValue.of(false))),

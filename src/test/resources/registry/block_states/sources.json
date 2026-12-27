@@ -1,0 +1,253 @@
+{
+  "5": {
+    "version": "1.7.10",
+    "derivedFrom": "1.8.8",
+    "registrySha256": "928e5f14e0b984cab8ecf33d92ca7d13c38ebca64bb70922a9acdd98f48a2fdd",
+    "states": 1169
+  },
+  "47": {
+    "version": "1.8.8",
+    "jar": "libs/spigot-1.8.8.jar",
+    "sha256": "d9b8e7ed157dbb4bc638b96763b0ad955719acbbdf7ff4378e119ad7010595ca",
+    "registrySha256": "21c975e3678aef46575be83fd66b2521b27f940043ebe2b3bd324e974aaf1e63",
+    "states": 1394
+  },
+  "107": {
+    "version": "1.9.4",
+    "jar": "libs/spigot-1.9.4.jar",
+    "sha256": "d101d68ad97c248552abf398784b115c273a6bc84f6a2bc72d2fe18ed7982743",
+    "registrySha256": "fd92fe61f6779008a27f1e54d5e67bd8ca411bcde9d3ace23f20e2d43acb0ecd",
+    "states": 1470
+  },
+  "210": {
+    "version": "1.10",
+    "jar": "libs/spigot-1.10.jar",
+    "sha256": "aaaa23919f68adf67d575b24347b2f7f78ada992d91c0aec88ff95059a9998e9",
+    "registrySha256": "59bab4e1f867ede0e755bcaf7834b391cff1e5bd6f4f51384e4501f3c5534812",
+    "states": 1477
+  },
+  "315": {
+    "version": "1.11.2",
+    "jar": "libs/spigot-1.11.2.jar",
+    "sha256": "6d08fac41241c4d6249ce2e52db4e7402ba80f564a1e24460779e47d7ad5e240",
+    "registrySha256": "fc89397f88e4c01c43862be7ac022a6a50823f8aa164a972d9c4034557688ca7",
+    "states": 1585
+  },
+  "335": {
+    "version": "1.12.2",
+    "jar": "libs/spigot-1.12.2.jar",
+    "sha256": "6bd687db6b90194d18bcd811496ca0faa0769b7a51c25e84f7af3896e4c3a3bf",
+    "registrySha256": "480c584be204dde330e2bd9110f006547d2c6e3625e4187e0875aa910791ce66",
+    "states": 1681
+  },
+  "393": {
+    "version": "1.13",
+    "url": "https://raw.githubusercontent.com/PrismarineJS/minecraft-data/dd01127457231e7da629d645b3c6738068018eb0/data/pc/1.13/blocks.json",
+    "sha256": "fa230d4a5946b303eea17616417757de6cee5c3c7c0e952f5feb0dabe93e020f",
+    "registrySha256": "631b14ba9a284b49227068b787c700456a613ca7c409ce8a6ab26c343263bd08",
+    "states": 8582
+  },
+  "401": {
+    "version": "1.13.2",
+    "jar": "libs/spigot-1.13.2.jar",
+    "sha256": "dc8f88e433ad5a19b5950c1ba73499759e8df2e1a01b9af3f15bd5d0d047de1d",
+    "registrySha256": "1f7e0670b88ab4355d9831538c475031c8f248b63acf34fbc2fdca9526cf2f59",
+    "states": 8599
+  },
+  "477": {
+    "version": "1.14.4",
+    "jar": "client/1.14.4/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "7854b8a9a83e11c21bf51822791594c266905d6d7ec9060fc706990de581a98c",
+    "registrySha256": "4a2b06ce9d7cf9b0bec0ef077395b2b1b2c6b6f0c2b0139720b152ba6af2036c",
+    "states": 11271
+  },
+  "573": {
+    "version": "1.15.2",
+    "jar": "client/1.15.2/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "003e7f9f43e0062ac49b767c913fb3545959b4a44a6cd7b4223415919c09c7cb",
+    "registrySha256": "014503ede32e47e20ecd88368351707c6f9bb68ca35fac267249c7dbda9b188f",
+    "states": 11337
+  },
+  "735": {
+    "version": "1.16.1",
+    "url": "https://raw.githubusercontent.com/PrismarineJS/minecraft-data/dd01127457231e7da629d645b3c6738068018eb0/data/pc/1.16.1/blocks.json",
+    "sha256": "5a15a9b40c6723ac1b00c6f8e0f614f55168458e621a8e7c1daad4d1890a78de",
+    "registrySha256": "6d1569e170d8c534d7ab8a68fb3735c08e3f865c19de05ab026b68be3f568c85",
+    "states": 17104
+  },
+  "751": {
+    "version": "1.16.5",
+    "jar": "client/1.16.5/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "19f6209b7430801e0cebb6a6c093eb53910dc8f423ba761d6439c61a10884200",
+    "registrySha256": "7050dacb07ab37dc213c242ff0b67f0fc900c43a2e4c06b15da215ff9c58cf54",
+    "states": 17112
+  },
+  "755": {
+    "version": "1.17",
+    "url": "https://raw.githubusercontent.com/PrismarineJS/minecraft-data/dd01127457231e7da629d645b3c6738068018eb0/data/pc/1.17/blocks.json",
+    "sha256": "8cbd43bdab30c26198d256314c675044bc0b0319b15ea0f88f94381c061d0c0f",
+    "registrySha256": "7a221526710d2e24418200869a3e1dfb1d0fcf8204a0beafe30909cf560d50a5",
+    "states": 20342
+  },
+  "756": {
+    "version": "1.17.1",
+    "jar": "client/1.17.1/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "9d577c5b9b82f12fc6c7b4938dcd42aff75846f2d352263ab0fdea4d5daa62da",
+    "registrySha256": "7a221526710d2e24418200869a3e1dfb1d0fcf8204a0beafe30909cf560d50a5",
+    "states": 20342
+  },
+  "757": {
+    "version": "1.18",
+    "url": "https://raw.githubusercontent.com/PrismarineJS/minecraft-data/dd01127457231e7da629d645b3c6738068018eb0/data/pc/1.18/blocks.json",
+    "sha256": "6f6afb0bdcd6b867a6c2d57cab19b2b9a66e0fd52c14761c03614dd50ce0de24",
+    "registrySha256": "7a221526710d2e24418200869a3e1dfb1d0fcf8204a0beafe30909cf560d50a5",
+    "states": 20342
+  },
+  "758": {
+    "version": "1.18.2",
+    "jar": "client/1.18.2/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "800f11d666ba54f4ee13092016c6d3a5f8fff3119b093e4cfce924421e18b072",
+    "registrySha256": "7a221526710d2e24418200869a3e1dfb1d0fcf8204a0beafe30909cf560d50a5",
+    "states": 20342
+  },
+  "759": {
+    "version": "1.19",
+    "url": "https://raw.githubusercontent.com/PrismarineJS/minecraft-data/dd01127457231e7da629d645b3c6738068018eb0/data/pc/1.19/blocks.json",
+    "sha256": "b52ee372ac2257a1548acb27489135d15ba1792ef4b45fd2974384d7324c55d6",
+    "registrySha256": "dcf72b43caca219297cae657768fd56054c1c9056d9304a33ca6186c63186177",
+    "states": 21448
+  },
+  "760": {
+    "version": "1.19.2",
+    "url": "https://raw.githubusercontent.com/PrismarineJS/minecraft-data/dd01127457231e7da629d645b3c6738068018eb0/data/pc/1.19.2/blocks.json",
+    "sha256": "f2fb6606b46f192c0eabcada6ed227250507e13fc2a4713f82e8f9a3f060324f",
+    "registrySha256": "dcf72b43caca219297cae657768fd56054c1c9056d9304a33ca6186c63186177",
+    "states": 21448
+  },
+  "761": {
+    "version": "1.19.3",
+    "url": "https://raw.githubusercontent.com/PrismarineJS/minecraft-data/dd01127457231e7da629d645b3c6738068018eb0/data/pc/1.19.3/blocks.json",
+    "sha256": "6b6fc77ee5e927f2e184675fd6859c1cdcb32cb8c1c2446b063bd0015f8d8ca4",
+    "registrySha256": "2d87f1e206d7ea2be3908c53a084bff014c796e2eda8a195d366f5c4cf4bca03",
+    "states": 23232
+  },
+  "762": {
+    "version": "1.19.4",
+    "jar": "client/1.19.4/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "9f8c9f0c9394cdaec951e23473e3c264602ee1598d2156a1552434d87753bc7e",
+    "registrySha256": "e68b6efacd53089b32b9582da3e826bfcc16d8990c5661c01ce4fee4f8d01d4c",
+    "states": 23725
+  },
+  "763": {
+    "version": "1.20.1",
+    "jar": "client/1.20.1/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "ac0acecb744e3024a37ee2e26ee0db87a0417cfaff77953ad56c1df65cd690d0",
+    "registrySha256": "1d83861ea1ee56673ab184b0333acd9d4ae258ece488365c6a5f176e865da662",
+    "states": 24135
+  },
+  "764": {
+    "version": "1.20.2",
+    "jar": "client/1.20.2/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "c0b55e9d5ff28cf00ffab096dc391296a94ee2040109d78fd903b687ae328cb6",
+    "registrySha256": "7f9dffaa42cbad7ad9650372845a26ff143c6e0c4cea005d2890a4f991cf54f0",
+    "states": 24276
+  },
+  "765": {
+    "version": "1.20.4",
+    "jar": "client/1.20.4/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "8e8e5d144f32f3f85399e59af3e29f702619f413b42f9a5e953a00c4924eb0fb",
+    "registrySha256": "974c4a8ad1097a1aced83e8e519e33ca883cf804f47fdf33f08965200509a6a8",
+    "states": 26644
+  },
+  "766": {
+    "version": "1.20.5",
+    "url": "https://raw.githubusercontent.com/PrismarineJS/minecraft-data/dd01127457231e7da629d645b3c6738068018eb0/data/pc/1.20.5/blocks.json",
+    "sha256": "e9b54c8c46147382398f0b765040432aae706960eed58eb4de062c6889cd4be3",
+    "registrySha256": "29ddb2028eca55602b44f5ec0736ff5445a1692fadad6c84aba5c63fab87cc81",
+    "states": 26684
+  },
+  "767": {
+    "version": "1.21.1",
+    "jar": "client/1.21.1/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "f950137d43c1aa1b943a69e7cd935542fff34c8e39328f74a2d81d70c390f610",
+    "registrySha256": "29ddb2028eca55602b44f5ec0736ff5445a1692fadad6c84aba5c63fab87cc81",
+    "states": 26684
+  },
+  "768": {
+    "version": "1.21.3",
+    "jar": "client/1.21.3/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "57c8307b8aa0090c236533e8308c2704fca6f4e98866f4c26204606097996625",
+    "registrySha256": "36d7f193825e5856ade24b6b4b8af26d291b5c28a2dfac5a59a2124b013dfee6",
+    "states": 27318
+  },
+  "769": {
+    "version": "1.21.4",
+    "jar": "client/1.21.4/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "7ebd02bdddc59750f27e9e9916cecbab74435f20f95a31551d353d1d92b3963b",
+    "registrySha256": "0f38420de945ecdfbc08dbb4b0a7469dc2d9acab13b31fa5318f541bbd06f8ca",
+    "states": 27866
+  },
+  "770": {
+    "version": "1.21.5",
+    "jar": "client/1.21.5/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "2c48942c46d00235dc71c01be53e9060fdc54c0ff83874a570fd32dc242ea94f",
+    "registrySha256": "f26b76bde5340be3a7027fb95f0fcaf1ac8dd47fd964dbb3b1df82335351fb1a",
+    "states": 27914
+  },
+  "771": {
+    "version": "1.21.6",
+    "jar": "client/1.21.6/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "0d63385c7076ca20e1f45d0c3bea70328554c720e25e7530a43791466613c72a",
+    "registrySha256": "f26f8881b6757415d4438ad2965822db680526b8f93954448b936260409de733",
+    "states": 27946
+  },
+  "772": {
+    "version": "1.21.8",
+    "jar": "client/1.21.8/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "4d88b26802f02d903b87083ceea5e2932a0bfb0c19f5f95bc32e07a2bf34029e",
+    "registrySha256": "f26f8881b6757415d4438ad2965822db680526b8f93954448b936260409de733",
+    "states": 27946
+  },
+  "773": {
+    "version": "1.21.10",
+    "jar": "client/1.21.10/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "285c1a57aa0ae28ecbd100bebea42dd98ef5107010be56abdd527b3a787a04d4",
+    "registrySha256": "baf50955a9717603767d6f30351d9959250393bd9a8fc5a9cfcd7d5f0ee3cd8e",
+    "states": 29671
+  },
+  "774": {
+    "version": "1.21.11",
+    "jar": "client/1.21.11/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "f7d6c358a7d8cb4327132fbab14a1d115d41f16cc32367ef70a6e9c942720d4b",
+    "registrySha256": "baf50955a9717603767d6f30351d9959250393bd9a8fc5a9cfcd7d5f0ee3cd8e",
+    "states": 29671
+  },
+  "775": {
+    "version": "26.1.2",
+    "jar": "client/26.1.2/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "ca7858811abbe5f897da9c74a6555daa51c17ab6d054f422663a592f1b6104db",
+    "registrySha256": "3fb1c5fc4d6664a0a6d511c8bcb06716427b7f863d0060debae76735a8da7556",
+    "states": 29873
+  },
+  "776": {
+    "version": "26.2",
+    "jar": "client/26.2/build/libs/mcp-reborn-1.0.0.jar",
+    "sha256": "c9aa0492a62f64d56c3553393d49a3810cbaf235c9b50e1d9ed89289632d24d1",
+    "registrySha256": "4aa7ffb8a6a6eb04dfb993ef17b6ddd8beeb696bd26b141634592106e3049ed8",
+    "states": 32366
+  },
+  "777": {
+    "version": "26.3",
+    "jar": ".gradle/block-ack-26.3/client.jar",
+    "sha256": "4508d006323f24fa02876310c192d739af56516eb259000ac50f0909a68c9a2d",
+    "registrySha256": "2ec3ad5f06d67b480b2621fc39febc83ef7a3e58a04daa8f9f09962741a294d7",
+    "states": 35723
+  },
+  "778": {
+    "version": "26.4",
+    "url": "https://piston-data.mojang.com/v1/objects/4c2bf9e253762186ec9d85a4583ace96caa2a82e/client.jar",
+    "sha256": "14299f656b8cd21c26192296a43617c345479f7223e7e58b5383c90e3c459bb3",
+    "registrySha256": "f890ea4c0dd9660dc0aca0381b500e8ab1da114baf46175b7989798d7124d005",
+    "states": 37840
+  }
+}

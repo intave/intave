@@ -11,10 +11,10 @@
 
 package de.jpx3.intave.packet.wire.block;
 
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockActionPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.MinecraftKey;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
@@ -34,37 +34,56 @@ final class BlockActionWirePacketTest {
       assertEquals(POSITION, packet.blockPosition());
       assertEquals(255, packet.action());
       assertEquals(192, packet.data());
-      assertEquals("minecraft:stone", packet.blockType().fullKey());
+      assertSame(protocol >= 47 && protocol < 393 ? null : Material.STONE, packet.blockType());
       assertFalse(packet.couldHaveBeenMutated());
     }
   }
 
   @Test
   void resolvesBlockIdsAgainstTheClientsRegistryInBothDirections() {
-    assertBlock(47, 33, "piston");
-    assertBlock(47, 35, "wool");
-    assertBlock(315, 229, "purple_shulker_box");
-    assertBlock(393, 561, "tube_coral");
-    assertBlock(401, 561, "dead_tube_coral");
-    assertBlock(404, 493, "purple_shulker_box");
-    assertBlock(477, 512, "purple_shulker_box");
-    assertBlock(755, 534, "purple_shulker_box");
-    assertBlock(768, 645, "purple_shulker_box");
-    assertBlock(776, 688, "purple_shulker_box");
-    assertBlock(777, 746, "purple_shulker_box");
-    assertBlock(777, 149, "piston");
+    assertBlock(47, 33, Material.PISTON);
+    assertBlock(47, 144, Material.SKULL);
+    assertBlock(315, 229, Material.PURPLE_SHULKER_BOX);
+    assertBlock(393, 561, Material.TUBE_CORAL);
+    assertBlock(401, 561, Material.DEAD_TUBE_CORAL);
+    assertBlock(404, 493, Material.PURPLE_SHULKER_BOX);
+    assertBlock(477, 512, Material.PURPLE_SHULKER_BOX);
+    assertBlock(755, 534, Material.PURPLE_SHULKER_BOX);
+    assertBlock(768, 645, Material.PURPLE_SHULKER_BOX);
+    assertBlock(776, 688, Material.PURPLE_SHULKER_BOX);
+    assertBlock(777, 746, Material.PURPLE_SHULKER_BOX);
+    assertBlock(777, 149, Material.PISTON);
+  }
+
+  @Test
+  void preservesTheBlockIdWhenThePacketLacksVariantMetadata() {
+    assertNull(decode(47, 35).blockType());
+    MutableBlockActionPacket packet = decode(47, 33);
+    packet.setBlockType(Material.RED_WOOL);
+    assertNull(packet.blockType());
+    var out = Unpooled.buffer();
+    try {
+      encodePayload(packet, out);
+      assertEquals(packedPosition(47), out.readLong());
+      assertEquals(255, out.readUnsignedByte());
+      assertEquals(192, out.readUnsignedByte());
+      assertEquals(35, VARINT.decode(out));
+      assertFalse(out.isReadable());
+    } finally {
+      out.release();
+    }
   }
 
   @Test
   void preservesUnrecognizedIdsAndHonorsTheLegacyTwelveBitMask() {
-    assertEquals("piston", decode(340, 4096 + 33).blockType().path());
+    assertSame(Material.PISTON, decode(340, 4096 + 33).blockType());
     assertNull(decode(393, 4096 + 33).blockType());
     assertNull(decode(47, 229).blockType());
     assertNull(decode(777, 9000).blockType());
     var packet = decode(47, 33);
     assertThrows(IllegalArgumentException.class,
-      () -> packet.setBlockType(MinecraftKey.withDefaultNamespace("purple_shulker_box")));
-    assertEquals("piston", packet.blockType().path());
+      () -> packet.setBlockType(Material.PURPLE_SHULKER_BOX));
+    assertSame(Material.PISTON, packet.blockType());
   }
 
   private static MutableBlockActionPacket decode(int protocol, int id) {
@@ -81,11 +100,10 @@ final class BlockActionWirePacketTest {
     return protocol < 477 ? (x << 38) | (74L << 26) | z : (x << 38) | (z << 12) | 74;
   }
 
-  private static void assertBlock(int protocol, int id, String name) {
-    MinecraftKey key = MinecraftKey.withDefaultNamespace(name);
-    assertEquals(key, decode(protocol, id).blockType());
+  private static void assertBlock(int protocol, int id, Material material) {
+    assertSame(material, decode(protocol, id).blockType());
     MutableBlockActionPacket packet = WirePackets.createPlayPacket(BLOCK_ACTION, protocol);
-    packet.setBlockType(key);
+    packet.setBlockType(material);
     packet.setBlockPosition(POSITION);
     packet.setAction(200);
     packet.setData(254);

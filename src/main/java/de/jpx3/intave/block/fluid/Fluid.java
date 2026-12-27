@@ -27,6 +27,10 @@ public interface Fluid {
 		.subtype(3, Lava.class, () -> Lava.STREAM_CODEC)
 		.build();
 
+	static Fluid dry() {
+		return Dry.of();
+	}
+
 	boolean isDry();
 
 	boolean isOfWater();

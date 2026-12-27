@@ -14,7 +14,9 @@ package de.jpx3.intave.block.mining;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.BlockRegistry;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.resource.Resources;
@@ -33,7 +35,7 @@ import java.util.TreeMap;
 
 import static de.jpx3.intave.version.ProtocolVersions.*;
 
-/** Vanilla mining defaults keyed by client protocol and the translated block names from the block-state registry. */
+/** Vanilla mining defaults for each client protocol. */
 final class MiningBlock {
   private static final MinecraftKey TOOL = MinecraftKey.withDefaultNamespace("tool");
   private static final boolean LEGACY_MATERIALS = org.bukkit.Material.getMaterial("OAK_PLANKS") == null;
@@ -53,7 +55,7 @@ final class MiningBlock {
     if (server >= VER_1_8 && server < VER_1_13 && (entry.type().name().startsWith("LEGACY_") || LEGACY_MATERIALS)) {
       int id = entry.type().getId() << 4 | (entry.variantIndex() & 15);
       try {
-        return BlockStates.stateOf(server, id).nameKey().path();
+        return Blocks.forProtocol(server).stateById(id).material().name().toLowerCase(Locale.ROOT);
       } catch (IllegalArgumentException unknownState) {
         return null;
       }
@@ -77,9 +79,15 @@ final class MiningBlock {
   }
 
   private Tool customTool(int wireProtocol, String block, ItemComponentValue component) {
-    MinecraftKey key = MinecraftKey.withDefaultNamespace(block);
-    if (!BlockStates.supportedProtocolVersions().contains(wireProtocol) || !BlockStates.hasBlock(wireProtocol, key)) return null;
-    int id = BlockStates.blockId(wireProtocol, key);
+    Material material = Material.getMaterial(block.toUpperCase(Locale.ROOT));
+    if (material == null || !Blocks.supportedProtocolVersions().contains(wireProtocol)) {
+      return null;
+    }
+    BlockRegistry registry = Blocks.forProtocol(wireProtocol);
+    if (registry.get(material) == null) {
+      return null;
+    }
+    int id = registry.blockId(material);
     Float speed = null;
     Boolean correct = requiresTool ? null : Boolean.TRUE;
     for (ItemComponentValue rule : component.field("rules").elements()) {

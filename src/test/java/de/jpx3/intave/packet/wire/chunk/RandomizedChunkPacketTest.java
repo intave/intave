@@ -11,7 +11,8 @@
 
 package de.jpx3.intave.packet.wire.chunk;
 
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.BlockRegistry;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.packet.contract.immutable.LightUpdatePacket;
 import de.jpx3.intave.packet.contract.immutable.MapChunkBulkPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableLightUpdatePacket;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.stream.IntStream;
 
+import static de.jpx3.intave.block.state.property.BlockStateProperties.WATERLOGGED;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
@@ -141,17 +143,18 @@ final class RandomizedChunkPacketTest {
 	}
 
 	private int[] dryStates(int protocol) {
+		BlockRegistry registry = Blocks.forProtocol(protocol);
 		if (protocol < 393) {
 			// Legacy IDs are sparse. Wool, stained glass, stained clay and carpet have all 16 colors.
 			return IntStream.of(35, 95, 159, 171)
 				.flatMap(id -> IntStream.range(0, 16).map(color -> (id << 4) | color))
-				.map(id -> BlockStates.stateOf(protocol, id).id()).toArray();
+				.map(id -> registry.stateId(registry.stateById(id))).toArray();
 		}
 		// Keep the section fluid count at zero, including on versions with waterlogged blocks.
-		return IntStream.range(0, 512).mapToObj(id -> BlockStates.stateOf(protocol, id))
-			.filter(state -> !state.name().equals("minecraft:water") && !state.name().equals("minecraft:lava"))
-			.filter(state -> !"true".equals(state.properties().get("waterlogged")))
-			.mapToInt(state -> state.id()).toArray();
+		return IntStream.range(0, 512).mapToObj(registry::stateById)
+			.filter(state -> !state.material().isLiquid())
+			.filter(state -> !Boolean.TRUE.equals(state.property(WATERLOGGED)))
+			.mapToInt(registry::stateId).toArray();
 	}
 
 	private ChunkPalette blocks(int protocol, Random random, int index, int[] states) {

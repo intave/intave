@@ -12,10 +12,16 @@
 package de.jpx3.intave.block.shape;
 
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.Direction.Axis;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 
 public final class BlockShapes {
   private static final BlockShape EMPTY = new EmptyBlockShape();
@@ -31,6 +37,76 @@ public final class BlockShapes {
 
   public static BlockShape cubeAt(int posX, int posY, int posZ) {
     return new CubeShape(posX, posY, posZ);
+  }
+
+  /** Block geometry uses sixteenths of a block, including boxes extending beyond its cell. */
+  public static BlockShape box(double x1, double y1, double z1, double x2, double y2, double z2) {
+    return BoundingBox.originFromX16(x1, y1, z1, x2, y2, z2);
+  }
+
+  public static BlockShape column(double width, double bottom, double top) {
+    double inset = (16 - width) / 2;
+    return box(inset, bottom, inset, 16 - inset, top, 16 - inset);
+  }
+
+  /** Older clients computed both edges independently in single precision. */
+  public static BlockShape legacyColumn(float radius, float height) {
+    return box(8 - radius, 0, 8 - radius, 8 + radius, height, 8 + radius);
+  }
+
+  public static BlockShape height(double height) {
+    if (height == 0) {
+      return emptyShape();
+    }
+    return height == 16 ? originCube() : box(0, 0, 0, 16, height, 16);
+  }
+
+  public static BlockShape openBox(double bottom, double floor) {
+    return merge(
+      box(0, bottom, 0, 16, floor, 16),
+      box(0, floor, 0, 2, 16, 16), box(14, floor, 0, 16, 16, 16),
+      box(2, floor, 0, 14, 16, 2), box(2, floor, 14, 14, 16, 16)
+    );
+  }
+
+  public static Map<Direction, BlockShape> rotateHorizontal(BlockShape north) {
+    Map<Direction, BlockShape> shapes = new EnumMap<>(Direction.class);
+    shapes.put(Direction.NORTH, north);
+    shapes.put(Direction.EAST, rotateY(north));
+    shapes.put(Direction.SOUTH, rotateY(shapes.get(Direction.EAST)));
+    shapes.put(Direction.WEST, rotateY(shapes.get(Direction.SOUTH)));
+    return shapes;
+  }
+
+  public static Map<Direction, BlockShape> rotateAll(BlockShape up) {
+    BlockShape north = transform(up, b -> BoundingBox.originFrom(b.minX, b.minZ, 1 - b.maxY, b.maxX, b.maxZ, 1 - b.minY));
+    Map<Direction, BlockShape> shapes = rotateHorizontal(north);
+    shapes.put(Direction.UP, up);
+    shapes.put(Direction.DOWN, transform(up,
+      b -> BoundingBox.originFrom(b.minX, 1 - b.maxY, 1 - b.maxZ, b.maxX, 1 - b.minY, 1 - b.minZ)));
+    return shapes;
+  }
+
+  public static Map<Axis, BlockShape> rotateAxis(BlockShape vertical) {
+    Map<Axis, BlockShape> shapes = new EnumMap<>(Axis.class);
+    shapes.put(Axis.Y_AXIS, vertical);
+    shapes.put(Axis.X_AXIS, transform(vertical,
+      b -> BoundingBox.originFrom(b.minY, b.minX, b.minZ, b.maxY, b.maxX, b.maxZ)));
+    shapes.put(Axis.Z_AXIS, transform(vertical,
+      b -> BoundingBox.originFrom(b.minX, b.minZ, b.minY, b.maxX, b.maxZ, b.maxY)));
+    return shapes;
+  }
+
+  private static BlockShape rotateY(BlockShape shape) {
+    return transform(shape, b -> BoundingBox.originFrom(1 - b.maxZ, b.minY, b.minX, 1 - b.minZ, b.maxY, b.maxX));
+  }
+
+  private static BlockShape transform(BlockShape shape, Function<BoundingBox, BoundingBox> transform) {
+    List<BoundingBox> boxes = new ArrayList<>();
+    for (BoundingBox box : shape.elementaryBoxes()) {
+      boxes.add(transform.apply(box));
+    }
+    return fromElementaryBoxes(boxes);
   }
 
   public static BlockShape merge(@NotNull List<? extends BlockShape> shapes) {

@@ -11,13 +11,12 @@
 
 package de.jpx3.intave.module.tracker.block;
 
+import de.jpx3.intave.block.BlockRegistry;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
-import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.shape.resolve.MockShapeResolverPipeline;
-import de.jpx3.intave.block.state.BlockStates;
-import de.jpx3.intave.block.variant.BlockVariant;
-import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
 import de.jpx3.intave.packet.contract.Packet;
@@ -36,17 +35,13 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.openjdk.jmh.annotations.*;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 @State(Scope.Benchmark)
@@ -72,13 +67,6 @@ public class BlockUpdateTrackerBenchmark {
   @Setup
   public void setUp() throws Exception {
     feedback = new NativeFeedbackTestSupport();
-    ByteBuf emptyVariant = Unpooled.wrappedBuffer(new byte[]{0});
-    try {
-      BlockVariant variant = BlockVariant.STREAM_CODEC.decode(emptyVariant);
-      BlockVariantRegister.overrideVariants(Map.of(Material.STONE, Map.of(0, variant), Material.GRANITE, Map.of(0, variant)));
-    } finally {
-      emptyVariant.release();
-    }
     World world = FakeWorldFactory.createWorld(-64, 320);
     Player player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
       case "getWorld" -> world;
@@ -86,8 +74,6 @@ public class BlockUpdateTrackerBenchmark {
       default -> null;
     });
     MockShapeResolverPipeline shapes = MockShapeResolverPipeline.createStoneDefault();
-    shapes.setOutlineShape(Material.GRANITE, 0, BlockShapes.originCube());
-    shapes.setCollisionShape(Material.GRANITE, 0, BlockShapes.originCube());
     cache = BlockCaches.cacheForPlayerWithResolver(player, shapes);
     user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
       case "protocolVersion" -> CLIENT_PROTOCOL;
@@ -97,8 +83,9 @@ public class BlockUpdateTrackerBenchmark {
     UserRepository.manuallyRegisterUser(player, user);
     user.meta().movement().setVerifiedLastPosition(new Position(0, 64, 0), "benchmark");
     user.meta().connection().pendingBlockUpdates = new PendingCountingFeedbackObserver();
-    int stone = BlockStates.translate(47, 16, CLIENT_PROTOCOL).id();
-    int granite = BlockStates.translate(47, 17, CLIENT_PROTOCOL).id();
+    BlockRegistry registry = Blocks.forProtocol(CLIENT_PROTOCOL);
+    int stone = registry.defaultStateId(Material.STONE);
+    int granite = registry.defaultStateId(Material.GRANITE);
     nearby = single(1, 0, stone);
     for (int i = 0; i < batches.length; i++) {
       int x = 640 + (i % 32) * 16;
@@ -158,8 +145,8 @@ public class BlockUpdateTrackerBenchmark {
   public void verifyApplied() throws Exception {
     try {
       int x = cursor == 0 ? 1 : 640;
-      if (cache.peekStateAt(x, 64, 0).type() != Material.STONE || user.meta().connection().pendingBlockUpdates.pending() != 0) {
-        throw new AssertionError("Block updates must be applied and acknowledged");
+      if (cache.peekStateAt(x, 64, 0) != null || user.meta().connection().pendingBlockUpdates.pending() != 0) {
+        throw new AssertionError("Block updates must invalidate cached positions and be acknowledged");
       }
     } finally {
       UserRepository.unregisterUser(user.player());

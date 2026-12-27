@@ -33,9 +33,32 @@ import java.util.stream.Collectors;
 import static de.jpx3.intave.version.MinecraftVersions.*;
 
 public final class Fluids {
+  private static final Fluid[] WATER = new Fluid[16];
+  private static final Fluid[] LAVA = new Fluid[16];
+  public static final Fluid WATER_SOURCE;
+
   private static final Map<Material, Map<Integer, Fluid>> liquidData = new EnumMap<>(Material.class);
-	private static final FluidFlow v8Fluidflow = new v8Fluidflow();
+  private static final FluidFlow v8Fluidflow = new v8Fluidflow();
   private static final FluidFlow v13Fluidflow = new v13Fluidflow();
+
+  static {
+    for (int level = 0; level < WATER.length; level++) {
+      // Falling levels retain their block metadata but all contain eight units of fluid.
+      boolean falling = level >= 8;
+      float height = (falling ? 8 : 8 - level) / 9.0F;
+      WATER[level] = Water.of(height, level, falling);
+      LAVA[level] = Lava.of(height, level, falling);
+    }
+    WATER_SOURCE = WATER[0];
+  }
+
+  public static Fluid water(int level) {
+    return WATER[level];
+  }
+
+  public static Fluid lava(int level) {
+    return LAVA[level];
+  }
 
   public static void setup() {
     String className;

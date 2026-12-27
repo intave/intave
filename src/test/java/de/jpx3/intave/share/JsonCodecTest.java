@@ -205,7 +205,7 @@ final class JsonCodecTest {
   }
 
   @Test
-  void blockRegionSnapshotJsonCodecRoundTripsPositionsAndStates() {
+  void positionedBlockStateJsonCodecRoundTripsPositionAndState() {
     PositionedBlockState block = new PositionedBlockState(
       BlockPosition.of(2, 63, -4),
       new BlockCacheEntry(
@@ -215,31 +215,13 @@ final class JsonCodecTest {
         0
       )
     );
-    BlockStateRegion expected = new BlockStateRegion(
-      BlockPosition.of(0, 61, -6),
-      BlockPosition.of(4, 66, -2),
-      true,
-      Arrays.asList(block)
-    );
 
-    String encoded = JsonStreamCodecs.encodeToString(BlockStateRegion.JSON_CODEC, expected);
-    BlockStateRegion decoded = JsonStreamCodecs.decodeFromString(
-      BlockStateRegion.JSON_CODEC,
-      encoded
-    );
-    JsonObject stateJson = new JsonParser().parse(encoded)
-      .getAsJsonObject()
-      .getAsJsonArray("nonAirBlocks")
-      .get(0)
-      .getAsJsonObject()
-      .getAsJsonObject("state");
+    String encoded = JsonStreamCodecs.encodeToString(PositionedBlockState.JSON_CODEC, block);
+    PositionedBlockState decoded = JsonStreamCodecs.decodeFromString(PositionedBlockState.JSON_CODEC, encoded);
+    JsonObject stateJson = new JsonParser().parse(encoded).getAsJsonObject().getAsJsonObject("state");
 
-    assertEquals(expected.minInclusive(), decoded.minInclusive());
-    assertEquals(expected.maxInclusive(), decoded.maxInclusive());
-    assertTrue(decoded.complete());
-    assertEquals(1, decoded.nonAirBlocks().size());
-    assertEquals(block.position(), decoded.nonAirBlocks().get(0).position());
-    BlockCacheEntry decodedState = decoded.nonAirBlocks().get(0).state();
+    assertEquals(block.position(), decoded.position());
+    BlockCacheEntry decodedState = decoded.state();
     assertEquals(block.state().type(), decodedState.type());
     assertEquals(block.state().variantIndex(), decodedState.variantIndex());
     assertEquals(

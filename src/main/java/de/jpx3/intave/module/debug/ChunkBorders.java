@@ -11,23 +11,23 @@
 
 package de.jpx3.intave.module.debug;
 
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.BlockRegistry;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.WorldHeight;
 
-import java.util.Collections;
 import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
 final class ChunkBorders implements DebugOverlay {
-  private static final MinecraftKey CHUNK_MATERIAL = MinecraftKey.withDefaultNamespace("cyan_concrete");
-  private static final MinecraftKey SECTION_MATERIAL = MinecraftKey.withDefaultNamespace("gold_block");
+  private static final Material CHUNK_MATERIAL = Material.CYAN_CONCRETE;
+  private static final Material SECTION_MATERIAL = Material.GOLD_BLOCK;
   private DebugWireframe chunk;
   private DebugWireframe section;
   private Position center;
@@ -52,13 +52,14 @@ final class ChunkBorders implements DebugOverlay {
     Consumer<Packet> send = packet -> PacketSender.sendSilently(user, packet);
     double bottom = height.minimum - center.getY(), top = height.maximumExclusive - center.getY();
     if (chunk == null) chunk = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false, 1f / 16);
-    int cyan = BlockStates.stateOf(protocol, CHUNK_MATERIAL, Collections.emptyMap()).id();
+    BlockRegistry registry = Blocks.forProtocol(protocol);
+    int cyan = registry.defaultStateId(CHUNK_MATERIAL);
     chunk.updateAt(protocol, cyan, center, new BoundingBox(-8, bottom, -8, 8, top, 8), send);
 
     if (inside) {
       // The wider section edges cover the chunk edges where the two outlines coincide.
       if (section == null) section = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false, 1f / 8);
-      int gold = BlockStates.stateOf(protocol, SECTION_MATERIAL, Collections.emptyMap()).id();
+      int gold = registry.defaultStateId(SECTION_MATERIAL);
       section.updateAt(protocol, gold, center, new BoundingBox(-8, Math.max(bottom, -8), -8, 8, Math.min(top, 8), 8), send);
     } else if (section != null) {
       destroy.accept(section.entityIds().toArray());

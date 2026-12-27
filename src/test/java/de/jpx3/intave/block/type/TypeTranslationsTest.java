@@ -12,7 +12,9 @@
 package de.jpx3.intave.block.type;
 
 import de.jpx3.intave.access.IntaveResourceCompilationException;
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.Block;
+import de.jpx3.intave.block.BlockRegistry;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.resource.Resources;
 import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
@@ -71,7 +73,7 @@ final class TypeTranslationsTest {
   void everyModernBlockAdditionHasAReplacementInThePreviousRegistry() {
     Set<String> previous = blockNames(393);
     int client = 393;
-    for (int server : BlockStates.supportedProtocolVersions().stream().filter(p -> p > 393).sorted().toList()) {
+    for (int server : Blocks.supportedProtocolVersions().stream().filter(p -> p > 393).sorted().toList()) {
       Set<String> current = blockNames(server);
       var replacements = MAPPINGS.specifiedTo(server, client);
       for (String name : current) {
@@ -91,8 +93,13 @@ final class TypeTranslationsTest {
 
   private static Set<String> blockNames(int protocol) {
     Set<String> names = new HashSet<>();
-    for (int id = 0; BlockStates.blockKey(protocol, id) != null; id++) {
-      names.add(BlockStates.materialOfBlockId(protocol, id).name());
+    BlockRegistry registry = Blocks.forProtocol(protocol);
+    for (int id = 0; ; id++) {
+      Block block = registry.blockById(id);
+      if (block == null) {
+        break;
+      }
+      names.add(block.material().name());
     }
     return names;
   }

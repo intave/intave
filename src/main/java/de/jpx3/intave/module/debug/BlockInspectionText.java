@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.debug;
 
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.physics.BlockProperties;
 import de.jpx3.intave.share.*;
@@ -22,8 +23,17 @@ import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 final class BlockInspectionText extends InspectionText {
+  private final String outlineLabel;
+
+  BlockInspectionText(int protocol, int stateId, BlockState state) {
+    super(protocol);
+    outlineLabel = "Outline";
+    line(null, "#" + stateId + "  " + state, "white");
+  }
+
   BlockInspectionText(int protocol, BlockCacheEntry state, MovingObjectPosition hit, Position eyes) {
     super(protocol);
+    outlineLabel = "Selection";
     String material = state.type().name().toLowerCase(Locale.ROOT).replace('_', ' ');
     line(null, Character.toUpperCase(material.charAt(0)) + material.substring(1), "white");
     BlockPosition pos = hit.getBlockPos();
@@ -40,14 +50,17 @@ final class BlockInspectionText extends InspectionText {
   void shapes(int collision, int selection, int selectionOnly) {
     int shared = selection - selectionOnly;
     if (shared == collision && shared == selection) {
-      line("block/orange_concrete", "Collision + selection   " + boxes(shared), "gold");
+      line("block/orange_concrete", "Collision + " + outlineLabel.toLowerCase(Locale.ROOT) + "   " + boxes(shared), "gold");
       return;
     }
-    if (collision == 0) line(null, "No collision", "gray");
-    else line("block/orange_concrete", "Collision   " + boxes(collision), "gold");
+    if (collision == 0) {
+      line(null, "No collision", "gray");
+    } else {
+      line("block/orange_concrete", "Collision   " + boxes(collision), "gold");
+    }
     String overlap = shared > 0 ? " (" + shared + " shared)" : "";
     line(selectionOnly > 0 ? "block/cyan_concrete" : "block/orange_concrete",
-      "Selection   " + boxes(selection) + overlap, selectionOnly > 0 ? "aqua" : "gold");
+      outlineLabel + "   " + boxes(selection) + overlap, selectionOnly > 0 ? "aqua" : "gold");
   }
 
   private String boxes(int count) {

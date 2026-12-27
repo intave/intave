@@ -1,14 +1,13 @@
 package de.jpx3.intave.block.shape.resolve.patch;
 
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.share.Half;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 import org.bukkit.World;
-
-import static de.jpx3.intave.block.shape.resolve.patch.TrapdoorBlockPatch.EnumTrapdoorHalf.TOP;
 
 final class TrapdoorBlockPatch extends BlockShapePatch {
 
@@ -19,7 +18,7 @@ final class TrapdoorBlockPatch extends BlockShapePatch {
   public BlockShape collisionPatch(World world, User user, int posX, int posY, int posZ, Material type, int blockState, BlockShape shape) {
     BoundingBoxBuilder boundingBoxBuilder = BoundingBoxBuilder.create();
     BlockVariant variant = BlockVariantRegister.variantOf(type, blockState);
-    boolean isTop = variant.enumProperty(EnumTrapdoorHalf.class, "half") == TOP;
+    boolean isTop = variant.enumProperty(Half.class, "half") == Half.TOP;
     boolean isOpen = variant.propertyOf("open");
 //    Direction facing = variant.enumProperty(Direction.class, "facing");
     // using the variant index literally here is fine, because we only use this patch before 1.9
@@ -55,24 +54,5 @@ final class TrapdoorBlockPatch extends BlockShapePatch {
     }
     String name = material.name();
     return name.contains("TRAP_DOOR") || name.contains("TRAPDOOR");
-  }
-
-  public enum EnumTrapdoorHalf {
-    TOP("top"),
-    BOTTOM("bottom");
-
-    private final String name;
-
-    EnumTrapdoorHalf(String s) {
-      this.name = s;
-    }
-
-    public String toString() {
-      return this.name;
-    }
-
-    public String getName() {
-      return this.name;
-    }
   }
 }

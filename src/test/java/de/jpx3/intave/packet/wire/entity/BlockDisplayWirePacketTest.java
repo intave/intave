@@ -11,7 +11,8 @@
 
 package de.jpx3.intave.packet.wire.entity;
 
-import de.jpx3.intave.block.state.BlockStates;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -23,7 +24,6 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
@@ -224,8 +224,8 @@ class BlockDisplayWirePacketTest {
         while (buf.isReadable()) assertEquals(0, buf.readByte());
 
         buf.clear();
-        MinecraftKey material = MinecraftKey.withDefaultNamespace("orange_concrete");
-        int state = BlockStates.stateOf(protocol, material, Collections.emptyMap()).id();
+        Material material = Material.ORANGE_CONCRETE;
+        int state = Blocks.forProtocol(protocol).defaultStateId(material);
         WirePackets.encodePacket(PLAY, EntityMetadataWirePacket.orientedBlockDisplay(protocol, -1000, state,
           new RawVector3d(0.5, 0.25, -0.5), 0.02f, 1.75f, 0.02f, 0.5f, -0.5f, 0.5f, 0.5f), protocol, buf);
         VARINT.decode(buf);
@@ -240,7 +240,7 @@ class BlockDisplayWirePacketTest {
         assertEquals(0xF000F0, VARINT.decode(buf));
         assertEquals(protocol < 764 ? 22 : 23, buf.readUnsignedByte());
         assertEquals(14, VARINT.decode(buf));
-        assertEquals(material, BlockStates.stateOf(protocol, VARINT.decode(buf)).nameKey());
+        assertEquals(material, Blocks.forProtocol(protocol).stateById(VARINT.decode(buf)).material());
         assertEquals(protocol < 764 ? 10 : 11, buf.readUnsignedByte());
         assertEquals(vectorSerializers[protocol - 762], VARINT.decode(buf));
         assertEquals(0.5f, buf.readFloat());

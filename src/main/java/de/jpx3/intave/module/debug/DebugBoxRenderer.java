@@ -11,14 +11,13 @@
 
 package de.jpx3.intave.module.debug;
 
-import de.jpx3.intave.share.Cancellable;
 import com.google.common.collect.MapMaker;
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.block.Material;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
@@ -35,7 +34,7 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.share.PlayerProfile;
@@ -62,9 +61,9 @@ import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 public final class DebugBoxRenderer extends Module {
   private static final DebugOverlay.Kind[] TICK_OVERLAYS = DebugOverlay.Kind.values();
-  private static final MinecraftKey SELF = MinecraftKey.withDefaultNamespace("lime_concrete");
-  private static final MinecraftKey ENTITY = MinecraftKey.withDefaultNamespace("light_blue_concrete");
-  private static final MinecraftKey COLLISION = MinecraftKey.withDefaultNamespace("orange_concrete");
+  private static final Material SELF = Material.LIME_CONCRETE;
+  private static final Material ENTITY = Material.LIGHT_BLUE_CONCRETE;
+  private static final Material COLLISION = Material.ORANGE_CONCRETE;
   private static final Material[] GHOST_BLOCKS = {
     Material.DIAMOND_BLOCK, Material.GOLD_BLOCK, Material.EMERALD_BLOCK, Material.LAPIS_BLOCK,
     Material.REDSTONE_BLOCK, Material.IRON_BLOCK, Material.COAL_BLOCK
@@ -162,7 +161,7 @@ public final class DebugBoxRenderer extends Module {
     render(user, DEBUG_HITBOXES, ENTITY, boxes);
   }
 
-  private void render(User user, MessageChannel channel, MinecraftKey material, Map<?, BoundingBox> boxes) {
+  private void render(User user, MessageChannel channel, Material material, Map<?, BoundingBox> boxes) {
     if (boxes.isEmpty()) {
       clear(user, channel);
       return;
@@ -174,7 +173,7 @@ public final class DebugBoxRenderer extends Module {
     }
     ViewerDisplays displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
     if (!enabled) return;
-    int stateId = BlockStates.stateOf(protocol, material, Collections.emptyMap()).id();
+    int stateId = Blocks.forProtocol(protocol).defaultStateId(material);
     displays.updateBoxes(user, channel, stateId, boxes);
   }
 
@@ -201,7 +200,7 @@ public final class DebugBoxRenderer extends Module {
   public void recordHitboxChange(User user, Entity entity, Entity.HitboxChange change) {
     if (!enabled || entity == null || change == null || entity instanceof Entity.Destroyed) return;
     if (!user.receives(DEBUG_HITBOX_CHANGES) || user.protocolVersion() < VER_1_19_4) return;
-    if (entity.entityId() == user.player().getEntityId()) return;
+    if (entity.entityId() == user.entityId()) return;
     user.binding().executeOnEventLoop(() -> {
       if (enabled && user.receives(DEBUG_HITBOX_CHANGES) && user.binding().isActivePlayConnection()) {
         viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).recordHitboxChange(user, entity, change);
@@ -274,13 +273,15 @@ public final class DebugBoxRenderer extends Module {
         replacement = GHOST_BLOCKS[ThreadLocalRandom.current().nextInt(GHOST_BLOCKS.length)];
       } while (replacement.name().equals(original));
 
-      int protocol = user.protocolVersion();
-      int stateId = BlockStates.stateOf(protocol, replacement.key(), Collections.emptyMap()).id();
-      MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(PacketType.Server.BLOCK_CHANGE, protocol);
-      packet.setBlockUpdate(new BlockUpdate(position, stateId));
-      // Keep the ghost block out of Intave's block cache.
-      PacketSender.sendSilently(user, packet);
+      sendPreviewBlock(user, position, Blocks.forProtocol(user.protocolVersion()).defaultStateId(replacement));
     });
+  }
+
+  static void sendPreviewBlock(User user, BlockPosition position, int stateId) {
+    MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(PacketType.Server.BLOCK_CHANGE, user.protocolVersion());
+    packet.setBlockUpdate(new BlockUpdate(position, stateId));
+    // Keep viewer-only blocks out of Intave's block cache.
+    PacketSender.sendSilently(user, packet);
   }
 
   public void playReplay(User user) {

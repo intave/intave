@@ -12,12 +12,12 @@
 package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.share.MinecraftKey;
 
 public interface BlockActionPacket extends Packet, BlockAddressed {
-	@Nullable MinecraftKey blockType();
+	@Nullable Material blockType();
 
 	int action();
 

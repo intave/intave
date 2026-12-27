@@ -13,7 +13,6 @@ package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
-import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
@@ -30,7 +29,6 @@ import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
-import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -50,6 +48,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static de.jpx3.intave.block.type.Material.NOTE_BLOCK;
+import static de.jpx3.intave.block.type.Material.PISTON;
+import static de.jpx3.intave.block.type.Material.PURPLE_SHULKER_BOX;
+import static de.jpx3.intave.block.type.Material.STICKY_PISTON;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CLIENT_TICK_END;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_ACTION;
 import static org.junit.jupiter.api.Assertions.*;
@@ -71,11 +73,11 @@ final class BlockActionFeedbackTest {
           block(world, POSITION.east(2).up(), Material.SLIME_BLOCK)), BlockFace.WEST));
       assertTrue(user.meta().movement().tickAmbiguousUpdates.isEmpty());
       assertEquals(0, user.meta().connection().feedbackQueue().size());
-      assertEquals(2, PacketEventBus.dispatch(action(other, "sticky_piston", 1, 5)).size());
-      var normal = PacketEventBus.dispatch(action(user, "piston", 1, 5));
+      assertEquals(2, PacketEventBus.dispatch(action(other, STICKY_PISTON, 1, 5)).size());
+      var normal = PacketEventBus.dispatch(action(user, PISTON, 1, 5));
       assertEquals(2, normal.size());
       acknowledge(user, normal.get(1));
-      var sent = PacketEventBus.dispatch(action(user, "sticky_piston", 1, 5));
+      var sent = PacketEventBus.dispatch(action(user, STICKY_PISTON, 1, 5));
       assertEquals(4, sent.size());
       acknowledge(user, sent.get(0));
       var movement = user.meta().movement();
@@ -97,7 +99,7 @@ final class BlockActionFeedbackTest {
       World world = user.player().getWorld();
       dispatcher.capturePistonExtension(new BlockPistonExtendEvent(block(world, POSITION, Material.PISTON),
         List.of(block(world, POSITION.east(12), Material.SLIME_BLOCK)), BlockFace.EAST));
-      var event = action(user, "piston", 0, 5);
+      var event = action(user, PISTON, 0, 5);
       var sent = PacketEventBus.dispatch(event);
       assertEquals(3, sent.size());
       assertSame(event.packet(), sent.get(1));
@@ -152,14 +154,14 @@ final class BlockActionFeedbackTest {
       second.meta().movement().setPosition(1.5, 64, 0.5);
       dispatcher.capturePistonExtension(new BlockPistonExtendEvent(block(world, POSITION, Material.PISTON),
         List.of(block(world, POSITION.east(), Material.HONEY_BLOCK)), BlockFace.EAST));
-      var cancelled = new PacketSendEvent(second, action(second, "piston", 0, 5).packet(), true);
+      var cancelled = new PacketSendEvent(second, action(second, PISTON, 0, 5).packet(), true);
       assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
-      var sent = PacketEventBus.dispatch(action(first, "piston", 0, 5));
+      var sent = PacketEventBus.dispatch(action(first, PISTON, 0, 5));
       acknowledge(first, sent.get(1));
       assertTrue(first.meta().movement().pistonTick().replaces(2, 64, 0));
       assertFalse(second.meta().movement().pistonTick().replaces(2, 64, 0));
       assertEquals(0, second.meta().connection().feedbackQueue().size());
-      var other = PacketEventBus.dispatch(action(second, "piston", 0, 5));
+      var other = PacketEventBus.dispatch(action(second, PISTON, 0, 5));
       acknowledge(second, other.get(1));
       assertTrue(second.meta().movement().pistonTick().replaces(2, 64, 0));
     }
@@ -178,7 +180,7 @@ final class BlockActionFeedbackTest {
       World world = user.player().getWorld();
       dispatcher.capturePistonExtension(new BlockPistonExtendEvent(block(world, POSITION, Material.PISTON),
         List.of(block(world, POSITION.east(), Material.SLIME_BLOCK)), BlockFace.EAST));
-      var sent = PacketEventBus.dispatch(action(user, "piston", 0, 5));
+      var sent = PacketEventBus.dispatch(action(user, PISTON, 0, 5));
       PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 768)));
       assertEquals(start, movement.positionX());
       acknowledge(user, sent.get(1));
@@ -204,7 +206,7 @@ final class BlockActionFeedbackTest {
         User user = client(protocol, null);
         var movement = user.meta().movement();
         movement.setPosition(1.5, 64, 0.5);
-        var event = action(user, "piston", 0, 5);
+        var event = action(user, PISTON, 0, 5);
         World world = user.player().getWorld();
         Block base = block(world, POSITION, Material.PISTON);
         dispatcher.capturePistonExtension(new BlockPistonExtendEvent(base,
@@ -265,7 +267,7 @@ final class BlockActionFeedbackTest {
             User user = client(protocol, cache);
             var movement = user.meta().movement();
             movement.setPosition(0, 64, 0);
-            var event = action(user, "purple_shulker_box", 1, openCount);
+            var event = action(user, PURPLE_SHULKER_BOX, 1, openCount);
             var sent = PacketEventBus.dispatch(event);
             assertEquals(3, sent.size());
             assertSame(event.packet(), sent.get(1));
@@ -308,7 +310,7 @@ final class BlockActionFeedbackTest {
       dispatcher.capturePistonExtension(extend);
       dispatcher.capturePistonRetraction(retract);
       for (int action : new int[]{0, 1}) {
-        var sent = PacketEventBus.dispatch(action(user, "sticky_piston", action, 5));
+        var sent = PacketEventBus.dispatch(action(user, STICKY_PISTON, action, 5));
         acknowledge(user, sent.get(1));
         assertTrue(movement.pistonTick().replaces(1, 64, 0));
         assertFalse(movement.pistonTick().replaces(2, 64, 0));
@@ -327,7 +329,7 @@ final class BlockActionFeedbackTest {
       World world = user.player().getWorld();
       dispatcher.capturePistonRetraction(new BlockPistonRetractEvent(block(world, POSITION, Material.STICKY_PISTON),
         List.of(block(world, POSITION.east(2), Material.SLIME_BLOCK)), BlockFace.WEST));
-      var sent = PacketEventBus.dispatch(action(user, "sticky_piston", 2, 5));
+      var sent = PacketEventBus.dispatch(action(user, STICKY_PISTON, 2, 5));
       assertEquals(2, sent.size());
       acknowledge(user, sent.get(1));
       assertTrue(movement.pistonTick().replaces(1, 64, 0));
@@ -340,11 +342,11 @@ final class BlockActionFeedbackTest {
     try (var feedback = new NativeFeedbackTestSupport()) {
       feedback.linker.linkSubscriptionsIn(new MovementDispatcher());
       User user = client(777, null);
-      var cancelled = new PacketSendEvent(user, action(user, "piston", 0, 5).packet(), true);
+      var cancelled = new PacketSendEvent(user, action(user, PISTON, 0, 5).packet(), true);
       assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
-      for (var event : List.of(action(client(107, null), "piston", 2, 5),
-        action(user, "piston", 3, 5), action(user, "piston", 0, 7),
-        action(user, "purple_shulker_box", 1, 2), action(user, "note_block", 0, 0))) {
+      for (var event : List.of(action(client(107, null), PISTON, 2, 5),
+        action(user, PISTON, 3, 5), action(user, PISTON, 0, 7),
+        action(user, PURPLE_SHULKER_BOX, 1, 2), action(user, NOTE_BLOCK, 0, 0))) {
         var sent = PacketEventBus.dispatch(event);
         assertEquals(1, sent.size());
         assertSame(event.packet(), sent.get(0));
@@ -353,9 +355,9 @@ final class BlockActionFeedbackTest {
     }
   }
 
-  private static PacketSendEvent action(User user, String name, int action, int data) {
+  private static PacketSendEvent action(User user, de.jpx3.intave.block.type.Material material, int action, int data) {
     MutableBlockActionPacket packet = WirePackets.createPlayPacket(BLOCK_ACTION, user.protocolVersion());
-    packet.setBlockType(MinecraftKey.withDefaultNamespace(name));
+    packet.setBlockType(material);
     packet.setBlockPosition(POSITION);
     packet.setAction(action);
     packet.setData(data);

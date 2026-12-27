@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.debug;
 
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
@@ -18,7 +19,6 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.FluidResolver;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.command.TypeTranslators;
 import de.jpx3.intave.command.stages.BaseStage;
@@ -2216,7 +2216,7 @@ class DebugBoxRendererTest {
           renderer.showFakeGhostBlock(user);
           var packet = assertInstanceOf(SingleBlockChangePacket.class, read(viewer.wire, protocol));
           assertEquals(new BlockPosition(2, 63, 3), packet.blockPosition());
-          var material = BlockStates.materialOf(protocol, packet.blockUpdate().stateId());
+          var material = Blocks.forProtocol(protocol).stateById(packet.blockUpdate().stateId()).material();
           assertFalse(material.isAir());
           assertNotEquals(cache.typeAt(packet.blockPosition()).name(), material.name());
           assertTrue(events.isEmpty());

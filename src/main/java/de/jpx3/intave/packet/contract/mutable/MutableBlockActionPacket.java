@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.packet.contract.mutable;
 
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.packet.contract.immutable.BlockActionPacket;
-import de.jpx3.intave.share.MinecraftKey;
 
 public interface MutableBlockActionPacket extends BlockActionPacket, MutableBlockAddressed, Mutable {
-	void setBlockType(MinecraftKey blockType);
+	void setBlockType(Material blockType);
 
 	void setAction(int action);
 

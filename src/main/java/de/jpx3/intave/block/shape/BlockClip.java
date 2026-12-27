@@ -63,6 +63,21 @@ public final class BlockClip {
 		return z + dz * 0.001;
 	}
 
+	boolean clipShifted(BlockShape shape, double offsetX, double offsetY, double offsetZ) {
+		double startX = x, startY = y, startZ = z;
+		try {
+			x -= offsetX;
+			y -= offsetY;
+			z -= offsetZ;
+			return shape.clip(this);
+		} finally {
+			// Keep the hit fraction and face, but report the hit in the caller's coordinates.
+			x = startX;
+			y = startY;
+			z = startZ;
+		}
+	}
+
 	@Nullable
 	static MovingObjectPosition clipShape(
 		BlockShape shape, Position from, Position to,

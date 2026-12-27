@@ -11,9 +11,10 @@
 
 package de.jpx3.intave.module.debug;
 
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.Fluids;
-import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
@@ -32,10 +33,10 @@ import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 /** The block under one viewer's crosshair, sampled on their connection event loop. */
 final class BlockInspectionOverlay implements DebugOverlay.Ticking {
-  private static final MinecraftKey HIT_MATERIAL = MinecraftKey.withDefaultNamespace("gold_block");
+  private static final Material HIT_MATERIAL = Material.GOLD_BLOCK;
   private static final float HIT_SIZE = 1f / 16;
-  private final ShapeLayer collisions = new ShapeLayer("orange_concrete", 1f / 64);
-  private final ShapeLayer selection = new ShapeLayer("cyan_concrete", 1f / 96);
+  private final ShapeLayer collisions = new ShapeLayer(Material.ORANGE_CONCRETE, 1f / 64);
+  private final ShapeLayer selection = new ShapeLayer(Material.CYAN_CONCRETE, 1f / 96);
   private int ticksUntilSample;
   private InspectionLabel label;
   private int markerId;
@@ -54,8 +55,8 @@ final class BlockInspectionOverlay implements DebugOverlay.Ticking {
     if (hit == null) {
       if (label != null) {
         destroy.accept(entityIds().toArray());
-        collisions.frames.clear();
-        selection.frames.clear();
+        collisions.clear();
+        selection.clear();
         label = null;
         markerPosition = null;
       }
@@ -105,7 +106,7 @@ final class BlockInspectionOverlay implements DebugOverlay.Ticking {
     if (corner.equals(markerPosition)) return;
     int protocol = user.protocolVersion();
     if (markerPosition == null) {
-      int stateId = BlockStates.stateOf(protocol, HIT_MATERIAL, Collections.emptyMap()).id();
+      int stateId = Blocks.forProtocol(protocol).defaultStateId(HIT_MATERIAL);
       PacketSender.sendSilently(user, EntitySpawnWirePacket.blockDisplay(protocol, markerId, UUID.randomUUID(), corner));
       PacketSender.sendSilently(user, EntityMetadataWirePacket.blockDisplay(protocol, markerId, stateId, HIT_SIZE, HIT_SIZE, HIT_SIZE));
     } else {
@@ -118,39 +119,5 @@ final class BlockInspectionOverlay implements DebugOverlay.Ticking {
   public IntStream entityIds() {
     IntStream shapes = IntStream.concat(collisions.entityIds(), selection.entityIds());
     return label == null ? shapes : IntStream.concat(shapes, IntStream.of(label.entityId, markerId));
-  }
-
-  private static final class ShapeLayer {
-    private final MinecraftKey material;
-    private final float thickness;
-    private final List<DebugWireframe> frames = new ArrayList<>();
-
-    ShapeLayer(String material, float thickness) {
-      this.material = MinecraftKey.withDefaultNamespace(material);
-      this.thickness = thickness;
-    }
-
-    IntStream entityIds() {
-      return frames.stream().flatMapToInt(DebugWireframe::entityIds);
-    }
-
-    void update(User user, Set<BoundingBox> boxes, IntUnaryOperator allocate, IntStream.Builder retired) {
-      while (frames.size() > boxes.size()) frames.remove(frames.size() - 1).entityIds().forEach(retired);
-      if (boxes.isEmpty()) return;
-      int protocol = user.protocolVersion();
-      int stateId = BlockStates.stateOf(protocol, material, Collections.emptyMap()).id();
-      int index = 0;
-      for (BoundingBox box : boxes) {
-        DebugWireframe frame = index < frames.size() ? frames.get(index) : null;
-        if (frame == null || !frame.canDisplayCollisionAt(box)) {
-          DebugWireframe next = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), true, thickness);
-          if (frame == null) frames.add(next);
-          else frames.set(index, next).entityIds().forEach(retired);
-          frame = next;
-        }
-        frame.update(protocol, stateId, box, packet -> PacketSender.sendSilently(user, packet));
-        index++;
-      }
-    }
   }
 }

@@ -24,12 +24,10 @@ import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
-import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.i18n.MessageRecipient;
@@ -71,7 +69,6 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.List;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -692,15 +689,20 @@ public interface User extends MessageRecipient {
 
   /** Native block state IDs are only valid for a client using the server protocol. */
   default boolean sendBlockUpdate(Location location) {
-    // A queued refresh may outlive a region change. Even a loaded chunk can belong to another thread.
-    if (!Synchronizer.isOwnedByCurrentRegion(location)) return false;
-    if (!VolatileBlockAccess.isInLoadedChunk(location.getWorld(), location.getBlockX(), location.getBlockZ())) return false;
-    int serverStateId = BlockAccess.global().wireStateId(VolatileBlockAccess.blockAccess(location));
     int protocol = binding().protocolVersion();
-    OptionalInt state = BlockStates.clientStateId(ServerProtocolVersion.current(), serverStateId, protocol);
-    if (!state.isPresent()) return false;
-    MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(PacketType.Server.BLOCK_CHANGE, protocol);
-    packet.setBlockUpdate(new BlockUpdate(new BlockPosition(location), state.getAsInt()));
+    if (protocol != ServerProtocolVersion.current()) {
+      return false;
+    }
+    // A queued refresh may outlive a region change. Even a loaded chunk can belong to another thread.
+    if (!Synchronizer.isOwnedByCurrentRegion(location)) {
+      return false;
+    }
+    if (!VolatileBlockAccess.isInLoadedChunk(location.getWorld(), location.getBlockX(), location.getBlockZ())) {
+      return false;
+    }
+    int serverStateId = BlockAccess.global().wireStateId(VolatileBlockAccess.blockAccess(location));
+    MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(Server.BLOCK_CHANGE, protocol);
+    packet.setBlockUpdate(new BlockUpdate(new BlockPosition(location), serverStateId));
     PacketSender.send(this, packet);
     return true;
   }
