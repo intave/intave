@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.block.cache;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;

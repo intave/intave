@@ -12,7 +12,6 @@
 package de.jpx3.intave.block.physics;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
@@ -21,6 +20,7 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Material;
 
 import java.util.EnumMap;

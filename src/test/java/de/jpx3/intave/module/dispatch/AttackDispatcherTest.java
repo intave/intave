@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.command.TypeTranslators;
 import de.jpx3.intave.command.stages.BaseStage;

@@ -19,7 +19,7 @@ import java.util.Locale;
 import java.util.StringJoiner;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 final class BlockInspectionText extends InspectionText {
   BlockInspectionText(int protocol, BlockCacheEntry state, MovingObjectPosition hit, Position eyes) {

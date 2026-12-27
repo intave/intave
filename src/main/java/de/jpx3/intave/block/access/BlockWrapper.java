@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.access;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;

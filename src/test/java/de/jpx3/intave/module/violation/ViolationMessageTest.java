@@ -12,8 +12,6 @@
 package de.jpx3.intave.module.violation;
 
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.module.violation.placeholder.Placeholders;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
@@ -22,6 +20,8 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.i18n.Language;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 

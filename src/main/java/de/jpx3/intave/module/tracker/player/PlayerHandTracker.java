@@ -14,7 +14,7 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
@@ -32,7 +32,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.user.meta.PunishmentMetadata;
 import org.bukkit.Material;
 import org.bukkit.entity.HumanEntity;
@@ -139,7 +139,7 @@ public class PlayerHandTracker extends Module {
     }
 
     boolean changed = slot != inventoryData.handSlot();
-    if (changed && user.protocolVersion() >= ProtocolMetadata.VER_1_21_11) {
+    if (changed && user.protocolVersion() >= ProtocolVersions.VER_1_21_11) {
       inventoryData.recordPreviousHeldItemForReach();
     }
 

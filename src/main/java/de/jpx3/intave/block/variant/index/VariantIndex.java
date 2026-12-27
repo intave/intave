@@ -2,7 +2,7 @@ package de.jpx3.intave.block.variant.index;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 import org.bukkit.Material;
 

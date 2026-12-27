@@ -18,7 +18,7 @@ import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
@@ -40,7 +40,7 @@ public final class CivbreakHeuristic extends MetaCheckPart<Killaura, CivbreakHeu
     if (packet.action() != PlayerDigAction.STOP_DESTROY_BLOCK) return;
     CivbreakMeta meta = metaOf(user);
     // Starting in 1.14 a client can legitimately stop again without sending another start.
-    if (!meta.isMining && user.protocolVersion() < ProtocolMetadata.VER_1_14) {
+    if (!meta.isMining && user.protocolVersion() < ProtocolVersions.VER_1_14) {
       cancellable.setCancelled(true);
     }
     meta.isMining = false;

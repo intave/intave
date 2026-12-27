@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.rotation.RotationSnapHeuristic;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
@@ -48,8 +48,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_8_0;
-import static de.jpx3.intave.adapter.MinecraftVersions.VER26_3;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_8_0;
+import static de.jpx3.intave.version.MinecraftVersions.VER26_3;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.FLYING_PACKET_CLIENT;
 import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;

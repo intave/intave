@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityAttributesPacket;

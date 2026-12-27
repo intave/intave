@@ -12,7 +12,7 @@
 package de.jpx3.intave.block.interact;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.shape.BlockShape;
@@ -30,7 +30,7 @@ import de.jpx3.intave.test.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -288,7 +288,7 @@ public final class DoorInteractionTests extends IntegrationTests {
       return;
     }
 
-    user.meta().protocol().setProtocolVersion(ProtocolMetadata.VER_1_8);
+    user.meta().protocol().setProtocolVersion(ProtocolVersions.VER_1_8);
     DoorPair pair = doorPair(material -> DoorInteractionInteractionPatch.canOpenByHand(material));
     Set<Integer> variants = BlockVariantRegister.variantIdsOf(pair.type);
     double[][] lowerBounds = {
@@ -359,7 +359,7 @@ public final class DoorInteractionTests extends IntegrationTests {
       return;
     }
 
-    user.meta().protocol().setProtocolVersion(ProtocolMetadata.VER_1_13);
+    user.meta().protocol().setProtocolVersion(ProtocolVersions.VER_1_13);
     DoorPair pair = doorPair(material -> DoorInteractionInteractionPatch.canOpenByHand(material));
     Set<Integer> variants = BlockVariantRegister.variantIdsOf(pair.type);
     double[][] translatedLowerBounds = {

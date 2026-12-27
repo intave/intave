@@ -13,8 +13,8 @@ package de.jpx3.intave.module.tracker.player;
 
 import ac.intave.samples.event.EventSink;
 import ac.intave.samples.event.PlayerVitalsEvent;
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -36,7 +36,7 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
@@ -61,7 +61,7 @@ final class PlayerVitalsTrackerTest {
   void invalidatesCachedMaxHealthWhenTheAttributeChanges() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
     AbilityMetadata abilities = new AbilityMetadata(
-      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4
+      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolVersions.VER_1_21_4
     );
 
     assertEquals(20.0, abilities.maxHealth());
@@ -73,7 +73,7 @@ final class PlayerVitalsTrackerTest {
   void invalidatesCachedArmorWhenTheAttributesChange() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
     AbilityMetadata abilities = new AbilityMetadata(
-      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4
+      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolVersions.VER_1_21_4
     );
 
     assertEquals(0.0, abilities.armor());
@@ -88,7 +88,7 @@ final class PlayerVitalsTrackerTest {
   void combinesAcknowledgedHealthAndExperienceUpdates() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
     AbilityMetadata abilities = new AbilityMetadata(
-      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4
+      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolVersions.VER_1_21_4
     );
     abilities.synchronizeExperience(0.25F, 4, 80);
 

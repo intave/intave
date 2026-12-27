@@ -9,7 +9,7 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.adapter;
+package de.jpx3.intave.version;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
@@ -189,30 +189,44 @@ public final class MinecraftVersion implements Comparable<MinecraftVersion> {
 		}
 
 		int cmp = Integer.compare(this.getMajor(), o.getMajor());
-		if (cmp != 0) return cmp;
-
-		cmp = Integer.compare(this.getMinor(), o.getMinor());
-		if (cmp != 0) return cmp;
-
-		cmp = Integer.compare(this.getBuild(), o.getBuild());
-		if (cmp != 0) return cmp;
-
-		// development stage: Ordering.natural().nullsLast()
-		String aDev = this.getDevelopmentStage();
-		String bDev = o.getDevelopmentStage();
-		if (!Objects.equals(aDev, bDev)) { // handles when one is null and/or different
-			if (aDev == null) return 1; // nulls last => null > non-null
-			if (bDev == null) return -1;
-			cmp = aDev.compareTo(bDev);
-			if (cmp != 0) return cmp;
+		if (cmp != 0) {
+			return cmp;
 		}
 
-		// snapshot: Ordering.natural().nullsFirst()
+		cmp = Integer.compare(this.getMinor(), o.getMinor());
+		if (cmp != 0) {
+			return cmp;
+		}
+
+		cmp = Integer.compare(this.getBuild(), o.getBuild());
+		if (cmp != 0) {
+			return cmp;
+		}
+
+		String aDev = this.getDevelopmentStage();
+		String bDev = o.getDevelopmentStage();
+		if (!Objects.equals(aDev, bDev)) {
+			if (aDev == null) {
+				return 1;
+			}
+			if (bDev == null) {
+				return -1;
+			}
+			cmp = aDev.compareTo(bDev);
+			if (cmp != 0) {
+				return cmp;
+			}
+		}
+
 		SnapshotVersion aSnap = this.getSnapshot();
 		SnapshotVersion bSnap = o.getSnapshot();
 		if (!Objects.equals(aSnap, bSnap)) {
-			if (aSnap == null) return -1; // nulls first => null < non-null
-			if (bSnap == null) return 1;
+			if (aSnap == null) {
+				return -1;
+			}
+			if (bSnap == null) {
+				return 1;
+			}
 			return aSnap.compareTo(bSnap);
 		}
 

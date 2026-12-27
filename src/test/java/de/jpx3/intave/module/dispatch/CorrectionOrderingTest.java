@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.simulator.Simulation;
@@ -23,6 +21,8 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeAll;
@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.*;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CorrectionOrderingTest {

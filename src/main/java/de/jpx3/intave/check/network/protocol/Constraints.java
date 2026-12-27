@@ -52,7 +52,7 @@ import java.util.Set;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public final class Constraints extends PlayerCheckPart<Protocol> {
   private static final int WAIT_FOR_PLAYER_LOADED = -1;

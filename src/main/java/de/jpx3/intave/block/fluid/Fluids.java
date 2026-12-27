@@ -31,7 +31,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.*;
+import static de.jpx3.intave.version.MinecraftVersions.*;
 
 public final class Fluids {
   private static final Map<Material, Map<Integer, Fluid>> liquidData = new EnumMap<>(Material.class);

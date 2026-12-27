@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.access;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.block.type.MaterialSearch;
 import de.jpx3.intave.share.BlockPosition;

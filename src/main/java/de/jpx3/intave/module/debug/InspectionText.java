@@ -16,7 +16,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import de.jpx3.intave.share.ChatComponent;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 /** Builds a styled display label or plain chat for the viewer's protocol. */
 class InspectionText {

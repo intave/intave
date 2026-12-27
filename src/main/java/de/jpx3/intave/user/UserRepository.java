@@ -12,7 +12,7 @@
 package de.jpx3.intave.user;
 
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.cleanup.ShutdownTasks;
 import de.jpx3.intave.diagnostic.MemoryWatchdog;
 import de.jpx3.intave.executor.Synchronizer;

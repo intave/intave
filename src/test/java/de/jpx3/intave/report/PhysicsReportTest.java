@@ -12,7 +12,7 @@
 package de.jpx3.intave.report;
 
 import com.google.gson.JsonObject;
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;

@@ -42,7 +42,7 @@ import java.util.function.LongSupplier;
 import java.util.logging.Logger;
 
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19;
 
 public final class CommandFilter extends MetaCheckPart<Filter, CommandFilter.Metadata> {
   private static final Set<String> COMMAND_LABELS = ImmutableSet.of("intave", "iac", "intave:intave", "intave:iac");

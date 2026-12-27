@@ -25,6 +25,7 @@ import de.jpx3.intave.share.WindowClickType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +45,7 @@ public final class DelayAnalyzer extends MetaCheckPart<Inventory, DelayAnalyzer.
   @OnReceive(stage = BEFORE, priority = LATER)
   public void windowClickPacket(User user, WindowClickPacket packet) {
     // From 1.12 onward, shift-clicks can omit the clicked stack this check samples.
-    if (user.protocolVersion() >= ProtocolMetadata.VER_1_12 || user.meta().abilities().inGameModeIncludePending(GameMode.CREATIVE)) {
+    if (user.protocolVersion() >= ProtocolVersions.VER_1_12 || user.meta().abilities().inGameModeIncludePending(GameMode.CREATIVE)) {
       return;
     }
 

@@ -1,7 +1,7 @@
 package de.jpx3.intave.block.shape.resolve.patch;
 
 import com.google.common.collect.Lists;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;

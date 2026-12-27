@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.MotionUpdate;
@@ -21,6 +20,7 @@ import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Relative;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;

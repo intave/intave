@@ -16,7 +16,7 @@ import ac.intave.samples.serial.JsonWriter;
 import ac.intave.samples.share.BlockUpdate;
 import ac.intave.samples.share.Classifier;
 import com.github.luben.zstd.ZstdOutputStream;
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.module.nayoro.stream.ManualBufferedOutputStream;
 import de.jpx3.intave.module.nayoro.stream.PeriodicFlushOutputStream;
 import de.jpx3.intave.module.tracker.entity.Entity;

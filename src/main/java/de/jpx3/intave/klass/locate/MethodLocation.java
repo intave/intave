@@ -10,8 +10,8 @@ import java.util.Arrays;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_17_0;
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_8_0;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_17_0;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_8_0;
 
 final class MethodLocation extends Location {
   private static final Reference<Method> EMPTY_CLASS_REFERENCE = new WeakReference<>(null);

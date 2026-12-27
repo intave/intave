@@ -9,11 +9,11 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.adapter;
+package de.jpx3.intave.version;
 
 import org.junit.jupiter.api.Test;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_21_3;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_21_3;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 

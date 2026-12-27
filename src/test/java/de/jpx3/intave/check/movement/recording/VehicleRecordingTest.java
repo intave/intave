@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.movement.recording;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator;

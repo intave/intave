@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
@@ -47,7 +47,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 import java.util.UUID;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class WebPhysicsTest {

@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.module.test.record;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
@@ -34,7 +32,9 @@ import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -429,7 +429,7 @@ public final class MovementRecording {
 	}
 
 	public List<Action> actionsForReplay() {
-		if (tracksAttackCooldownResets || clientProtocolVersion < ProtocolMetadata.VER_1_9) {
+		if (tracksAttackCooldownResets || clientProtocolVersion < ProtocolVersions.VER_1_9) {
 			return actions;
 		}
 		List<Action> replay = new ArrayList<>(actions);

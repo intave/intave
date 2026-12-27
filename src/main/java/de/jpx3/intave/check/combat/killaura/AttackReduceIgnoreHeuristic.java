@@ -22,7 +22,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.ATTACK_REDUCE;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_9;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
 
 public final class AttackReduceIgnoreHeuristic extends MetaCheckPart<Killaura, AttackReduceIgnoreHeuristic.AttackReduceMeta> {
   private final IntavePlugin plugin;

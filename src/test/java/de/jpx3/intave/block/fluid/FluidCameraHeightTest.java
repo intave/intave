@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.block.fluid;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.module.test.record.MaterialVariantStore;
@@ -23,6 +21,8 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_4;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 final class FluidCameraHeightTest {

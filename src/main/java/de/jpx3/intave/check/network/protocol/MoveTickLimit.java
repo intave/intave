@@ -31,7 +31,7 @@ import static de.jpx3.intave.packet.ListenerPriority.LAST;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.MUTABLE;
 import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
 
 public final class MoveTickLimit extends PlayerCheckPart<Protocol> {
   private final int violationLevel;

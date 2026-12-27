@@ -47,8 +47,8 @@ import java.util.List;
 import java.util.Map;
 
 import static de.jpx3.intave.share.ClientMath.floor;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_5;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_14;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_5;
 
 public interface SimulationEnvironment {
   User user();

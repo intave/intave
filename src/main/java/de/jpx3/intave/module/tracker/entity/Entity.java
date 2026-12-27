@@ -23,7 +23,7 @@ import de.jpx3.intave.packet.wire.entity.EntityMetadataEntries;
 import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -540,8 +540,8 @@ public class Entity {
   }
 
   private static long fixedCoordinate(double coordinate, int protocol) {
-    if (protocol < ProtocolMetadata.VER_1_9) return ClientMath.floor_double_long(coordinate * 32);
-    if (protocol >= ProtocolMetadata.VER_1_19_3) return Math.round(coordinate * 4096);
+    if (protocol < ProtocolVersions.VER_1_9) return ClientMath.floor_double_long(coordinate * 32);
+    if (protocol >= ProtocolVersions.VER_1_19_3) return Math.round(coordinate * 4096);
     return ClientMath.positionLong(coordinate);
   }
 
@@ -551,17 +551,17 @@ public class Entity {
     try {
       dimensions(protocol);
       refreshDimensions();
-      if (protocol >= ProtocolMetadata.VER_1_20_5 && "Horse".equalsIgnoreCase(entityName())) {
+      if (protocol >= ProtocolVersions.VER_1_20_5 && "Horse".equalsIgnoreCase(entityName())) {
         horseAttachment = new HorsePassengerAttachment(protocol);
       }
-      blockAlignedShulker = protocol >= ProtocolMetadata.VER_26_3 && "Shulker".equals(entityName());
-      if (protocol >= ProtocolMetadata.VER_26_3 && typeData.isLivingEntity() && !blockAlignedShulker) {
+      blockAlignedShulker = protocol >= ProtocolVersions.VER_26_3 && "Shulker".equals(entityName());
+      if (protocol >= ProtocolVersions.VER_26_3 && typeData.isLivingEntity() && !blockAlignedShulker) {
         int updateInterval = isPlayer || "Allay".equals(entityName()) || "Mannequin".equals(entityName()) ? 2 : 3;
-        boolean weighted = protocol >= ProtocolMetadata.VER_26_4;
+        boolean weighted = protocol >= ProtocolVersions.VER_26_4;
         int interpolationSteps = weighted && isPlayer ? 3 : updateInterval;
         interpolation = new SteppedEntityInterpolation(updateInterval, interpolationSteps, weighted);
       }
-      if (protocol < ProtocolMetadata.VER_1_9) {
+      if (protocol < ProtocolVersions.VER_1_9) {
         spawn = new Position(fixedCoordinate(spawn.getX(), protocol) / 32.0,
           fixedCoordinate(spawn.getY(), protocol) / 32.0, fixedCoordinate(spawn.getZ(), protocol) / 32.0);
       }
@@ -618,13 +618,13 @@ public class Entity {
 
   void updateImmediatePosition(Position target, int protocol, boolean teleport) {
     // Since 1.21.2 only position sync resets the delta codec on an absolute update.
-    if (!teleport || protocol < ProtocolMetadata.VER_1_21_2) {
+    if (!teleport || protocol < ProtocolVersions.VER_1_21_2) {
       immServerPosX = fixedCoordinate(target.getX(), protocol);
       immServerPosY = fixedCoordinate(target.getY(), protocol);
       immServerPosZ = fixedCoordinate(target.getZ(), protocol);
       immediateCodec.setBase(target);
     }
-    if (teleport && protocol < ProtocolMetadata.VER_1_16
+    if (teleport && protocol < ProtocolVersions.VER_1_16
       && isSmallTeleport(immediateServerPosition.getX(), immediateServerPosition.getY(), immediateServerPosition.getZ(), target)) {
       return;
     }
@@ -679,11 +679,11 @@ public class Entity {
 
   private Position applyImmediateDelta(RawVector3d delta, int protocol) {
     Position target;
-    if (protocol >= ProtocolMetadata.VER_1_19_3) {
+    if (protocol >= ProtocolVersions.VER_1_19_3) {
       target = immediateCodec.decode(Math.round(delta.x() * 4096), Math.round(delta.y() * 4096),
         Math.round(delta.z() * 4096), Position::new);
     } else {
-      double scale = protocol < ProtocolMetadata.VER_1_9 ? 32 : 4096;
+      double scale = protocol < ProtocolVersions.VER_1_9 ? 32 : 4096;
       boolean keepUnmovedAxes = protocol >= PROTOCOL_1_16_2;
       target = new Position(
         keepUnmovedAxes && delta.x() == 0 ? immediateServerPosition.getX() : immServerPosX / scale + delta.x(),
@@ -759,16 +759,16 @@ public class Entity {
       handleEntityPositionSync(target);
       return;
     }
-    if (protocol < ProtocolMetadata.VER_1_21_2) setConfirmedBase(target, protocol);
+    if (protocol < ProtocolVersions.VER_1_21_2) setConfirmedBase(target, protocol);
     double newPosX = target.getX(), newPosY = target.getY(), newPosZ = target.getZ();
-    boolean immediateTeleport = protocol >= ProtocolMetadata.VER_1_21_2 && squaredDistanceTo(newPosX, newPosY, newPosZ) > 4096;
+    boolean immediateTeleport = protocol >= ProtocolVersions.VER_1_21_2 && squaredDistanceTo(newPosX, newPosY, newPosZ) > 4096;
     BoundingBox before = currentBoxIfObserving();
     if (immediateTeleport) {
       position.newPosRotationIncrements = 0;
       setPosition(newPosX, newPosY, newPosZ);
       pushDebug("TP(Set position)", -1, newPosX, newPosY, newPosZ);
     } else {
-      if (protocol < ProtocolMetadata.VER_1_16 && isSmallTeleport(position.posX, position.posY, position.posZ, target)) {
+      if (protocol < ProtocolVersions.VER_1_16 && isSmallTeleport(position.posX, position.posY, position.posZ, target)) {
         setPositionAndRotationEntityLiving(position.posX, position.posY, position.posZ, 3);
       } else {
         setPositionAndRotationEntityLiving(newPosX, newPosY, newPosZ, 3);
@@ -776,7 +776,7 @@ public class Entity {
       pushDebug("TP(Set lerp target)", -1, newPosX, newPosY, newPosZ);
     }
     emitHitboxChange(HitboxChange.Cause.TELEPORT, immediateTeleport ? "snap" : null, before);
-    double alternativeNewPosY = protocol < ProtocolMetadata.VER_1_9 ? newPosY + 0.015625 : newPosY;
+    double alternativeNewPosY = protocol < ProtocolVersions.VER_1_9 ? newPosY + 0.015625 : newPosY;
     if (Math.abs(position.posX - newPosX) < 0.03125d &&
       Math.abs(alternativePosition.posY - alternativeNewPosY) < 0.015625d &&
       Math.abs(position.posZ - newPosZ) < 0.03125d) {
@@ -794,7 +794,7 @@ public class Entity {
     double newPosX = position.getX();
     double newPosY = position.getY();
     double newPosZ = position.getZ();
-    setConfirmedBase(position, ProtocolMetadata.VER_1_21_2);
+    setConfirmedBase(position, ProtocolVersions.VER_1_21_2);
     boolean instantTeleport = squaredDistanceTo(newPosX, newPosY, newPosZ) > 4096;
     BoundingBox before = currentBoxIfObserving();
     if (instantTeleport) {

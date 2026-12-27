@@ -18,7 +18,7 @@ import io.netty.buffer.ByteBuf;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.FLOAT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 public final class HurtAnimationWirePacket implements HurtAnimationPacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, HurtAnimationWirePacket> STREAM_CODEC = StreamCodec.compound(

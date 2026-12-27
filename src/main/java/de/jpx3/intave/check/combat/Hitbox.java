@@ -11,10 +11,11 @@
 
 package de.jpx3.intave.check.combat;
 
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
@@ -768,7 +769,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       this.playerPose = playerPose;
       InventoryMetadata inventory = user.meta().inventory();
       PlayerInventory items = inventory.playerInventory();
-      boolean supportsItemReach = user.protocolVersion() >= ProtocolMetadata.VER_1_21_11;
+      boolean supportsItemReach = user.protocolVersion() >= ProtocolVersions.VER_1_21_11;
       boolean debugReach = user.receives(MessageChannel.DEBUG_REACH);
       AttackRange current;
       synchronized (items) {

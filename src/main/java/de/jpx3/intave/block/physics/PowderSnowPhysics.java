@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.modifier.PowderSnowCollisionModifier;
 import de.jpx3.intave.block.shape.BlockShape;

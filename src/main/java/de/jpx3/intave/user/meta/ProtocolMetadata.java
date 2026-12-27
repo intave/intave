@@ -11,63 +11,22 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.entity.position.RotationTarget;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket.MainHand;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersionConverter;
 import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.entity.position.RotationTarget.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public final class ProtocolMetadata {
-  public static final int VER_26_4_1 = 779;
-  public static final int VER_26_4 = 778;
-  public static int VER_26_3 = 777; // 26.3
-  public static int VER_26_2 = 776; // 26.2
-  public static int VER_26_1_1 = 775; // 26.1 - 26.1.1
-  public static int VER_1_21_11 = 774; // 1.21.11
-  public static int VER_1_21_9 = 773; // 1.21.9 - 1.21.10
-  public static int VER_1_21_7 = 772; // 1.21.7 - 1.21.8
-  public static int VER_1_21_6 = 771; // 1.21.6
-  public static int VER_1_21_5 = 770; // 1.21.5
-  public static int VER_1_21_4 = 769; // 1.21.4
-  public static int VER_1_21_2 = 768; // 1.21.2 - 1.21.3
-  public static int VER_1_21 = 767; // 1.21 - 1.21.1
-  public static int VER_1_20_5 = 766; // 1.20.5 - 1.20.6
-  public static int VER_1_20_3 = 765; // 1.20.3 - 1.20.4
-  public static int VER_1_20_2 = 764; // 1.20.2
-  public static int VER_1_20_1 = 763; // 1.20 - 1.20.1
-  public static int VER_1_19_4 = 762; // 1.19.4
-  public static int VER_1_19_3 = 761; // 1.19.3
-  public static int VER_1_19_2 = 760; // 1.19.1 - 1.19.2
-  public static int VER_1_19 = 759; // 1.19
-  public static int VER_1_18_2 = 758; // 1.18.2
-  public static int VER_1_17 = 755; // 1.17
-  public static int VER_1_16_4 = 754; // 1.16.4 - 1.16.5
-  public static int VER_1_16 = 735; // 1.16
-  public static int VER_1_15_2 = 578; // 1.15.2
-  public static int VER_1_15 = 573; // 1.15
-  public static int VER_1_14_4 = 498; // 1.14.4
-  public static int VER_1_14 = 477; // 1.14
-  public static int VER_1_13_2 = 404; // 1.13.2
-  public static int VER_1_13 = 393; // 1.13
-  public static int VER_1_12 = 335; // 1.12
-  public static int VER_1_11_1 = 316; // 1.11.1 - 1.11.2
-  public static int VER_1_11 = 315; // 1.11
-  public static int VER_1_10 = 210; // 1.10
-  public static int VER_1_9_1 = 108; // 1.9.1
-  public static int VER_1_9 = 107; // 1.9
   public static int VERSION_DETAILS = 97; // secret integer for security - DO NOT MODIFY
   public static int MARKED_FOR_PLAYER_REPORT = 78; // secret integer for security - DO NOT MODIFY
-  public static int VER_1_8 = 47; // 1.8
-
-  public static final int VER_1_7_10 = 5;
-
-  public static int VER_INVALID = 1000;
 
   private MinecraftVersion minecraftVersion;
   private String versionString;

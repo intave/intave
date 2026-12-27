@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.block.cache;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
@@ -27,7 +25,9 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -84,7 +84,7 @@ class MultiChunkKeyBlockCacheTest {
     BlockCache cache = BlockCaches.cacheForPlayerWithResolver(player, SHAPE_RESOLVER);
     User user = UserFactory.createTestUserFor(player, (u, key) -> switch (key) {
       case "blockCache" -> cache;
-      case "protocolVersion" -> ProtocolMetadata.VER_1_21_7;
+      case "protocolVersion" -> ProtocolVersions.VER_1_21_7;
       default -> null;
     });
     for (int x = 0; x <= 1; x++) {

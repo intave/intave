@@ -25,7 +25,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
 
 /**
  * Detects macros that swap to a spear, jab and swap back at once.

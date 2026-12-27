@@ -35,6 +35,7 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.user.storage.LongTermViolationStorage;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
 import de.jpx3.intave.version.DurationTranslator;
@@ -275,11 +276,11 @@ public final class BaseStage extends CommandStage {
 
   public void debug(User user, DebugType type) {
     boolean receivesDebug = user.receives(type.channel);
-    if (type == DebugType.INPUT && !receivesDebug && user.protocolVersion() < ProtocolMetadata.VER_1_21_2) {
+    if (type == DebugType.INPUT && !receivesDebug && user.protocolVersion() < ProtocolVersions.VER_1_21_2) {
       user.sendTranslatedMessage("debug.input.version");
       return;
     }
-    if (type.displayPanel != null && !receivesDebug && user.protocolVersion() < ProtocolMetadata.VER_1_19_4) {
+    if (type.displayPanel != null && !receivesDebug && user.protocolVersion() < ProtocolVersions.VER_1_19_4) {
       user.sendTranslatedMessage("debug.panel.version", user.translation(type.displayPanel));
       return;
     }
@@ -298,7 +299,7 @@ public final class BaseStage extends CommandStage {
         return;
       }
       if (type == DebugType.POSITION) {
-        if (user.protocolVersion() < ProtocolMetadata.VER_1_19_4) {
+        if (user.protocolVersion() < ProtocolVersions.VER_1_19_4) {
 	        ActionBar.sendActionBar(user, "");
         }
         user.sendTranslatedMessage("debug.position.off");
@@ -314,11 +315,11 @@ public final class BaseStage extends CommandStage {
       }
       user.sendTranslatedMessage("debug.off", cleanType);
     } else if (type == DebugType.ACTIONS) {
-      user.sendTranslatedMessage(user.protocolVersion() >= ProtocolMetadata.VER_1_19_4 ? "debug.actions" : "debug.actions.chat");
+      user.sendTranslatedMessage(user.protocolVersion() >= ProtocolVersions.VER_1_19_4 ? "debug.actions" : "debug.actions.chat");
     } else if (type == DebugType.POSITION) {
-      user.sendTranslatedMessage(user.protocolVersion() >= ProtocolMetadata.VER_1_19_4 ? "debug.position" : "debug.position.chat");
+      user.sendTranslatedMessage(user.protocolVersion() >= ProtocolVersions.VER_1_19_4 ? "debug.position" : "debug.position.chat");
     } else if (type == DebugType.REACH) {
-      user.sendTranslatedMessage(user.protocolVersion() >= ProtocolMetadata.VER_1_19_4 ? "debug.reach.panel" : "debug.reach");
+      user.sendTranslatedMessage(user.protocolVersion() >= ProtocolVersions.VER_1_19_4 ? "debug.reach.panel" : "debug.reach");
     } else if (type == DebugType.CHUNKS) {
       user.sendTranslatedMessage("debug.chunks");
     } else if (type == DebugType.PING) {
@@ -327,14 +328,14 @@ public final class BaseStage extends CommandStage {
       user.sendTranslatedMessage("debug.packets");
     } else if (type == DebugType.INPUT) {
       user.sendTranslatedMessage("debug.input");
-    } else if (type == DebugType.INVENTORY && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {
+    } else if (type == DebugType.INVENTORY && user.protocolVersion() >= ProtocolVersions.VER_1_19_4) {
       user.sendTranslatedMessage("debug.inventory");
-    } else if (type == DebugType.BLOCK_CACHE && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {
+    } else if (type == DebugType.BLOCK_CACHE && user.protocolVersion() >= ProtocolVersions.VER_1_19_4) {
       user.sendTranslatedMessage("debug.cache");
     } else if (type == DebugType.BLOCK) {
-      user.sendTranslatedMessage(user.protocolVersion() >= ProtocolMetadata.VER_1_19_4 ? "debug.block" : "debug.block.chat");
+      user.sendTranslatedMessage(user.protocolVersion() >= ProtocolVersions.VER_1_19_4 ? "debug.block" : "debug.block.chat");
     } else if (type == DebugType.ENTITY) {
-      user.sendTranslatedMessage(user.protocolVersion() >= ProtocolMetadata.VER_1_19_4 ? "debug.entity" : "debug.entity.chat");
+      user.sendTranslatedMessage(user.protocolVersion() >= ProtocolVersions.VER_1_19_4 ? "debug.entity" : "debug.entity.chat");
     } else if (type == DebugType.HITBOX_CHANGES) {
       user.sendTranslatedMessage("debug.hitbox");
     } else if (type == DebugType.WATER) {

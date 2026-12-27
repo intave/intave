@@ -12,7 +12,6 @@
 package de.jpx3.intave.block.access;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
@@ -21,6 +20,7 @@ import de.jpx3.intave.library.asm.Type;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.world.WorldHeight;
 import net.minecraft.server.level.ChunkProviderServer;
 import net.minecraft.server.level.EntityPlayer;

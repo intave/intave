@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.fluid.FluidResolver;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.variant.BlockVariant;
@@ -26,9 +26,9 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 import java.util.Set;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_16_4;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_16_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class RailPlacementTest {

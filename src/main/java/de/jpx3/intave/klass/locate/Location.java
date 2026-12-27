@@ -1,6 +1,6 @@
 package de.jpx3.intave.klass.locate;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 
 abstract class Location {
   private final String key;

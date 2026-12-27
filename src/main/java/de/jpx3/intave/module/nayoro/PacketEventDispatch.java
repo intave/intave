@@ -16,7 +16,7 @@ import ac.intave.samples.share.Item;
 import ac.intave.samples.share.Position;
 import ac.intave.samples.share.Rotation;
 import ac.intave.samples.share.SlotUpdate;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
@@ -46,7 +46,7 @@ import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerStage.*;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_9;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
 
 public final class PacketEventDispatch implements PacketEventSubscriber {
   private static volatile Method attackCooldownMethod;

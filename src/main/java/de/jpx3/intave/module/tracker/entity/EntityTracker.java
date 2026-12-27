@@ -46,7 +46,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import org.bukkit.ChatColor;
@@ -66,11 +66,11 @@ import static de.jpx3.intave.module.feedback.FeedbackOptions.*;
 import static de.jpx3.intave.packet.ListenerPriority.*;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_9;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_16;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_5;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_14;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_16;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_5;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
 public final class EntityTracker extends Module {
   private static final MinecraftKey SHIELD = MinecraftKey.withDefaultNamespace("shield");
@@ -487,7 +487,7 @@ public final class EntityTracker extends Module {
     entity.spawnAt(spawn, user.protocolVersion());
     entity.setSpawnRotation(rotation);
     registerEntity(user, entity);
-    if (user.receives(MessageChannel.DEBUG_HITBOX_CHANGES) && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4) {
+    if (user.receives(MessageChannel.DEBUG_HITBOX_CHANGES) && user.protocolVersion() >= ProtocolVersions.VER_1_19_4) {
       DebugBoxRenderer debugBoxes = Modules.debugBoxes();
       if (debugBoxes != null) {
         debugBoxes.recordHitboxChange(
@@ -502,7 +502,7 @@ public final class EntityTracker extends Module {
   private static void observeHitboxChanges(User user, Entity entity, Runnable action) {
     EntityTypeData before = entity.typeData();
     DebugBoxRenderer debugBoxes = user.receives(MessageChannel.DEBUG_HITBOX_CHANGES)
-      && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4 ? Modules.debugBoxes() : null;
+      && user.protocolVersion() >= ProtocolVersions.VER_1_19_4 ? Modules.debugBoxes() : null;
     if (debugBoxes == null) {
       action.run();
     } else {

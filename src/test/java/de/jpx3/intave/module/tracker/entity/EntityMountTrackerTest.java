@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.entity.size.HitboxSize;
@@ -45,7 +45,7 @@ import java.util.UUID;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EntityMountTrackerTest {

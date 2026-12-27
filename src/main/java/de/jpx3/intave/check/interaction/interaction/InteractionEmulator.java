@@ -14,7 +14,7 @@ package de.jpx3.intave.check.interaction.interaction;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.event.BucketAction;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
@@ -39,6 +39,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.world.permission.WorldPermission;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -410,7 +411,7 @@ public final class InteractionEmulator implements EventProcessor {
     if (RAIL_BLOCKS.contains(placementType) && MinecraftVersions.VER1_17_0.atOrAbove()) {
       // BaseRailBlock.getStateForPlacement uses the fluid at the position being replaced.
       Fluid fluid = Fluids.fluidStateOf(presentType, presentVariantIndex);
-      boolean waterlogged = protocolVersion >= ProtocolMetadata.VER_1_17 && fluid.isOfWater() && fluid.isSource();
+      boolean waterlogged = protocolVersion >= ProtocolVersions.VER_1_17 && fluid.isOfWater() && fluid.isSource();
       boolean eastWest = Direction.fromAngle(playerYaw).axis() == Direction.Axis.X_AXIS;
       Map<String, Comparable<?>> properties = new HashMap<>();
       properties.put("shape", eastWest ? "EAST_WEST" : "NORTH_SOUTH");

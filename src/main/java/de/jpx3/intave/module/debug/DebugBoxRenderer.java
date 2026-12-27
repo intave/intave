@@ -57,8 +57,8 @@ import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.user.MessageChannel.*;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_9;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 public final class DebugBoxRenderer extends Module {
   private static final DebugOverlay.Kind[] TICK_OVERLAYS = DebugOverlay.Kind.values();

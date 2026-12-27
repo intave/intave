@@ -3,7 +3,7 @@ package de.jpx3.intave.block.shape.resolve;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_13_0;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_13_0;
 
 /**
  * The {@link ShapeResolver} is a factory object that constructs the main bounding box resolver pipeline.

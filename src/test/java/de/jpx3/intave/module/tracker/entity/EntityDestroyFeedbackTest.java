@@ -18,8 +18,8 @@ import ac.intave.samples.event.EntitySpawnEvent;
 import ac.intave.samples.event.Event;
 import ac.intave.samples.event.EventSink;
 import ac.intave.samples.share.Hand;
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
@@ -93,7 +93,7 @@ import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.ATTACK_ENTITY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ENTITY;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class EntityDestroyFeedbackTest {

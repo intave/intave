@@ -13,8 +13,6 @@ package de.jpx3.intave.entity.size;
 
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.entity.EntityLookup;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.entity.type.EntityTypeDataAccessor;
@@ -22,6 +20,8 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.module.tracker.entity.EntityTypeResolver;
 import de.jpx3.intave.module.tracker.entity.LazyEntityCollisionService;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -32,7 +32,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -218,7 +218,7 @@ public final class EntitySizeTests extends IntegrationTests {
       }
       return null;
     });
-    User user = UserFactory.createTestUserFor(player, ProtocolMetadata.VER_1_21_6);
+    User user = UserFactory.createTestUserFor(player, ProtocolVersions.VER_1_21_6);
     UserRepository.manuallyRegisterUser(player, user);
     try {
       ghast.setAdult();
@@ -259,10 +259,10 @@ public final class EntitySizeTests extends IntegrationTests {
       assertFalse(movement.collidedWithEntity());
       ghast.setAdult();
       resolver.recoverDimensions(ghast, tracked, protocol);
-      user.meta().protocol().setProtocolVersion(ProtocolMetadata.VER_1_21_5);
+      user.meta().protocol().setProtocolVersion(ProtocolVersions.VER_1_21_5);
       service.on(move);
       assertFalse(movement.collidedWithEntity());
-      user.meta().protocol().setProtocolVersion(ProtocolMetadata.VER_1_21_6);
+      user.meta().protocol().setProtocolVersion(ProtocolVersions.VER_1_21_6);
       service.on(move);
       assertTrue(movement.collidedWithEntity());
       nearby.clear();

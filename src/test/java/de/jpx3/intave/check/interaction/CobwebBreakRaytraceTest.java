@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.interaction;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
@@ -38,7 +38,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class CobwebBreakRaytraceTest {

@@ -1,6 +1,5 @@
 package de.jpx3.intave.version;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -58,6 +57,10 @@ final class ProtocolVersionRanges implements Iterable<ProtocolVersionRange> {
 
   public int nearestProtocolVersion(String version) {
     MinecraftVersion requestVersion = new MinecraftVersion(version);
+    int exact = exactProtocolVersion(requestVersion);
+    if (exact != -1) {
+      return exact;
+    }
     Optional<ProtocolVersionRange> nearest = versionRanges.stream()
       .min((first, second) -> {
         int firstDistance = Math.abs(first.asMinecraftVersion().compareTo(requestVersion));

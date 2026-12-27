@@ -52,8 +52,8 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
 import static de.jpx3.intave.packet.contract.PacketType.Client.TELEPORT_ACCEPT;
 import static de.jpx3.intave.packet.contract.PacketType.Client.VEHICLE_MOVE;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 

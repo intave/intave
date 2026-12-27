@@ -19,8 +19,8 @@ import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
 
 import static de.jpx3.intave.share.Direction.Axis.*;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_16_4;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_5;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_16_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_5;
 
 public final class v14Collider implements Collider {
   @Override

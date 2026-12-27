@@ -11,12 +11,12 @@
 
 package de.jpx3.intave.block.shape.resolve.patch;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 import org.bukkit.World;
 

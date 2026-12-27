@@ -13,7 +13,6 @@ package de.jpx3.intave.user.meta;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.environment.RiptideSpin;
 import de.jpx3.intave.item.EquipmentSlot;
@@ -24,6 +23,8 @@ import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -193,7 +194,7 @@ public final class InventoryMetadata {
         ? activeWireItem.equals(replacementKey) : activeItemType == type && type != Material.AIR;
       // 1.8-1.13 retain the exact ItemStack object captured at use start, so
       // any clientbound replacement ends use. 1.14+ compare only the item type.
-      if (user.protocolVersion() < ProtocolMetadata.VER_1_14 || !sameItem) {
+      if (user.protocolVersion() < ProtocolVersions.VER_1_14 || !sameItem) {
         deactivateHand();
       }
       return true;
@@ -284,7 +285,7 @@ public final class InventoryMetadata {
   }
 
   public boolean startsUsingOnBlock(PlayerHand hand) {
-    return user.protocolVersion() >= ProtocolMetadata.VER_1_19_4
+    return user.protocolVersion() >= ProtocolVersions.VER_1_19_4
       && playerInventory.hasEquipped(hand.equipmentSlot(), BRUSH);
   }
 
@@ -559,7 +560,7 @@ public final class InventoryMetadata {
     // Older clients can omit stationary ticks, so the count is only a lower bound there.
     boolean explicitTicks = user.meta().protocol().sendsClientTickEnd();
     if (explicitTicks && handActiveTicks < 10) return;
-    if (user.protocolVersion() >= ProtocolMetadata.VER_26_2 && movement.isInVehicle()) return;
+    if (user.protocolVersion() >= ProtocolVersions.VER_26_2 && movement.isInVehicle()) return;
     movement.activeTick(RIPTIDE_SPIN);
     movement.highestLocalRiptideLevel = level;
     movement.onGroundWithRiptide = movement.onGround;
@@ -635,7 +636,7 @@ public final class InventoryMetadata {
     // LivingEntity checks stack identity through 1.13, but item type from 1.14.
     // A same-type switch therefore keeps local use active until the client's
     // synchronized metadata ends it, which can take several movement ticks.
-    boolean keepsUsingSameItem = user.protocolVersion() >= ProtocolMetadata.VER_1_14
+    boolean keepsUsingSameItem = user.protocolVersion() >= ProtocolVersions.VER_1_14
       && matchesActiveItem(playerInventory.item(slot));
     if (changed && handActive() && activeHand() == PlayerHand.MAIN_HAND
       && !keepsUsingSameItem) {

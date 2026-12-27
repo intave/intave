@@ -11,11 +11,12 @@
 
 package de.jpx3.intave.user.meta;
 
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
@@ -76,8 +77,8 @@ import static de.jpx3.intave.check.movement.environment.MoveMetric.*;
 import static de.jpx3.intave.check.movement.environment.MovementCharacteristics.resolveFriction;
 import static de.jpx3.intave.player.attribute.AttributeModifier.Operation.ADD_PERCENTAGE;
 import static de.jpx3.intave.share.ClientMath.*;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_15;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 
 public final class MovementMetadata implements SimulationEnvironment {
   public static final AttributeModifier SPRINTING_MODIFIER = AttributeModifier.newBuilder(
@@ -985,7 +986,7 @@ public final class MovementMetadata implements SimulationEnvironment {
       if (!pistonSlimeMovements.isEmpty()) {
         pistonSlimeMovements.removeIf(movement -> movement.expired(currentTick));
       }
-      if (user.protocolVersion() >= ProtocolMetadata.VER_1_21_11) {
+      if (user.protocolVersion() >= ProtocolVersions.VER_1_21_11) {
 	      worldBorder.tick();
       }
     }
@@ -2134,7 +2135,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public void beginMovementPacket() {
     ignoredMove = null;
     ignoredMovement = null;
-    if (user.protocolVersion() < ProtocolMetadata.VER_1_21_11) {
+    if (user.protocolVersion() < ProtocolVersions.VER_1_21_11) {
 	    worldBorder.sampleTime();
     }
     movementReceivedAt = System.currentTimeMillis();
@@ -2164,7 +2165,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public boolean ticksTrackedEntities(OncePerTick packet) {
-    return countsAsClientTick(packet) && (user.protocolVersion() >= ProtocolMetadata.VER_26_3 || ticksPast(TELEPORT) != 0);
+    return countsAsClientTick(packet) && (user.protocolVersion() >= ProtocolVersions.VER_26_3 || ticksPast(TELEPORT) != 0);
   }
 
   public boolean isRiderLook(PlayerMovement move) {

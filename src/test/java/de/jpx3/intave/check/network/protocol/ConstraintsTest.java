@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.entity.size.HitboxSize;
@@ -61,7 +61,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_8_0;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_8_0;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;

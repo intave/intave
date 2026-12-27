@@ -53,7 +53,7 @@ import java.util.function.Consumer;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_METADATA;
 import static de.jpx3.intave.packet.contract.PacketType.Server.MOUNT;
 import static de.jpx3.intave.packet.contract.PacketType.Server.PLAYER_INFO;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_2;
 
 /** One private recording and playback, driven by the viewer's event loop even while the camera is detached. */
 final class ReplayAnimation {

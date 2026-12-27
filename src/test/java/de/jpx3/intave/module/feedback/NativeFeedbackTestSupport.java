@@ -12,8 +12,6 @@
 package de.jpx3.intave.module.feedback;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.module.Module;
@@ -42,6 +40,8 @@ import de.jpx3.intave.packet.wire.connection.ResourcePackStatusWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.packet.wire.window.TransactionAckWirePacket;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import sun.reflect.ReflectionFactory;

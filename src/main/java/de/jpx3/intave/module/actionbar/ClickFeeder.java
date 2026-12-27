@@ -21,7 +21,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.i18n.Language;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.ChatColor;
 
 import java.util.*;
@@ -198,13 +198,13 @@ public final class ClickFeeder implements PacketEventSubscriber {
     }
 
     void finishTick(OncePerTick packet, int clientProtocol, long now, boolean watched) {
-      boolean sparseMovement = clientProtocol > ProtocolMetadata.VER_1_8 && packet instanceof PlayerMovement;
+      boolean sparseMovement = clientProtocol > ProtocolVersions.VER_1_8 && packet instanceof PlayerMovement;
       Position position = sparseMovement ? ((PlayerMovement) packet).position() : null;
       boolean moveWithoutPosition = sparseMovement && position == null;
       boolean positionReminder = position != null && recordPosition(position, clientProtocol);
       // Use wire movement here. The movement simulator has not processed this packet yet.
       boolean estimateElapsedTicks = lastMoveHadNoPosition
-        || (moveWithoutPosition && clientProtocol < ProtocolMetadata.VER_1_18_2);
+        || (moveWithoutPosition && clientProtocol < ProtocolVersions.VER_1_18_2);
       if (watched) {
         if (positionReminder) {
           appendBufferedTicks(now, 20);
@@ -228,7 +228,7 @@ public final class ClickFeeder implements PacketEventSubscriber {
     }
 
     private boolean recordPosition(Position position, int clientProtocol) {
-      double thresholdSquared = clientProtocol >= ProtocolMetadata.VER_1_18_2 ? 0.0002 * 0.0002 : 9.0E-4;
+      double thresholdSquared = clientProtocol >= ProtocolVersions.VER_1_18_2 ? 0.0002 * 0.0002 : 9.0E-4;
       boolean reminder = lastReportedPosition != null && position.distanceSquared(lastReportedPosition) <= thresholdSquared;
       lastReportedPosition = position.immutable();
       return reminder;

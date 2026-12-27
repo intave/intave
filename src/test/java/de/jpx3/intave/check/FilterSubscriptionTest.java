@@ -16,7 +16,7 @@ import com.viaversion.nbt.tag.IntTag;
 import com.viaversion.nbt.tag.ListTag;
 import com.viaversion.nbt.tag.StringTag;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.check.network.Filter;
 import de.jpx3.intave.check.network.filter.CommandFilter;
 import de.jpx3.intave.check.network.filter.HealthFilter;
@@ -60,7 +60,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Logger;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.*;
+import static de.jpx3.intave.version.MinecraftVersions.*;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.TRUSTED_TAG;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;

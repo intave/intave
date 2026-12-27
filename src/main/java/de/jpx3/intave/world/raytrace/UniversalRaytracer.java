@@ -21,6 +21,7 @@ import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.world.WorldHeight;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -72,9 +73,9 @@ public class UniversalRaytracer implements Raytracer {
       if (!shape.isEmpty()) {
         BlockPosition block = new BlockPosition(contextX, contextY, contextZ);
         MovingObjectPosition hit;
-        if (protocol.protocolVersion() >= ProtocolMetadata.VER_1_13) {
+        if (protocol.protocolVersion() >= ProtocolVersions.VER_1_13) {
           hit = shape.clip(eyePosition, targetPosition, block, protocol.oppositeBlockVectorBehavior());
-          if (hit != null && !shape.isCubic() && protocol.protocolVersion() >= ProtocolMetadata.VER_1_14) {
+          if (hit != null && !shape.isCubic() && protocol.protocolVersion() >= ProtocolVersions.VER_1_14) {
             applyInteractionFace(cache, shape, eyePosition, targetPosition, hit);
           }
         } else {

@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
@@ -25,6 +24,7 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -33,9 +33,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_15;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_16;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_16;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_4;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 final class BaseSimulatorLavaJumpTest {

@@ -11,19 +11,19 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Material;
 
 import java.util.Collections;
 import java.util.List;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_15;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
 
 final class SoulSandPhysics implements BlockPhysic {
   private List<Material> material;

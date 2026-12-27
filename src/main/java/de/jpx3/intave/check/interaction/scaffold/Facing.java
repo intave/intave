@@ -28,7 +28,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_14;
 
 public final class Facing extends CheckPart<Scaffold> {
 	public Facing(Scaffold parentCheck) {

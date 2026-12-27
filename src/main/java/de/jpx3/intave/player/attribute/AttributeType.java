@@ -15,7 +15,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public enum AttributeType {
   MOVEMENT_SPEED(VER_1_7_10, 0.1F, "generic.movement_speed", "generic.movementSpeed"),

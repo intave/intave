@@ -1,6 +1,5 @@
 package de.jpx3.intave.block.fluid;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.test.BlockStorage;
@@ -9,6 +8,7 @@ import de.jpx3.intave.test.IntegrationTests;
 import de.jpx3.intave.test.Test;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;

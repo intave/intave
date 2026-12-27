@@ -11,13 +11,13 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 
 import java.util.Arrays;
@@ -25,7 +25,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_12;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_12;
 
 final class BedPhysics implements BlockPhysic {
   private List<Material> materials;

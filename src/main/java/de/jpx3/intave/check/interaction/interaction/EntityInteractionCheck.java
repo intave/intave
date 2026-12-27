@@ -27,7 +27,7 @@ import de.jpx3.intave.user.User;
 import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public final class EntityInteractionCheck extends PlayerCheckPart<Interaction> {
   private static final HitboxSize STANDING = HitboxSize.playerDefault();

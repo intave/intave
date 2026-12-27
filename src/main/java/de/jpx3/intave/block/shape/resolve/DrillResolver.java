@@ -13,12 +13,12 @@ package de.jpx3.intave.block.shape.resolve;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_13_0;
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_9_0;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_13_0;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_9_0;
 
 public final class DrillResolver {
   private static ShapeResolverPipeline drill = DenyShapeResolverPipeline.create();

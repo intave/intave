@@ -11,15 +11,15 @@
 
 package de.jpx3.intave.player;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
@@ -82,22 +82,22 @@ class ItemPropertiesTest {
 
   @Test
   void sustainedUseMaterialsRespectTheirClientIntroduction() {
-    assertAvailableSince("MILK_BUCKET", ProtocolMetadata.VER_1_8);
-    assertAvailableSince("SHIELD", ProtocolMetadata.VER_1_9);
-    assertAvailableSince("HONEY_BOTTLE", ProtocolMetadata.VER_1_15);
-    assertAvailableSince("SPYGLASS", ProtocolMetadata.VER_1_17);
-    assertAvailableSince("GOAT_HORN", ProtocolMetadata.VER_1_19);
-    assertAvailableSince("BRUSH", ProtocolMetadata.VER_1_19_4);
-    assertAvailableSince("OMINOUS_BOTTLE", ProtocolMetadata.VER_1_21);
-    assertAvailableSince("BUNDLE", ProtocolMetadata.VER_1_21_2);
-    assertAvailableSince("WOODEN_SPEAR", ProtocolMetadata.VER_1_21_11);
+    assertAvailableSince("MILK_BUCKET", ProtocolVersions.VER_1_8);
+    assertAvailableSince("SHIELD", ProtocolVersions.VER_1_9);
+    assertAvailableSince("HONEY_BOTTLE", ProtocolVersions.VER_1_15);
+    assertAvailableSince("SPYGLASS", ProtocolVersions.VER_1_17);
+    assertAvailableSince("GOAT_HORN", ProtocolVersions.VER_1_19);
+    assertAvailableSince("BRUSH", ProtocolVersions.VER_1_19_4);
+    assertAvailableSince("OMINOUS_BOTTLE", ProtocolVersions.VER_1_21);
+    assertAvailableSince("BUNDLE", ProtocolVersions.VER_1_21_2);
+    assertAvailableSince("WOODEN_SPEAR", ProtocolVersions.VER_1_21_11);
   }
 
   @Test
   void instantUseItemsAreNotClassifiedAsSustainedUseItems() {
-    assertFalse(ItemProperties.isDefaultUseItem(Material.SPLASH_POTION, ProtocolMetadata.VER_26_3));
-    assertFalse(ItemProperties.isDefaultUseItem(Material.LINGERING_POTION, ProtocolMetadata.VER_26_3));
-    assertFalse(ItemProperties.isDefaultUseItem(Material.ENDER_EYE, ProtocolMetadata.VER_26_3));
+    assertFalse(ItemProperties.isDefaultUseItem(Material.SPLASH_POTION, ProtocolVersions.VER_26_3));
+    assertFalse(ItemProperties.isDefaultUseItem(Material.LINGERING_POTION, ProtocolVersions.VER_26_3));
+    assertFalse(ItemProperties.isDefaultUseItem(Material.ENDER_EYE, ProtocolVersions.VER_26_3));
   }
 
   @Test
@@ -163,10 +163,10 @@ class ItemPropertiesTest {
 
   @Test
   void suspiciousStewBecomesAlwaysEdibleIn117() {
-    assertFalse(ItemProperties.alwaysEdible(Material.SUSPICIOUS_STEW, ProtocolMetadata.VER_1_16_4));
-    assertTrue(ItemProperties.alwaysEdible(Material.SUSPICIOUS_STEW, ProtocolMetadata.VER_1_17));
-    assertTrue(ItemProperties.alwaysEdible(Material.GOLDEN_APPLE, ProtocolMetadata.VER_1_8));
-    assertTrue(ItemProperties.alwaysEdible(Material.CHORUS_FRUIT, ProtocolMetadata.VER_1_9));
+    assertFalse(ItemProperties.alwaysEdible(Material.SUSPICIOUS_STEW, ProtocolVersions.VER_1_16_4));
+    assertTrue(ItemProperties.alwaysEdible(Material.SUSPICIOUS_STEW, ProtocolVersions.VER_1_17));
+    assertTrue(ItemProperties.alwaysEdible(Material.GOLDEN_APPLE, ProtocolVersions.VER_1_8));
+    assertTrue(ItemProperties.alwaysEdible(Material.CHORUS_FRUIT, ProtocolVersions.VER_1_9));
   }
 
   @Test
@@ -259,7 +259,7 @@ class ItemPropertiesTest {
         }
         return null;
       }),
-      ProtocolMetadata.VER_26_3
+      ProtocolVersions.VER_26_3
     );
   }
 

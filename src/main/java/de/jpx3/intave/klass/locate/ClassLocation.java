@@ -5,8 +5,8 @@ import de.jpx3.intave.klass.Lookup;
 import java.lang.ref.Reference;
 import java.lang.ref.SoftReference;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_16_2;
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_8_0;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_16_2;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_8_0;
 
 final class ClassLocation extends Location {
   private static final Reference<Class<?>> EMPTY_CLASS_REFERENCE = new SoftReference<>(null);

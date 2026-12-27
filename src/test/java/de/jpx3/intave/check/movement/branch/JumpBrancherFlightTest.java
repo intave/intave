@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.check.movement.branch;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulators;
@@ -21,6 +19,8 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,8 +30,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_5;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_5;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class JumpBrancherFlightTest {

@@ -13,7 +13,7 @@ package de.jpx3.intave.block.inside;
 
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -57,25 +57,25 @@ public final class BlockInsideChecks {
 		int protocolVersion,
 		MovementConfiguration configuration
 	) {
-		if (protocolVersion == ProtocolMetadata.VER_1_21_9) {
+		if (protocolVersion == ProtocolVersions.VER_1_21_9) {
 			return configuration.usesAlternateBlockInsideCheck() ? V21_9 : V21_10;
 		}
 		return suitableForProtocol(protocolVersion).get(0);
 	}
 
 	static List<BlockInsideCheck> suitableForProtocol(int protocolVersion) {
-		if (protocolVersion > ProtocolMetadata.VER_1_21_9) {
+		if (protocolVersion > ProtocolVersions.VER_1_21_9) {
 			return Collections.singletonList(V21_10);
-		} else if (protocolVersion == ProtocolMetadata.VER_1_21_9) {
+		} else if (protocolVersion == ProtocolVersions.VER_1_21_9) {
 			// 1.21.9 and 1.21.10 share protocol 773. Default to 1.21.10 and branch to 1.21.9.
 			return Arrays.asList(V21_9, V21_10);
-		} else if (protocolVersion >= ProtocolMetadata.VER_1_21_6) {
+		} else if (protocolVersion >= ProtocolVersions.VER_1_21_6) {
 			return Collections.singletonList(V21_6);
-		} else if (protocolVersion >= ProtocolMetadata.VER_1_21_5) {
+		} else if (protocolVersion >= ProtocolVersions.VER_1_21_5) {
 			return Collections.singletonList(V21_5);
-		} else if (protocolVersion >= ProtocolMetadata.VER_1_21_4) {
+		} else if (protocolVersion >= ProtocolVersions.VER_1_21_4) {
 			return Collections.singletonList(V21_4);
-		} else if (protocolVersion >= ProtocolMetadata.VER_1_21_2) {
+		} else if (protocolVersion >= ProtocolVersions.VER_1_21_2) {
 			return Collections.singletonList(V21_2);
 		}
 		return Collections.singletonList(V21);

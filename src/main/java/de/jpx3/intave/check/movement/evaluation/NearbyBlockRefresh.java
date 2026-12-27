@@ -11,10 +11,10 @@
 
 package de.jpx3.intave.check.movement.evaluation;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;

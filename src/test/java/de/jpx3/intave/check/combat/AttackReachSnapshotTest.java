@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.check.combat;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
@@ -26,7 +24,9 @@ import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 
@@ -44,7 +44,7 @@ class AttackReachSnapshotTest {
     User user = UserFactory.createTestUserFor(
       FakePlayerFactory.createPlayer((methodName, arguments) ->
         methodName.equals("getLocation") ? new Location(null, 0, 0, 0) : null
-      ), ProtocolMetadata.VER_1_21_4
+      ), ProtocolVersions.VER_1_21_4
     );
     user.meta().abilities().modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 6.0D);
 

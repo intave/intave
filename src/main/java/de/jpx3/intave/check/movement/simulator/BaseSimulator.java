@@ -35,6 +35,7 @@ import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
@@ -114,7 +115,7 @@ class BaseSimulator extends Simulator {
   }
 
   private void moveOutOfBlocks(User user, Motion motion, SimulationEnvironment environment) {
-    if (user.protocolVersion() >= ProtocolMetadata.VER_26_3 && environment.isInVehicle()) {
+    if (user.protocolVersion() >= ProtocolVersions.VER_26_3 && environment.isInVehicle()) {
       return;
     }
     BoundingBox boundingBox = environment.boundingBox();
@@ -190,7 +191,7 @@ class BaseSimulator extends Simulator {
 
   private void handleSneakInWater(User user, Motion motion, SimulationEnvironment environment) {
     ProtocolMetadata protocol = user.meta().protocol();
-    boolean affectedByFluids = protocol.protocolVersion() < ProtocolMetadata.VER_1_16_4
+    boolean affectedByFluids = protocol.protocolVersion() < ProtocolVersions.VER_1_16_4
       || !environment.flying();
     boolean sneakingAndInWater = environment.isSneaking() && environment.inWater();
     if (protocol.aquaticUpdate() && affectedByFluids && sneakingAndInWater) {
@@ -340,7 +341,7 @@ class BaseSimulator extends Simulator {
     SimulationEnvironment environment,
     MovementConfiguration configuration
   ) {
-    motion.motionY = user.protocolVersion() >= ProtocolMetadata.VER_1_21_2
+    motion.motionY = user.protocolVersion() >= ProtocolVersions.VER_1_21_2
       ? Math.max(environment.jumpMotion(), environment.baseMotionY())
       : environment.jumpMotion();
     if (configuration.isSprinting()) {
@@ -360,13 +361,13 @@ class BaseSimulator extends Simulator {
     boolean jumping = configuration.isJumping();
     if (jumping
       && meta.abilities().startedFlying()
-      && protocol.protocolVersion() >= ProtocolMetadata.VER_1_20_5
+      && protocol.protocolVersion() >= ProtocolVersions.VER_1_20_5
       && environment.lastOnGround()) {
       simulateGroundJump(user, motion, environment, configuration);
     }
 
     float flyingStep = meta.abilities().flySpeed() * 3.0F;
-    if (protocol.protocolVersion() >= ProtocolMetadata.VER_1_14) {
+    if (protocol.protocolVersion() >= ProtocolVersions.VER_1_14) {
       int verticalInput = (jumping ? 1 : 0) - (environment.isSneaking() ? 1 : 0);
       if (verticalInput != 0) {
         motion.motionY += (double) (verticalInput * flyingStep);
@@ -413,8 +414,8 @@ class BaseSimulator extends Simulator {
     boolean affectedByFluids = isAffectedByFluids(environment);
     boolean flying = environment.flying() && !environment.isInVehicle();
     boolean undoFlightSneakSlowdown = flying
-      && protocol.protocolVersion() >= ProtocolMetadata.VER_1_9
-      && protocol.protocolVersion() < ProtocolMetadata.VER_1_15
+      && protocol.protocolVersion() >= ProtocolVersions.VER_1_9
+      && protocol.protocolVersion() < ProtocolVersions.VER_1_15
       && environment.isSneaking();
     boolean crouching;
     if (protocol.beeUpdate()) {
@@ -545,7 +546,7 @@ class BaseSimulator extends Simulator {
       environment.travelStartY(),
       environment.verifiedLastPositionZ()
     );
-    if (flying && user.protocolVersion() >= ProtocolMetadata.VER_1_21_5) {
+    if (flying && user.protocolVersion() >= ProtocolVersions.VER_1_21_5) {
       onClimbable = false;
     }
 
@@ -711,8 +712,8 @@ class BaseSimulator extends Simulator {
     if (flying) {
       motion.motionY = flyingInputMotionY * 0.6D;
       int protocolVersion = protocol.protocolVersion();
-      if (protocolVersion >= ProtocolMetadata.VER_1_9
-        && protocolVersion < ProtocolMetadata.VER_1_21_2) {
+      if (protocolVersion >= ProtocolVersions.VER_1_9
+        && protocolVersion < ProtocolVersions.VER_1_21_2) {
         environment.resetFallDistance();
       }
     }
@@ -803,7 +804,7 @@ class BaseSimulator extends Simulator {
     if (clientData.beeUpdate()
       && !environment.flying()
       && !environment.shouldHaveFallFlyingPose()) {
-      if (clientData.supportsMovementEfficiencyAttribute() || clientData.protocolVersion() < ProtocolMetadata.VER_1_16
+      if (clientData.supportsMovementEfficiencyAttribute() || clientData.protocolVersion() < ProtocolVersions.VER_1_16
         || !environment.blockOnPositionSoulSpeedAffected() || meta.inventory().playerInventory().soulSpeedLevel() <= 0) {
         float speedFactor = environment.blockSpeedFactor();
         motion.motionX *= speedFactor;
@@ -863,7 +864,7 @@ class BaseSimulator extends Simulator {
     if (result.collidedVertically()) {
       if (result.onGround()) {
         Material effectBlock = environment.collideMaterial();
-        boolean belowBounceThreshold = user.protocolVersion() >= ProtocolMetadata.VER_26_3
+        boolean belowBounceThreshold = user.protocolVersion() >= ProtocolVersions.VER_26_3
           ? -currentMotionY <= gravity : -currentMotionY < gravity;
         restitution = !belowBounceThreshold
           && !suppressingBounce

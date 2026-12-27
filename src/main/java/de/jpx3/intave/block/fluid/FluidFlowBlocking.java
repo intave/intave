@@ -15,7 +15,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import de.jpx3.intave.resource.Resources;
 import org.bukkit.Material;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 
 import java.util.EnumSet;
 import java.util.Set;
@@ -35,6 +35,6 @@ final class FluidFlowBlocking {
   }
 
   static boolean contains(Material material, int protocol) {
-    return (protocol >= ProtocolMetadata.VER_26_4 ? BLOCKS_26_4 : BLOCKS_26_3).contains(material);
+    return (protocol >= ProtocolVersions.VER_26_4 ? BLOCKS_26_4 : BLOCKS_26_3).contains(material);
   }
 }

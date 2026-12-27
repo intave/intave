@@ -24,7 +24,7 @@ import de.jpx3.intave.user.User;
 import java.security.SecureRandom;
 import java.util.concurrent.ThreadLocalRandom;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_5;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_5;
 
 public final class CookieKeyGenerator implements KeyGenerator {
 	private static final String NAMESPACE_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz_-";

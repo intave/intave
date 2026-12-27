@@ -74,8 +74,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static de.jpx3.intave.module.feedback.NativeFeedbackTestSupport.acknowledgement;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_16_4;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_16_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeFeedbackTest {

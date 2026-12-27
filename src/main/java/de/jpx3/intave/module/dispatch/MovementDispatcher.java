@@ -13,7 +13,7 @@ package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
@@ -93,7 +93,7 @@ import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_I
 import static de.jpx3.intave.packet.ListenerPriority.*;
 import static de.jpx3.intave.packet.ListenerStage.*;
 import static de.jpx3.intave.user.MessageChannel.DEBUG_TELEPORT;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public final class MovementDispatcher extends Module {
   private static final double PISTON_SYNC_DISTANCE = 8;

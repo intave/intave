@@ -11,9 +11,10 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -24,7 +25,7 @@ final class AbilityMetadataFlightTest {
   void reportsOnlyAcknowledgedFlightTransitions() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
     AbilityMetadata abilities = new AbilityMetadata(
-      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4
+      FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolVersions.VER_1_21_4
     );
 
     assertFalse(abilities.acknowledgedFlying());

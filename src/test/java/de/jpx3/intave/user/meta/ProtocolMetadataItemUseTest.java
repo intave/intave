@@ -11,8 +11,9 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -27,30 +28,30 @@ final class ProtocolMetadataItemUseTest {
 
   @Test
   void sustainedItemUseOnlyPreservesExistingSprintFrom114() {
-    assertFalse(protocol(ProtocolMetadata.VER_1_13_2).sprintWhenHandActive());
-    assertTrue(protocol(ProtocolMetadata.VER_1_14).sprintWhenHandActive());
+    assertFalse(protocol(ProtocolVersions.VER_1_13_2).sprintWhenHandActive());
+    assertTrue(protocol(ProtocolVersions.VER_1_14).sprintWhenHandActive());
 
-    ProtocolMetadata modern = protocol(ProtocolMetadata.VER_1_21_2);
+    ProtocolMetadata modern = protocol(ProtocolVersions.VER_1_21_2);
     assertFalse(modern.sprintCompatibleWithHandActive(false, false, false));
     assertTrue(modern.sprintCompatibleWithHandActive(true, false, false));
   }
 
   @Test
   void version1214OnlyPreservesItemUseSprintUnderwater() {
-    ProtocolMetadata protocol = protocol(ProtocolMetadata.VER_1_21_4);
+    ProtocolMetadata protocol = protocol(ProtocolVersions.VER_1_21_4);
 
     assertFalse(protocol.sprintWhenHandActive());
     assertFalse(protocol.sprintCompatibleWithHandActive(true, false, false));
     assertTrue(protocol.sprintCompatibleWithHandActive(true, true, false));
     assertFalse(protocol.sprintCompatibleWithHandActive(false, true, false));
-    assertTrue(protocol(ProtocolMetadata.VER_1_21_5).sprintWhenHandActive());
+    assertTrue(protocol(ProtocolVersions.VER_1_21_5).sprintWhenHandActive());
   }
 
   @Test
   void useEffectsCanSprintAllowsStartingSprintFrom12111() {
-    assertFalse(protocol(ProtocolMetadata.VER_1_21_9)
+    assertFalse(protocol(ProtocolVersions.VER_1_21_9)
       .sprintCompatibleWithHandActive(false, false, true));
-    assertTrue(protocol(ProtocolMetadata.VER_1_21_11)
+    assertTrue(protocol(ProtocolVersions.VER_1_21_11)
       .sprintCompatibleWithHandActive(false, false, true));
   }
 

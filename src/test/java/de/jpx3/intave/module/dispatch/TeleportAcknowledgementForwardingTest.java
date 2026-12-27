@@ -11,12 +11,12 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -27,7 +27,7 @@ import java.util.OptionalInt;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TeleportAcknowledgementForwardingTest {
-  private static final int[] PROTOCOLS = {774, ProtocolMetadata.VER_26_3};
+  private static final int[] PROTOCOLS = {774, ProtocolVersions.VER_26_3};
 
   @Test
   void mountedPositionMismatchCanRecoverWithoutAcknowledgingTheServerTwice() {
@@ -129,7 +129,7 @@ class TeleportAcknowledgementForwardingTest {
 
   @Test
   void combinedAcknowledgementRequiresTheActiveTransmissionBeforeConsumingTheNativeId() {
-    Fixture f = new Fixture(ProtocolMetadata.VER_26_3);
+    Fixture f = new Fixture(ProtocolVersions.VER_26_3);
     PositionAndRotation target = new PositionAndRotation(0, 70, 0, 0, 0);
     assertFalse(f.controller.receiveTeleportAccept(f.user, 42, target));
     Teleport original = f.serverTeleport(42, 70);
@@ -152,7 +152,7 @@ class TeleportAcknowledgementForwardingTest {
 
   @Test
   void invalidCombinedAcknowledgementDoesNotConsumeTheFirstValidResponse() {
-    Fixture f = new Fixture(ProtocolMetadata.VER_26_3);
+    Fixture f = new Fixture(ProtocolVersions.VER_26_3);
     Teleport original = f.serverTeleport(42, 70);
     assertFalse(f.controller.receiveTeleportAccept(f.user, 42,
       new PositionAndRotation(Double.NaN, 70, 0, 0, 0)));
@@ -194,7 +194,7 @@ class TeleportAcknowledgementForwardingTest {
     int serverAccepts;
 
     Fixture(int protocol) {
-      combined = protocol == ProtocolMetadata.VER_26_3;
+      combined = protocol == ProtocolVersions.VER_26_3;
       MinecraftVersion.setCurrent(new MinecraftVersion(combined ? "26.3" : "1.21.11"));
       user = UserFactory.createFallback();
       user.meta().protocol().setProtocolVersion(protocol);

@@ -1,7 +1,5 @@
 package de.jpx3.intave.version;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-
 class ProtocolVersionRange implements Comparable<ProtocolVersionRange> {
   private final int from;
   private final int to;

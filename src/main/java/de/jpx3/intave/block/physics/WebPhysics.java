@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.player.effect.Effect;
@@ -25,7 +25,7 @@ import org.bukkit.util.Vector;
 import java.util.Collections;
 import java.util.List;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_5;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_5;
 
 final class WebPhysics implements BlockPhysic {
   private List<Material> material;

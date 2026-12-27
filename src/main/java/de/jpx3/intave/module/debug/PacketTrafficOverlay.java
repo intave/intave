@@ -32,7 +32,7 @@ import java.util.stream.IntStream;
 
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static de.jpx3.intave.user.MessageChannel.DEBUG_PING;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 final class PacketTrafficOverlay implements DebugOverlay.Ticking {
   private static final int VISIBLE_TYPES = 20, VISIBLE_BELOW_PING = 10;

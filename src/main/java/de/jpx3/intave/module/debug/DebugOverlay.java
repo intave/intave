@@ -20,7 +20,7 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 import static de.jpx3.intave.user.MessageChannel.*;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 interface DebugOverlay {
   int HISTOGRAM_SAMPLE_LIMIT = 4096;

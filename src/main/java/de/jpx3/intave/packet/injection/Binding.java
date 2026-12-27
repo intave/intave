@@ -53,7 +53,7 @@ import java.util.function.Supplier;
 import static de.jpx3.intave.packet.ConnectionState.*;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_4;
 
 public final class Binding implements AutoCloseable {
 	private static final String RECEIVE_HANDLER_NAME = "intave-decoder";

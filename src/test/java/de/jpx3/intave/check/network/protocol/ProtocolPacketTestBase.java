@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.check.Check;
@@ -33,6 +32,7 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -51,9 +51,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.VER26_3;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.version.MinecraftVersions.VER26_3;
 import static org.junit.jupiter.api.Assertions.*;
 
 abstract class ProtocolPacketTestBase {

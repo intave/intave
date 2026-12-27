@@ -1,6 +1,5 @@
 package de.jpx3.intave.version;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 

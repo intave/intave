@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.TreeMap;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 /** Vanilla mining defaults keyed by client protocol and the translated block names from the block-state registry. */
 final class MiningBlock {

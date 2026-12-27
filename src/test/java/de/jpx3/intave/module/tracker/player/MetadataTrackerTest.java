@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -27,6 +26,7 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;

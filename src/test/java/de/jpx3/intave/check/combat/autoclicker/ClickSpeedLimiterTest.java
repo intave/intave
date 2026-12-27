@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.check.combat.autoclicker;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.check.combat.autoclicker.ClickSpeedLimiter.ClickSpeedLimiterMeta;
@@ -27,7 +25,9 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,7 +69,7 @@ final class ClickSpeedLimiterTest {
 
     @Test
     void legacyUseEntityCountsOnlyAttacksEvenWhenCancelled() {
-      User user = user(ProtocolMetadata.VER_1_8);
+      User user = user(ProtocolVersions.VER_1_8);
       var meta = limiter.metaOf(user);
       MutableEntityUsePacket use = WirePackets.createPlayPacket(USE_ENTITY, user.protocolVersion());
       use.setAction(EntityUseAction.INTERACT);
@@ -84,7 +84,7 @@ final class ClickSpeedLimiterTest {
 
     @Test
     void modernAttacksAreTimestampedAndFlaggedInteractionsAreCancelled() throws ReflectiveOperationException {
-      User user = user(ProtocolMetadata.VER_26_1_1);
+      User user = user(ProtocolVersions.VER_26_1_1);
       var meta = limiter.metaOf(user);
       assertFalse(receive(user, ATTACK_ENTITY).isCancelled());
       assertEquals(1, meta.attacksDuringFlyingPackets.size());
@@ -127,20 +127,20 @@ final class ClickSpeedLimiterTest {
   @Test
   void identifiesLegacyPositionReminderThreshold() {
     assertTrue(ClickSpeedLimiter.isWithinPositionReminderThreshold(
-      ProtocolMetadata.VER_1_9, 0.03, 0, 0
+      ProtocolVersions.VER_1_9, 0.03, 0, 0
     ));
     assertFalse(ClickSpeedLimiter.isWithinPositionReminderThreshold(
-      ProtocolMetadata.VER_1_9, Math.nextUp(0.03), 0, 0
+      ProtocolVersions.VER_1_9, Math.nextUp(0.03), 0, 0
     ));
   }
 
   @Test
   void identifiesModernPositionReminderThreshold() {
     assertTrue(ClickSpeedLimiter.isWithinPositionReminderThreshold(
-      ProtocolMetadata.VER_1_18_2, 0.0002, 0, 0
+      ProtocolVersions.VER_1_18_2, 0.0002, 0, 0
     ));
     assertFalse(ClickSpeedLimiter.isWithinPositionReminderThreshold(
-      ProtocolMetadata.VER_1_18_2, Math.nextUp(0.0002), 0, 0
+      ProtocolVersions.VER_1_18_2, Math.nextUp(0.0002), 0, 0
     ));
   }
 

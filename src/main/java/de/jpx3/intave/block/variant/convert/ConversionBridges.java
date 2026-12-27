@@ -1,7 +1,7 @@
 package de.jpx3.intave.block.variant.convert;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 
 public final class ConversionBridges {

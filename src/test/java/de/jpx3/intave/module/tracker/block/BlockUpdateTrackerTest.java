@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.module.tracker.block;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.block.variant.BlockVariant;

@@ -12,8 +12,6 @@
 package de.jpx3.intave.check.movement.branch;
 
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -28,7 +26,9 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.InventoryMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -62,10 +62,10 @@ final class UseItemBrancherTest {
   @Test
   void disablingEnforcementAllowsUnslowedMovementWithoutConsumingASlotSwitch() {
     for (int protocol : new int[] {
-      ProtocolMetadata.VER_1_8, ProtocolMetadata.VER_1_9,
-      ProtocolMetadata.VER_1_14, ProtocolMetadata.VER_1_21_11
+      ProtocolVersions.VER_1_8, ProtocolVersions.VER_1_9,
+      ProtocolVersions.VER_1_14, ProtocolVersions.VER_1_21_11
     }) {
-      User user = protocol == ProtocolMetadata.VER_1_8
+      User user = protocol == ProtocolVersions.VER_1_8
         ? minecraft18UserWithSwordInSlot(0) : modernUserWithBow(protocol);
       user.meta().inventory().activateHand(PlayerHand.MAIN_HAND);
       user.meta().inventory().tickComplete();
@@ -87,7 +87,7 @@ final class UseItemBrancherTest {
 
   @Test
   void modernSameTypeSlotSwitchKeepsSlowedMovementBeyondTheFirstTick() {
-    User user = modernUserWithBow(ProtocolMetadata.VER_1_20_5);
+    User user = modernUserWithBow(ProtocolVersions.VER_1_20_5);
     setHotbarItem(user, 2, "bow");
     InventoryMetadata inventory = user.meta().inventory();
     inventory.activateHand(PlayerHand.MAIN_HAND);
@@ -272,7 +272,7 @@ final class UseItemBrancherTest {
 
   @Test
   void forcedReleaseRetainsSlowdownOnlyUntilTheCurrentTickEnds() {
-    for (User user : List.of(minecraft18UserWithSwordInSlot(0), modernUserWithBow(ProtocolMetadata.VER_1_21_4))) {
+    for (User user : List.of(minecraft18UserWithSwordInSlot(0), modernUserWithBow(ProtocolVersions.VER_1_21_4))) {
       var inventory = user.meta().inventory();
       assertTrue(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
       inventory.tickComplete();
@@ -297,7 +297,7 @@ final class UseItemBrancherTest {
 
   @Test
   void forcedReleasePreservesCustomOffhandSpeedAndSprintRules() {
-    User user = user(ProtocolMetadata.VER_26_2);
+    User user = user(ProtocolVersions.VER_26_2);
     var inventory = user.meta().inventory();
     var stack = new ItemStack(MinecraftKey.withDefaultNamespace("stick"), 1, user.protocolVersion());
     stack.setComponents(ItemComponentPatch.EMPTY
@@ -329,7 +329,7 @@ final class UseItemBrancherTest {
 
   @Test
   void modernConfirmedSlotSwitchCanRestartUseBeforeItsPacketBoundary() {
-    User user = user(ProtocolMetadata.VER_26_3);
+    User user = user(ProtocolVersions.VER_26_3);
     setHotbarItem(user, 0, "bow");
     setHotbarItem(user, 1, "golden_apple");
     InventoryMetadata inventory = user.meta().inventory();
@@ -363,7 +363,7 @@ final class UseItemBrancherTest {
 
   @Test
   void modernOrdinarySlotPacketDoesNotInferUnannouncedUse() {
-    User user = user(ProtocolMetadata.VER_26_3);
+    User user = user(ProtocolVersions.VER_26_3);
     setHotbarItem(user, 0, "bow");
     setHotbarItem(user, 1, "golden_apple");
     InventoryMetadata inventory = user.meta().inventory();
@@ -380,7 +380,7 @@ final class UseItemBrancherTest {
 
   @Test
   void modernHeldSlotPacketKeepsInterruptedUseForOneMovement() {
-    User user = modernUserWithBow(ProtocolMetadata.VER_1_20_5);
+    User user = modernUserWithBow(ProtocolVersions.VER_1_20_5);
     setHotbarItem(user, 2, "stone");
     InventoryMetadata inventory = user.meta().inventory();
     inventory.activateHandIfUsable(PlayerHand.MAIN_HAND);
@@ -430,7 +430,7 @@ final class UseItemBrancherTest {
     MinecraftVersion previous = MinecraftVersion.current();
     try {
       MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
-      User user = user(ProtocolMetadata.VER_1_9);
+      User user = user(ProtocolVersions.VER_1_9);
       setHotbarItem(user, 0, "diamond_sword");
       var inventory = user.meta().inventory();
       var shield = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("shield"), 1, user.protocolVersion());
@@ -450,7 +450,7 @@ final class UseItemBrancherTest {
 
   @Test
   void modernEstablishedMainHandUsePermitsOneDelayedSlotSwitchTransition() {
-    User user = modernUserWithBow(ProtocolMetadata.VER_26_3);
+    User user = modernUserWithBow(ProtocolVersions.VER_26_3);
     user.meta().inventory().activateHand();
     user.meta().inventory().tickComplete();
     SimulationEnvironment environment = environment(user);
@@ -468,7 +468,7 @@ final class UseItemBrancherTest {
 
   @Test
   void disabledShieldRetriesAndSlotConfirmationKeepNormalMovement() {
-    User user = user(ProtocolMetadata.VER_1_21_4);
+    User user = user(ProtocolVersions.VER_1_21_4);
     InventoryMetadata inventory = user.meta().inventory();
     setHotbarItem(user, 1, "shield");
     inventory.playerInventory().setCooldown(MinecraftKey.withDefaultNamespace("shield"), 2);
@@ -482,7 +482,7 @@ final class UseItemBrancherTest {
 
   @Test
   void modernHeldItemBurstCannotCreateANoSlowMovementBranch() {
-    User user = user(ProtocolMetadata.VER_26_3);
+    User user = user(ProtocolVersions.VER_26_3);
     setHotbarItem(user, 0, "bow");
     setHotbarItem(user, 1, "golden_apple");
     setHotbarItem(user, 2, "shield");
@@ -515,7 +515,7 @@ final class UseItemBrancherTest {
 
   @Test
   void modernOffhandUseDoesNotPermitMainHandSlotSwitchTransition() {
-    User user = modernUserWithBow(ProtocolMetadata.VER_26_3);
+    User user = modernUserWithBow(ProtocolVersions.VER_26_3);
     setOffhandItem(user, "bow");
     user.meta().inventory().activateHandIfUsable(PlayerHand.OFF_HAND);
     user.meta().inventory().tickComplete();
@@ -530,7 +530,7 @@ final class UseItemBrancherTest {
 
   @Test
   void minecraft19ActiveUseStopsExistingSprintBeforeMovement() {
-    User user = modernUserWithBow(ProtocolMetadata.VER_1_9);
+    User user = modernUserWithBow(ProtocolVersions.VER_1_9);
     user.meta().inventory().activateHand();
     MockSimulationEnvironment environment = environment(user);
     environment.setSprinting(true);
@@ -544,7 +544,7 @@ final class UseItemBrancherTest {
 
   @Test
   void minecraft114ActiveUsePreservesExistingSprint() {
-    User user = modernUserWithBow(ProtocolMetadata.VER_1_14);
+    User user = modernUserWithBow(ProtocolVersions.VER_1_14);
     user.meta().inventory().activateHand();
     MockSimulationEnvironment environment = environment(user);
     environment.setSprinting(true);
@@ -558,7 +558,7 @@ final class UseItemBrancherTest {
 
   @Test
   void minecraft1214StopsItemUseSprintAboveWater() {
-    User user = modernUserWithBow(ProtocolMetadata.VER_1_21_4);
+    User user = modernUserWithBow(ProtocolVersions.VER_1_21_4);
     user.meta().inventory().activateHand();
     MockSimulationEnvironment environment = environment(user);
     environment.setSprinting(true);
@@ -571,7 +571,7 @@ final class UseItemBrancherTest {
 
   @Test
   void minecraft1214PreservesItemUseSprintUnderwater() {
-    User user = modernUserWithBow(ProtocolMetadata.VER_1_21_4);
+    User user = modernUserWithBow(ProtocolVersions.VER_1_21_4);
     user.meta().inventory().activateHand();
     MockSimulationEnvironment environment = environment(user);
     environment.setSprinting(true);
@@ -585,7 +585,7 @@ final class UseItemBrancherTest {
 
   @Test
   void minecraft1215PreservesItemUseSprintAgain() {
-    User user = modernUserWithBow(ProtocolMetadata.VER_1_21_5);
+    User user = modernUserWithBow(ProtocolVersions.VER_1_21_5);
     user.meta().inventory().activateHand();
     MockSimulationEnvironment environment = environment(user);
     environment.setSprinting(true);
@@ -597,14 +597,14 @@ final class UseItemBrancherTest {
   }
 
   private static User minecraft18UserWithSwordInSlot(int slot) {
-    User user = user(ProtocolMetadata.VER_1_8);
+    User user = user(ProtocolVersions.VER_1_8);
     setHotbarItem(user, slot, "diamond_sword");
     user.meta().inventory().setHeldItemSlot(0);
     return user;
   }
 
   private static User modernUserWithBow() {
-    return modernUserWithBow(ProtocolMetadata.VER_1_21_11);
+    return modernUserWithBow(ProtocolVersions.VER_1_21_11);
   }
 
   private static User modernUserWithBow(int protocolVersion) {

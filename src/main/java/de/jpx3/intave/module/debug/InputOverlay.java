@@ -27,7 +27,7 @@ import java.util.function.IntUnaryOperator;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
 
 final class InputOverlay implements DebugOverlay.Ticking {
   private static final float KEY_SCALE = 0.55f;

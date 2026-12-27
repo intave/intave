@@ -52,7 +52,7 @@ import ac.intave.cloud.protocol.packets.sampling.ServerboundPassSample;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.cloud.protocol.CloudToken;
 import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
 import de.jpx3.intave.cloud.request.CloudStorageGateaway;

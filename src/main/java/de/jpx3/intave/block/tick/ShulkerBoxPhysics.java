@@ -20,8 +20,8 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_14;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
 
 /**
  * Simulates shulker-box block entities in the client's post-entity block-entity phase.

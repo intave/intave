@@ -31,7 +31,7 @@ import static de.jpx3.intave.module.feedback.analysis.FeedbackPosition.PRE_BUNDL
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_VELOCITY;
 import static de.jpx3.intave.user.MessageChannel.DEBUG_FEEDBACK;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 public final class VelocityDelay extends PlayerCheckPart<Timer> {
   private static final long DELAY = TimeUnit.MILLISECONDS.toNanos(50);

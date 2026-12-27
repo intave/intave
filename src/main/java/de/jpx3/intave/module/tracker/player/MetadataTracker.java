@@ -25,7 +25,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Material;
 
 import java.util.Optional;
@@ -44,7 +44,7 @@ public final class MetadataTracker extends Module {
 		}
 		@Nullable Optional<BlockPosition> bedUpdate = packet.bedPosition();
 		@Nullable Boolean newGliding = newGlidingStatus(user, packet);
-		@Nullable Byte legacyFlags = user.protocolVersion() == ProtocolMetadata.VER_1_8 ? packet.entityFlags() : null;
+		@Nullable Byte legacyFlags = user.protocolVersion() == ProtocolVersions.VER_1_8 ? packet.entityFlags() : null;
 		@Nullable Pose newPose = user.meta().protocol().applyModernCollider() ? packet.pose() : null;
 		@Nullable Byte livingFlags = packet.livingFlags();
 		long itemUseSequence = user.meta().inventory().activeItemUseSequence();
@@ -95,7 +95,7 @@ public final class MetadataTracker extends Module {
 
 	static Position positionFromBedPosition(BlockPosition bedPosition, Material bed, int protocol) {
 		// 26.3 StrawBedBlock uses the foot's 4/16 outline height; LivingEntity adds 1/8.
-		double height = protocol >= ProtocolMetadata.VER_26_3 && bed.name().equals("STRAW_BED")
+		double height = protocol >= ProtocolVersions.VER_26_3 && bed.name().equals("STRAW_BED")
 			? 0.375 : 0.6875;
 		return new Position(
 			bedPosition.x() + 0.5,

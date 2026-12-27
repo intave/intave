@@ -13,7 +13,7 @@ package de.jpx3.intave.module.tracker.entity;
 
 import ac.intave.samples.event.EntitySpawnEvent;
 import ac.intave.samples.event.Event;
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;

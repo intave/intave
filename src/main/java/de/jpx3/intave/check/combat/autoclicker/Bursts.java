@@ -32,7 +32,7 @@ import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
 import static de.jpx3.intave.share.PlayerDigAction.START_DESTROY_BLOCK;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
 public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> {
   public Bursts(Autoclicker parentCheck) {

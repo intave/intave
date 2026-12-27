@@ -39,6 +39,7 @@ import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
@@ -108,7 +109,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
 
   private void acknowledgeHeartbeat(User user, PlayerTimeMeta timer, long sentAt) {
     ProtocolMetadata protocol = user.meta().protocol();
-    boolean reportsEveryTick = protocol.sendsClientTickEnd() || protocol.protocolVersion() == ProtocolMetadata.VER_1_8;
+    boolean reportsEveryTick = protocol.sendsClientTickEnd() || protocol.protocolVersion() == ProtocolVersions.VER_1_8;
     if (!reportsEveryTick && timer.gameJoinReceived) {
       // The queued limit can be one reply behind the heartbeat we just measured.
       timer.catchUp.recordReply(sentAt, nanoTime.getAsLong());

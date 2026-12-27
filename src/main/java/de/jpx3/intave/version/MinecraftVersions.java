@@ -9,7 +9,7 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.adapter;
+package de.jpx3.intave.version;
 
 public final class MinecraftVersions {
   public static final MinecraftVersion VER26_4_1 = new MinecraftVersion("26.4.1");

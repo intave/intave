@@ -24,8 +24,8 @@ import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.share.PlayerDigAction.STAB;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4_1;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_4_1;
 
 public final class FastStab extends CheckPart<Interaction> {
   public FastStab(Interaction parentCheck) {

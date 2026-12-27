@@ -23,8 +23,8 @@ import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.user.User;
 
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4_1;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_4_1;
 
 public final class ElytraInput extends PlayerCheckPart<Protocol> {
   private Input previous;

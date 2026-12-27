@@ -11,9 +11,7 @@
 
 package de.jpx3.intave.version;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-
-import static de.jpx3.intave.adapter.MinecraftVersions.VER1_8_0;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_8_0;
 
 public final class ServerProtocolVersion {
 	private static Cached cached;

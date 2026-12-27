@@ -30,7 +30,7 @@ import org.bukkit.entity.Player;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_SEND;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INTERNALS_COLLECTIVEKICK;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INTERNALS_STORELOG;

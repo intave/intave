@@ -20,7 +20,7 @@ import io.netty.util.ReferenceCountUtil;
 import java.nio.channels.ClosedChannelException;
 import java.util.List;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_7_10;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_7_10;
 
 @ChannelHandler.Sharable
 final class Sender extends ChannelDuplexHandler {

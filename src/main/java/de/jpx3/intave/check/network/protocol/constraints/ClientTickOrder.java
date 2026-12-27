@@ -23,11 +23,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_1_1;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_1_1;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_4;
 
 public final class ClientTickOrder {
   private static final long KEEP_ALIVE_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30);

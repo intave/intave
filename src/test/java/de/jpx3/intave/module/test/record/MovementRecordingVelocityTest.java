@@ -11,10 +11,11 @@
 
 package de.jpx3.intave.module.test.record;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.module.test.record.action.ReceiveVelocity;
 import de.jpx3.intave.share.*;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -28,7 +29,7 @@ final class MovementRecordingVelocityTest {
 
 	@BeforeEach
 	void setServerVersion() {
-		de.jpx3.intave.adapter.MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
+		MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
 	}
 
 	@Test

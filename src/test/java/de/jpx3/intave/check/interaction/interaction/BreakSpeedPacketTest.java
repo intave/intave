@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.mining.MiningSpeed;
 import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.access.BlockAccessor;
@@ -79,7 +79,7 @@ import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.Executor;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.*;
+import static de.jpx3.intave.version.MinecraftVersions.*;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;

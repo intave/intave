@@ -6,7 +6,7 @@ import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Material;
 import org.bukkit.World;
 
@@ -17,7 +17,7 @@ final class AnvilBlockPatch extends BlockShapePatch {
 
   @Override
   public BlockShape collisionPatch(World world, User user, int posX, int posY, int posZ, Material type, int blockVariant, BlockShape shape) {
-    boolean legacy = user.protocolVersion() < ProtocolMetadata.VER_1_13;
+    boolean legacy = user.protocolVersion() < ProtocolVersions.VER_1_13;
     Direction.Axis axis = axisOf(blockVariant);
     return legacy ? legacyPatch(axis) : modernPatch(axis);
   }

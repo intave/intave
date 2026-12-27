@@ -22,8 +22,8 @@ import de.jpx3.intave.player.inventory.PlayerInventory;
 import java.util.EnumSet;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_4;
 
 public final class AttackCooldown {
 	public enum ResetCause {

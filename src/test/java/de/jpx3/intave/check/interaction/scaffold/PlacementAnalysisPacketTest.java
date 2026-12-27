@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.check.interaction.scaffold;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckConfiguration;
 import de.jpx3.intave.check.CheckPart;

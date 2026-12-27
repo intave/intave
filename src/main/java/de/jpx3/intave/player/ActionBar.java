@@ -25,8 +25,8 @@ import org.bukkit.entity.Player;
 import static de.jpx3.intave.packet.contract.PacketType.Server.CHAT_OUT;
 import static de.jpx3.intave.packet.contract.PacketType.Server.SET_ACTION_BAR_TEXT;
 import static de.jpx3.intave.packet.contract.immutable.OutboundChat.Channel.ACTION_BAR;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
 
 public final class ActionBar {
   private ActionBar() {

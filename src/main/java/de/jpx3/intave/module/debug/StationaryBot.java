@@ -32,8 +32,8 @@ import java.util.UUID;
 import java.util.function.BiFunction;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_3;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_3;
 
 /** Private practice player tracked like a normal entity on the viewer's connection. */
 abstract class StationaryBot {

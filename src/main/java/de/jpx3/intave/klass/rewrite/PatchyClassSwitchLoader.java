@@ -1,7 +1,7 @@
 package de.jpx3.intave.klass.rewrite;
 
 import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 
 import java.util.*;
 import java.util.function.Consumer;

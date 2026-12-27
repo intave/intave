@@ -13,8 +13,6 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.CancellationPolicy;
 import de.jpx3.intave.packet.ListenerPriority;
@@ -26,6 +24,8 @@ import de.jpx3.intave.packet.event.*;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

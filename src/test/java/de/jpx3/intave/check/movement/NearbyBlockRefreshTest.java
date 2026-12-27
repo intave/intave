@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.check.movement;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.check.movement.evaluation.NearbyBlockRefresh;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -28,7 +28,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 
-import static de.jpx3.intave.adapter.MinecraftVersions.*;
+import static de.jpx3.intave.version.MinecraftVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class NearbyBlockRefreshTest {

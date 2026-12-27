@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.packet.ConnectionState;
@@ -26,6 +25,7 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.IntegrationTests;
 import de.jpx3.intave.test.Severity;
 import de.jpx3.intave.test.Test;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;

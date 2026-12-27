@@ -30,6 +30,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.event.Cancellable;
 
 import java.util.ArrayList;
@@ -62,7 +63,7 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
     ClickSpeedLimiterMeta meta = metaOf(user);
     // Older clients also send ATTACK when a spectator selects a camera target.
     if (packet.action() == ATTACK && !user.meta().abilities().inGameModeIncludePending(GameMode.SPECTATOR)) {
-      if (user.protocolVersion() <= ProtocolMetadata.VER_1_8) {
+      if (user.protocolVersion() <= ProtocolVersions.VER_1_8) {
         meta.attackCountArray[meta.attackArrayIndex]++;
       } else {
         meta.attacksDuringFlyingPackets.add(millis.getAsLong());
@@ -99,11 +100,11 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
       return;
     }
 
-    boolean positionReminderPacket = user.protocolVersion() > ProtocolMetadata.VER_1_8
+    boolean positionReminderPacket = user.protocolVersion() > ProtocolVersions.VER_1_8
       && packet != null
       && isPositionReminderPacket(packet, meta, protocol);
 
-    if (user.protocolVersion() <= ProtocolMetadata.VER_1_8) {
+    if (user.protocolVersion() <= ProtocolVersions.VER_1_8) {
       // 1.8
       meta.countAccuratePositionPackets = 20;
     } else if (pt == CLIENT_TICK_END) {
@@ -190,7 +191,7 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
   ) {
     double distanceSquared = offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ;
     // This mirrors the client threshold; a regular update below it is the forced 20-tick reminder.
-    double movementThresholdSquared = protocolVersion >= ProtocolMetadata.VER_1_18_2
+    double movementThresholdSquared = protocolVersion >= ProtocolVersions.VER_1_18_2
       ? 0.0002 * 0.0002
       : 9.0E-4;
     return distanceSquared <= movementThresholdSquared;

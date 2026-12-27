@@ -16,7 +16,7 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
@@ -69,7 +69,7 @@ import static de.jpx3.intave.packet.ListenerPriority.LAST;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.contract.PacketType.Server;
 import static de.jpx3.intave.share.Teleport.LegacyMotionPacket.NONE;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
 
 public class TeleportController implements PacketEventSubscriber {
 

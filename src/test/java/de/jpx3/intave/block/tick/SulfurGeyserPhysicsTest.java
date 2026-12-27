@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.block.tick;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BoundingBox;
@@ -23,7 +23,7 @@ import de.jpx3.intave.user.UserFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_1_1;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_1_1;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class SulfurGeyserPhysicsTest {

@@ -11,7 +11,8 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -25,9 +26,9 @@ final class ProtocolMetadataInputTest {
     Object previousVersion = version.get(null);
     try {
       MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
-      ProtocolMetadata live = new ProtocolMetadata(null, ProtocolMetadata.VER_1_21_2);
-      ProtocolMetadata replay = new ProtocolMetadata(null, ProtocolMetadata.VER_26_3);
-      ProtocolMetadata legacy = new ProtocolMetadata(null, ProtocolMetadata.VER_1_21);
+      ProtocolMetadata live = new ProtocolMetadata(null, ProtocolVersions.VER_1_21_2);
+      ProtocolMetadata replay = new ProtocolMetadata(null, ProtocolVersions.VER_26_3);
+      ProtocolMetadata legacy = new ProtocolMetadata(null, ProtocolVersions.VER_1_21);
 
       assertTrue(live.sendsInputs());
       assertTrue(replay.sendsInputs());

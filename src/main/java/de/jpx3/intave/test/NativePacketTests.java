@@ -12,8 +12,6 @@
 package de.jpx3.intave.test;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.check.interaction.Interaction;
@@ -42,7 +40,9 @@ import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -61,7 +61,7 @@ public final class NativePacketTests extends IntegrationTests {
   public void testEffectiveItemUseEffects() throws ReflectiveOperationException {
     if (new MinecraftVersion("1.21.11").below()) return;
     User user = UserFactory.createFallback();
-    user.meta().protocol().setProtocolVersion(ProtocolMetadata.VER_1_21_11);
+    user.meta().protocol().setProtocolVersion(ProtocolVersions.VER_1_21_11);
     ItemStack spear = new ItemStack(Material.valueOf("WOODEN_SPEAR"));
     ItemProperties.ItemUseProfile profile = ItemProperties.itemUseProfile(user, spear);
     assertNotNull(profile);

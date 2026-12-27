@@ -26,9 +26,9 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_15;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_2;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 
 public final class PlayerVitalsTracker extends Module {
   private static final float INITIAL_HEALTH = (float) AttributeType.MAX_HEALTH.defaultValue();

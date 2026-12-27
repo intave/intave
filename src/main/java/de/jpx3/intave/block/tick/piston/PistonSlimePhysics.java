@@ -18,8 +18,8 @@ import de.jpx3.intave.user.User;
 
 import java.util.List;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_14;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_9;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_14;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
 
 public final class PistonSlimePhysics {
 	private PistonSlimePhysics() {

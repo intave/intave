@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.player;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.klass.Lookup;
@@ -20,7 +19,8 @@ import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -94,7 +94,7 @@ public final class ItemProperties {
   ) {
     return itemStack != null
       && itemStack.getType().name().equals("BRUSH")
-      && user.protocolVersion() >= ProtocolMetadata.VER_1_19_4;
+      && user.protocolVersion() >= ProtocolVersions.VER_1_19_4;
   }
 
   @Nullable
@@ -111,7 +111,7 @@ public final class ItemProperties {
     if (!isUsableItem(user, itemStack)) {
       return null;
     }
-    if (user.protocolVersion() < ProtocolMetadata.VER_1_21_11) {
+    if (user.protocolVersion() < ProtocolVersions.VER_1_21_11) {
       return DEFAULT_USE_PROFILE;
     }
     return componentUseProfile(itemStack);
@@ -121,7 +121,7 @@ public final class ItemProperties {
     Material type = itemStack == null ? Material.AIR : itemStack.getType();
     int protocolVersion = user.protocolVersion();
     if (/*ITEM_TRIDENT != null && */type == ITEM_TRIDENT) {
-      return protocolVersion >= ProtocolMetadata.VER_1_13 && tridentUsable(user, itemStack);
+      return protocolVersion >= ProtocolVersions.VER_1_13 && tridentUsable(user, itemStack);
     }
 
     if (type == Material.BOW) {
@@ -132,15 +132,15 @@ public final class ItemProperties {
     }
     boolean useItem = isDefaultUseItem(type, protocolVersion);
     boolean potion = drinkablePotion(itemStack);
-    boolean sword = materialSwordItems.contains(type) && protocolVersion < ProtocolMetadata.VER_1_9;
+    boolean sword = materialSwordItems.contains(type) && protocolVersion < ProtocolVersions.VER_1_9;
     boolean kineticWeapon = itemStack != null
-      && protocolVersion >= ProtocolMetadata.VER_1_21_11
+      && protocolVersion >= ProtocolVersions.VER_1_21_11
       && itemMetaComponent(itemStack, "hasKineticWeapon", "getKineticWeapon") != null;
     return sword || useItem || potion || kineticWeapon || consumableItem(user, itemStack);
   }
 
   public static boolean canChargeCrossbow(User user, @Nullable ItemStack itemStack) {
-    if (user.protocolVersion() < ProtocolMetadata.VER_1_14
+    if (user.protocolVersion() < ProtocolVersions.VER_1_14
       || itemStack == null || itemStack.getType() != CROSSBOW) {
       return false;
     }
@@ -190,7 +190,7 @@ public final class ItemProperties {
       return foodConsumable(user, itemStack.getType());
     }
     int protocolVersion = user.protocolVersion();
-    Object foodComponent = protocolVersion >= ProtocolMetadata.VER_1_20_5
+    Object foodComponent = protocolVersion >= ProtocolVersions.VER_1_20_5
       ? itemMetaComponent(itemStack, "hasFood", "getFood") : null;
     if (foodComponent != null) {
       return componentUsePossible(user, itemStack, foodComponent);
@@ -202,7 +202,7 @@ public final class ItemProperties {
     AbilityMetadata abilityData = user.meta().abilities();
     boolean creative = abilityData.inGameMode(GameMode.CREATIVE);
     int protocolVersion = user.protocolVersion();
-    if (creative && protocolVersion < ProtocolMetadata.VER_1_15) {
+    if (creative && protocolVersion < ProtocolVersions.VER_1_15) {
       return false;
     }
     if (alwaysEdible || creative) {
@@ -215,7 +215,7 @@ public final class ItemProperties {
   static boolean alwaysEdible(Material type, int protocolVersion) {
     return nonFoodLevelConstraintFoodItems.contains(type)
       || type != null && type.name().equals("SUSPICIOUS_STEW")
-      && protocolVersion >= ProtocolMetadata.VER_1_17;
+      && protocolVersion >= ProtocolVersions.VER_1_17;
   }
 
   public static boolean isSwordItem(@Nullable ItemStack itemStack) {
@@ -268,26 +268,26 @@ public final class ItemProperties {
 
   private static boolean isDefaultUseItem(String name, int protocolVersion) {
     if (name.equals("BUNDLE") || name.endsWith("_BUNDLE")) {
-      return protocolVersion >= ProtocolMetadata.VER_1_21_2;
+      return protocolVersion >= ProtocolVersions.VER_1_21_2;
     }
     switch (name) {
       case "MILK_BUCKET":
-        return protocolVersion == ProtocolMetadata.VER_1_7_10 || protocolVersion >= ProtocolMetadata.VER_1_8;
+        return protocolVersion == ProtocolVersions.VER_1_7_10 || protocolVersion >= ProtocolVersions.VER_1_8;
       case "SHIELD":
-        return protocolVersion >= ProtocolMetadata.VER_1_9;
+        return protocolVersion >= ProtocolVersions.VER_1_9;
       case "HONEY_BOTTLE":
-        return protocolVersion >= ProtocolMetadata.VER_1_15;
+        return protocolVersion >= ProtocolVersions.VER_1_15;
       case "SPYGLASS":
-        return protocolVersion >= ProtocolMetadata.VER_1_17;
+        return protocolVersion >= ProtocolVersions.VER_1_17;
       case "GOAT_HORN":
-        return protocolVersion >= ProtocolMetadata.VER_1_19;
+        return protocolVersion >= ProtocolVersions.VER_1_19;
       case "BRUSH":
-        return protocolVersion >= ProtocolMetadata.VER_1_19_4;
+        return protocolVersion >= ProtocolVersions.VER_1_19_4;
       case "OMINOUS_BOTTLE":
-        return protocolVersion >= ProtocolMetadata.VER_1_21;
+        return protocolVersion >= ProtocolVersions.VER_1_21;
       default:
         return name.endsWith("_SPEAR")
-          && protocolVersion >= ProtocolMetadata.VER_1_21_11;
+          && protocolVersion >= ProtocolVersions.VER_1_21_11;
     }
   }
 
@@ -311,34 +311,34 @@ public final class ItemProperties {
     if (vanilla) {
       switch (name) {
         case "bow": return projectileAvailable(user, false);
-        case "goat_horn": return protocol >= ProtocolMetadata.VER_1_19 && stack.playableGoatHorn();
+        case "goat_horn": return protocol >= ProtocolVersions.VER_1_19 && stack.playableGoatHorn();
         case "crossbow": return clientCrossbowChargeable(user, stack);
-        case "trident": return protocol >= ProtocolMetadata.VER_1_13 && !stack.nextDamageWillBreak()
+        case "trident": return protocol >= ProtocolVersions.VER_1_13 && !stack.nextDamageWillBreak()
           && (stack.riptideLevel() == 0 || wetForRiptide(user));
       }
     }
     boolean food = hasDefaultFood(stack);
     boolean consumable = food || hasDefaultDrink(stack);
-    if (protocol >= ProtocolMetadata.VER_1_21_2 && stack.hasConsumable(consumable)) {
+    if (protocol >= ProtocolVersions.VER_1_21_2 && stack.hasConsumable(consumable)) {
       return stack.takesTimeToConsume() && (!stack.hasFood(food) || clientFoodAllowed(user, stack));
     }
     if (stack.blocksAttacks() || stack.hasKineticWeapon()) return true;
-    if (protocol < ProtocolMetadata.VER_1_21_2 && stack.hasFood(food)) {
+    if (protocol < ProtocolVersions.VER_1_21_2 && stack.hasFood(food)) {
       return stack.takesTimeToConsume() && clientFoodAllowed(user, stack);
     }
-    if (!vanilla || consumable && protocol >= ProtocolMetadata.VER_1_21_2) return false;
+    if (!vanilla || consumable && protocol >= ProtocolVersions.VER_1_21_2) return false;
     switch (name) {
       case "potion": return stack.legacyData() == null || (stack.legacyData() & 0x4000) == 0;
-      case "shield": return protocol >= ProtocolMetadata.VER_1_9 && protocol < ProtocolMetadata.VER_1_21_5;
+      case "shield": return protocol >= ProtocolVersions.VER_1_9 && protocol < ProtocolVersions.VER_1_21_5;
       default:
-        if (name.endsWith("_sword")) return protocol < ProtocolMetadata.VER_1_9;
+        if (name.endsWith("_sword")) return protocol < ProtocolVersions.VER_1_9;
         if (name.endsWith("_spear")) return false; // Requires the kinetic weapon component.
         return isDefaultUseItem(name.toUpperCase(Locale.ROOT), protocol);
     }
   }
 
   public static boolean clientCrossbowChargeable(User user, @Nullable de.jpx3.intave.item.ItemStack stack) {
-    return stack != null && user.protocolVersion() >= ProtocolMetadata.VER_1_14 && stack.type().fullKey().equals("minecraft:crossbow")
+    return stack != null && user.protocolVersion() >= ProtocolVersions.VER_1_14 && stack.type().fullKey().equals("minecraft:crossbow")
       && !stack.crossbowLoaded() && projectileAvailable(user, true);
   }
 
@@ -357,14 +357,14 @@ public final class ItemProperties {
   private static boolean hasDefaultFood(de.jpx3.intave.item.ItemStack stack) {
     if (!"minecraft".equals(stack.type().namespace())) return false;
     String name = stack.type().path();
-    if (name.equals("melon")) return stack.protocol() < ProtocolMetadata.VER_1_13;
+    if (name.equals("melon")) return stack.protocol() < ProtocolVersions.VER_1_13;
     return FOOD_NAMES.contains(name) || ALWAYS_EDIBLE.contains(name) || name.equals("honey_bottle");
   }
 
   private static boolean clientFoodAllowed(User user, de.jpx3.intave.item.ItemStack stack) {
     String name = stack.type().path();
     boolean alwaysEdible = "minecraft".equals(stack.type().namespace()) && (ALWAYS_EDIBLE.contains(name)
-      || name.equals("honey_bottle") || name.equals("suspicious_stew") && user.protocolVersion() >= ProtocolMetadata.VER_1_17);
+      || name.equals("honey_bottle") || name.equals("suspicious_stew") && user.protocolVersion() >= ProtocolVersions.VER_1_17);
     return foodAllowed(user, stack.canAlwaysEat(alwaysEdible));
   }
 
@@ -392,7 +392,7 @@ public final class ItemProperties {
       return foodConsumable(user, itemStack.getType());
     }
     int protocolVersion = user.protocolVersion();
-    Object foodComponent = protocolVersion >= ProtocolMetadata.VER_1_20_5
+    Object foodComponent = protocolVersion >= ProtocolVersions.VER_1_20_5
       ? itemMetaComponent(itemStack, "hasFood", "getFood") : null;
     if (foodComponent != null) {
       return componentUsePossible(user, itemStack, foodComponent);
@@ -400,7 +400,7 @@ public final class ItemProperties {
     if (isFood(itemStack.getType())) {
       return foodConsumable(user, itemStack.getType());
     }
-    return protocolVersion >= ProtocolMetadata.VER_1_21_2
+    return protocolVersion >= ProtocolVersions.VER_1_21_2
       && componentUsePossible(user, itemStack, null);
   }
 
@@ -408,11 +408,11 @@ public final class ItemProperties {
     User user, ItemStack itemStack, @Nullable Object foodComponent
   ) {
     int protocolVersion = user.protocolVersion();
-    if (protocolVersion < ProtocolMetadata.VER_1_20_5) {
+    if (protocolVersion < ProtocolVersions.VER_1_20_5) {
       return false;
     }
     Number useSeconds;
-    if (protocolVersion < ProtocolMetadata.VER_1_21_2) {
+    if (protocolVersion < ProtocolVersions.VER_1_21_2) {
       useSeconds = componentValue(
         foodComponent,
         "org.bukkit.inventory.meta.components.FoodComponent",

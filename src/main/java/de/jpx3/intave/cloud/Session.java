@@ -43,7 +43,7 @@ import com.google.common.collect.Table;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.cloud.exception.ExceptionCollector;
 import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.cloud.protocol.Attestation;
@@ -57,6 +57,7 @@ import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -934,7 +935,7 @@ public final class Session {
 		} catch (IllegalStateException noBinding) {
 			// Players already online at enable can have protocol metadata without a captured handshake.
 			int protocol = user.meta().protocol().protocolVersion();
-			if (protocol <= 0 || protocol == ProtocolMetadata.VER_INVALID) {
+			if (protocol <= 0 || protocol == ProtocolVersions.VER_INVALID) {
 				throw noBinding;
 			}
 			return protocol;

@@ -13,8 +13,8 @@ package de.jpx3.intave.block.access;
 
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;

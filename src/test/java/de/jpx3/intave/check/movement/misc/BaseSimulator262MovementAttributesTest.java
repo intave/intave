@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.physics.BlockPhysics;
@@ -45,7 +45,7 @@ import java.util.Collections;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 final class BaseSimulator262MovementAttributesTest {

@@ -12,13 +12,13 @@
 package de.jpx3.intave.module.dispatch;
 
 import ac.intave.samples.event.TeleportEvent;
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -173,7 +173,7 @@ class TeleportRetryOrderingTest {
 
   @Test void minecraft263CombinedAcceptCompletesTeleportWithoutAnotherMovementResponse() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
-    user.meta().protocol().setProtocolVersion(ProtocolMetadata.VER_26_3);
+    user.meta().protocol().setProtocolVersion(ProtocolVersions.VER_26_3);
     controller.teleport(user, change(5, 0), EnumSet.of(Relative.Y));
     Teleport teleport = sent.get(0);
     controller.beforeTeleportTransactionReceive(user, teleport);
@@ -192,7 +192,7 @@ class TeleportRetryOrderingTest {
 
   @Test void pre263AcceptStillWaitsForSeparateMovementResponse() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
-    user.meta().protocol().setProtocolVersion(ProtocolMetadata.VER_26_2);
+    user.meta().protocol().setProtocolVersion(ProtocolVersions.VER_26_2);
     controller.teleport(user, change(5, 0), EnumSet.of(Relative.Y));
     Teleport teleport = sent.get(0);
     controller.beforeTeleportTransactionReceive(user, teleport);

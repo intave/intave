@@ -21,7 +21,7 @@ import de.jpx3.intave.share.Direction;
 
 import java.util.Locale;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 /** Dimension inputs for one spawn, in the observing client's protocol. */
 final class EntityDimensions {

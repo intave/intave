@@ -26,7 +26,7 @@ import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.RECEIVE_MORE_KNO
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_13;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
 
 public final class Autoclicker extends Check {
   private static final double MAX_VL_DEDUCTION_PER_MINUTE = 16;

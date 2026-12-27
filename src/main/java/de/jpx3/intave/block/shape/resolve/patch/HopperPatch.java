@@ -1,6 +1,5 @@
 package de.jpx3.intave.block.shape.resolve.patch;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.variant.BlockVariant;
@@ -8,10 +7,11 @@ import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 import org.bukkit.World;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_13;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
 
 final class HopperPatch extends BlockShapePatch {
   private static final float WALL_WIDTH = 2.0f;

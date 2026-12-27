@@ -12,7 +12,7 @@
 package de.jpx3.intave.player;
 
 import ac.intave.cloud.protocol.packets.player.KickReasons;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.version.DurationTranslator;

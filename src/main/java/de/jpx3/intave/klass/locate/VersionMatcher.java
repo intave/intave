@@ -12,7 +12,7 @@
 package de.jpx3.intave.klass.locate;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 
 public interface VersionMatcher {
   boolean matches(MinecraftVersion version);

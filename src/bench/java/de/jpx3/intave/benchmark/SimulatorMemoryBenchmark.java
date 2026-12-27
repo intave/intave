@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.benchmark;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
@@ -30,7 +28,9 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -203,7 +203,7 @@ public final class SimulatorMemoryBenchmark {
 				case "waterflow" -> waterflow;
 				case "simplifiedCollider" -> simpleCollider;
 				case "blockCache" -> plane;
-				case "protocolVersion" -> ProtocolMetadata.VER_1_21_2;
+				case "protocolVersion" -> ProtocolVersions.VER_1_21_2;
 				default -> null;
 			});
 			UserRepository.manuallyRegisterUser(player, user);

@@ -29,7 +29,7 @@ import org.bukkit.entity.Player;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 
 public final class UserPlayerContainer implements PlayerContainer {
   private final User user;

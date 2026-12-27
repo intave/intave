@@ -21,8 +21,8 @@ import de.jpx3.intave.user.User;
 
 import java.util.Map;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_13;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_9;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
 
 public enum Pose {
   STANDING,

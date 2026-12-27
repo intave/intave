@@ -46,8 +46,8 @@ import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 import static de.jpx3.intave.share.PlayerDigAction.*;
 import static de.jpx3.intave.share.PlayerHand.MAIN_HAND;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_21_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
 import static org.bukkit.event.entity.EntityDamageEvent.DamageModifier.BLOCKING;
 
 public final class AttackDispatcher extends Module {

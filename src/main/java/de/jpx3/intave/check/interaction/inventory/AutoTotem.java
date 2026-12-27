@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.interaction.inventory;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.executor.Synchronizer;
@@ -23,7 +23,7 @@ import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Material;
 import org.bukkit.event.Cancellable;
 import org.bukkit.inventory.PlayerInventory;
@@ -42,7 +42,7 @@ public final class AutoTotem extends MetaCheckPart<Inventory, AutoTotem.AutoTote
 
 	@OnReceive(cancellationPolicy = RECEIVE_CANCELLED)
 	public void receiveWindowClick(User user, Cancellable cancellable, WindowClickHeaderPacket packet) {
-		if (packet.clickType() != PICKUP || packet.containerId() != 0 || user.protocolVersion() < ProtocolMetadata.VER_1_11) {
+		if (packet.clickType() != PICKUP || packet.containerId() != 0 || user.protocolVersion() < ProtocolVersions.VER_1_11) {
 			return;
 		}
 		int slot = packet.slot();

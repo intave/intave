@@ -39,7 +39,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_13;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
 
 /** Mirrors outgoing scoreboard packets and samples the visible sidebar. */
 public final class PlayerScoreboardRecorder extends Module {

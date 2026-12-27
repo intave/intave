@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.world.raytrace;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.combat.Hitbox;
 import de.jpx3.intave.check.movement.environment.Pose;
@@ -27,6 +27,7 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -47,7 +48,7 @@ class RaytracingReachTest {
 
   @Test
   void registersInteractionRangeUnderIts1205Key() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_20_5);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolVersions.VER_1_20_5);
 
     Attribute attribute = abilities.findAttribute(AttributeType.ENTITY_INTERACTION_RANGE);
     assertNotNull(attribute);
@@ -57,7 +58,7 @@ class RaytracingReachTest {
 
   @Test
   void registersBlockInteractionRangeUnderIts1205Key() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_20_5);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolVersions.VER_1_20_5);
 
     Attribute attribute = abilities.findAttribute(AttributeType.BLOCK_INTERACTION_RANGE);
     assertNotNull(attribute);
@@ -67,7 +68,7 @@ class RaytracingReachTest {
 
   @Test
   void remapsInteractionRangeToIts1212Key() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_2);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolVersions.VER_1_21_2);
 
     Attribute attribute = abilities.findAttribute(AttributeType.ENTITY_INTERACTION_RANGE);
     assertNotNull(attribute);
@@ -77,7 +78,7 @@ class RaytracingReachTest {
 
   @Test
   void remapsBlockInteractionRangeToIts1212Key() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_2);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolVersions.VER_1_21_2);
 
     Attribute attribute = abilities.findAttribute(AttributeType.BLOCK_INTERACTION_RANGE);
     assertNotNull(attribute);
@@ -87,72 +88,72 @@ class RaytracingReachTest {
 
   @Test
   void usesTrackedInteractionRangeModifiersForModernClients() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolVersions.VER_1_21_4);
     addReachModifier(abilities, 2.0D);
 
     assertEquals(5.0D, abilities.entityInteractionRange());
-    assertEquals(5.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
+    assertEquals(5.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolVersions.VER_1_20_5)));
   }
 
   @Test
   void usesTrackedBlockInteractionRangeForModernClients() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolVersions.VER_1_21_4);
     abilities.modifyBaseValue(AttributeType.BLOCK_INTERACTION_RANGE, 8.0D);
 
     assertEquals(8.0D, abilities.blockInteractionRange());
-    assertEquals(8.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
+    assertEquals(8.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolVersions.VER_1_20_5)));
   }
 
   @Test
   void keepsLegacyClientReachSemantics() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.CREATIVE), ProtocolMetadata.VER_1_20_3);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.CREATIVE), ProtocolVersions.VER_1_20_3);
     abilities.modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 40.0D);
 
-    assertEquals(5.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_3)));
+    assertEquals(5.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolVersions.VER_1_20_3)));
   }
 
   @Test
   void keepsLegacyClientBlockReachSemantics() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.CREATIVE), ProtocolMetadata.VER_1_20_3);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.CREATIVE), ProtocolVersions.VER_1_20_3);
     abilities.modifyBaseValue(AttributeType.BLOCK_INTERACTION_RANGE, 40.0D);
 
-    assertEquals(5.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_3)));
+    assertEquals(5.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolVersions.VER_1_20_3)));
   }
 
   @Test
   void usesTheClientEntityRangeDefaultOnAnOlderServer() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_20_2);
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_20_5);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolVersions.VER_1_20_5);
 
     assertEquals(3.0D, abilities.entityInteractionRange());
-    assertEquals(3.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
+    assertEquals(3.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolVersions.VER_1_20_5)));
   }
 
   @Test
   void usesTheClientBlockRangeDefaultOnAnOlderServer() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_20_2);
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_20_5);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolVersions.VER_1_20_5);
 
     assertEquals(4.5D, abilities.blockInteractionRange());
-    assertEquals(4.5D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
+    assertEquals(4.5D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolVersions.VER_1_20_5)));
   }
 
   @Test
   void clampsInteractionRangeLikeTheClientAttribute() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolVersions.VER_1_21_4);
     abilities.modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 80.0D);
 
     assertEquals(64.0D, abilities.entityInteractionRange());
-    assertEquals(64.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
+    assertEquals(64.0F, Raytracing.reachDistanceOf(abilities, protocol(ProtocolVersions.VER_1_20_5)));
   }
 
   @Test
   void clampsBlockInteractionRangeLikeTheClientAttribute() {
-    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolMetadata.VER_1_21_4);
+    AbilityMetadata abilities = new AbilityMetadata(playerIn(GameMode.SURVIVAL), ProtocolVersions.VER_1_21_4);
     abilities.modifyBaseValue(AttributeType.BLOCK_INTERACTION_RANGE, 80.0D);
 
     assertEquals(64.0D, abilities.blockInteractionRange());
-    assertEquals(64.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolMetadata.VER_1_20_5)));
+    assertEquals(64.0D, Raytracing.blockReachDistanceOf(abilities, protocol(ProtocolVersions.VER_1_20_5)));
   }
 
   @Test
@@ -172,7 +173,7 @@ class RaytracingReachTest {
     MockFullBlockStaticPlane blocks = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(-10);
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
       case "blockCache" -> blocks;
-      case "protocolVersion" -> ProtocolMetadata.VER_1_21_4;
+      case "protocolVersion" -> ProtocolVersions.VER_1_21_4;
       default -> null;
     });
     UserRepository.manuallyRegisterUser(player, user);
@@ -201,7 +202,7 @@ class RaytracingReachTest {
     var blocks = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(-10);
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
       case "blockCache" -> blocks;
-      case "protocolVersion" -> ProtocolMetadata.VER_26_3;
+      case "protocolVersion" -> ProtocolVersions.VER_26_3;
       default -> null;
     });
     UserRepository.manuallyRegisterUser(player, user);
@@ -224,7 +225,7 @@ class RaytracingReachTest {
     MockFullBlockStaticPlane blocks = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(-10);
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
       case "blockCache" -> blocks;
-      case "protocolVersion" -> ProtocolMetadata.VER_1_21_11;
+      case "protocolVersion" -> ProtocolVersions.VER_1_21_11;
       default -> null;
     });
     UserRepository.manuallyRegisterUser(player, user);

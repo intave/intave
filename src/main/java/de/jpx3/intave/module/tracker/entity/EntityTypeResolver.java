@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.entity.EntityLookup;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.reflect.access.ReflectiveHandleAccess;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Keyed;
 import org.bukkit.World;
 import org.bukkit.attribute.Attributable;
@@ -37,7 +37,7 @@ import javax.annotation.Nullable;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_5;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_5;
 
 public class EntityTypeResolver {
   @Nullable

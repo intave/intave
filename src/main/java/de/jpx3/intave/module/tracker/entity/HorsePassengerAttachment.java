@@ -15,7 +15,7 @@ import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.share.Position;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 
 /** The passenger attachment on a horse as seen by one client (1.20.5+). */
 public final class HorsePassengerAttachment {
@@ -39,7 +39,7 @@ public final class HorsePassengerAttachment {
   }
 
   public void onRiderJump() {
-    if (protocol >= ProtocolMetadata.VER_1_21_5 && !noAi) riderJumpThisTick = true;
+    if (protocol >= ProtocolVersions.VER_1_21_5 && !noAi) riderJumpThisTick = true;
   }
 
   void setScale(double scale) {
@@ -68,7 +68,7 @@ public final class HorsePassengerAttachment {
     float rear = protocol >= ClientTickEndPacket.FIRST_PROTOCOL ? standAnim : previousStandAnim;
     double seatHeight = 1.44375F;
     if (baby) {
-      seatHeight = protocol >= ProtocolMetadata.VER_26_1_1 ? (1.6F - 0.125F) * 0.7F : (1.6F + 0.125F) * 0.5F;
+      seatHeight = protocol >= ProtocolVersions.VER_26_1_1 ? (1.6F - 0.125F) * 0.7F : (1.6F + 0.125F) * 0.5F;
     }
     float rearScale = baby ? scale * 0.5F : scale;
     double back = -0.7 * rear * rearScale;

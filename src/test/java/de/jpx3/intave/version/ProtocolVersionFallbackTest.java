@@ -12,7 +12,6 @@
 package de.jpx3.intave.version;
 
 import de.jpx3.intave.resource.ClasspathResource;
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.resource.MemoryResource;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
@@ -82,6 +81,44 @@ class ProtocolVersionFallbackTest {
     ProtocolVersionRanges ranges = ProtocolVersionConverter.loadRanges(() -> downloaded);
     assertEquals("26.5", ranges.byProtocolVersion(780));
     assertEquals(780, ranges.nearestProtocolVersion("26.5"));
+  }
+
+  @Test
+  void bundledReleasesSupplyDisplayRangesAndExactAliases() {
+    ProtocolVersionRanges ranges = ProtocolVersionConverter.loadRanges(Resources::memoryResource);
+    assertEquals("unresolved", ranges.byProtocolVersion(-1));
+    assertEquals("unknown", ranges.byProtocolVersion(0));
+    assertEquals("1.8", ranges.byProtocolVersion(46));
+    assertEquals("1.8.9", ranges.byProtocolVersion(47));
+    assertEquals("1.9", ranges.byProtocolVersion(48));
+    assertEquals("1.21.4", ranges.byProtocolVersion(769));
+    assertEquals("1.21.7", ranges.byProtocolVersion(772));
+    assertEquals("26.1.1", ranges.byProtocolVersion(775));
+    assertEquals(47, ranges.nearestProtocolVersion("1.8"));
+    assertEquals(772, ranges.nearestProtocolVersion("1.21.8"));
+    assertEquals(775, ranges.nearestProtocolVersion("26.1.2"));
+  }
+
+  @Test
+  void serviceCanAddAReleaseWithOneDeclaration() {
+    MemoryResource downloaded = new MemoryResource();
+    downloaded.write("release 779 is 26.4.1\nrelease 781 is 26.5,26.5.1\n");
+    ProtocolVersionRanges ranges = ProtocolVersionConverter.loadRanges(() -> downloaded);
+    assertEquals("26.5", ranges.byProtocolVersion(780));
+    assertEquals("26.5", ranges.byProtocolVersion(781));
+    assertEquals(781, exact(ranges, "26.5"));
+    assertEquals(781, exact(ranges, "26.5.1"));
+    assertEquals(47, exact(ranges, "1.8.8"));
+  }
+
+  @Test
+  void legacyReleaseListKeepsTheDisplayRangesFromTheCache() {
+    MemoryResource cached = new MemoryResource();
+    cached.write("up to 47 is 1.8.9\nup to 780 is 26.5.1\nrelease 47 is 1.8,1.8.9\nrelease 780 is 26.5,26.5.1\n");
+    ProtocolVersionRanges ranges = ProtocolVersionConverter.loadRanges(() -> cached);
+    assertEquals("1.8.9", ranges.byProtocolVersion(47));
+    assertEquals("26.5.1", ranges.byProtocolVersion(780));
+    assertEquals(780, exact(ranges, "26.5"));
   }
 
   @Test

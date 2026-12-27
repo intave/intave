@@ -16,7 +16,7 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.share.Motion;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 
 public final class RiptideSpin {
   public static final double GROUND_LIFT = 1.1999999F;
@@ -61,8 +61,8 @@ public final class RiptideSpin {
   // TridentItem.releaseUsing normalizes the float vector before adding it to existing velocity.
   public void push(SimulationEnvironment environment, Motion motion) {
     int protocol = environment.user().protocolVersion();
-    boolean modern = protocol >= ProtocolMetadata.VER_1_21_11;
-    boolean rounded = protocol >= ProtocolMetadata.VER_26_4;
+    boolean modern = protocol >= ProtocolVersions.VER_1_21_11;
+    boolean rounded = protocol >= ProtocolVersions.VER_26_4;
     float yaw = environment.rotationYaw() * (float) (Math.PI / 180.0D);
     float pitch = environment.rotationPitch() * (float) (Math.PI / 180.0D);
     float cosPitch = modern ? SinusCache.modernCos(pitch, rounded) : ClientMath.cos(pitch);

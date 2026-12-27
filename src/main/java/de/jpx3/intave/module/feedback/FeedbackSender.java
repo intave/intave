@@ -53,7 +53,7 @@ import static de.jpx3.intave.packet.PacketSender.sendSilently;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BUNDLE_DELIMITER;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_VELOCITY;
 import static de.jpx3.intave.packet.contract.PacketType.Server.LOGIN;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 public final class FeedbackSender extends Module {
   public static final short MIN_USER_KEY = Short.MIN_VALUE + 2000;

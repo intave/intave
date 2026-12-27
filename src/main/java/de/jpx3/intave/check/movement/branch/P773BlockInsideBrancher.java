@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.movement.branch;
 
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 
 import java.util.Collection;
 
@@ -23,7 +23,7 @@ final class P773BlockInsideBrancher extends MovementSearchBrancher {
 		Collection<MovementSearchBranch> outputBranches
 	) {
 		int protocolVersion = input.user().protocolVersion();
-		if (protocolVersion != ProtocolMetadata.VER_1_21_9 || !input.blockInsideCheckBranchNecessary()) {
+		if (protocolVersion != ProtocolVersions.VER_1_21_9 || !input.blockInsideCheckBranchNecessary()) {
 			outputBranches.add(inputBranch);
 			return;
 		}

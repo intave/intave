@@ -18,7 +18,7 @@ import de.jpx3.intave.packet.contract.immutable.PingOrPong;
 import de.jpx3.intave.packet.wire.connection.PingWirePacket;
 import de.jpx3.intave.user.User;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_17;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
 
 public final class PingKeyGenerator extends ShortKeyGenerator {
 	@Override

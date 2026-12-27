@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.block.shape;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.version.MinecraftVersion;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;

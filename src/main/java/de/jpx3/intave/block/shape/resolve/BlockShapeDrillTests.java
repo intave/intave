@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.block.shape.resolve;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
@@ -28,6 +27,8 @@ import de.jpx3.intave.test.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -192,7 +193,7 @@ public final class BlockShapeDrillTests extends IntegrationTests {
       BlockCache cache = BlockCaches.cacheForPlayerWithResolver(player, pipeline);
       User modernUser = UserFactory.createTestUserFor(player, (usr, key) -> {
         if (key.equals("protocolVersion")) {
-          return de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
+          return ProtocolVersions.VER_26_3;
         }
         if (key.equals("blockCache")) {
           return cache;

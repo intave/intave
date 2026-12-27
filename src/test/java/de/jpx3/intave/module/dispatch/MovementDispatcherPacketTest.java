@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
@@ -79,8 +79,8 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.PLAYER_INPUT;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.share.GameStateChangeType.*;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_20_1;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_1;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_4;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementDispatcherPacketTest {

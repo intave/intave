@@ -28,7 +28,7 @@ import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 /** The block under one viewer's crosshair, sampled on their connection event loop. */
 final class BlockInspectionOverlay implements DebugOverlay.Ticking {

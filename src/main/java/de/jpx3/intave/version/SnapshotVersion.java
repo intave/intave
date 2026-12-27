@@ -1,4 +1,4 @@
-package de.jpx3.intave.adapter;
+package de.jpx3.intave.version;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;

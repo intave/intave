@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.interaction.inventory;
 
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 
 /** Vanilla menu coordinates, measured in pixels from the top left of the menu. */
 final class SlotLayout {
@@ -38,7 +38,7 @@ final class SlotLayout {
   }
 
   static SlotLayout player(int protocol) {
-    return protocol < ProtocolMetadata.VER_1_9 ? LEGACY_PLAYER : PLAYER;
+    return protocol < ProtocolVersions.VER_1_9 ? LEGACY_PLAYER : PLAYER;
   }
 
   static SlotLayout menu(String type) {

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.user.meta;
 
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.player.attribute.Attribute;
@@ -249,10 +250,10 @@ public final class AbilityMetadata {
   }
 
   public float sneakingSpeed(PlayerInventory inventory) {
-    if (clientProtocol >= ProtocolMetadata.VER_1_21) {
+    if (clientProtocol >= ProtocolVersions.VER_1_21) {
       return (float) boundedAttributeValue(AttributeType.SNEAKING_SPEED, 0.3D, 0.0D, 1.0D);
     }
-    if (clientProtocol >= ProtocolMetadata.VER_1_19) {
+    if (clientProtocol >= ProtocolVersions.VER_1_19) {
       float speed = 0.3F + inventory.swiftSneakLevel() * 0.15F;
       return Math.max(0.0F, Math.min(1.0F, speed));
     }
@@ -396,12 +397,12 @@ public final class AbilityMetadata {
   }
 
   public synchronized boolean canOpenCreativeInventory() {
-    return clientProtocol >= ProtocolMetadata.VER_1_21_5 ? mayHaveInfiniteMaterials
+    return clientProtocol >= ProtocolVersions.VER_1_21_5 ? mayHaveInfiniteMaterials
       : gameMode == GameMode.CREATIVE || gameMode == NOT_SET;
   }
 
   public synchronized boolean maySendCreativeSlotEdit() {
-    return clientProtocol >= ProtocolMetadata.VER_1_21_5 ? mayHaveInfiniteMaterials()
+    return clientProtocol >= ProtocolVersions.VER_1_21_5 ? mayHaveInfiniteMaterials()
       : pendingGameModeGrant != 0 || canOpenCreativeInventory();
   }
 

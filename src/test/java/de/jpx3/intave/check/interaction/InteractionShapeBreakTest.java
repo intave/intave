@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.interaction;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
@@ -30,7 +30,7 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -177,7 +177,7 @@ final class InteractionShapeBreakTest {
         };
       });
     user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "protocolVersion" -> ProtocolMetadata.VER_26_3;
+      case "protocolVersion" -> ProtocolVersions.VER_26_3;
       case "blockCache" -> blocks;
       default -> null;
     });

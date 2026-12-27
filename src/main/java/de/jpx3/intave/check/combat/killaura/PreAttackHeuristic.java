@@ -33,7 +33,7 @@ import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_8;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 
 public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristic.PreAttackMeta> {
 

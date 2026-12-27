@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -28,7 +28,7 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.event.Cancellable;
 import org.junit.jupiter.api.Test;
@@ -42,7 +42,7 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TeleportConfirmationTest {
-  private static final int[] ACKNOWLEDGEMENT_FORMATS = {47, 774, ProtocolMetadata.VER_26_3};
+  private static final int[] ACKNOWLEDGEMENT_FORMATS = {47, 774, ProtocolVersions.VER_26_3};
   private static final Position TARGET = new Position(100, 70, 0);
   private final TestTeleportController controller = new TestTeleportController(Runnable::run, Teleport::allow);
   private User user;
@@ -89,7 +89,7 @@ class TeleportConfirmationTest {
 
   @Test
   void combinedAcceptUnlocksMovementOn26_4() {
-    setup(ProtocolMetadata.VER_26_4);
+    setup(ProtocolVersions.VER_26_4);
     controller.movementCorrection(user, PositionMoveRotation.withoutRotation(TARGET, Motion.newEmpty()));
     Teleport correction = movement.pendingTeleports.get().getFirst();
     assertFalse(controller.forwardMovementPackets(user));
@@ -201,7 +201,7 @@ class TeleportConfirmationTest {
   }
 
   private void assertRejectedCombinedAccept(PositionAndRotation acceptedState) {
-    setup(ProtocolMetadata.VER_26_3);
+    setup(ProtocolVersions.VER_26_3);
     Position previousPosition = movement.verifiedLastPosition();
     int previousTeleportId = movement.lastTeleportAcceptId;
     controller.movementCorrection(user, PositionMoveRotation.withoutRotation(TARGET, Motion.newEmpty()));
@@ -231,7 +231,7 @@ class TeleportConfirmationTest {
 
   @Test
   void twentyBlockTeleportDoesNotResetLongTeleportMetric() {
-    setup(ProtocolMetadata.VER_26_3);
+    setup(ProtocolVersions.VER_26_3);
     Position nearby = new Position(20, 70, 0);
     controller.teleport(user, PositionMoveRotation.withoutMotion(nearby, Rotation.zero()), EnumSet.noneOf(Relative.class));
     Teleport pending = movement.pendingTeleports.get().peekFirst();
@@ -243,7 +243,7 @@ class TeleportConfirmationTest {
 
   @Test
   void mismatchedAcknowledgementDoesNotResetMetricsOrRotation() {
-    setup(ProtocolMetadata.VER_26_3);
+    setup(ProtocolVersions.VER_26_3);
     controller.teleport(user, PositionMoveRotation.withoutMotion(TARGET, Rotation.zero()), EnumSet.noneOf(Relative.class));
     Teleport pending = movement.pendingTeleports.get().peekFirst();
     controller.receiveTeleportAccept(user, pending.id().getAsInt() + 1, new PositionAndRotation(TARGET, Rotation.zero()));
@@ -257,7 +257,7 @@ class TeleportConfirmationTest {
   @Test
   void idOnlyAcknowledgementStillWaitsForMovementConfirmation() {
     // Older server runtimes may expose only the ID, even for translated modern clients.
-    for (int protocolVersion : new int[] {774, ProtocolMetadata.VER_26_3}) {
+    for (int protocolVersion : new int[] {774, ProtocolVersions.VER_26_3}) {
       setup(protocolVersion);
       controller.teleport(user, PositionMoveRotation.withoutMotion(TARGET, Rotation.zero()), EnumSet.noneOf(Relative.class));
       Teleport pending = movement.pendingTeleports.get().peekFirst();

@@ -30,7 +30,7 @@ import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
 final class EntityInspectionOverlay implements DebugOverlay.Ticking {
   private static final UniversalRaytracer RAYTRACER = new UniversalRaytracer();

@@ -21,7 +21,7 @@ import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public final class MiningSpeed {
   private static final float[] LEGACY_FATIGUE = {0.3f, 0.09f, 0.0027f, 0.00081f};

@@ -23,7 +23,7 @@ import io.netty.buffer.ByteBuf;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.enumCodec;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ANIMATION;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.VER_26_3;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
 public final class SwingAnimationWirePacket implements SwingAnimationPacket {
 	public static final StreamCodec<ByteBuf, ByteBuf, SwingAnimationWirePacket> STREAM_CODEC = StreamCodec.compound(

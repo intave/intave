@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.adapter.MinecraftVersion;
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
@@ -21,6 +19,9 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -46,14 +47,14 @@ final class AbilityMetadataGravityTest {
 
   @Test
   void doesNotRegisterGravityBefore1205() {
-    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_20_3);
+    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolVersions.VER_1_20_3);
 
     assertNull(abilities.findAttribute(AttributeType.GRAVITY));
   }
 
   @Test
   void registersGravityUnderIts1205Key() {
-    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_20_5);
+    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolVersions.VER_1_20_5);
     Attribute gravity = abilities.findAttribute(AttributeType.GRAVITY);
 
     assertNotNull(gravity);
@@ -63,7 +64,7 @@ final class AbilityMetadataGravityTest {
 
   @Test
   void remapsGravityToIts1212Key() {
-    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_2);
+    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolVersions.VER_1_21_2);
     Attribute gravity = abilities.findAttribute(AttributeType.GRAVITY);
 
     assertNotNull(gravity);
@@ -73,7 +74,7 @@ final class AbilityMetadataGravityTest {
 
   @Test
   void computesTrackedGravityBaseAndModifiers() {
-    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4);
+    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolVersions.VER_1_21_4);
     Attribute gravity = abilities.findAttribute(AttributeType.GRAVITY);
     AttributeModifier modifier = AttributeModifier.newBuilder(
         UUID.fromString("8d87bbaa-35e1-4f37-99ed-396c91d8ed4b")
@@ -91,7 +92,7 @@ final class AbilityMetadataGravityTest {
 
   @Test
   void exposesGravityWithTheClientAttributeBounds() {
-    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolMetadata.VER_1_21_4);
+    AbilityMetadata abilities = new AbilityMetadata(FakePlayerFactory.createPlayer((ignored, arguments) -> null), ProtocolVersions.VER_1_21_4);
 
     abilities.modifyBaseValue(AttributeType.GRAVITY, -2.0D);
     assertEquals(-1.0D, abilities.gravity());
@@ -105,7 +106,7 @@ final class AbilityMetadataGravityTest {
 
   @Test
   void modernClientMovementUsesTrackedGravity() {
-    User user = user(ProtocolMetadata.VER_1_21_4);
+    User user = user(ProtocolVersions.VER_1_21_4);
     user.meta().abilities().modifyBaseValue(AttributeType.GRAVITY, 0.04D);
 
     user.meta().movement().updateMovement(0.0D, 1.0D, 0.0D, 0.0F, 0.0F, true, false);
@@ -115,7 +116,7 @@ final class AbilityMetadataGravityTest {
 
   @Test
   void legacyClientMovementKeepsFixedGravity() {
-    User user = user(ProtocolMetadata.VER_1_20_3);
+    User user = user(ProtocolVersions.VER_1_20_3);
     user.meta().abilities().modifyBaseValue(AttributeType.GRAVITY, 0.04D);
 
     user.meta().movement().updateMovement(0.0D, 1.0D, 0.0D, 0.0F, 0.0F, true, false);

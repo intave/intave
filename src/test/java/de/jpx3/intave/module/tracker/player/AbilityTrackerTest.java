@@ -43,7 +43,7 @@ import static de.jpx3.intave.share.GameMode.CREATIVE;
 import static de.jpx3.intave.share.GameMode.SPECTATOR;
 import static de.jpx3.intave.share.GameMode.SURVIVAL;
 import static de.jpx3.intave.share.GameStateChangeType.CHANGE_GAME_MODE;
-import static de.jpx3.intave.user.meta.ProtocolMetadata.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class AbilityTrackerTest {

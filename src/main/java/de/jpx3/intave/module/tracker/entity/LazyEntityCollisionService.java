@@ -20,7 +20,7 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -75,7 +75,7 @@ public final class LazyEntityCollisionService extends Module {
           nearestBoatDistance = distance;
         }
       } else if ("HAPPY_GHAST".equals(entity.getType().name())
-        && user.meta().protocol().protocolVersion() >= ProtocolMetadata.VER_1_21_6) {
+        && user.meta().protocol().protocolVersion() >= ProtocolVersions.VER_1_21_6) {
         de.jpx3.intave.module.tracker.entity.Entity tracked = user.meta().connection().entityBy(entity.getEntityId());
         if (tracked == null || !tracked.hasTypeData() || !"HappyGhast".equals(tracked.entityName()) || tracked.isBaby()) continue;
         Location location = entity.getLocation();

@@ -12,7 +12,7 @@
 package de.jpx3.intave.module.test.record;
 
 import com.viaversion.nbt.tag.CompoundTag;
-import de.jpx3.intave.adapter.MinecraftVersions;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator;

@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.block.interact;
 
-import de.jpx3.intave.adapter.MinecraftVersions;
 import de.jpx3.intave.block.type.MaterialSearch;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 
 import java.util.Set;
