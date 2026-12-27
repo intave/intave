@@ -25,6 +25,11 @@ cloud-token: "ct_EXAMPLE-TOKEN"
 #   FALSE POSITIVES? -> REPORT THEM
 movement-mm: BARELY
 
+# Disable Marlow's Crystal Optimizer for this connection and warn affected players.
+# Kick players if the detected mod cannot be disabled or fails to confirm within 5 seconds.
+# Set to false to disable this feature, including warnings and kicks.
+disable-marlows-crystal-optimizer: true
+
 # Cloud privacy control
 #   HIGHEST_PRIVACY - only the most critical data is sent (player UUID and usage data)
 #   BEST_DETECTION  - also use IP address for cross-account analysis & detection

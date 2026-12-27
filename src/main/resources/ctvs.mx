@@ -2,6 +2,7 @@
 
 +Variables
 movement-mm -> check.movement.mitigation
+disable-marlows-crystal-optimizer -> compatibility.disable-marlows-crystal-optimizer
 timer-tolerance -> check.timer.tolerance
 prefix -> layout.prefix
 verbose -> layout.verbose

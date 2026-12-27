@@ -38,6 +38,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
@@ -106,9 +107,16 @@ public final class ConnectionMetadata {
     LOADED,
   }
 
+  public enum MarlowCrystalStatus {
+    UNKNOWN, DETECTED, SUPPORTED, UNSUPPORTED, DISABLED, KICKED
+  }
+
   private int localEntityIdCounter = 1;
   public long lastCCCInfoMessageSent = 0;
   public boolean reportedViaVersionProxy;
+  public MarlowCrystalStatus marlowCrystalStatus = MarlowCrystalStatus.UNKNOWN;
+  public boolean marlowCrystalOptOutSent;
+  public @Nullable ScheduledFuture<?> marlowCrystalTimeout;
   public boolean sendAsyncMessage = false;
   public boolean eligibleForTransactionTimeout = false;
 

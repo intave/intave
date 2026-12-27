@@ -251,6 +251,11 @@ blacklist:
   kick-message: "&cYou are on an anti-cheat blacklist and can't join this server"
 
 compatibility:
+  # Disable Marlow's Crystal Optimizer for this connection and warn affected players.
+  # Kick players if the detected mod cannot be disabled or fails to confirm within 5 seconds.
+  # Set to false to disable this feature, including warnings and kicks.
+  disable-marlows-crystal-optimizer: true
+
   # Enabling will have no security impact, but may make
   # Intave more visible to cheaters debugging network traffic
   no-transaction-obfuscation: false

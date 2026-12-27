@@ -84,6 +84,11 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.violation.ViolationProcessor", lateBoot);
     prepareModule("de.jpx3.intave.module.violation.ShortTermViolationRecovery", lateBoot);
     prepareModule("de.jpx3.intave.module.player.UserLifetimeService", defaultBoot);
+    prepareModule("de.jpx3.intave.module.player.MarlowsCrystalOptimizer", ModuleSettings.builder()
+      .bootUsually()
+      .withRequirement(() -> IntavePlugin.singletonInstance().settings()
+        .getBoolean("compatibility.disable-marlows-crystal-optimizer", true))
+      .build());
     prepareModule("de.jpx3.intave.module.player.ViaVersionProxyListener", ModuleSettings.builder().bootAt(BootSegment.STAGE_8).build());
     prepareModule("de.jpx3.intave.module.player.StorageLoader", defaultBoot);
     prepareModule("de.jpx3.intave.module.player.QPressDebugTracker", defaultBoot);
