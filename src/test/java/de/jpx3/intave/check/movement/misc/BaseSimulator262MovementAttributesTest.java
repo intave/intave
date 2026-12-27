@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.physics.BlockPhysics;
@@ -20,7 +18,6 @@ import de.jpx3.intave.block.physics.BlockProperties;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MovementCharacteristics;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.player.attribute.AttributeType;
@@ -32,6 +29,8 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -309,7 +308,7 @@ final class BaseSimulator262MovementAttributesTest {
           TestContext context = context(protocol, materialPlane(Material.SLIME_BLOCK));
           context.environment.setInWeb(!multiplier);
           if (multiplier) {
-            context.environment.setMotionMultiplier(new org.bukkit.util.Vector(0.25D, 0.05F, 0.25D));
+            context.environment.setMotionMultiplier(new RawVector3d(0.25D, 0.05F, 0.25D));
           }
           Motion slowedDisplacement = new Motion(0.0D, -0.1D, 0.0D);
           Motion storedVelocity = multiplier ? slowedDisplacement.copy() : Motion.newEmpty();

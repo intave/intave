@@ -50,8 +50,8 @@ final class EntityInspectionOverlay implements DebugOverlay.Ticking {
     MovementMetadata movement = user.meta().movement();
     Position eyes = movement.position().add(0, movement.eyeHeight(), 0);
     RawVector3d start = eyes.toNativeVec();
-    RawVector3d end = start.add(RawVector3d.fromBukkit(movement.lookVector()).scale(Raytracing.reachDistanceOf(user)));
-    int selfId = user.player().getEntityId();
+    RawVector3d end = start.add(movement.lookVector().scale(Raytracing.reachDistanceOf(user)));
+    int selfId = user.entityId();
     Entity target = null;
     RawVector3d nearestHit = null;
     double nearestSquared = Double.POSITIVE_INFINITY;

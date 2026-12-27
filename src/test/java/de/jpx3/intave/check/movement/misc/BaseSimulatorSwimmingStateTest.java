@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.Pose;
@@ -26,6 +25,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -77,7 +77,7 @@ final class BaseSimulatorSwimmingStateTest {
 	@Test
 	void logicalSwimmingAppliesPitchAdjustmentBeforePhysicalPoseCatchesUp() {
 		MovementMetadata environment = environment(Pose.FALL_FLYING, true);
-		double lookY = environment.lookVector().getY();
+		double lookY = environment.lookVector().y();
 		double expectedY = BASE_MOTION.motionY()
 			+ (lookY - BASE_MOTION.motionY()) * 0.085D;
 

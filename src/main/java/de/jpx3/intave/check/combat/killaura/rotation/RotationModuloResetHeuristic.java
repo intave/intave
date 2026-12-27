@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.combat.killaura.rotation;
 
-import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.ClassicHeuristic;
 import de.jpx3.intave.check.combat.killaura.HeuristicsClassicType;
@@ -20,6 +19,7 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.immutable.PlayerRotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
 
@@ -85,7 +85,7 @@ public final class RotationModuloResetHeuristic extends ClassicHeuristic<Rotatio
     ProtocolMetadata clientData = meta.protocol();
     boolean alternativePositionY = clientData.protocolVersion() <= ProtocolVersions.VER_1_8;
     Raytrace raytraceTraceResult = Raytracing.blockIgnoringEntityRaytrace(
-      user.player(),
+      user,
       attackData.lastAttackedEntity(),
       alternativePositionY,
       movementData.lastPositionX,

@@ -16,9 +16,10 @@ import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
 import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.Motion;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import org.bukkit.util.Vector;
+import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,11 +27,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class QPressDebugTrackerTest {
 	@Test
+	void debugVelocityUsesThePlayersYawAndPitch() {
+		Location location = new Location(null, 10, 64, -20, 30, -30);
+		Motion direction = QPressDebugTracker.lookDirection(location);
+		assertEquals(-Math.sqrt(3) / 4, direction.motionX(), 1e-12);
+		assertEquals(0.5, direction.motionY(), 1e-12);
+		assertEquals(0.75, direction.motionZ(), 1e-12);
+	}
+
+	@Test
 	void legacyDebugVelocityUsesTheCodecClampAndTruncation() {
 		for (int protocol : new int[]{47, 754, 772}) {
 			ByteBuf encoded = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(ConnectionState.PLAY, QPressDebugTracker.velocityPacket(protocol, 321, new Vector(8, -8, -0.12349)), protocol, encoded);
+				WirePackets.encodePacket(ConnectionState.PLAY, QPressDebugTracker.velocityPacket(protocol, 321, new Motion(8, -8, -0.12349)), protocol, encoded);
 				ByteBufStreamCodecs.VARINT.decode(encoded);
 				assertEquals(321, ByteBufStreamCodecs.VARINT.decode(encoded));
 				assertEquals(31200, encoded.readShort());
@@ -48,7 +58,7 @@ class QPressDebugTrackerTest {
 		for (int protocol : new int[]{773, 777}) {
 			ByteBuf encoded = Unpooled.buffer();
 			try {
-				WirePackets.encodePacket(ConnectionState.PLAY, QPressDebugTracker.velocityPacket(protocol, 321, new Vector(8, 0.4, -8)), protocol, encoded);
+				WirePackets.encodePacket(ConnectionState.PLAY, QPressDebugTracker.velocityPacket(protocol, 321, new Motion(8, 0.4, -8)), protocol, encoded);
 				EntityVelocityPacket packet = WirePackets.decodePacket(PacketDirection.CLIENTBOUND, ConnectionState.PLAY, protocol, encoded);
 				assertEquals(321, packet.entityId());
 				assertEquals(8, packet.motion().motionX(), 0.001);

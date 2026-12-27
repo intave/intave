@@ -11,16 +11,16 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 
 import java.util.Collections;
 import java.util.List;
@@ -28,6 +28,8 @@ import java.util.List;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_5;
 
 final class WebPhysics implements BlockPhysic {
+  private static final RawVector3d MOTION_MULTIPLIER = new RawVector3d(0.25D, 0.05F, 0.25D);
+  private static final RawVector3d WEAVING_MOTION_MULTIPLIER = new RawVector3d(0.5D, 0.25D, 0.5D);
   private List<Material> material;
 
   @Override
@@ -40,7 +42,7 @@ final class WebPhysics implements BlockPhysic {
     environment.setInWeb(true);
     if (user.protocolVersion() >= VER_1_20_5) {
       boolean weaving = !environment.isInVehicle() && user.meta().abilities().potions().has(Effect.WEAVING);
-      environment.setMotionMultiplier(weaving ? new Vector(0.5D, 0.25D, 0.5D) : new Vector(0.25D, 0.05F, 0.25D));
+      environment.setMotionMultiplier(weaving ? WEAVING_MOTION_MULTIPLIER : MOTION_MULTIPLIER);
     }
     environment.resetFallDistance();
     return null;

@@ -36,10 +36,7 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ViolationMetadata;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.ChatColor;
-import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.World;
-import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
@@ -92,15 +89,12 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
 
     MovementMetadata movement = user.meta().movement();
     Search search = new Search(user, interaction);
-    World world = interaction.world();
     Rotation facing = movement.interactionFacing();
     boolean highRisk = movement.lastPosition().distance(movement.position()) > 1;
     for (int i = 0; i < (highRisk ? 1 : 2); i++) {
-      Location current = (i == 0 ? movement.lastInteractionPosition() : movement.interactionPosition()).toLocation(world);
-      current.setYaw(facing.yaw());
-      current.setPitch(facing.pitch());
-      Location previousYaw = current.clone();
-      previousYaw.setYaw(movement.lastRotationYaw);
+      Position position = i == 0 ? movement.lastInteractionPosition() : movement.interactionPosition();
+      PositionAndRotation current = new PositionAndRotation(position, facing);
+      PositionAndRotation previousYaw = current.withYaw(movement.lastRotationYaw);
       if (!search.trace(current, previousYaw, movement.pose(), INITIAL_OFFSETS, false)) {
         return PreprocessResult.OK;
       }
@@ -117,7 +111,7 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     return PreprocessResult.FAILED_CRITICAL;
   }
 
-  public Decision check(User user, BlockInteraction interaction, Location current, Location previousYaw) {
+  public Decision check(User user, BlockInteraction interaction, PositionAndRotation current, PositionAndRotation previousYaw) {
     Pose pose = user.meta().movement().pose();
     boolean delayedSneak = user.meta().protocol().delayedSneak() && (pose == Pose.STANDING || pose == Pose.CROUCHING);
     Search search = new Search(user, interaction);
@@ -125,8 +119,12 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
       Pose candidate = delayedSneak ? (i == 0 ? Pose.STANDING : Pose.CROUCHING) : pose;
       if (!search.trace(current, previousYaw, candidate, FINAL_OFFSETS, true)) {
         // Preserve the short-range fallback when a block cannot be raytraced.
-        Location target = interaction.targetBlock().toLocation(interaction.world());
-        return target.distance(user.player().getLocation()) < 6 ? Decision.ALLOW : Decision.DISCARD;
+        Player player = user.player();
+        if (player.getWorld() != interaction.world()) {
+          return Decision.DISCARD;
+        }
+        Position position = Position.of(player.getLocation());
+        return position.distance(interaction.targetBlock()) < 6 ? Decision.ALLOW : Decision.DISCARD;
       }
     }
     search.recordDisplacements();
@@ -142,24 +140,24 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
 
     Decision decision;
     if (best.isValid()) {
-      if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.player().getName())) {
+      if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.name())) {
         System.out.println("[Intave/DID] PROC/" + interaction.type() + "/RAYTRACE_SUCCESS " + interaction.itemTypeInHand() + " " + interaction.digType());
       }
       decrementer.decrement(user, 0.25);
       decision = parentCheck().emulator().emulate(interaction).denyForward() ? Decision.CANCEL : Decision.ALLOW;
     } else {
-      Location origin = search.previousYawFirst ? previousYaw : current;
+      PositionAndRotation origin = search.previousYawFirst ? previousYaw : current;
       decision = handleMiss(user, best, origin, search.index);
     }
     return interaction.shouldSendPacket() ? decision : Decision.DISCARD;
   }
 
-  private Decision handleMiss(User user, RaytraceEvaluation evaluation, Location origin, int searches) {
+  private Decision handleMiss(User user, RaytraceEvaluation evaluation, PositionAndRotation origin, int searches) {
     BlockInteraction interaction = evaluation.origin();
     boolean checkable = interaction.digType() != ABORT_DESTROY_BLOCK && interaction.type() != EMPTY_INTERACT;
     boolean flag = enabled() && parentCheck().raytraceEnabled() && checkable && performFlag(user, evaluation, origin, searches);
     if (flag && IntaveControl.DUMP_BLOCK_HITBOX_ON_RIGHT_CLICK) {
-      dumpHitbox(user, evaluation.targetLocation().getBlock());
+      dumpHitbox(user, evaluation.targetBlock());
     }
 
     if (interaction.type() == INTERACT && interaction.immediateItemUse()) {
@@ -169,20 +167,20 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
         user.sendMessage(IntavePlugin.prefix() + "Requesting item usage reset as " + ChatColor.RED + "raytrace failed ");
       }
     }
-    if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.player().getName())) {
+    if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.name())) {
       System.out.println("[Intave/DID] PROC/" + interaction.type() + "/RAYTRACE_FAILED " + interaction.itemTypeInHand() + " " + interaction.digType() + " flag:" + flag);
     }
     return flag ? Decision.CORRECT : Decision.ALLOW;
   }
 
-  private void dumpHitbox(User user, Block block) {
+  private void dumpHitbox(User user, BlockPosition block) {
     BlockCache blockStateAccess = user.blockCache();
-    Material type = blockStateAccess.typeAt(block.getX(), block.getY(), block.getZ());
-    int variant = blockStateAccess.variantIndexAt(block.getX(), block.getY(), block.getZ());
+    Material type = blockStateAccess.typeAt(block);
+    int variant = blockStateAccess.variantIndexAt(block);
     BlockVariant properties = BlockVariantRegister.variantOf(type, variant);
     String propertyString = "{" + properties.propertyNames().stream().map(s -> s + ": " + properties.propertyOf(s)).collect(Collectors.joining(", ")) + "}";
-    Fluid fluid = Fluids.fluidAt(user, block.getX(), block.getY(), block.getZ());
-    user.sendMessage(ChatColor.GOLD + "" + type + "/" + variant + "." + propertyString + " f" + fluid + " -> " + blockStateAccess.collisionShapeAt(block.getX(), block.getY(), block.getZ()) + "/" + blockStateAccess.outlineShapeAt(block.getX(), block.getY(), block.getZ()));
+    Fluid fluid = Fluids.fluidAt(user, block);
+    user.sendMessage(ChatColor.GOLD + "" + type + "/" + variant + "." + propertyString + " f" + fluid + " -> " + blockStateAccess.collisionShapeAt(block) + "/" + blockStateAccess.outlineShapeAt(block));
   }
 
   // Retain the first valid hit across positions or poses, or the first miss for diagnostics.
@@ -202,13 +200,13 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
       this.meta = metaOf(user);
     }
 
-    private boolean trace(Location current, Location previousYaw, Pose pose, double[] offsets, boolean rememberYaw) {
+    private boolean trace(PositionAndRotation current, PositionAndRotation previousYaw, Pose pose, double[] offsets, boolean rememberYaw) {
       previousYawFirst = meta.estimateMouseDelayFix;
       for (index = 0; index < offsets.length * offsets.length; index++) {
         double dx = offsets[index / offsets.length];
         double dz = offsets[index % offsets.length];
-        Location normal = current.clone().add(dx, 0, dz);
-        Location delayed = previousYaw.clone().add(dx, 0, dz);
+        PositionAndRotation normal = current.offset(dx, 0, dz);
+        PositionAndRotation delayed = previousYaw.offset(dx, 0, dz);
         RaytraceEvaluation evaluation = evaluate(previousYawFirst ? delayed : normal, pose);
         if (evaluation == null) return false;
         if (evaluation.isValid()) return true;
@@ -231,8 +229,8 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
       return true;
     }
 
-    private RaytraceEvaluation evaluate(Location location, Pose pose) {
-      RaytraceEvaluation evaluation = singleRaytrace(user, interaction, location, pose);
+    private RaytraceEvaluation evaluate(PositionAndRotation origin, Pose pose) {
+      RaytraceEvaluation evaluation = singleRaytrace(user, interaction, origin, pose);
       if (evaluation != null) {
         if (best == null || (best.isInvalid() && evaluation.isValid())) {
           best = evaluation;
@@ -256,26 +254,18 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     }
   }
 
-  public RaytraceEvaluation singleRaytrace(User user, BlockInteraction interaction, Location playerLocation) {
-    return singleRaytrace(user, interaction, playerLocation, user.meta().movement().pose());
+  public RaytraceEvaluation singleRaytrace(User user, BlockInteraction interaction, PositionAndRotation origin) {
+    return singleRaytrace(user, interaction, origin, user.meta().movement().pose());
   }
 
-  public RaytraceEvaluation singleRaytrace(User user, BlockInteraction interaction, Location playerLocation, Pose pose) {
-    World world = interaction.world();
-    Player player = interaction.player();
-    MovingObjectPosition raycastResult;
+  public RaytraceEvaluation singleRaytrace(User user, BlockInteraction interaction, PositionAndRotation origin, Pose pose) {
+    MovingObjectPosition result;
     try {
-      double eyeHeight = user.meta().movement().eyeHeight(pose);
-      raycastResult = Raytracing.blockRayTrace(player, playerLocation, playerLocation,
-        Raytracing.blockReachDistanceOf(user), eyeHeight, 1.0F);
+      result = Raytracing.blockRayTrace(user, origin, pose);
     } catch (Exception exception) {
       return null;
     }
-    boolean hitMiss = (raycastResult == null || raycastResult.hitVec == RawVector3d.ZERO);
-    BlockPosition raycastVector = hitMiss ? BlockPosition.ORIGIN : raycastResult.getBlockPos();
-    Location raycastLocation = raycastVector.toLocation(world);
-    Location targetLocation = interaction.targetBlock().toLocation(world);
-    return new RaytraceEvaluation(interaction, raycastResult, hitMiss, raycastLocation, targetLocation);
+    return new RaytraceEvaluation(interaction, result);
   }
 
   private boolean reverseRaytrace(User user, Position playerEyes, BlockInteraction interaction) {
@@ -284,11 +274,9 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     }
     RawVector3d playerEyesNativeVec = playerEyes.toNativeVec();
     List<Position> edges = edgesOf(interaction.targetBlock());
-    Player player = user.player();
-    World world = player.getWorld();
     for (Position from : edges) {
       double naturalDistance = from.distance(playerEyes);
-      MovingObjectPosition mop = Raytracing.blockRayTrace(world, player, from.toNativeVec(), playerEyesNativeVec);
+      MovingObjectPosition mop = Raytracing.blockRayTrace(user, from.toNativeVec(), playerEyesNativeVec);
       double raytraceDistance = mop == null ? Double.MAX_VALUE : mop.hitVec.distanceTo(from.toNativeVec());
       if (raytraceDistance > naturalDistance) {
         return true;
@@ -309,14 +297,14 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     return edges;
   }
 
-  private boolean performFlag(User user, RaytraceEvaluation trace, Location origin, int searches) {
+  private boolean performFlag(User user, RaytraceEvaluation trace, PositionAndRotation origin, int searches) {
     BlockInteraction interaction = trace.origin();
     MovingObjectPosition hit = trace.raycastResult();
-    Material target = BlockTypeAccess.typeAccess(VolatileBlockAccess.blockAccess(trace.targetLocation()));
-    Material actual = BlockTypeAccess.typeAccess(VolatileBlockAccess.blockAccess(trace.raycastLocation()));
+    Material target = BlockTypeAccess.typeAccess(VolatileBlockAccess.blockAccess(interaction.world(), trace.targetBlock()));
+    Material actual = BlockTypeAccess.typeAccess(VolatileBlockAccess.blockAccess(interaction.world(), trace.raycastBlock()));
     if (target == Material.AIR || actual == Material.AIR) return true;
 
-    boolean lookingAtTarget = hit != null && atLeastLookingAtBlock(user, origin, trace.targetLocation(), hit);
+    boolean lookingAtTarget = hit != null && atLeastLookingAtBlock(user, origin, trace.targetBlock(), hit);
     String targetName = shortenTypeName(target);
     String hitName = null;
     if (!trace.hitMiss() && !BlockPosition.ORIGIN.equals(hit.getBlockPos())) {
@@ -336,9 +324,9 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
       Violation report = violation
         .addGranular("type", interaction.type().name())
         .addGranular("rays", String.valueOf(searches))
-        .addGranular("expected_block", MathHelper.formatPosition(trace.targetLocation()))
+        .addGranular("expected_block", MathHelper.formatPosition(trace.targetBlock()))
         .addGranular("expected_direction", interaction.targetDirection().name())
-        .addGranular("actual_block", MathHelper.formatPosition(trace.raycastLocation()))
+        .addGranular("actual_block", MathHelper.formatPosition(trace.raycastBlock()))
         .addGranular("actual_direction", hit == null ? "null" : hit.sideHit.name())
         .build();
       mustCorrect |= Modules.violationProcessor().processViolation(report).shouldCounterThreat();
@@ -347,15 +335,15 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     return mustCorrect || user.meta().movement().awaitTeleport;
   }
 
-  private boolean atLeastLookingAtBlock(User user, Location location, Location targetBlockLocation, MovingObjectPosition movingObjectPosition) {
+  private boolean atLeastLookingAtBlock(User user, PositionAndRotation location, BlockPosition target, MovingObjectPosition movingObjectPosition) {
     RawVector3d hitVec = movingObjectPosition.hitVec;
     BoundingBox targetBlockBox = new BoundingBox(
-      targetBlockLocation.getBlockX(),
-      targetBlockLocation.getBlockY(),
-      targetBlockLocation.getBlockZ(),
-      targetBlockLocation.getBlockX() + 1,
-      targetBlockLocation.getBlockY() + 1,
-      targetBlockLocation.getBlockZ() + 1
+      target.getX(),
+      target.getY(),
+      target.getZ(),
+      target.getX() + 1,
+      target.getY() + 1,
+      target.getZ() + 1
     ).grow(0.1);
     RawVector3d origin = Raytracing.resolvePositionEyes(location, location, user.meta().movement().eyeHeight(), 1f);
     RawVector3d directionVector = hitVec.subtract(origin).normalize().scale(0.2);

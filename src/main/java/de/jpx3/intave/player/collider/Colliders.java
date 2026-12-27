@@ -18,14 +18,14 @@ import de.jpx3.intave.player.collider.simple.SimpleColliderResult;
 import de.jpx3.intave.player.collider.simple.UniversalSimpleCollider;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.entity.Player;
-import org.bukkit.util.Vector;
 
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21;
 
 public final class Colliders {
   private static final Collider V7_COMPLEX_COLLIDER;
@@ -47,7 +47,7 @@ public final class Colliders {
 
   public static Collider suitableComplexColliderProcessorFor(User user) {
     ProtocolMetadata clientData = user.meta().protocol();
-    if (clientData.protocolVersion() >= ProtocolVersions.VER_1_21) {
+    if (clientData.protocolVersion() >= VER_1_21) {
       return V21_COMPLEX_COLLIDER;
 //      return V14_COMPLEX_COLLIDER;
     } else if (clientData.applyModernCollider()) {
@@ -79,11 +79,9 @@ public final class Colliders {
     Motion travelMotion = motion.copy();
 
     // Apply motion multiplier
-    Vector motionMultiplier = environment.motionMultiplier();
+    RawVector3d motionMultiplier = environment.motionMultiplier();
     if (motionMultiplier != null) {
-      motion.motionX *= motionMultiplier.getX();
-      motion.motionY *= motionMultiplier.getY();
-      motion.motionZ *= motionMultiplier.getZ();
+      motion.multiply(motionMultiplier.x(), motionMultiplier.y(), motionMultiplier.z());
     }
 
     SimulationResult result = user.collider().collide(

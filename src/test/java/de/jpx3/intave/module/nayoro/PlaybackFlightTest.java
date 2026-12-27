@@ -16,7 +16,7 @@ import ac.intave.samples.event.PlayerFlyToggleEvent;
 import ac.intave.samples.event.PlayerInitEvent;
 import ac.intave.samples.share.Position;
 import ac.intave.samples.share.Rotation;
-import org.bukkit.GameMode;
+import de.jpx3.intave.share.GameMode;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;

@@ -24,7 +24,6 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
-import org.bukkit.entity.Player;
 
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -65,17 +64,17 @@ public final class UserPlayerContainer implements PlayerContainer {
 
   @Override
   public UUID uuid() {
-    return user.player().getUniqueId();
+    return user.id();
   }
 
   @Override
   public String name() {
-    return user.player().getName();
+    return user.name();
   }
 
   @Override
   public int id() {
-    return user.player().getEntityId();
+    return user.entityId();
   }
 
   @Override
@@ -94,9 +93,8 @@ public final class UserPlayerContainer implements PlayerContainer {
   }
 
   @Override
-  public boolean inGameMode(org.bukkit.GameMode gameMode) {
-    GameMode nativeGameMode = GameMode.fromBukkit(gameMode);
-    return user.meta().abilities().inGameModeIncludePending(nativeGameMode);
+  public boolean inGameMode(GameMode gameMode) {
+    return user.meta().abilities().inGameModeIncludePending(gameMode);
   }
 
   @Override
@@ -183,20 +181,19 @@ public final class UserPlayerContainer implements PlayerContainer {
 
   @Override
   public boolean cursorUponEntity(int id, float expansion) {
-    Player player = user.player();
     MetadataBundle meta = user.meta();
     Entity entity = meta.connection().entityBy(id);
 
     MovementMetadata movementData = meta.movement();
     ProtocolMetadata clientData = meta.protocol();
-    double blockReachDistance = reachDistance(inGameMode(org.bukkit.GameMode.CREATIVE));
+    double blockReachDistance = reachDistance(inGameMode(GameMode.CREATIVE));
     float lastRotationYaw = movementData.lastRotationYaw % 360;
     float rotationYaw = movementData.rotationYaw % 360;
     boolean alternativePositionY = clientData.protocolVersion() <= VER_1_8;
     boolean hasAlwaysMouseDelayFix = clientData.protocolVersion() >= 314;
     // mouse delay fix
     Raytrace distanceOfResult = Raytracing.blockConstraintEntityRaytrace(
-      player,
+      user,
       entity, alternativePositionY,
       movementData.lastPositionX, movementData.lastPositionY, movementData.lastPositionZ,
       rotationYaw, movementData.rotationPitch,
@@ -208,7 +205,7 @@ public final class UserPlayerContainer implements PlayerContainer {
     if (!hasAlwaysMouseDelayFix) {
       // normal
       distanceOfResult = Raytracing.blockConstraintEntityRaytrace(
-        player,
+        user,
         entity, true,
         movementData.lastPositionX, movementData.lastPositionY, movementData.lastPositionZ,
         lastRotationYaw, movementData.rotationPitch,

@@ -17,13 +17,14 @@ import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.PotentSulfurState;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import org.bukkit.GameMode;
 import org.bukkit.Material;
 
 public final class SulfurGeyserPhysics {
@@ -177,13 +178,5 @@ public final class SulfurGeyserPhysics {
 
 	private static int ceil(double value) {
 		return (int) Math.ceil(value);
-	}
-
-	enum PotentSulfurState {
-		DRY, WET, DORMANT, ERUPTING, CONTINUOUS;
-
-		boolean activeGeyser() {
-			return this == ERUPTING || this == CONTINUOUS;
-		}
 	}
 }

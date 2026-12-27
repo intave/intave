@@ -128,7 +128,7 @@ public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristi
     boolean hasAlwaysMouseDelayFix = clientData.protocolVersion() >= 314;
     // mouse delay fix
     Raytrace distanceOfResult = Raytracing.blockConstraintEntityRaytrace(
-      player,
+      user,
       entity, alternativePositionY,
       movementData.lastPositionX, movementData.lastPositionY, movementData.lastPositionZ,
       rotationYaw, movementData.rotationPitch,
@@ -140,7 +140,7 @@ public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristi
     if (!hasAlwaysMouseDelayFix) {
       // normal
       distanceOfResult = Raytracing.blockConstraintEntityRaytrace(
-        player,
+        user,
         entity, true,
         movementData.lastPositionX, movementData.lastPositionY, movementData.lastPositionZ,
         lastRotationYaw, movementData.rotationPitch,

@@ -1,7 +1,6 @@
 package de.jpx3.intave.share;
 
 import de.jpx3.intave.codec.transform.TriFunction;
-import org.bukkit.util.Vector;
 
 public final class PositionDeltaCodec {
   private Position base = new Position(0.0D, 0.0D, 0.0D);
@@ -48,7 +47,7 @@ public final class PositionDeltaCodec {
     return encode(position.getZ()) - encode(this.base.getZ());
   }
 
-  public Vector delta(Position position) {
+  public RawVector3d delta(Position position) {
     return position.subtract(this.base);
   }
 

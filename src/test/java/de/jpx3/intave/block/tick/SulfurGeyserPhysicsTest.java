@@ -11,15 +11,16 @@
 
 package de.jpx3.intave.block.tick;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.PotentSulfurState;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -57,11 +58,11 @@ final class SulfurGeyserPhysicsTest {
 
 	@Test
 	void onlyEruptingAndContinuousStatesAreActiveGeysers() {
-		assertTrue(SulfurGeyserPhysics.PotentSulfurState.ERUPTING.activeGeyser());
-		assertTrue(SulfurGeyserPhysics.PotentSulfurState.CONTINUOUS.activeGeyser());
-		assertFalse(SulfurGeyserPhysics.PotentSulfurState.DORMANT.activeGeyser());
-		assertFalse(SulfurGeyserPhysics.PotentSulfurState.WET.activeGeyser());
-		assertFalse(SulfurGeyserPhysics.PotentSulfurState.DRY.activeGeyser());
+		assertTrue(PotentSulfurState.ERUPTING.activeGeyser());
+		assertTrue(PotentSulfurState.CONTINUOUS.activeGeyser());
+		assertFalse(PotentSulfurState.DORMANT.activeGeyser());
+		assertFalse(PotentSulfurState.WET.activeGeyser());
+		assertFalse(PotentSulfurState.DRY.activeGeyser());
 	}
 
 	@Test

@@ -30,6 +30,7 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.AddEntityMotionWirePacket;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -37,7 +38,6 @@ import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
-import org.bukkit.util.Vector;
 
 import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
 import static de.jpx3.intave.share.PlayerDigAction.DROP_ITEM;
@@ -72,60 +72,59 @@ public final class QPressDebugTracker extends Module {
 
 			if (IntaveControl.GIVE_VELOCITY_ON_Q_PRESS) {
 				Synchronizer.synchronize(user, () -> {
-//          Vector randomVelocity = new Vector(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1);
-//          player.setVelocity(new Vector(3, 0.4, 0.3));
-					Vector randomVelocity = player.getLocation().getDirection().clone();
-					randomVelocity.setY(0.4);
-//          Vector randomVelocity = new Vector(0, 0.01, 0);
-//					player.setVelocity(randomVelocity);
+					Motion randomVelocity = lookDirection(player.getLocation());
+					randomVelocity.setMotionY(0.4);
 					sendVelocityPacket(user, randomVelocity);
 					player.setFallDistance(0.0f);
 					if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-						user.sendMessage(IntavePlugin.prefix() + "Set random velocity " + randomVelocity.getX() + " " + randomVelocity.getY() + " " + randomVelocity.getZ() + " as " + ChatColor.RED + " it was command-requested");
+						user.sendMessage(IntavePlugin.prefix() + "Set random velocity " + randomVelocity.motionX() + " " + randomVelocity.motionY() + " " + randomVelocity.motionZ() + " as " + ChatColor.RED + " it was command-requested");
 					}
-
-//          Synchronizer.synchronizeDelayed(() -> {
-//            // send explosion packet
-//            sendExplosion(player, player.getLocation(), 4.0f, new Vector(0, -1, 0));
-//          }, 2);
 				});
 			}
 
 			if (IntaveControl.EXTREME_VELOCITY_ON_Q_PRESS) {
 				Synchronizer.synchronize(user, () -> {
-					Vector extremeVelocity = player.getLocation().getDirection().normalize().multiply(8.0);
+					Motion extremeVelocity = lookDirection(player.getLocation()).normalize().multiply(8.0);
 					sendVelocityPacket(user, extremeVelocity);
 					player.setFallDistance(0.0f);
 					if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-						user.sendMessage(IntavePlugin.prefix() + "Requested extreme velocity " + extremeVelocity.getX() + " " + extremeVelocity.getY() + " " + extremeVelocity.getZ() + " as " + ChatColor.RED + " it was command-requested");
+						user.sendMessage(IntavePlugin.prefix() + "Requested extreme velocity " + extremeVelocity.motionX() + " " + extremeVelocity.motionY() + " " + extremeVelocity.motionZ() + " as " + ChatColor.RED + " it was command-requested");
 					}
 				});
 			}
 		}
 	}
 
-	private static void sendVelocityPacket(User user, Vector velocity) {
+	static Motion lookDirection(Location location) {
+		Rotation rotation = new Rotation(-location.getYaw(), location.getPitch());
+		return new Motion(0, 0, 1).rotated(rotation);
+	}
+
+	private static void sendVelocityPacket(User user, Motion velocity) {
 		int protocol = PacketSender.bindingOf(user).protocolVersion();
-		EntityVelocityPacket packet = velocityPacket(protocol, user.player().getEntityId(), velocity);
+		EntityVelocityPacket packet = velocityPacket(protocol, user.entityId(), velocity);
 		PacketSender.send(user, packet);
 	}
 
-	static EntityVelocityPacket velocityPacket(int protocol, int entityId, Vector velocity) {
+	static EntityVelocityPacket velocityPacket(int protocol, int entityId, Motion velocity) {
 		MutableEntityVelocityPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_VELOCITY, protocol);
 		packet.setEntityId(entityId);
-		packet.setMotion(new Motion(velocity.getX(), velocity.getY(), velocity.getZ()));
+		packet.setMotion(velocity);
 		return packet;
 	}
 
-	public static void sendExplosion(Player player, Location location, float radius, Vector knockback) {
+	public static void sendExplosion(Player player, Location location, float radius, Motion motion) {
 		User user = UserRepository.userOf(player);
 		int protocol = PacketSender.bindingOf(user).protocolVersion();
-		if (protocol < 769) return;
-		Motion motion = knockback == null ? null : new Motion(knockback.getX(), knockback.getY(), knockback.getZ());
+		if (protocol < 769) {
+			return;
+		}
 		MutableExplosionPacket packet = WirePackets.createPlayPacket(PacketType.Server.EXPLOSION, protocol);
 		packet.setPosition(location.getX(), location.getY(), location.getZ());
 		packet.setPower(radius);
-		if (protocol < 778) packet.setMotion(motion);
+		if (protocol < 778) {
+			packet.setMotion(motion);
+		}
 		packet.setDefaultEffects(protocol);
 		PacketSender.send(user, packet);
 		if (protocol >= 778 && motion != null) {

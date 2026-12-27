@@ -11,12 +11,9 @@
 
 package de.jpx3.intave.check.combat;
 
-import de.jpx3.intave.share.Cancellable;
-import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
@@ -44,11 +41,14 @@ import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketEvent;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.ChatColor;
@@ -828,7 +828,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     private Raytrace raytrace(User user, Position from, BoundingBox hitbox, float expansion) {
       MovementMetadata movement = user.meta().movement();
       return Raytracing.doubleMDFBlockConstraintEntityRaytrace(
-        user.player(), hitbox, from.getX(), from.getY(), from.getZ(),
+        user, hitbox, from.getX(), from.getY(), from.getZ(),
         movement.lastRotationYaw % 360f, movement.rotationYaw % 360f, movement.rotationPitch,
         Math.max(expansion, hitboxMargin), user.protocolVersion() < 314, maximumReach, eyes
       );

@@ -18,7 +18,6 @@ import de.jpx3.intave.codec.StreamCodec;
 import io.netty.buffer.ByteBuf;
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.util.Vector;
 
 import java.io.Serializable;
 import java.util.Set;
@@ -104,10 +103,6 @@ public final class Position implements Serializable, Cloneable {
 		return new BlockPosition(floor(x), floor(y), floor(z));
 	}
 
-	public Vector toBukkitVec() {
-		return new Vector(x, y, z);
-	}
-
 	public Location toLocation(World world) {
 		return new Location(world, x, y, z);
 	}
@@ -154,11 +149,8 @@ public final class Position implements Serializable, Cloneable {
 		return new Motion(to.x - x, to.y - y, to.z - z);
 	}
 
-	public Position relative(
-		Direction direction, double length
-	) {
-		Vector normal = direction.normalVec();
-		return new Position(x + normal.getX() * length, y + normal.getY() * length, z + normal.getZ() * length);
+	public Position relative(Direction direction, double length) {
+		return add(direction.normalX() * length, direction.normalY() * length, direction.normalZ() * length);
 	}
 
 	public Position add(double dx, double dy, double dz) {
@@ -169,10 +161,6 @@ public final class Position implements Serializable, Cloneable {
 		return add(position.x, position.y, position.z);
 	}
 
-	public Position add(Vector vector) {
-		return add(vector.getX(), vector.getY(), vector.getZ());
-	}
-
 	public Position add(RawVector3d vector) {
 		return add(vector.x(), vector.y(), vector.z());
 	}
@@ -181,11 +169,11 @@ public final class Position implements Serializable, Cloneable {
 		return add(motion.motionX(), motion.motionY(), motion.motionZ());
 	}
 
-	public Vector subtract(double x, double y, double z) {
-		return new Vector(this.x - x, this.y - y, this.z - z);
+	public RawVector3d subtract(double x, double y, double z) {
+		return new RawVector3d(this.x - x, this.y - y, this.z - z);
 	}
 
-	public Vector subtract(Position position) {
+	public RawVector3d subtract(Position position) {
 		return subtract(position.x, position.y, position.z);
 	}
 
@@ -193,11 +181,11 @@ public final class Position implements Serializable, Cloneable {
 		return new Motion(this.x - position.x, this.y - position.y, this.z - position.z);
 	}
 
-	public Vector subtract(Vector vector) {
-		return subtract(vector.getX(), vector.getY(), vector.getZ());
+	public RawVector3d subtract(RawVector3d vector) {
+		return subtract(vector.x(), vector.y(), vector.z());
 	}
 
-	public Vector subtract(Motion motion) {
+	public RawVector3d subtract(Motion motion) {
 		return subtract(motion.motionX(), motion.motionY(), motion.motionZ());
 	}
 
@@ -362,10 +350,6 @@ public final class Position implements Serializable, Cloneable {
 
 	public static Position of(Position position) {
 		return new Position(position.x, position.y, position.z);
-	}
-
-	public static Position of(Vector vector) {
-		return new Position(vector.getX(), vector.getY(), vector.getZ());
 	}
 
 	public static Position mutableOf(Position position) {

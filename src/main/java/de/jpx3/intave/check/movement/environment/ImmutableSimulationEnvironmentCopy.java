@@ -25,10 +25,10 @@ import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.border.WorldBorder;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -37,7 +37,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	private final User user;
 	private final Pose pose;
 	private final boolean autoSpinAttack;
-	private final Vector lookVector;
+	private final RawVector3d lookVector;
 	private final double positionX, positionY, positionZ;
 	private final double verifiedLastPositionX, verifiedLastPositionY, verifiedLastPositionZ;
 	private final double lastPositionX, lastPositionY, lastPositionZ;
@@ -50,7 +50,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	private final PistonTick pistonTick;
 	private final List<PistonSlimeMovement> pistonSlimeMovements;
 	private final Map<BlockPosition, ShulkerBox> shulkerBoxes;
-	private final Vector motionMultiplier;
+	private final RawVector3d motionMultiplier;
 	private final float rotationYaw, yawSine, yawCosine, rotationPitch;
 	private final float aiMoveSpeed, sprintAiMoveSpeed;
 	private final float friction, sprintFriction;
@@ -122,7 +122,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 		this.user = source.user();
 		this.pose = source.pose();
 		this.autoSpinAttack = source.isAutoSpinAttack();
-		this.lookVector = copyVector(source.lookVector());
+		this.lookVector = source.lookVector();
 		this.positionX = source.positionX();
 		this.positionY = source.positionY();
 		this.positionZ = source.positionZ();
@@ -143,7 +143,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 		this.baseMotionZ = source.baseMotionZ();
 		this.motionXReset = source.motionXReset();
 		this.motionZReset = source.motionZReset();
-		this.motionMultiplier = copyVector(source.motionMultiplier());
+		this.motionMultiplier = source.motionMultiplier();
 		this.rotationYaw = source.rotationYaw();
 		this.yawSine = source.yawSine();
 		this.yawCosine = source.yawCosine();
@@ -273,8 +273,8 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	}
 
 	@Override
-	public Vector lookVector() {
-		return copyVector(lookVector);
+	public RawVector3d lookVector() {
+		return lookVector;
 	}
 
 	@Override
@@ -478,12 +478,12 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	}
 
 	@Override
-	public Vector motionMultiplier() {
-		return copyVector(motionMultiplier);
+	public RawVector3d motionMultiplier() {
+		return motionMultiplier;
 	}
 
 	@Override
-	public void setMotionMultiplier(Vector motionMultiplier) {
+	public void setMotionMultiplier(RawVector3d motionMultiplier) {
 		throw immutableCopyException();
 	}
 
@@ -1266,7 +1266,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 		if (motionMultiplier == null) {
 			other.resetMotionMultiplier();
 		} else {
-			other.setMotionMultiplier(copyVector(motionMultiplier));
+			other.setMotionMultiplier(motionMultiplier);
 		}
 		other.setJumpMotion(jumpMotion);
 		other.setSwimming(swimming);
@@ -1354,10 +1354,6 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 			return source.receivedFlyingPacketIn(ticksSinceClientFlyingPacket);
 		}
 		return !source.receivedFlyingPacketIn(ticksSinceAccurateFlyingPacket);
-	}
-
-	private static Vector copyVector(Vector vector) {
-		return vector == null ? null : vector.clone();
 	}
 
 	private static BoundingBox copyBoundingBox(BoundingBox box) {

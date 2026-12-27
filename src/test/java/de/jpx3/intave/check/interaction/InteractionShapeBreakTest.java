@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.interaction;
 
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
@@ -24,12 +23,14 @@ import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
+import de.jpx3.intave.share.PositionAndRotation;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.GameMode;
@@ -80,7 +81,7 @@ final class InteractionShapeBreakTest {
     assertOpeningAndOuterWall(target);
 
     // A full-cube override would change this underside hit between the feet to NORTH.
-    var underside = Raytracing.blockRayTrace(user.player().getWorld(), user.player(),
+    var underside = Raytracing.blockRayTrace(user,
       new RawVector3d(0.5, 63.8, 0.5), new RawVector3d(0.5, 64.4, 4));
     assertEquals(Direction.DOWN, underside.sideHit);
     assertEquals(64.1875, underside.hitVec.y(), 1e-6);
@@ -94,7 +95,7 @@ final class InteractionShapeBreakTest {
     assertOpeningAndOuterWall(target);
 
     // A downward outlet leaves the north side open below the rim.
-    var underside = Raytracing.blockRayTrace(user.player().getWorld(), user.player(),
+    var underside = Raytracing.blockRayTrace(user,
       new RawVector3d(0.5, 64.35, 0.5), new RawVector3d(0.5, 64.95, 4));
     assertEquals(Direction.DOWN, underside.sideHit);
     assertEquals(64.625, underside.hitVec.y(), 1e-6);
@@ -195,6 +196,6 @@ final class InteractionShapeBreakTest {
     var dig = new BlockInteraction(1, null, world, user.player(), target, face.getIndex(),
       InteractionType.BREAK, tool, null, PlayerHand.MAIN_HAND, action,
       Float.NaN, Float.NaN, Float.NaN, 1);
-    return check.singleRaytrace(user, dig, new Location(world, 0.5, 64, 0.5, 0, pitch));
+    return check.singleRaytrace(user, dig, new PositionAndRotation(0.5, 64, 0.5, 0, pitch));
   }
 }

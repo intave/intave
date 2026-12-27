@@ -3,12 +3,12 @@ package de.jpx3.intave.module.tracker.entity;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
-import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -70,7 +70,7 @@ public final class PeriodicEntityCoverageSelector {
       return;
     }
     ConnectionMetadata connection = user.meta().connection();
-    Vector playerLocation = player.getLocation().toVector();
+    Position playerLocation = Position.of(player.getLocation());
     List<Entity> validEntities = new ArrayList<>();
     for (Entity entity : connection.entities()) {
       boolean firstSurvive = false;
@@ -106,7 +106,7 @@ public final class PeriodicEntityCoverageSelector {
       if (!traced.contains(entity)) {
         entityRemovalListener.accept(user, entity);
         if (user.meta().connection().debugEntityTracing) {
-          user.sendMessage(ChatColor.LIGHT_PURPLE + "Removed " + entity.entityName()+"/"+entity.entityId() + " " + entity.boundingBox() + " from " + user.player().getName());
+          user.sendMessage(ChatColor.LIGHT_PURPLE + "Removed " + entity.entityName()+"/"+entity.entityId() + " " + entity.boundingBox() + " from " + user.name());
         }
       }
     }
@@ -115,7 +115,7 @@ public final class PeriodicEntityCoverageSelector {
       if (!lastTraced.contains(entity)) {
         entityAdditionListener.accept(user, entity);
         if (user.meta().connection().debugEntityTracing) {
-          user.sendMessage(ChatColor.LIGHT_PURPLE + "Added " + entity.entityName()+"/"+entity.entityId() + " " + entity.boundingBox() + " to " + user.player().getName());
+          user.sendMessage(ChatColor.LIGHT_PURPLE + "Added " + entity.entityName()+"/"+entity.entityId() + " " + entity.boundingBox() + " to " + user.name());
         }
       }
     }

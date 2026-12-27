@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.block.shape.BlockShapes;
@@ -22,7 +20,6 @@ import de.jpx3.intave.check.movement.search.PostTickMotionType;
 import de.jpx3.intave.check.movement.search.RedoSimulationSearch;
 import de.jpx3.intave.check.movement.search.ThreeTickSimulationSearch;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemEnchantments;
@@ -40,6 +37,8 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DynamicTest;
@@ -240,7 +239,7 @@ final class BaseSimulatorRiptideTest {
   @Test
   void webSlowsOnlyTheLiftAndClearsTheImpulse() {
     setup(VER_1_21_11, 0.5);
-    movement.setMotionMultiplier(new org.bukkit.util.Vector(0.25, 0.05F, 0.25));
+    movement.setMotionMultiplier(new RawVector3d(0.25, 0.05F, 0.25));
     movement.setInWeb(true);
     release(MAIN_HAND, 10, RELEASE_USE_ITEM);
     tick(0, LIFT * 0.05F);

@@ -388,10 +388,6 @@ public final class AbilityMetadata {
     return inGameModeIncludePending(GameMode.SPECTATOR) || hasViewEntity;
   }
 
-  public boolean inGameMode(org.bukkit.GameMode gameMode) {
-    return this.gameMode.id() == gameMode.getValue();
-  }
-
   public boolean inGameMode(GameMode gameMode) {
     return this.gameMode == gameMode;
   }

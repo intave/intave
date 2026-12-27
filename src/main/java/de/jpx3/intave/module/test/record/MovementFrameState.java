@@ -12,7 +12,6 @@
 package de.jpx3.intave.module.test.record;
 
 import com.viaversion.nbt.tag.CompoundTag;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator;
@@ -20,7 +19,6 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.codec.smart.SmartCodecBuilder;
 import de.jpx3.intave.codec.smart.SmartCodecDecodeResult;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.EnchantmentRegistry;
 import de.jpx3.intave.item.ItemComponentValue;
@@ -29,6 +27,7 @@ import de.jpx3.intave.item.ItemRegistry;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.GameMode;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
@@ -36,6 +35,7 @@ import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import io.netty.buffer.ByteBuf;
 import org.bukkit.Bukkit;
@@ -279,7 +279,7 @@ public final class MovementFrameState {
 				.field("disabledFlying", ByteBufStreamCodecs.BOOLEAN, () -> false)
 				.field("startedFlying", ByteBufStreamCodecs.BOOLEAN, () -> false)
 				.field("flySpeed", ByteBufStreamCodecs.FLOAT, () -> 0.1F)
-				.field("gameMode", ByteBufStreamCodecs.STRING, () -> org.bukkit.GameMode.SURVIVAL.name())
+				.field("gameMode", ByteBufStreamCodecs.STRING, () -> GameMode.SURVIVAL.name())
 				.build();
 
 		private final boolean flying;
@@ -307,14 +307,14 @@ public final class MovementFrameState {
 			return new AbilityState(
 				abilities.flying(), abilities.allowFlying(), abilities.disabledFlying,
 				abilities.startedFlying(),
-				abilities.flySpeed(), gameMode == null ? org.bukkit.GameMode.SURVIVAL.name() : gameMode.name()
+				abilities.flySpeed(), gameMode == null ? GameMode.SURVIVAL.name() : gameMode.name()
 			);
 		}
 
 		public static AbilityState empty() {
 			// Matches FakePlayerFactory's historical 0.2F getFlySpeed response after
 			// AbilityMetadata applies its client-speed division.
-			return new AbilityState(false, false, false, false, 0.1F, org.bukkit.GameMode.SURVIVAL.name());
+			return new AbilityState(false, false, false, false, 0.1F, GameMode.SURVIVAL.name());
 		}
 
 		void applyTo(AbilityMetadata abilities) {
@@ -323,7 +323,7 @@ public final class MovementFrameState {
 			abilities.disabledFlying = disabledFlying;
 			abilities.setStartedFlying(startedFlying);
 			abilities.setFlySpeed(flySpeed);
-			GameMode replayGameMode = GameMode.fromBukkit(gameMode());
+			GameMode replayGameMode = gameMode();
 			abilities.setGameMode(replayGameMode);
 			abilities.setPendingGameMode(replayGameMode);
 		}
@@ -340,11 +340,12 @@ public final class MovementFrameState {
 			return flySpeed;
 		}
 
-		public org.bukkit.GameMode gameMode() {
+		public GameMode gameMode() {
 			try {
-				return org.bukkit.GameMode.valueOf(gameMode);
+				GameMode mode = GameMode.valueOf(gameMode);
+				return mode == GameMode.NOT_SET ? GameMode.SURVIVAL : mode;
 			} catch (IllegalArgumentException ignored) {
-				return org.bukkit.GameMode.SURVIVAL;
+				return GameMode.SURVIVAL;
 			}
 		}
 

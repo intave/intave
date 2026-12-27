@@ -20,7 +20,6 @@ import de.jpx3.intave.math.MathHelper;
 import io.netty.buffer.ByteBuf;
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.util.Vector;
 
 import java.lang.reflect.InvocationTargetException;
 
@@ -106,8 +105,15 @@ public class RawVector3d {
     return new Position(x, y, z);
   }
 
-  public Vector convertToBukkitVec() {
-    return new Vector(x, y, z);
+  public static RawVector3d fromRotation(float yaw, float pitch) {
+    float pitchRadians = pitch * ((float) Math.PI / 180F);
+    float yawRadians = -yaw * ((float) Math.PI / 180F);
+    float horizontal = ClientMath.cos(pitchRadians);
+    return new RawVector3d(
+      ClientMath.sin(yawRadians) * horizontal,
+      -ClientMath.sin(pitchRadians),
+      ClientMath.cos(yawRadians) * horizontal
+    );
   }
 
   public Object convertToNativeVec3() {
@@ -203,13 +209,6 @@ public class RawVector3d {
     return distanceTo(new RawVector3d(xDist, yDist, zDist));
   }
 
-  public double distanceTo(Vector vector) {
-    double d0 = vector.getX() - this.x;
-    double d1 = vector.getY() - this.y;
-    double d2 = vector.getZ() - this.z;
-    return ClientMath.sqrt_double(d0 * d0 + d1 * d1 + d2 * d2);
-  }
-
   /**
    * The square of the Euclidean distance between this and the specified vector.
    */
@@ -303,10 +302,6 @@ public class RawVector3d {
 
   public double lengthSqr() {
     return this.x * this.x + this.y * this.y + this.z * this.z;
-  }
-
-  public static RawVector3d fromBukkit(Vector subtract) {
-    return new RawVector3d(subtract.getX(), subtract.getY(), subtract.getZ());
   }
 
   public static RawVector3d zero() {

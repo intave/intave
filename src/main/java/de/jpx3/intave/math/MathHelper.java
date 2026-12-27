@@ -11,10 +11,10 @@
 
 package de.jpx3.intave.math;
 
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import org.bukkit.Location;
-import org.bukkit.util.Vector;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -129,15 +129,12 @@ public final class MathHelper {
     return phi > 180 ? 360 - phi : phi;
   }
 
-  public static String formatPosition(Location location) {
-    return formatPosition(location.getX(), location.getY(), location.getZ());
+  public static String formatPosition(BlockPosition position) {
+    return formatPosition(position.getX(), position.getY(), position.getZ());
   }
 
-  public static String formatMotion(Vector vector) {
-    if (vector == null) {
-      return "null";
-    }
-    return formatPosition(vector.getX(), vector.getY(), vector.getZ());
+  public static String formatPosition(Location location) {
+    return formatPosition(location.getX(), location.getY(), location.getZ());
   }
 
   public static String formatMotion(Motion vector) {

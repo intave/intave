@@ -24,10 +24,10 @@ import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.border.WorldBorder;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -86,7 +86,7 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
   private Fluid interactingFluid;
   private BoundingBox boundingBox = BoundingBox.fromBounds(0, 0, 0, 0, 0, 0);
 
-  private Vector motionMultiplier;
+  private RawVector3d motionMultiplier;
 
   private final Map<MoveMetric, Integer> activeTracker = new EnumMap<>(MoveMetric.class);
   private final Map<MoveMetric, Integer> pastTracker = new EnumMap<>(MoveMetric.class);
@@ -361,14 +361,8 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
   }
 
   @Override
-  public Vector lookVector() {
-    float f = pitch * ((float) Math.PI / 180F);
-    float f1 = -yaw * ((float) Math.PI / 180F);
-    float f2 = cos(f1);
-    float f3 = sin(f1);
-    float f4 = cos(f);
-    float f5 = sin(f);
-    return new Vector(f3 * f4, -f5, (double) (f2 * f4));
+  public RawVector3d lookVector() {
+    return RawVector3d.fromRotation(yaw, pitch);
   }
 
   @Override
@@ -584,12 +578,12 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
   }
 
   @Override
-  public Vector motionMultiplier() {
+  public RawVector3d motionMultiplier() {
     return motionMultiplier;
   }
 
   @Override
-  public void setMotionMultiplier(Vector motionMultiplier) {
+  public void setMotionMultiplier(RawVector3d motionMultiplier) {
     this.motionMultiplier = motionMultiplier;
     fallDistance = 0.0;
   }

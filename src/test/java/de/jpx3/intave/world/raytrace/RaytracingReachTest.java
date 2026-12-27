@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.world.raytrace;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.combat.Hitbox;
 import de.jpx3.intave.check.movement.environment.Pose;
@@ -21,12 +19,15 @@ import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.PositionAndRotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -44,6 +45,17 @@ class RaytracingReachTest {
   @BeforeEach
   void setUp() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
+  }
+
+  @Test
+  void rayOffsetsKeepThePitchAndInterpolateTheFeetBeforeAddingEyeHeight() {
+    PositionAndRotation current = new PositionAndRotation(-3.5, 65, 2.5, 90, -15);
+    PositionAndRotation previous = current.withYaw(45).offset(2, -1, -4);
+
+    assertEquals(new PositionAndRotation(-1.5, 64, -1.5, 45, -15), previous);
+    assertEquals(new PositionAndRotation(-3.5, 65, 2.5, 90, -15), current);
+    assertEquals(Position.of(-2, 65.75, -0.5), Raytracing.resolvePositionEyes(current, previous, 1.5, 0.25f).toPosition());
+    assertEquals(Position.of(-3.5, 66.5, 2.5), Raytracing.resolvePositionEyes(current, previous, 1.5, 1.0f).toPosition());
   }
 
   @Test
@@ -182,7 +194,7 @@ class RaytracingReachTest {
       BoundingBox target = new BoundingBox(-0.3D, 0.0D, 9.5D, 0.3D, 2.0D, 10.1D);
 
       Raytrace result = Raytracing.entityRaytrace(
-        player, target, 0.0D,
+        user, target, 0.0D,
         0.0D, 0.0D, 0.0D,
         0.0F, 0.0F, 0.0D,
         IGNORE_BLOCKS
@@ -210,7 +222,7 @@ class RaytracingReachTest {
       var lowTarget = new BoundingBox(-0.3D, 0.3D, 2.0D, 0.3D, 0.5D, 2.6D);
       for (Pose pose : new Pose[]{Pose.STANDING, Pose.SPIN_ATTACK, Pose.STANDING}) {
         user.meta().movement().setPose(pose);
-        var result = Raytracing.entityRaytrace(player, lowTarget, 0.0D,
+        var result = Raytracing.entityRaytrace(user, lowTarget, 0.0D,
           0.0D, 0.0D, 0.0D, 0.0F, 0.0F, 0.0D, IGNORE_BLOCKS, 3.0D);
         assertEquals(pose != Pose.SPIN_ATTACK, result.missed());
       }
@@ -234,7 +246,7 @@ class RaytracingReachTest {
       assertEquals(3.0F, Raytracing.reachDistanceOf(user));
 
       Raytrace result = Raytracing.entityRaytrace(
-        player, target, 0.0D,
+        user, target, 0.0D,
         0.0D, 0.0D, 0.0D,
         0.0F, 0.0F, 0.0D,
         IGNORE_BLOCKS, 12.0D

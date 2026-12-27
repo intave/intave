@@ -14,8 +14,6 @@ package de.jpx3.intave.module.nayoro;
 import ac.intave.samples.event.Event;
 import ac.intave.samples.event.EventSink;
 import ac.intave.samples.event.FlyStateUpdateEvent;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.contract.mutable.MutableAbilityInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableAbilityOutPacket;
@@ -26,6 +24,8 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
@@ -138,6 +138,9 @@ final class PlayerFlightRecorderTest {
     assertTrue(fixture.events.isEmpty());
     PacketEventBus.dispatch(new PacketSendEvent(fixture.user, mode));
     assertEquals("CREATIVE", fixture.last().gameMode());
+    mode.setValue(99);
+    PacketEventBus.dispatch(new PacketSendEvent(fixture.user, mode));
+    assertNull(fixture.last().gameMode());
   }
 
   @Test

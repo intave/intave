@@ -21,6 +21,7 @@ import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.Material;
@@ -109,7 +110,8 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
   private boolean aimingAt(User user, BlockPosition target, BlockCacheEntry block) {
     MovementMetadata movement = user.meta().movement();
     Position eyes = movement.interactionPosition().add(0, movement.eyeHeight(), 0);
-    Position end = eyes.add(movement.lookVector().clone().multiply(user.meta().abilities().blockInteractionRange()));
+    RawVector3d look = movement.lookVector();
+    Position end = eyes.add(look.scale(user.meta().abilities().blockInteractionRange()));
     return block.outlineShape().clip(eyes, end, target, false) != null;
   }
 

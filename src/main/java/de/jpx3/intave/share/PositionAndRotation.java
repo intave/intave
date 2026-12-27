@@ -63,6 +63,17 @@ public final class PositionAndRotation {
 		return new PositionAndRotation(x, y, z, rotation.yaw(), rotation.pitch());
 	}
 
+	public PositionAndRotation withYaw(float yaw) {
+		return new PositionAndRotation(x, y, z, yaw, pitch);
+	}
+
+	public PositionAndRotation offset(double dx, double dy, double dz) {
+		if (dx == 0 && dy == 0 && dz == 0) {
+			return this;
+		}
+		return new PositionAndRotation(x + dx, y + dy, z + dz, yaw, pitch);
+	}
+
 	public boolean isFinite() {
 		return Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)
 			&& Float.isFinite(yaw) && Float.isFinite(pitch);

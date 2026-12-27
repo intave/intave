@@ -38,7 +38,6 @@ import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.world.border.WorldBorder;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -64,7 +63,7 @@ public interface SimulationEnvironment {
     return new BlockPosition(floor(positionX()), floor(positionY()), floor(positionZ()));
   }
 
-  Vector lookVector();
+  RawVector3d lookVector();
 
   default Position lastPosition() {
     return new Position(lastPositionX(), lastPositionY(), lastPositionZ());
@@ -257,8 +256,8 @@ public interface SimulationEnvironment {
   boolean motionXReset();
   boolean motionZReset();
 
-  Vector motionMultiplier();
-  void setMotionMultiplier(Vector motionMultiplier);
+  RawVector3d motionMultiplier();
+  void setMotionMultiplier(RawVector3d motionMultiplier);
   void resetMotionMultiplier();
 
   WorldBorder border();

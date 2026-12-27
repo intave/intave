@@ -11,15 +11,14 @@
 
 package de.jpx3.intave.share;
 
-import com.google.common.base.Predicate;
 import com.google.common.collect.Iterators;
 import com.google.common.collect.Maps;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import de.jpx3.intave.codec.StreamCodec;
-import org.bukkit.util.Vector;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 import static de.jpx3.intave.codec.JsonStreamCodecs.enumCodec;
 import static de.jpx3.intave.share.Direction.Axis.*;
@@ -60,7 +59,6 @@ public enum Direction {
    */
   private final RawVector3d directionVec;
   private final Motion directionVecAsMotion;
-  private final Vector directionVecAsVector;
 
   /**
    * All facings in D-U-N-S-W-E order
@@ -82,7 +80,6 @@ public enum Direction {
     this.axisDirection = axisDirectionIn;
     this.directionVec = directionVecIn;
     this.directionVecAsMotion = directionVecIn.toMotion();
-    this.directionVecAsVector = directionVecIn.convertToBukkitVec();
   }
 
   private static final List<Direction.Axis> YXZ_AXIS_ORDER = Collections.unmodifiableList(Arrays.asList(Y_AXIS, X_AXIS, Z_AXIS));
@@ -351,10 +348,6 @@ public enum Direction {
     return this.directionVecAsMotion;
   }
 
-  public Vector normalVec() {
-    return this.directionVecAsVector;
-  }
-
   public int normalX() {
     return this.axis == X_AXIS ? this.axisDirection.offset() : 0;
   }
@@ -552,6 +545,11 @@ public enum Direction {
 
     public boolean apply(Direction p_apply_1_) {
       return p_apply_1_ != null && p_apply_1_.axis().plane() == this;
+    }
+
+    @Override
+    public boolean test(Direction direction) {
+      return this.apply(direction);
     }
 
     public Iterator<Direction> iterator() {

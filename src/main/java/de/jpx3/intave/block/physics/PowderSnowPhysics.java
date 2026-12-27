@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.modifier.PowderSnowCollisionModifier;
 import de.jpx3.intave.block.shape.BlockShape;
@@ -21,13 +20,15 @@ import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 
 import java.util.Set;
 
 final class PowderSnowPhysics implements BlockPhysic {
+  private static final RawVector3d MOTION_MULTIPLIER = new RawVector3d(0.9f, 1.5f, 0.9f);
   private Set<Material> materials;
   private boolean supported;
 
@@ -41,7 +42,7 @@ final class PowderSnowPhysics implements BlockPhysic {
   public Motion entityInside(User user, SimulationEnvironment environment, BlockPosition location, Position from, Motion motion, boolean insideBlockOrTooFast) {
     Material block = VolatileBlockAccess.typeAccess(user, environment.blockPosition());
     if (materials.contains(block)) {
-      environment.setMotionMultiplier(new Vector(0.9f, 1.5f, 0.9f));
+      environment.setMotionMultiplier(MOTION_MULTIPLIER);
     }
     return null;
   }

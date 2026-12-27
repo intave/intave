@@ -19,30 +19,23 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.PositionAndRotation;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import org.bukkit.GameMode;
-import org.bukkit.Location;
-import org.bukkit.World;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.SNEAKING;
 
 public final class Raytracing {
   private static final UniversalRaytracer RAYTRACER = new UniversalRaytracer();
   private static final boolean[] PESSIMISTIC_BOOLEAN_ORDER = new boolean[]{false, true};
-
-  public static float reachDistanceOf(Player player) {
-    return reachDistanceOf(UserRepository.userOf(player));
-  }
 
   public static float reachDistanceOf(User user) {
     return reachDistanceOf(user.meta());
@@ -58,10 +51,6 @@ public final class Raytracing {
       return fallback;
     }
     return (float) abilities.entityInteractionRange();
-  }
-
-  public static double blockReachDistanceOf(Player player) {
-    return blockReachDistanceOf(UserRepository.userOf(player));
   }
 
   public static double blockReachDistanceOf(User user) {
@@ -81,7 +70,7 @@ public final class Raytracing {
   }
 
   public static @Nullable MovingObjectPosition targetedBlock(User user, Position eyes) {
-    RawVector3d look = RawVector3d.fromBukkit(user.meta().movement().lookVector());
+    RawVector3d look = user.meta().movement().lookVector();
     Position end = eyes.add(look.scale(blockReachDistanceOf(user)));
     return RAYTRACER.raytraceLoaded(user, eyes, end);
   }
@@ -92,51 +81,50 @@ public final class Raytracing {
    * @return
    */
   public static Raytrace doubleMDFBlockConstraintEntityRaytrace(
-    Player player, Entity entity, boolean alternativePositionY,
+    User user, Entity entity, boolean alternativePositionY,
     double lastPositionX, double lastPositionY, double lastPositionZ,
     float lastRotationYaw,
     float rotationYaw, float rotationPitch,
     double expandHitbox, boolean withoutMouseDelayFix
   ) {
     return doubleMDFBlockConstraintEntityRaytrace(
-      player, entity, alternativePositionY,
+      user, entity, alternativePositionY,
       lastPositionX, lastPositionY, lastPositionZ,
       lastRotationYaw, rotationYaw, rotationPitch,
-      expandHitbox, withoutMouseDelayFix, reachDistanceOf(player)
+      expandHitbox, withoutMouseDelayFix, reachDistanceOf(user)
     );
   }
 
   public static Raytrace doubleMDFBlockConstraintEntityRaytrace(
-    Player player, Entity entity, boolean alternativePositionY,
+    User user, Entity entity, boolean alternativePositionY,
     double lastPositionX, double lastPositionY, double lastPositionZ,
     float lastRotationYaw,
     float rotationYaw, float rotationPitch,
     double expandHitbox, boolean withoutMouseDelayFix, double attackReachDistance
   ) {
     return doubleMDFBlockConstraintEntityRaytrace(
-      player, entity.reachHitbox(alternativePositionY), lastPositionX, lastPositionY, lastPositionZ,
+      user, entity.reachHitbox(alternativePositionY), lastPositionX, lastPositionY, lastPositionZ,
       lastRotationYaw, rotationYaw, rotationPitch, expandHitbox, withoutMouseDelayFix, attackReachDistance
     );
   }
 
   public static Raytrace doubleMDFBlockConstraintEntityRaytrace(
-    Player player, BoundingBox hitbox, double lastPositionX, double lastPositionY, double lastPositionZ,
+    User user, BoundingBox hitbox, double lastPositionX, double lastPositionY, double lastPositionZ,
     float lastRotationYaw, float rotationYaw, float rotationPitch,
     double expandHitbox, boolean withoutMouseDelayFix, double attackReachDistance
   ) {
-    User user = UserRepository.userOf(player);
-    return doubleMDFBlockConstraintEntityRaytrace(player, hitbox, lastPositionX, lastPositionY, lastPositionZ,
+    return doubleMDFBlockConstraintEntityRaytrace(user, hitbox, lastPositionX, lastPositionY, lastPositionZ,
       lastRotationYaw, rotationYaw, rotationPitch, expandHitbox, withoutMouseDelayFix, attackReachDistance,
       new EyeHeights(user, user.meta().movement().pose()));
   }
 
   public static Raytrace doubleMDFBlockConstraintEntityRaytrace(
-    Player player, BoundingBox hitbox, double lastPositionX, double lastPositionY, double lastPositionZ,
+    User user, BoundingBox hitbox, double lastPositionX, double lastPositionY, double lastPositionZ,
     float lastRotationYaw, float rotationYaw, float rotationPitch,
     double expandHitbox, boolean withoutMouseDelayFix, double attackReachDistance, EyeHeights eyes
   ) {
     Raytrace distanceOfResult = entityRaytrace(
-      player, hitbox, 0,
+      user, hitbox, 0,
       lastPositionX, lastPositionY, lastPositionZ,
       rotationYaw, rotationPitch,
       expandHitbox, EntityRaytraceBlockConstraint.ACCEPT_BLOCKS, attackReachDistance, eyes
@@ -144,7 +132,7 @@ public final class Raytracing {
     if (withoutMouseDelayFix && distanceOfResult.reach() > attackReachDistance && rotationYaw != lastRotationYaw) {
       // normal
       distanceOfResult = entityRaytrace(
-        player, hitbox, 0,
+        user, hitbox, 0,
         lastPositionX, lastPositionY, lastPositionZ,
         lastRotationYaw, rotationPitch,
         expandHitbox, EntityRaytraceBlockConstraint.ACCEPT_BLOCKS, attackReachDistance, eyes
@@ -158,28 +146,28 @@ public final class Raytracing {
    * @param expandBoundingBox should be "0.1f" for a default hitbox
    */
   public static Raytrace blockConstraintEntityRaytrace(
-    Player player, Entity entity,
+    User user, Entity entity,
     boolean useAlternativePositionY,
     double prevPosX, double prevPosY, double prevPosZ,
     float prevYaw, float pitch,
     double expandBoundingBox
   ) {
     return blockConstraintEntityRaytrace(
-      player, entity, useAlternativePositionY,
+      user, entity, useAlternativePositionY,
       prevPosX, prevPosY, prevPosZ,
-      prevYaw, pitch, expandBoundingBox, reachDistanceOf(player)
+      prevYaw, pitch, expandBoundingBox, reachDistanceOf(user)
     );
   }
 
   private static Raytrace blockConstraintEntityRaytrace(
-    Player player, Entity entity,
+    User user, Entity entity,
     boolean useAlternativePositionY,
     double prevPosX, double prevPosY, double prevPosZ,
     float prevYaw, float pitch,
     double expandBoundingBox, double attackReachDistance
   ) {
     return entityRaytrace(
-      player,
+      user,
       entity.boundingBox(),
       useAlternativePositionY ? (entity.alternativePosition.posY - entity.position.posY) : 0,
       prevPosX, prevPosY, prevPosZ,
@@ -194,14 +182,14 @@ public final class Raytracing {
    * @param expandBoundingBox should be "0.1f" for a default hitbox
    */
   public static Raytrace blockIgnoringEntityRaytrace(
-    Player player, Entity entity,
+    User user, Entity entity,
     boolean useAlternativePositionY,
     double prevPosX, double prevPosY, double prevPosZ,
     float prevYaw, float pitch,
     double expandBoundingBox
   ) {
     return entityRaytrace(
-      player,
+      user,
       entity.boundingBox(),
       useAlternativePositionY ? (entity.alternativePosition.posY - entity.position.posY) : 0,
       prevPosX, prevPosY, prevPosZ,
@@ -218,7 +206,7 @@ public final class Raytracing {
    * @return the raytrace result; {@link Raytrace#missed()} distinguishes a miss from a hit at any legal reach distance
    */
   public static Raytrace entityRaytrace(
-    Player player,
+    User user,
     BoundingBox entityBoundingBox,
     double alternativeYDifference,
     double prevPosX, double prevPosY, double prevPosZ,
@@ -227,14 +215,14 @@ public final class Raytracing {
     EntityRaytraceBlockConstraint rayTraceBlocks
   ) {
     return entityRaytrace(
-      player, entityBoundingBox, alternativeYDifference,
+      user, entityBoundingBox, alternativeYDifference,
       prevPosX, prevPosY, prevPosZ, prevYaw, pitch,
-      boundingBoxExpansion, rayTraceBlocks, reachDistanceOf(player)
+      boundingBoxExpansion, rayTraceBlocks, reachDistanceOf(user)
     );
   }
 
   public static Raytrace entityRaytrace(
-    Player player,
+    User user,
     BoundingBox entityBoundingBox,
     double alternativeYDifference,
     double prevPosX, double prevPosY, double prevPosZ,
@@ -243,13 +231,12 @@ public final class Raytracing {
     EntityRaytraceBlockConstraint rayTraceBlocks,
     double attackReachDistance
   ) {
-    User user = UserRepository.userOf(player);
-    return entityRaytrace(player, entityBoundingBox, alternativeYDifference, prevPosX, prevPosY, prevPosZ,
+    return entityRaytrace(user, entityBoundingBox, alternativeYDifference, prevPosX, prevPosY, prevPosZ,
       prevYaw, pitch, boundingBoxExpansion, rayTraceBlocks, attackReachDistance, new EyeHeights(user, user.meta().movement().pose()));
   }
 
   private static Raytrace entityRaytrace(
-    Player player, BoundingBox entityBoundingBox, double alternativeYDifference,
+    User user, BoundingBox entityBoundingBox, double alternativeYDifference,
     double prevPosX, double prevPosY, double prevPosZ, float prevYaw, float pitch,
     double boundingBoxExpansion, EntityRaytraceBlockConstraint rayTraceBlocks, double attackReachDistance, EyeHeights eyes
   ) {
@@ -292,7 +279,7 @@ public final class Raytracing {
           double reach;
           boolean blockRaytrace = false;
           if (rayTraceBlocks == EntityRaytraceBlockConstraint.ACCEPT_BLOCKS) {
-            MovingObjectPosition blockMovingPosition = Raytracing.blockRayTrace(player.getWorld(), player, eyeVector, lookVector);
+            MovingObjectPosition blockMovingPosition = Raytracing.blockRayTrace(user, eyeVector, lookVector);
             double distanceToBlock = blockMovingPosition == null || blockMovingPosition.hitVec == null
               ? Raytrace.MISS_DISTANCE
               : eyeVector.distanceTo(blockMovingPosition.hitVec);
@@ -333,92 +320,57 @@ public final class Raytracing {
     }
   }
 
-  public static MovingObjectPosition blockRayTrace(Player player, Location playerLocation, Pose pose) {
-    double blockReachDistance = blockReachDistanceOf(player);
-    double eyeHeight = resolvePlayerEyeHeight(player, pose);
-    return blockRayTrace(player, playerLocation, playerLocation, blockReachDistance, eyeHeight, 1.0f);
+  public static MovingObjectPosition blockRayTrace(User user, PositionAndRotation origin, Pose pose) {
+    return blockRayTrace(user, origin, origin, blockReachDistanceOf(user), user.meta().movement().eyeHeight(pose), 1.0f);
   }
 
-  public static MovingObjectPosition blockRayTrace(Player player, Location location, Location prevLocation, double blockReachDistance, double eyeHeight, float partialTicks) {
-    RawVector3d eyeVector = resolvePositionEyes(location, prevLocation, eyeHeight, partialTicks);
-    RawVector3d vec4 = resolveLookVector(location, prevLocation, partialTicks);
-    RawVector3d targetVector = eyeVector.addVector(vec4.x() * blockReachDistance, vec4.y() * blockReachDistance, vec4.z() * blockReachDistance);
-    User user = UserRepository.userOf(player);
+  public static MovingObjectPosition blockRayTrace(
+    User user, PositionAndRotation current, PositionAndRotation previous,
+    double blockReachDistance, double eyeHeight, float partialTicks
+  ) {
+    RawVector3d eyes = resolvePositionEyes(current, previous, eyeHeight, partialTicks);
+    RawVector3d look = resolveLookVector(current, previous, partialTicks);
+    RawVector3d target = eyes.addVector(look.x() * blockReachDistance, look.y() * blockReachDistance, look.z() * blockReachDistance);
     if (user.receives(MessageChannel.DEBUG_HITRAY)) {
-      Modules.debugBoxes().showHitRay(user, eyeVector, targetVector);
-      ActionBar.sendActionBar(
-        player,
-	      eyeVector + " " + location.getY() + " " + user.meta().movement().rotationPitch
-      );
+      Modules.debugBoxes().showHitRay(user, eyes, target);
+      ActionBar.sendActionBar(user.player(), eyes + " " + current.y() + " " + user.meta().movement().rotationPitch);
     }
-    return blockRayTrace(location.getWorld(), player, eyeVector, targetVector);
+    return blockRayTrace(user, eyes, target);
   }
 
-  public static MovingObjectPosition blockRayTrace(World world, Player player, RawVector3d eyeVector, RawVector3d targetVector) {
+  public static MovingObjectPosition blockRayTrace(User user, RawVector3d eyes, RawVector3d target) {
     try {
       Timings.SERVICE_RAYTRACER_BLOCK.start();
-//      MovingObjectPosition raytrace = raytracer.raytrace(world, player, eyeVector, targetVector);
-//      player.sendMessage(eyeVector + " -> " + targetVector + " = " + raytrace.getBlockPos());
-//      player.playEffect(raytrace.getBlockPos().toLocation(world), org.bukkit.Effect.CLICK1, 0);
-
-      // show particle
-      /*
-      if (raytrace != null) {
-        player.playEffect(raytrace.hitVec.toLocation(world), Effect.HAPPY_VILLAGER, 0);
-      } else {
-        player.playEffect(targetVector.toLocation(world), Effect.HAPPY_VILLAGER, 0);
-      }*/
-
-      MovingObjectPosition backup = Raytracing.RAYTRACER.raytrace(world, player, eyeVector, targetVector);
-
-      /*
-      if (backup != null) {
-        player.playEffect(backup.hitVec.toLocation(world), Effect.HAPPY_VILLAGER, 0);
-      } else {
-        player.playEffect(targetVector.toLocation(world), Effect.HAPPY_VILLAGER, 0);
-      }*/
-
-      /*
-      if (raytrace == null || backup == null) {
-//        player.sendMessage(ChatColor.RED + "Raytrace: " + raytrace + " Backup: " + backup);
-      } else if (raytrace.hitVec.distanceTo(backup.hitVec) > 0.0001) {
-        player.sendMessage(ChatColor.RED + "Difference: " + raytrace.hitVec.distanceTo(backup.hitVec));
-      } else if (raytrace.sideHit != backup.sideHit) {
-        player.sendMessage(ChatColor.RED + "Side: " + raytrace.sideHit + " " + backup.sideHit);
-      } else if (raytrace.getBlockPos() != null && backup.getBlockPos() != null && !raytrace.getBlockPos().equals(backup.getBlockPos())) {
-        player.sendMessage(ChatColor.RED + "Block: " + raytrace.getBlockPos() + " " + backup.getBlockPos());
-      }*/
-
-      return backup;
+      return RAYTRACER.raytrace(user, eyes, target);
     } finally {
       Timings.SERVICE_RAYTRACER_BLOCK.stop();
     }
   }
 
-  public static RawVector3d resolvePositionEyes(Location location, Location prevLocation, double eyeHeight, float partialTicks) {
-    double posX = location.getX();
-    double posY = location.getY();
-    double posZ = location.getZ();
+  public static RawVector3d resolvePositionEyes(PositionAndRotation current, PositionAndRotation previous, double eyeHeight, float partialTicks) {
+    double posX = current.x();
+    double posY = current.y();
+    double posZ = current.z();
     if (partialTicks == 1.0f) {
       return new RawVector3d(posX, posY + eyeHeight, posZ);
     }
-    double prevPosX = prevLocation.getX();
-    double prevPosY = prevLocation.getY();
-    double prevPosZ = prevLocation.getZ();
+    double prevPosX = previous.x();
+    double prevPosY = previous.y();
+    double prevPosZ = previous.z();
     double d0 = prevPosX + (posX - prevPosX) * partialTicks;
     double d2 = prevPosY + (posY - prevPosY) * partialTicks + eyeHeight;
     double d3 = prevPosZ + (posZ - prevPosZ) * partialTicks;
     return new RawVector3d(d0, d2, d3);
   }
 
-  private static RawVector3d resolveLookVector(Location location, Location prevLocation, float partialTicks) {
-    float rotationYawHead = location.getYaw();
-    float rotationPitch = location.getPitch();
+  private static RawVector3d resolveLookVector(PositionAndRotation current, PositionAndRotation previous, float partialTicks) {
+    float rotationYawHead = current.yaw();
+    float rotationPitch = current.pitch();
     if (partialTicks == 1.0f) {
       return resolveVectorForRotation(rotationPitch, rotationYawHead);
     }
-    float prevRotationYawHead = prevLocation.getYaw();
-    float prevRotationPitch = prevLocation.getPitch();
+    float prevRotationYawHead = previous.yaw();
+    float prevRotationPitch = previous.pitch();
     float f = prevRotationPitch + (rotationPitch - prevRotationPitch) * partialTicks;
     float f2 = prevRotationYawHead + (rotationYawHead - prevRotationYawHead) * partialTicks;
     return resolveVectorForRotation(f, f2);
@@ -431,15 +383,4 @@ public final class Raytracing {
     float f4 = SinusCache.sin(-pitch * 0.017453292f, false);
     return new RawVector3d(f2 * f3, f4, f * f3);
   }
-
-  public static double resolvePlayerEyeHeight(Player player) {
-    User user = UserRepository.userOf(player);
-	  return user.meta().movement().eyeHeight();
-  }
-
-  public static double resolvePlayerEyeHeight(Player player, Pose pose) {
-    User user = UserRepository.userOf(player);
-    return user.meta().movement().eyeHeight(pose);
-  }
-
 }

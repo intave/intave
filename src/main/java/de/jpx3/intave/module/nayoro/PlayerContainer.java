@@ -12,11 +12,11 @@
 package de.jpx3.intave.module.nayoro;
 
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
-import org.bukkit.GameMode;
 
 import java.util.UUID;
 import java.util.function.Consumer;

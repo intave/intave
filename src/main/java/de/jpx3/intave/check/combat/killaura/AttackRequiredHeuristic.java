@@ -121,7 +121,7 @@ public final class AttackRequiredHeuristic extends ClassicHeuristic<AttackRequir
     if (tickEnd) {
       if (meta.otherAction || meta.swingTarget != entity) return;
       MovementMetadata movement = user.meta().movement();
-      double distance = Raytracing.entityRaytrace(user.player(), meta.swingHitbox, 0,
+      double distance = Raytracing.entityRaytrace(user, meta.swingHitbox, 0,
         meta.swingOrigin.getX(), meta.swingOrigin.getY(), meta.swingOrigin.getZ(),
         movement.rotationYaw, movement.rotationPitch, 0, ACCEPT_BLOCKS, meta.swingReach).reach();
       if (distance > meta.swingReach - 0.005F) return;
@@ -142,10 +142,10 @@ public final class AttackRequiredHeuristic extends ClassicHeuristic<AttackRequir
     MovementMetadata movement = user.meta().movement();
     double reach = (player.getGameMode() == GameMode.CREATIVE ? 5.0F : 3.0F) - 0.005F;
     // The 1.8 mouse-delay fix changes which yaw the client used when picking.
-    return Raytracing.blockConstraintEntityRaytrace(player, entity, true,
+    return Raytracing.blockConstraintEntityRaytrace(user, entity, true,
       movement.lastPositionX, movement.lastPositionY, movement.lastPositionZ,
       movement.rotationYaw % 360, movement.rotationPitch, 0.05F).reach() <= reach
-      && Raytracing.blockConstraintEntityRaytrace(player, entity, true,
+      && Raytracing.blockConstraintEntityRaytrace(user, entity, true,
         movement.lastPositionX, movement.lastPositionY, movement.lastPositionZ,
         movement.lastRotationYaw % 360, movement.rotationPitch, 0.05F).reach() <= reach;
   }

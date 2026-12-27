@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
@@ -25,6 +24,7 @@ import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MovingObjectPosition;
@@ -33,7 +33,6 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -67,8 +66,12 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
       return null;
     }
 
-    Material clicked = VolatileBlockAccess.typeAccess(user, target);
-    if (clicked == Material.WHEAT || clicked == BlockTypeAccess.FARMLAND) return null;
+    boolean directItemUse = face == 255 || packet.isDirectItemUseRequest();
+    if (!directItemUse && !user.canInspectBlockTarget(target)) {
+      sequence.ifPresent(value -> parentCheck().acknowledgeBlockChange(user, value));
+      cancellable.setCancelled(true);
+      return null;
+    }
 
     Player player = user.player();
     World world = player.getWorld();
@@ -77,17 +80,26 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     ItemStack item = inventory.playerInventory().interactionItem(hand);
     Material itemType = item == null ? Material.AIR : item.bukkitMaterial().orElse(Material.AIR);
 
-    Location placement = parentCheck().emulator().placementLocation(
-      world, player, user.blockCache(), itemType, Direction.getFront(face), target.toLocation(world)
-    );
-    Material present = user.blockCache().typeAt(placement.getBlockX(), placement.getBlockY(), placement.getBlockZ());
-    boolean placing = itemType != Material.AIR && itemType != present
-      && !user.meta().abilities().inGameMode(GameMode.ADVENTURE)
-      && !BlockInteractionAccess.isClickable(clicked)
-      && itemType.isBlock() && !collides(user, placement, itemType);
-    InteractionType type = face == 255 ? EMPTY_INTERACT : (placing ? PLACE : INTERACT);
-    if (IntaveControl.DEBUG_INTERACTION) {
-      user.sendMessage(type + " " + itemType + " " + face + " " + present + "/" + itemType);
+    InteractionType type;
+    if (directItemUse) {
+      type = EMPTY_INTERACT;
+    } else {
+      Material clicked = VolatileBlockAccess.typeAccess(user, target);
+      if (clicked == Material.WHEAT || clicked == BlockTypeAccess.FARMLAND) return null;
+
+      boolean replace = BlockInteractionAccess.replacedOnPlacement(world, player, target);
+      BlockPosition placement = parentCheck().emulator().placementPosition(
+        user.blockCache(), itemType, Direction.getFront(face), target, replace
+      );
+      Material present = user.blockCache().typeAt(placement);
+      boolean placing = itemType != Material.AIR && itemType != present
+        && !user.meta().abilities().inGameMode(GameMode.ADVENTURE)
+        && !BlockInteractionAccess.isClickable(clicked)
+        && itemType.isBlock() && !collides(user, world, placement, itemType);
+      type = placing ? PLACE : INTERACT;
+      if (IntaveControl.DEBUG_INTERACTION) {
+        user.sendMessage(type + " " + itemType + " " + face + " " + present + "/" + itemType);
+      }
     }
     BlockInteraction interaction = new BlockInteraction(
       meta.nextInteractionId++, null, world, player, target, face, type, itemType, item, hand, null,
@@ -102,7 +114,7 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
 
   public void checkEmulation(User user, Cancellable cancellable, BlockInteraction interaction) {
     boolean denied = parentCheck().emulator().emulate(interaction).denyForward();
-    if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.player().getName())) {
+    if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.name())) {
       System.out.println("[Intave/DID] PLACE/INITIAL/PREPRO/EMU_" + (denied ? "FAILED " : "SUCCESS ")
         + interaction.type() + " " + interaction.itemTypeInHand() + " " + interaction.targetDirectionIndex()
         + " " + interaction.targetBlock().getY());
@@ -126,16 +138,14 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     Player player = user.player();
     World world = player.getWorld();
     BlockPosition target = hit.getBlockPos();
-    Location placement = target.toLocation(world);
-    if (!BlockInteractionAccess.replacedOnPlacement(world, player, target)) {
-      placement.add(hit.sideHit.directionVector().convertToBukkitVec());
-    }
-    return collides(user, placement, material);
+    BlockPosition placement = BlockInteractionAccess.replacedOnPlacement(world, player, target)
+      ? target : target.offset(hit.sideHit);
+    return collides(user, world, placement, material);
   }
 
-  private boolean collides(User user, Location placement, Material material) {
-    return Collision.playerInImaginaryBlock(user, user.meta().movement(), placement.getWorld(),
-      placement.getBlockX(), placement.getBlockY(), placement.getBlockZ(), material, 0);
+  private boolean collides(User user, World world, BlockPosition placement, Material material) {
+    return Collision.playerInImaginaryBlock(user, user.meta().movement(), world,
+      placement.getX(), placement.getY(), placement.getZ(), material, 0);
   }
 
   @Nullable Violation.Builder violationForMiss(

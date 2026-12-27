@@ -21,10 +21,10 @@ import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.AbilityInPacket;
 import de.jpx3.intave.packet.contract.immutable.AbilityOutPacket;
 import de.jpx3.intave.packet.contract.immutable.GameStateChangePacket;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
-import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
@@ -71,8 +71,8 @@ public final class PlayerFlightRecorder implements PacketEventSubscriber, Bukkit
     if (packet.gameStateChangeType() != CHANGE_GAME_MODE) {
       return;
     }
-    GameMode gameMode = GameMode.getByValue((int) (packet.value() + 0.5F));
-    updateGameMode(user, gameMode);
+    GameMode gameMode = GameMode.byId((int) (packet.value() + 0.5F));
+    updateGameMode(user, gameMode == GameMode.NOT_SET ? null : gameMode.name());
   }
 
   @BukkitEventSubscription(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -92,14 +92,18 @@ public final class PlayerFlightRecorder implements PacketEventSubscriber, Bukkit
   @BukkitEventSubscription(priority = EventPriority.MONITOR, ignoreCancelled = true)
   public void gameMode(PlayerGameModeChangeEvent event) {
     if (!event.isCancelled()) {
-      updateGameMode(UserRepository.userOf(event.getPlayer()), event.getNewGameMode());
+      updateGameMode(UserRepository.userOf(event.getPlayer()), gameModeName(event.getNewGameMode()));
     }
   }
 
-  private void updateGameMode(User user, GameMode gameMode) {
+  private static String gameModeName(org.bukkit.GameMode gameMode) {
+    return gameMode == null ? null : gameMode.name();
+  }
+
+  private void updateGameMode(User user, String gameMode) {
     State state = states.get(user);
     synchronized (state) {
-      state.gameMode = gameMode == null ? null : gameMode.name();
+      state.gameMode = gameMode;
       emitIfChanged(user, state);
     }
   }
@@ -111,8 +115,7 @@ public final class PlayerFlightRecorder implements PacketEventSubscriber, Bukkit
       Player player = user.player();
       state.allowFlight = player.getAllowFlight();
       state.flySpeed = finiteSpeed(player.getFlySpeed() / 2.0F);
-      GameMode gameMode = player.getGameMode();
-      state.gameMode = gameMode == null ? null : gameMode.name();
+      state.gameMode = gameModeName(player.getGameMode());
       state.serverFlying = player.isFlying();
       FlyStateUpdateEvent snapshot = state.snapshot();
       snapshot.accept(sink);

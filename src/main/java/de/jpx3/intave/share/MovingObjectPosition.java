@@ -11,14 +11,13 @@
 
 package de.jpx3.intave.share;
 
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.shape.BlockRaytrace;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.share.link.WrapperConverter;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
-import org.bukkit.util.Vector;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -88,13 +87,13 @@ public class MovingObjectPosition {
     if (blockRaytrace == null) {
       return none();
     }
-    Vector direction = to.subtract(from).normalize();
+    Motion direction = from.motionTo(to).normalize();
     double distance = blockRaytrace.lengthOffset();
     Position hit = from.add(direction.multiply(distance));
 
     return new MovingObjectPosition(
       MovingObjectType.BLOCK,
-      new RawVector3d(hit.getX(), hit.getY(), hit.getZ()),
+      hit.toNativeVec(),
       blockRaytrace.direction(),
       blockPos
     );

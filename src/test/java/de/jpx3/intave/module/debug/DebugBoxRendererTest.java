@@ -1592,11 +1592,11 @@ class DebugBoxRendererTest {
       renderer.enable();
       var player = FakePlayerFactory.createPlayer((name, args) -> null);
       var user = debugUser(viewer, player, MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63));
-      var previous = new Location(null, 2, 64, 0.5, 0, 90);
-      var current = new Location(null, 3, 64, 0.5, 0, 90);
+      var previous = new PositionAndRotation(2, 64, 0.5, 0, 90);
+      var current = new PositionAndRotation(3, 64, 0.5, 0, 90);
       var command = BaseStage.singletonInstance();
       Runnable trace = () -> assertEquals(new BlockPosition(2, 63, 0),
-        Raytracing.blockRayTrace(player, current, previous, 4.5, 1.5, 0.5f).getBlockPos());
+        Raytracing.blockRayTrace(user, current, previous, 4.5, 1.5, 0.5f).getBlockPos());
       Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
       UserRepository.manuallyRegisterUser(player, user);
       try {
@@ -1604,7 +1604,7 @@ class DebugBoxRendererTest {
         tick.run();
         assertNull(viewer.wire.readOutbound());
         command.debug(user, BaseStage.DebugType.HITRAY);
-        Raytracing.blockRayTrace(player, previous, previous, 3.0, 1.5, 1.0f);
+        Raytracing.blockRayTrace(user, previous, previous, 3.0, 1.5, 1.0f);
         trace.run();
         tick.run();
         var ray = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
@@ -1616,7 +1616,7 @@ class DebugBoxRendererTest {
         trace.run();
         tick.run();
         assertNull(viewer.wire.readOutbound());
-        Raytracing.blockRayTrace(player, current, current, 3.0, 1.5, 1.0f);
+        Raytracing.blockRayTrace(user, current, current, 3.0, 1.5, 1.0f);
         tick.run();
         var move = assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire));
         assertEquals(ray.entityId(), move.entityId());

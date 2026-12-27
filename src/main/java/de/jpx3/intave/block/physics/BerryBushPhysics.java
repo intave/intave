@@ -11,19 +11,20 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 
 import java.util.Collections;
 import java.util.List;
 
 final class BerryBushPhysics implements BlockPhysic {
+  private static final RawVector3d MOTION_MULTIPLIER = new RawVector3d(0.8f, 0.75, 0.8f);
   private List<Material> material;
   private boolean supported;
 
@@ -40,7 +41,7 @@ final class BerryBushPhysics implements BlockPhysic {
     BlockPosition location, Position from,
     Motion motion, boolean insideBlockOrTooFast
   ) {
-    environment.setMotionMultiplier(new Vector(0.8f, 0.75, 0.8f));
+    environment.setMotionMultiplier(MOTION_MULTIPLIER);
     return null;
   }
 

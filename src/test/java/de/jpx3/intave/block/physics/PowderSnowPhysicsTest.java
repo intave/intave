@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.collision.modifier.PowderSnowCollisionModifier;
 import de.jpx3.intave.block.shape.BlockShape;
@@ -29,11 +27,12 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
-import org.bukkit.util.Vector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -84,7 +83,7 @@ final class PowderSnowPhysicsTest {
       Position.of(10.5D, 20.0D, 30.5D), Motion.newEmpty(), true
     );
 
-    assertEquals(new Vector(0.9F, 1.5F, 0.9F), candidate.motionMultiplier());
+    assertEquals(new Motion(0.9F, 1.5F, 0.9F), candidate.motionMultiplier().toMotion());
   }
 
   @Test

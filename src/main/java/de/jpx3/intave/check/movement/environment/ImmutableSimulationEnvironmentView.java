@@ -26,10 +26,10 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.border.WorldBorder;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -64,7 +64,7 @@ final class ImmutableSimulationEnvironmentView implements SimulationEnvironment 
 	}
 
 	@Override
-	public Vector lookVector() {
+	public RawVector3d lookVector() {
 		return delegate.lookVector();
 	}
 
@@ -293,12 +293,12 @@ final class ImmutableSimulationEnvironmentView implements SimulationEnvironment 
 	}
 
 	@Override
-	public Vector motionMultiplier() {
+	public RawVector3d motionMultiplier() {
 		return delegate.motionMultiplier();
 	}
 
 	@Override
-	public void setMotionMultiplier(Vector motionMultiplier) {
+	public void setMotionMultiplier(RawVector3d motionMultiplier) {
 		throw new UnsupportedOperationException("Cannot modify unmodifiable view");
 	}
 

@@ -17,10 +17,10 @@ import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.world.WorldHeight;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -47,7 +47,7 @@ final class NearbyBlockTracker {
 	public List<BlockUpdate> dirtyNearbyBlocks(
 		BlockCache blockCache,
 		BoundingBox playerBoundingBox,
-		Vector lookDirection,
+		RawVector3d lookDirection,
 		double movementDistance
 	) {
 		// Accumulate recent travel and let the extra reach fade when movement stops.
@@ -59,15 +59,15 @@ final class NearbyBlockTracker {
 		double extendX = 0.0D;
 		double extendY = 0.0D;
 		double extendZ = 0.0D;
-		// MovementMetadata provides a cached unit look vector; never mutate it here.
+		// MovementMetadata provides a cached unit look vector.
 		if (lookAheadDistance > 0.0D
-			&& Double.isFinite(lookDirection.getX())
-			&& Double.isFinite(lookDirection.getY())
-			&& Double.isFinite(lookDirection.getZ())
+			&& Double.isFinite(lookDirection.x())
+			&& Double.isFinite(lookDirection.y())
+			&& Double.isFinite(lookDirection.z())
 		) {
-			extendX = lookDirection.getX() * lookAheadDistance;
-			extendY = lookDirection.getY() * lookAheadDistance;
-			extendZ = lookDirection.getZ() * lookAheadDistance;
+			extendX = lookDirection.x() * lookAheadDistance;
+			extendY = lookDirection.y() * lookAheadDistance;
+			extendZ = lookDirection.z() * lookAheadDistance;
 		}
 		int minX = floor(playerBoundingBox.minX - NEARBY_BLOCK_RADIUS + Math.min(0.0D, extendX));
 		int minY = floor(playerBoundingBox.minY - NEARBY_BLOCK_RADIUS + Math.min(0.0D, extendY));

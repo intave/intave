@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.block.mining.MiningSpeed;
 import de.jpx3.intave.check.CheckPart;
@@ -21,6 +20,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -45,6 +45,9 @@ public final class BlockBreakCheck extends CheckPart<Interaction> {
 
   // The client stops mining without sending an abort when the target disappears.
   public boolean targetDisappeared(User user, BlockPosition target) {
+    if (!user.canInspectBlockTarget(target)) {
+      return true;
+    }
     Material type = user.blockCache().typeAt(target);
     return type == Material.AIR || type.name().equals("CAVE_AIR") || type.name().equals("VOID_AIR");
   }
@@ -78,6 +81,13 @@ public final class BlockBreakCheck extends CheckPart<Interaction> {
       if (face == 0 || (user.meta().protocol().isPreMinecraft8() && direction == Direction.SOUTH && action == RELEASE_USE_ITEM)) {
         return null;
       }
+    }
+    if (!user.canInspectBlockTarget(target)) {
+      if (blockAction) {
+        packet.sequenceNumber().ifPresent(value -> parentCheck().acknowledgeBlockChange(user, value));
+        cancellable.setCancelled(true);
+      }
+      return null;
     }
 
     Player player = user.player();

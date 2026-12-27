@@ -17,8 +17,8 @@ import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
-import org.bukkit.util.Vector;
 
 import static de.jpx3.intave.share.ClientMath.cos;
 import static de.jpx3.intave.share.ClientMath.sin;
@@ -36,18 +36,18 @@ final class ElytraSimulator extends BaseSimulator {
     simulateJump(user, motion, environment, configuration);
 
     float rotationPitch = environment.rotationPitch();
-    Vector lookVector = environment.lookVector();
+    RawVector3d lookVector = environment.lookVector();
 
     double positionX = environment.verifiedLastPositionX();
     double positionY = environment.verifiedLastPositionY();
     double positionZ = environment.verifiedLastPositionZ();
 
     float pitchRad = rotationPitch * 0.017453292F;
-    double lookVectorX = lookVector.getX();
-    double lookVectorZ = lookVector.getZ();
+    double lookVectorX = lookVector.x();
+    double lookVectorZ = lookVector.z();
     double distance = Math.sqrt(lookVectorX * lookVectorX + lookVectorZ * lookVectorZ);
     double dist2 = Math.sqrt(motion.motionX * motion.motionX + motion.motionZ * motion.motionZ);
-    double rotationVectorLength = Math.sqrt(lookVector.lengthSquared());
+    double rotationVectorLength = Math.sqrt(lookVector.lengthSqr());
     float pitchCosine = cos(pitchRad);
     pitchCosine = (float) ((double) pitchCosine * (double) pitchCosine * Math.min(1.0D, rotationVectorLength / 0.4D));
     motion.motionY += environment.gravity() * (-1 + pitchCosine * 0.75);

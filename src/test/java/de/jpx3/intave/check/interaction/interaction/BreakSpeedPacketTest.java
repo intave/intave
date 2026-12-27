@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.share.Cancellable;
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.mining.MiningSpeed;
 import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.access.BlockAccessor;
@@ -45,6 +43,7 @@ import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.BlockUpdate;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MovingObjectPosition;
@@ -56,6 +55,7 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.world.permission.BlockBreakPermissionCheck;
 import de.jpx3.intave.world.permission.WorldPermission;
 import io.netty.buffer.ByteBuf;
@@ -79,7 +79,6 @@ import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.Executor;
 
-import static de.jpx3.intave.version.MinecraftVersions.*;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
@@ -90,6 +89,7 @@ import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setOffhandItem;
 import static de.jpx3.intave.share.PlayerDigAction.*;
+import static de.jpx3.intave.version.MinecraftVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class BreakSpeedPacketTest {
@@ -382,7 +382,50 @@ final class BreakSpeedPacketTest {
       assertEquals(1, completionBalance(protocol, 189, 11, TARGET));
       assertEquals(0, completionBalance(protocol, 190, 11, TARGET));
     }
-    assertEquals(1, completionBalance(47, 490, 11, TARGET), "no explicit tick ends");
+    assertEquals(1, completionBalance(767, 490, 11, TARGET), "stationary ticks can be omitted");
+  }
+
+  @Test
+  void delayedLegacyStoneBreaksCountEveryAcceptedFlyingPacket() throws Exception {
+    // 1.8.9 clickBlock and onPlayerDamageBlock run before onUpdateWalkingPlayer.
+    // A diamond pickaxe breaks stone on tick six, before the final movement packet.
+    blockDamage = 8f / 1.5f / 30f;
+    try (var ignored = offlineViolations()) {
+      User user = miningUser(47);
+      for (int round = 0; round < 4; round++) {
+        for (int i = 0; i < 10; i++) {
+          miningTick(user);
+        }
+        // Deliver the first four ticks together, sometimes with an idle tick before START.
+        long start = nowMillis;
+        nowMillis += 200;
+        int idleTicks = round % 2;
+        if (idleTicks > 0) {
+          movement(user, POSITION, false);
+        }
+        dig(user, START_DESTROY_BLOCK, false);
+        for (int tick = 1; tick <= 5; tick++) {
+          nowMillis = Math.max(nowMillis, start + (idleTicks + tick) * 50L);
+          movement(user, FLYING, false);
+        }
+        nowMillis += 50;
+        assertFalse(dig(user, STOP_DESTROY_BLOCK, false).isCancelled());
+        movement(user, FLYING, false);
+      }
+      assertEquals(0, completion.metaOf(user).balance);
+    }
+  }
+
+  @Test
+  void legacyMiningStillNeedsTheGapAndEnoughTicksForTheSameBlock() throws Exception {
+    blockDamage = 8f / 3f / 30f; // Twelve ticks for iron ore.
+    assertEquals(0, completionBalance(47, 190, 11, TARGET));
+    assertEquals(1, completionBalance(47, 189, 11, TARGET));
+    assertEquals(1, completionBalance(47, 490, 10, TARGET));
+    assertEquals(1, completionBalance(47, 490, 11, TARGET.up()));
+    assertEquals(1, completionBalance(47, 50, 11, TARGET));
+    blockDamage = 0.05f;
+    assertEquals(1, completionBalance(47, 5_000, 19, TARGET), "ten-tick catch-up limit");
   }
 
   @Test
@@ -479,7 +522,9 @@ final class BreakSpeedPacketTest {
     for (int i = 0; i < 10; i++) miningTick(user);
     nowMillis += gapMillis;
     dig(user, START_DESTROY_BLOCK, false);
-    for (int i = 0; i < ticks; i++) movement(user, protocol == 47 ? FLYING : CLIENT_TICK_END, false);
+    for (int i = 0; i < ticks; i++) {
+      movement(user, user.meta().protocol().sendsClientTickEnd() ? CLIENT_TICK_END : FLYING, false);
+    }
     nowMillis += 360;
     dig(user, STOP_DESTROY_BLOCK, stop, false);
     return completion.metaOf(user).balance;
@@ -541,8 +586,12 @@ final class BreakSpeedPacketTest {
   private User miningUser(int protocol) throws Exception {
     MinecraftVersion.setCurrent(switch (protocol) {
       case 47 -> VER1_8_0;
+      case 758 -> VER1_18_2;
+      case 759 -> VER1_19;
+      case 767 -> VER1_21_1;
       case 774 -> new MinecraftVersion("1.21.11");
       case 777 -> VER26_3;
+      case 779 -> VER26_4_1;
       default -> throw new AssertionError(protocol);
     });
     return user(protocol);
@@ -580,42 +629,41 @@ final class BreakSpeedPacketTest {
   }
 
   @Test
-  void mixedVersionCorrectionSendsTheClientStateIdDirectly() throws Exception {
+  void modernCorrectionDoesNotSendServerStateIdsToALegacyClient() throws Exception {
     MinecraftVersion.setCurrent(new MinecraftVersion("1.21.11"));
-    // Connected oak fence on 1.21.11. The 1.8 client derives fence connections from its neighbors.
     User user = user(47);
     List<Integer> observed = new ArrayList<>();
     PacketSubscription listener = PacketEventBus.addListener(
       event -> observed.add(((SingleBlockChangePacket) event.packet()).blockUpdate().stateId()), BLOCK_CHANGE);
     try {
       cancelStop(user);
-      assertEquals(List.of(85 << 4), observed);
-      assertCorrection(47, 85 << 4);
+      assertTrue(observed.isEmpty());
+      assertNull(channel.readOutbound());
+      assertEquals(1, inventoryUpdates);
     } finally {
       PacketEventBus.removeListener(listener);
     }
   }
 
   @Test
-  void legacyDioriteUsesItsFlattenedIdForAModernClient() throws Exception {
+  void legacyCorrectionDoesNotSendMetadataToAModernClient() throws Exception {
     MinecraftVersion.setCurrent(VER1_8_0);
     cancelStop(user(777));
-    // The server stores diorite as stone with metadata 3. Its 26.3 state ID is 4.
-    assertCorrection(777, 4);
+    assertNull(channel.readOutbound());
+    assertEquals(1, inventoryUpdates);
   }
 
   @Test
-  void unrepresentableStateOnlyRefreshesTheInventory() throws Exception {
-    serverStateId = 35722;
-    cancelStop(user(47));
+  void matchingNumericIdsInDifferentProtocolsStillOnlyRefreshTheInventory() throws Exception {
+    serverStateId = 1;
+    cancelStop(user(774));
     assertEquals(1, inventoryUpdates);
     assertNull(channel.readOutbound());
   }
 
   @Test
-  void raytraceRefreshesTheTargetAndItsSixNeighborsInTheClientProtocol() throws Exception {
-    MinecraftVersion.setCurrent(VER1_8_0);
-    User user = user(777);
+  void raytraceRefreshesTheTargetAndItsSixNeighborsOnMatchingProtocols() throws Exception {
+    User user = miningUser(777);
     var method = Interaction.class.getDeclaredMethod("refreshBlocksAround", User.class, Location.class);
     method.setAccessible(true);
     method.invoke(enabledCheck(Interaction.class), user, TARGET.toLocation(user.player().getWorld()));
@@ -631,7 +679,7 @@ final class BreakSpeedPacketTest {
       try {
         SingleBlockChangePacket change = WirePackets.decodePacket(CLIENTBOUND, PLAY, 777, bytes);
         assertEquals(position, change.blockPosition());
-        assertEquals(4, change.blockUpdate().stateId());
+        assertEquals(serverStateId, change.blockUpdate().stateId());
       } finally {
         bytes.release();
       }
@@ -746,7 +794,13 @@ final class BreakSpeedPacketTest {
     var hit = new MovingObjectPosition(3, 65, -2, Direction.UP, TARGET.up());
     var digging = new BlockInteraction(0, null, world, user.player(), TARGET, Direction.UP.getIndex(),
       InteractionType.BREAK, Material.AIR, null, PlayerHand.MAIN_HAND, STOP_DESTROY_BLOCK, 0, 0, 0, 83);
-    var miss = new RaytraceEvaluation(digging, hit, false, TARGET.up().toLocation(world), TARGET.toLocation(world));
+    var miss = new RaytraceEvaluation(digging, hit);
+    assertEquals(TARGET, miss.targetBlock());
+    assertEquals(TARGET.up(), miss.raycastBlock());
+    assertTrue(miss.positionMismatch());
+    var air = new RaytraceEvaluation(digging, null);
+    assertTrue(air.hitMiss());
+    assertEquals(BlockPosition.ORIGIN, air.raycastBlock());
     var slowBreak = checks.breaking.violationForMiss(user, miss, false, "stone", "dirt").build();
     assertEquals(20, slowBreak.addedViolationPoints());
     assertEquals("thresholds", slowBreak.threshold());
@@ -755,7 +809,7 @@ final class BreakSpeedPacketTest {
     assertEquals(5, checks.breaking.violationForMiss(user, miss, false, "stone", "dirt").build().addedViolationPoints());
 
     var place = placement(user, placementPacket(777));
-    var placeMiss = new RaytraceEvaluation(place, hit, false, TARGET.up().toLocation(world), TARGET.toLocation(world));
+    var placeMiss = new RaytraceEvaluation(place, hit);
     var placement = checks.placement.violationForMiss(user, placeMiss, false, "dirt block on stone block", "dirt").build();
     assertEquals(2.5, placement.addedViolationPoints());
     assertEquals("thresholds", placement.threshold());
@@ -770,8 +824,7 @@ final class BreakSpeedPacketTest {
     try (var ignored = offlineViolations()) {
       serverStateId = 1; // Stone has the same state id on all flattened protocols.
       for (int protocol : new int[]{47, 758, 759, 777, 779}) {
-        MinecraftVersion.setCurrent(protocol == 47 ? VER1_8_0 : VER26_3);
-        User user = user(protocol);
+        User user = miningUser(protocol);
         setHotbarItem(user, 0, "golden_apple");
         var inventory = user.meta().inventory();
         var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
@@ -813,7 +866,7 @@ final class BreakSpeedPacketTest {
     blocks.horizontalFill(TARGET.getY());
     try (var ignored = offlineViolations()) {
       for (int protocol : new int[]{47, 758, 759, 777}) {
-        User user = user(protocol);
+        User user = miningUser(protocol);
         var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
         var event = new TestCancellable();
         var placement = placement(user, placementPacket(protocol));

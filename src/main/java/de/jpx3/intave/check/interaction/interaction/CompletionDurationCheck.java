@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.block.mining.MiningSpeed;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
@@ -24,6 +23,7 @@ import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -58,13 +58,19 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
       return;
     }
     BreakSpeedFinishMeta meta = metaOf(user);
-    if (packet instanceof ClientTickEndPacket) {
+    // 1.8 sends movement after mining on every tick, even when standing still.
+    // The versions between 1.8 and client tick ends can omit idle ticks.
+    if (packet instanceof ClientTickEndPacket || user.meta().protocol().emptyFlyingPacketsAreExplicitlySent()) {
       long now = millis.getAsLong();
       meta.queuedDelayMillis = meta.breakProcess ? 0 : remainingDelay(meta, now);
-      if (now - meta.lastTickEndMillis >= 50L) meta.queuedTickEnds = 0;
+      if (now - meta.lastTickEndMillis >= 50L) {
+        meta.queuedTickEnds = 0;
+      }
       meta.queuedTickEnds = meta.queuedDelayMillis > 0 ? meta.queuedTickEnds + 1 : 0;
       meta.lastTickEndMillis = now;
-      if (meta.breakProcess) meta.breakTickEnds++;
+      if (meta.breakProcess) {
+        meta.breakTickEnds++;
+      }
     }
     if (meta.breakProcess && meta.progress < 1f) {
       float tickDamage = (float) damage.applyAsDouble(user, meta.targetBlockPosition);

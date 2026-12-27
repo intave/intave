@@ -38,7 +38,6 @@ import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.util.Vector;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -464,7 +463,7 @@ class BaseSimulator extends Simulator {
       simulateJump(user, motion, environment, configuration);
     }
     if (waterUpdate && swimming) {
-      double d3 = environment.lookVector().getY();
+      double d3 = environment.lookVector().y();
       double d4 = d3 < -0.2D ? 0.085D : 0.06D;
       // please verify if this is not actually the last position
       boolean liquidPresent = Fluids.fluidPresentAt(user, positionX, positionY + 1.0 - 0.1, positionZ);
@@ -744,15 +743,15 @@ class BaseSimulator extends Simulator {
   }
 
   private void applyAttachedFireworkBoosts(
-    Motion motion, Vector lookVector, int rocketCount
+    Motion motion, RawVector3d lookVector, int rocketCount
   ) {
     for (int rocket = 0; rocket < rocketCount; rocket++) {
-      motion.motionX += lookVector.getX() * 0.1D
-        + (lookVector.getX() * 1.5D - motion.motionX) * 0.5D;
-      motion.motionY += lookVector.getY() * 0.1D
-        + (lookVector.getY() * 1.5D - motion.motionY) * 0.5D;
-      motion.motionZ += lookVector.getZ() * 0.1D
-        + (lookVector.getZ() * 1.5D - motion.motionZ) * 0.5D;
+      motion.motionX += lookVector.x() * 0.1D
+        + (lookVector.x() * 1.5D - motion.motionX) * 0.5D;
+      motion.motionY += lookVector.y() * 0.1D
+        + (lookVector.y() * 1.5D - motion.motionY) * 0.5D;
+      motion.motionZ += lookVector.z() * 0.1D
+        + (lookVector.z() * 1.5D - motion.motionZ) * 0.5D;
     }
   }
 

@@ -14,13 +14,10 @@ package de.jpx3.intave.share;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
-import de.jpx3.intave.codec.JsonStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.math.Hypot;
 import io.netty.buffer.ByteBuf;
-import org.bukkit.util.Vector;
 
-import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -45,8 +42,6 @@ public final class Motion {
 		doubleField("z", Motion::motionZ),
 		Motion::new
 	);
-	public static final StreamCodec<JsonReader, JsonWriter, List<Motion>> LIST_JSON_CODEC =
-		JsonStreamCodecs.listCodecOf(JSON_CODEC);
 	public static final StreamCodec<ByteBuf, ByteBuf, Motion> STREAM_CODEC = StreamCodec.compound(
 		ByteBufStreamCodecs.DOUBLE, Motion::motionX,
 		ByteBufStreamCodecs.DOUBLE, Motion::motionY,
@@ -71,10 +66,6 @@ public final class Motion {
 		this.motionX = x;
 		this.motionY = y;
 		this.motionZ = z;
-	}
-
-	public void setTo(Vector velocity) {
-		setTo(velocity.getX(), velocity.getY(), velocity.getZ());
 	}
 
 	public void setNull() {
@@ -205,10 +196,6 @@ public final class Motion {
 		return motionX * motionX + motionY * motionY + motionZ * motionZ;
 	}
 
-	public Vector toBukkitVector() {
-		return new Vector(this.motionX, this.motionY, this.motionZ);
-	}
-
 	public double partialMotionIn(Direction.Axis axis) {
 		switch (axis) {
 			case X_AXIS:
@@ -318,10 +305,6 @@ public final class Motion {
 
 	public static Motion copyFrom(Motion context) {
 		return new Motion(context.motionX, context.motionY, context.motionZ);
-	}
-
-	public static Motion fromVector(Vector velocity) {
-		return new Motion(velocity.getX(), velocity.getY(), velocity.getZ());
 	}
 
 	public static Motion random() {

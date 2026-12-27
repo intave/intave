@@ -26,10 +26,10 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.border.WorldBorder;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -61,12 +61,12 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   private boolean motionXResetOverridden, motionXReset;
   private boolean motionZResetOverridden, motionZReset;
   private boolean motionMultiplierOverridden;
-  private Vector motionMultiplier;
+  private RawVector3d motionMultiplier;
   private boolean rotationOverridden;
   private float rotationYaw, yawSine, yawCosine, rotationPitch;
   private boolean lastRotationOverridden;
   private float lastRotationYaw, lastRotationPitch;
-  private Vector lookVector;
+  private RawVector3d lookVector;
   private boolean boundingBoxOverridden;
   private BoundingBox boundingBox;
   private boolean jumpMotionOverridden;
@@ -185,9 +185,8 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   }
 
   @Override
-  public Vector lookVector() {
-    Vector vector = rotationOverridden ? lookVector : delegate.lookVector();
-    return vector == null ? null : vector.clone();
+  public RawVector3d lookVector() {
+    return rotationOverridden ? lookVector : delegate.lookVector();
   }
 
   @Override
@@ -444,19 +443,17 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   }
 
   @Override
-  public Vector motionMultiplier() {
-    Vector vector = motionMultiplierOverridden ? motionMultiplier : delegate.motionMultiplier();
-    return vector == null ? null : vector.clone();
+  public RawVector3d motionMultiplier() {
+    return motionMultiplierOverridden ? motionMultiplier : delegate.motionMultiplier();
   }
 
   @Override
-  public void setMotionMultiplier(Vector motionMultiplier) {
-    Vector copy = motionMultiplier.clone();
+  public void setMotionMultiplier(RawVector3d motionMultiplier) {
     motionMultiplierOverridden = true;
-    this.motionMultiplier = copy;
+    this.motionMultiplier = motionMultiplier;
     fallDistanceOverridden = true;
     fallDistance = 0.0;
-    defer(environment -> environment.setMotionMultiplier(copy.clone()));
+    defer(environment -> environment.setMotionMultiplier(motionMultiplier));
   }
 
   @Override
@@ -1483,7 +1480,7 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
     float rotationYawInRadians = rotationYaw * (float) Math.PI / 180.0F;
     yawSine = sin(rotationYawInRadians);
     yawCosine = cos(rotationYawInRadians);
-    lookVector = vectorForRotation(rotationYaw, rotationPitch);
+    lookVector = RawVector3d.fromRotation(rotationYaw, rotationPitch);
   }
 
   private void setLastRotationOverride(float lastRotationYaw, float lastRotationPitch) {
@@ -1495,16 +1492,6 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   private void setLastSimulationResult(SimulationResult result) {
     simulationResultOverridden = true;
     simulationResult = result;
-  }
-
-  private Vector vectorForRotation(float yaw, float pitch) {
-    float f = pitch * ((float) Math.PI / 180F);
-    float f1 = -yaw * ((float) Math.PI / 180F);
-    float f2 = cos(f1);
-    float f3 = sin(f1);
-    float f4 = cos(f);
-    float f5 = sin(f);
-    return new Vector(f3 * f4, -f5, (double) (f2 * f4));
   }
 
   @Override
@@ -1542,7 +1529,7 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
       if (motionMultiplier == null) {
         other.resetMotionMultiplier();
       } else {
-        other.setMotionMultiplier(motionMultiplier.clone());
+        other.setMotionMultiplier(motionMultiplier);
       }
     }
     if (jumpMotionOverridden) {

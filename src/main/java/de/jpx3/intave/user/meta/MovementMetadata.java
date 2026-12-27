@@ -16,7 +16,6 @@ import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
@@ -57,11 +56,11 @@ import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.share.opt.ElasticRingDeque;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.world.border.WorldBorder;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
-import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -77,8 +76,10 @@ import static de.jpx3.intave.check.movement.environment.MoveMetric.*;
 import static de.jpx3.intave.check.movement.environment.MovementCharacteristics.resolveFriction;
 import static de.jpx3.intave.player.attribute.AttributeModifier.Operation.ADD_PERCENTAGE;
 import static de.jpx3.intave.share.ClientMath.*;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
 public final class MovementMetadata implements SimulationEnvironment {
   public static final AttributeModifier SPRINTING_MODIFIER = AttributeModifier.newBuilder(
@@ -111,7 +112,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public boolean dealCustomFallDamage;
   public double gravity = 0.08;
   public boolean outsideBorder = true;
-  public Vector lookVector = new Vector();
+  public RawVector3d lookVector = RawVector3d.ZERO;
   public double verifiedLastPositionX, verifiedLastPositionY, verifiedLastPositionZ;
   public String verifiedPositionOrigin;
   public double lastPositionX, lastPositionY, lastPositionZ;
@@ -245,7 +246,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   private volatile BoundingBox boundingBox = BoundingBox.fromBounds(0, 0, 0, 0, 0, 0);
   private boolean boundingBoxSetup = false;
   @Nullable
-  private Vector motionMultiplier = null;
+  private RawVector3d motionMultiplier = null;
   private double jumpMotion;
   private float aiMoveSpeed, rawJumpMovementFactor;
   private boolean eyesInWater;
@@ -436,7 +437,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     itemUseFacing = null;
     rotationYaw = newRotationYaw;
     rotationPitch = newRotationPitch;
-    lookVector = vectorForRotation(rotationYaw, rotationPitch);
+    lookVector = RawVector3d.fromRotation(rotationYaw, rotationPitch);
     float rotationYawInRadians = rotationYaw * (float) Math.PI / 180.0F;
     yawSine = sin(rotationYawInRadians);
     yawCosine = cos(rotationYawInRadians);
@@ -470,16 +471,6 @@ public final class MovementMetadata implements SimulationEnvironment {
         }
       }
     }
-  }
-
-  private Vector vectorForRotation(float yaw, float pitch) {
-    float f = pitch * ((float) Math.PI / 180F);
-    float f1 = -yaw * ((float) Math.PI / 180F);
-    float f2 = cos(f1);
-    float f3 = sin(f1);
-    float f4 = cos(f);
-    float f5 = sin(f);
-    return new Vector(f3 * f4, -f5, (double) (f2 * f4));
   }
 
   @Override
@@ -986,7 +977,7 @@ public final class MovementMetadata implements SimulationEnvironment {
       if (!pistonSlimeMovements.isEmpty()) {
         pistonSlimeMovements.removeIf(movement -> movement.expired(currentTick));
       }
-      if (user.protocolVersion() >= ProtocolVersions.VER_1_21_11) {
+      if (user.protocolVersion() >= VER_1_21_11) {
 	      worldBorder.tick();
       }
     }
@@ -1884,7 +1875,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   @Override
-  public Vector lookVector() {
+  public RawVector3d lookVector() {
     return lookVector;
   }
 
@@ -1893,7 +1884,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   @Nullable
-  public Vector motionMultiplier() {
+  public RawVector3d motionMultiplier() {
     return motionMultiplier;
   }
 
@@ -1905,7 +1896,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   @Override
-  public void setMotionMultiplier(Vector motionMultiplier) {
+  public void setMotionMultiplier(RawVector3d motionMultiplier) {
     this.artificialFallDistance = 0f;
     this.motionMultiplier = motionMultiplier;
   }
@@ -2011,7 +2002,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public void setVehicle(Entity ridingEntity) {
     activeTick(VEHICLE_ATTACHMENT);
     this.invalidVehiclePositionTicks = 0;
-    this.attachMoveDistance = ridingEntity.distanceTo(lastPosition().toBukkitVec());
+    this.attachMoveDistance = ridingEntity.distanceTo(lastPosition());
     changeVehicle(ridingEntity);
 
     String entityName = ridingEntity.entityName();
@@ -2135,7 +2126,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public void beginMovementPacket() {
     ignoredMove = null;
     ignoredMovement = null;
-    if (user.protocolVersion() < ProtocolVersions.VER_1_21_11) {
+    if (user.protocolVersion() < VER_1_21_11) {
 	    worldBorder.sampleTime();
     }
     movementReceivedAt = System.currentTimeMillis();
@@ -2165,7 +2156,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public boolean ticksTrackedEntities(OncePerTick packet) {
-    return countsAsClientTick(packet) && (user.protocolVersion() >= ProtocolVersions.VER_26_3 || ticksPast(TELEPORT) != 0);
+    return countsAsClientTick(packet) && (user.protocolVersion() >= VER_26_3 || ticksPast(TELEPORT) != 0);
   }
 
   public boolean isRiderLook(PlayerMovement move) {

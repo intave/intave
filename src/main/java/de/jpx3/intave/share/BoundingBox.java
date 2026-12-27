@@ -27,7 +27,6 @@ import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.doubles.DoubleSet;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.Location;
-import org.bukkit.util.Vector;
 
 import java.util.*;
 
@@ -231,8 +230,8 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     return axis.select(this.maxX, this.maxY, this.maxZ);
   }
 
-  public BoundingBox expand(Vector vec) {
-    return expand(vec.getX(), vec.getY(), vec.getZ());
+  public BoundingBox expand(RawVector3d vec) {
+    return expand(vec.x(), vec.y(), vec.z());
   }
 
   public BoundingBox expand(Motion motion) {

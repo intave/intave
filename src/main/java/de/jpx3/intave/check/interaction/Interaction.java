@@ -52,7 +52,6 @@ import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
-import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -101,10 +100,13 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
 
   public void refreshAfterCancelledBreak(User user, BlockPosition position) {
     Player player = user.player();
-    Location location = position.toLocation(player.getWorld());
+    boolean refreshTarget = user.canInspectBlockTarget(position);
+    Location location = refreshTarget ? position.toLocation(player.getWorld()) : null;
     Synchronizer.synchronize(user, () -> {
       player.updateInventory();
-      user.sendBlockUpdate(location);
+      if (location != null) {
+        user.sendBlockUpdate(location);
+      }
     });
   }
 
@@ -227,21 +229,16 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
 
   @DispatchTarget
   public boolean receiveMovement(User user) {
-    Player player = user.player();
-    World world = player.getWorld();
     MovementMetadata movementData = user.meta().movement();
     InteractionMeta interactionMeta = metaOf(user);
     List<BlockInteraction> interactionList = interactionMeta.interactionList;
     if (interactionList.isEmpty()) {
       return false;
     }
-    Location playerLocation = movementData.lastInteractionPosition().toLocation(world);
-    playerLocation.setYaw(movementData.rotationYaw);
-    playerLocation.setPitch(movementData.rotationPitch);
-    Location previousYaw = playerLocation.clone();
-    previousYaw.setYaw(movementData.lastRotationYaw);
+    PositionAndRotation current = new PositionAndRotation(movementData.lastInteractionPosition(), movementData.rotation());
+    PositionAndRotation previousYaw = current.withYaw(movementData.lastRotationYaw);
     for (BlockInteraction interaction : interactionList) {
-      processInteraction(user, interactionMeta, interaction, playerLocation, previousYaw);
+      processInteraction(user, interactionMeta, interaction, current, previousYaw);
       // An acknowledgement ends the client's prediction. Replays keep their sequence so
       // the server can send the block update first. Only dropped packets need our reply.
       interaction.discardHeldPacket().ifPresent(sequence -> acknowledgeBlockChange(user, sequence));
@@ -364,11 +361,11 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   }
 
   private void processInteraction(
-    User user, InteractionMeta meta, BlockInteraction interaction, Location current, Location previousYaw
+    User user, InteractionMeta meta, BlockInteraction interaction, PositionAndRotation current, PositionAndRotation previousYaw
   ) {
     if (interaction.entered()) return;
     interaction.enter();
-    if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.player().getName())) {
+    if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.name())) {
       System.out.println("[Intave/DID] PROC/" + interaction.type() + " " + interaction.itemTypeInHand() + " " + interaction.digType());
     }
     if (interaction.digType() == STOP_DESTROY_BLOCK || interaction.digType() == ABORT_DESTROY_BLOCK) {
@@ -379,6 +376,9 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
       if (interaction.shouldSendPacket()) {
         forwardInteractionToServer(user, interaction, Decision.ALLOW);
       }
+      return;
+    }
+    if (!user.canInspectBlockTarget(interaction.targetBlock())) {
       return;
     }
 
@@ -433,6 +433,9 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   }
 
   private void refreshBlocksAround(User user, Location targetLocation) {
+    if (!user.canInspectBlockTarget(new BlockPosition(targetLocation))) {
+      return;
+    }
     ConnectionMetadata connection = user.meta().connection();
     RateLimiter refreshBlockRatelimit = connection.refreshBlockRatelimit;
     if (refreshBlockRatelimit.tryAcquire()) {
@@ -443,7 +446,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
         user.player().updateInventory();
         refreshBlock(user, targetLocation);
         for (Direction direction : Direction.values()) {
-          Location placedBlock = targetLocation.clone().add(direction.normalVec());
+          Location placedBlock = targetLocation.clone().add(direction.normalX(), direction.normalY(), direction.normalZ());
           refreshBlock(user, placedBlock);
         }
       });

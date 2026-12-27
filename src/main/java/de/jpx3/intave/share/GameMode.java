@@ -30,23 +30,10 @@ public enum GameMode {
 
   public static GameMode byId(int id) {
     for (GameMode mode : values()) {
-      if (mode.id == id) return mode;
+      if (mode.id == id) {
+        return mode;
+      }
     }
     return NOT_SET;
-  }
-
-  public static GameMode fromBukkit(org.bukkit.GameMode gameMode) {
-    switch (gameMode) {
-      case SURVIVAL:
-        return SURVIVAL;
-      case CREATIVE:
-        return CREATIVE;
-      case ADVENTURE:
-        return ADVENTURE;
-      case SPECTATOR:
-        return SPECTATOR;
-      default:
-        throw new IllegalArgumentException("Unable to resolve game mode " + gameMode);
-    }
   }
 }

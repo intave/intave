@@ -19,16 +19,14 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.world.WorldHeight;
 import org.bukkit.World;
-import org.bukkit.entity.Player;
 
 public class UniversalRaytracer implements Raytracer {
   @Override
-  public MovingObjectPosition raytrace(World world, Player player, RawVector3d eyeVector, RawVector3d targetVector) {
+  public MovingObjectPosition raytrace(User user, RawVector3d eyeVector, RawVector3d targetVector) {
     if (eyeVector == null || targetVector == null) {
       return null;
     }
@@ -37,7 +35,7 @@ public class UniversalRaytracer implements Raytracer {
     }
     Position eyePosition = eyeVector.toPosition();
     Position targetPosition = targetVector.toPosition();
-    return blockHit(performRaytrace(UserRepository.userOf(player), null, eyePosition, targetPosition, 50));
+    return blockHit(performRaytrace(user, null, eyePosition, targetPosition, 50));
   }
 
   /** Stops at an unloaded chunk so inspecting a block cannot load terrain. */

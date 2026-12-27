@@ -15,7 +15,6 @@ import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
 import de.jpx3.intave.share.*;
-import org.bukkit.util.Vector;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -176,19 +175,19 @@ final class MutableSimulationEnvironmentViewTest {
   @Test
   void motionMultiplierIsIsolatedAndCommitted() {
     MockSimulationEnvironment delegate = new MockSimulationEnvironment();
-    delegate.setMotionMultiplier(new Vector(1.0, 1.0, 1.0));
+    RawVector3d original = new RawVector3d(1.0, 1.0, 1.0);
+    delegate.setMotionMultiplier(original);
     SimulationEnvironment view = delegate.mutableView();
-    Vector multiplier = new Vector(0.8, 0.75, 0.8);
+    RawVector3d multiplier = new RawVector3d(0.8, 0.75, 0.8);
 
     view.setMotionMultiplier(multiplier);
-    multiplier.setX(2.0);
 
-    assertEquals(new Vector(1.0, 1.0, 1.0), delegate.motionMultiplier());
-    assertEquals(new Vector(0.8, 0.75, 0.8), view.motionMultiplier());
+    assertSame(original, delegate.motionMultiplier());
+    assertSame(multiplier, view.motionMultiplier());
 
     view.commitTo(delegate);
 
-    assertEquals(new Vector(0.8, 0.75, 0.8), delegate.motionMultiplier());
+    assertSame(multiplier, delegate.motionMultiplier());
   }
 
   @Test

@@ -21,7 +21,6 @@ import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.share.*;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -175,7 +174,7 @@ final class SampleTypesTest {
     for (int tick = 0; tick < 500; tick++) {
       int x = tick <= 250 ? tick : 500 - tick;
       Position position = new Position(x + 0.5, 64, 0.5);
-      Vector look = new Vector(tick % 8 < 4 ? 1 : -1, 0, tick % 5 - 2).normalize();
+      RawVector3d look = new RawVector3d(tick % 8 < 4 ? 1 : -1, 0, tick % 5 - 2).normalize();
       if (tick % 11 == 0) {
         BlockPosition changed = new BlockPosition(x, 64, 0);
         air.add(changed);
@@ -223,7 +222,7 @@ final class SampleTypesTest {
     accesses.set(0);
     List<BlockUpdate> firstUnchanged = dirtyNearbyBlocks(tracker, blockCache, playerBox);
 
-    int normalScanSize = scanVolume(playerBox, new Vector(), 0.0D);
+    int normalScanSize = scanVolume(playerBox, RawVector3d.ZERO, 0.0D);
     assertEquals(normalScanSize, accesses.get());
     assertSame(firstUnchanged, dirtyNearbyBlocks(tracker, blockCache, playerBox),
       "unchanged scans should reuse the empty result");
@@ -312,10 +311,10 @@ final class SampleTypesTest {
   void lookAheadExtendsOnlyTheViewedFacesIncludingUpAndDown() {
     Position position = new Position(0.5D, 64.0D, 0.5D);
     BoundingBox playerBox = playerBoxAt(position);
-    Vector[] directions = {
-      new Vector(1, 0, 0), new Vector(-1, 0, 0),
-      new Vector(0, 1, 0), new Vector(0, -1, 0),
-      new Vector(0, 0, 1), new Vector(0, 0, -1)
+    RawVector3d[] directions = {
+      new RawVector3d(1, 0, 0), new RawVector3d(-1, 0, 0),
+      new RawVector3d(0, 1, 0), new RawVector3d(0, -1, 0),
+      new RawVector3d(0, 0, 1), new RawVector3d(0, 0, -1)
     };
     BlockPosition[] targets = new BlockPosition[directions.length];
     for (int i = 0; i < directions.length; i++) {
@@ -329,7 +328,7 @@ final class SampleTypesTest {
       BlockCache cache = blockCache(blockPosition ->
         blocks.contains(blockPosition) ? BlockCacheEntry.stone() : BlockCacheEntry.empty()
       );
-      Vector look = directions[i].clone();
+      RawVector3d look = directions[i];
       List<BlockUpdate> updates = sampleAt(
         new NearbyBlockTracker(), cache, position, look, MAX_LOOK_AHEAD
       );
@@ -338,7 +337,6 @@ final class SampleTypesTest {
       assertTrue(containsUpdateAt(updates, nearby));
       assertTrue(containsUpdateAt(updates, targets[i]));
       assertFalse(containsUpdateAt(updates, targets[i ^ 1]));
-      assertEquals(directions[i], look, "the cached look vector must not be mutated");
     }
   }
 
@@ -346,12 +344,12 @@ final class SampleTypesTest {
   void diagonalLookAheadPreservesTheNormalSurroundings() {
     Position position = new Position(0.5D, 64.0D, 0.5D);
     BoundingBox playerBox = playerBoxAt(position);
-    Vector look = new Vector(1, 1, -1).normalize();
+    RawVector3d look = new RawVector3d(1, 1, -1).normalize();
     Set<BlockPosition> scanned = scanAt(
       new NearbyBlockTracker(), look, MAX_LOOK_AHEAD
     );
 
-    BlockPosition oppositeCorner = boundaryTarget(playerBox, look.clone().multiply(-1.0D), 0.0D);
+    BlockPosition oppositeCorner = boundaryTarget(playerBox, look.scale(-1.0D), 0.0D);
     assertTrue(scanned.contains(boundaryTarget(playerBox, look, MAX_LOOK_AHEAD)));
     assertTrue(scanned.contains(oppositeCorner));
     assertFalse(scanned.contains(offsetAlong(oppositeCorner, look, -1)));
@@ -360,7 +358,7 @@ final class SampleTypesTest {
   @Test
   void recentMovementAccumulatesAndDecaysBackToNormalSurroundings() {
     NearbyBlockTracker tracker = new NearbyBlockTracker();
-    Vector look = new Vector(0, 0, 1);
+    RawVector3d look = new RawVector3d(0, 0, 1);
     BoundingBox playerBox = playerBoxAt(new Position(0.5D, 64.0D, 0.5D));
     double initialMovement = MAX_LOOK_AHEAD / 4.0D;
     BlockPosition maximumTarget = boundaryTarget(playerBox, look, MAX_LOOK_AHEAD);
@@ -387,7 +385,7 @@ final class SampleTypesTest {
 
   @Test
   void fasterMovementExtendsTheSearchFurther() {
-    Vector look = new Vector(0, 0, 1);
+    RawVector3d look = new RawVector3d(0, 0, 1);
     Set<BlockPosition> slow = scanAt(new NearbyBlockTracker(), look, MAX_LOOK_AHEAD / 4.0D);
     Set<BlockPosition> fast = scanAt(new NearbyBlockTracker(), look, MAX_LOOK_AHEAD);
 
@@ -399,8 +397,8 @@ final class SampleTypesTest {
   void decayingReachFollowsTheCurrentLookDirection() {
     NearbyBlockTracker tracker = new NearbyBlockTracker();
     BoundingBox playerBox = playerBoxAt(new Position(0.5D, 64.0D, 0.5D));
-    Vector initialLook = new Vector(0, 0, 1);
-    Vector turnedLook = new Vector(-1, 0, 0);
+    RawVector3d initialLook = new RawVector3d(0, 0, 1);
+    RawVector3d turnedLook = new RawVector3d(-1, 0, 0);
     scanAt(tracker, initialLook, MAX_LOOK_AHEAD);
 
     Set<BlockPosition> turned = scanAt(tracker, turnedLook, 0.0D);
@@ -411,7 +409,7 @@ final class SampleTypesTest {
 
   @Test
   void largeMovementCannotCreateAnUnboundedScan() {
-    Vector look = new Vector(1, 1, 1).normalize();
+    RawVector3d look = new RawVector3d(1, 1, 1).normalize();
     Set<BlockPosition> capped = scanAt(new NearbyBlockTracker(), look, MAX_LOOK_AHEAD);
     NearbyBlockTracker tracker = new NearbyBlockTracker();
     for (int tick = 0; tick < 5; tick++) {
@@ -422,13 +420,13 @@ final class SampleTypesTest {
 
   @Test
   void invalidMovementOrLookDirectionKeepsTheNormalScan() {
-    int normalScanSize = scanAt(new NearbyBlockTracker(), new Vector(0, 0, 1), 0.0D).size();
+    int normalScanSize = scanAt(new NearbyBlockTracker(), new RawVector3d(0, 0, 1), 0.0D).size();
     for (double distance : new double[]{Double.NaN, Double.POSITIVE_INFINITY, -1.0D}) {
-      assertEquals(normalScanSize, scanAt(new NearbyBlockTracker(), new Vector(0, 0, 1), distance).size());
+      assertEquals(normalScanSize, scanAt(new NearbyBlockTracker(), new RawVector3d(0, 0, 1), distance).size());
     }
     assertEquals(
       normalScanSize,
-      scanAt(new NearbyBlockTracker(), new Vector(Double.NaN, 0, 1), MAX_LOOK_AHEAD).size()
+      scanAt(new NearbyBlockTracker(), new RawVector3d(Double.NaN, 0, 1), MAX_LOOK_AHEAD).size()
     );
   }
 
@@ -436,7 +434,7 @@ final class SampleTypesTest {
   void expandedSurroundingsReportEnclosedBlocksAndAirTombstones() {
     NearbyBlockTracker tracker = new NearbyBlockTracker();
     Position position = new Position(0.5D, 64.0D, 0.5D);
-    Vector look = new Vector(0, 0, 1);
+    RawVector3d look = new RawVector3d(0, 0, 1);
     BoundingBox playerBox = playerBoxAt(position);
     BlockPosition removed = boundaryTarget(playerBox, look, MAX_LOOK_AHEAD);
     AtomicReference<BlockCacheEntry> state = new AtomicReference<>(BlockCacheEntry.stone());
@@ -455,7 +453,7 @@ final class SampleTypesTest {
   }
 
   private static Set<BlockPosition> scanAt(
-    NearbyBlockTracker tracker, Vector lookDirection, double movementDistance
+    NearbyBlockTracker tracker, RawVector3d lookDirection, double movementDistance
   ) {
     Set<BlockPosition> scanned = new HashSet<>();
     BlockCache cache = blockCache(position -> {
@@ -469,12 +467,12 @@ final class SampleTypesTest {
   private static List<BlockUpdate> sampleAt(
     NearbyBlockTracker tracker, BlockCache blockCache, Position position
   ) {
-    return sampleAt(tracker, blockCache, position, new Vector(0, 0, 1), 0.0D);
+    return sampleAt(tracker, blockCache, position, new RawVector3d(0, 0, 1), 0.0D);
   }
 
   private static List<BlockUpdate> sampleAt(
     NearbyBlockTracker tracker, BlockCache blockCache, Position position,
-    Vector lookDirection, double movementDistance
+    RawVector3d lookDirection, double movementDistance
   ) {
     return tracker.dirtyNearbyBlocks(
       blockCache, playerBoxAt(position),
@@ -489,23 +487,23 @@ final class SampleTypesTest {
     );
   }
 
-  private static int scanVolume(BoundingBox box, Vector lookDirection, double lookAheadDistance) {
-    int sizeX = scanMax(box.maxX, lookDirection.getX(), lookAheadDistance)
-      - scanMin(box.minX, lookDirection.getX(), lookAheadDistance) + 1;
-    int sizeY = scanMax(box.maxY, lookDirection.getY(), lookAheadDistance)
-      - scanMin(box.minY, lookDirection.getY(), lookAheadDistance) + 1;
-    int sizeZ = scanMax(box.maxZ, lookDirection.getZ(), lookAheadDistance)
-      - scanMin(box.minZ, lookDirection.getZ(), lookAheadDistance) + 1;
+  private static int scanVolume(BoundingBox box, RawVector3d lookDirection, double lookAheadDistance) {
+    int sizeX = scanMax(box.maxX, lookDirection.x(), lookAheadDistance)
+      - scanMin(box.minX, lookDirection.x(), lookAheadDistance) + 1;
+    int sizeY = scanMax(box.maxY, lookDirection.y(), lookAheadDistance)
+      - scanMin(box.minY, lookDirection.y(), lookAheadDistance) + 1;
+    int sizeZ = scanMax(box.maxZ, lookDirection.z(), lookAheadDistance)
+      - scanMin(box.minZ, lookDirection.z(), lookAheadDistance) + 1;
     return sizeX * sizeY * sizeZ;
   }
 
   private static BlockPosition boundaryTarget(
-    BoundingBox box, Vector direction, double lookAheadDistance
+    BoundingBox box, RawVector3d direction, double lookAheadDistance
   ) {
     return new BlockPosition(
-      scanCoordinate(box.minX, box.maxX, direction.getX(), lookAheadDistance),
-      scanCoordinate(box.minY, box.maxY, direction.getY(), lookAheadDistance),
-      scanCoordinate(box.minZ, box.maxZ, direction.getZ(), lookAheadDistance)
+      scanCoordinate(box.minX, box.maxX, direction.x(), lookAheadDistance),
+      scanCoordinate(box.minY, box.maxY, direction.y(), lookAheadDistance),
+      scanCoordinate(box.minZ, box.maxZ, direction.z(), lookAheadDistance)
     );
   }
 
@@ -529,11 +527,11 @@ final class SampleTypesTest {
     return floor(maximum + NEARBY_BLOCK_RADIUS + Math.max(0.0D, direction * lookAheadDistance));
   }
 
-  private static BlockPosition offsetAlong(BlockPosition position, Vector direction, int distance) {
+  private static BlockPosition offsetAlong(BlockPosition position, RawVector3d direction, int distance) {
     return new BlockPosition(
-      position.getX() + (int) Math.signum(direction.getX()) * distance,
-      position.getY() + (int) Math.signum(direction.getY()) * distance,
-      position.getZ() + (int) Math.signum(direction.getZ()) * distance
+      position.getX() + (int) Math.signum(direction.x()) * distance,
+      position.getY() + (int) Math.signum(direction.y()) * distance,
+      position.getZ() + (int) Math.signum(direction.z()) * distance
     );
   }
 
@@ -546,7 +544,7 @@ final class SampleTypesTest {
   private static List<BlockUpdate> dirtyNearbyBlocks(
     NearbyBlockTracker tracker, BlockCache blockCache, BoundingBox playerBox
   ) {
-    return tracker.dirtyNearbyBlocks(blockCache, playerBox, new Vector(0, 0, 1), 0.0D);
+    return tracker.dirtyNearbyBlocks(blockCache, playerBox, new RawVector3d(0, 0, 1), 0.0D);
   }
 
 

@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.RawVector3d;
-import org.bukkit.Location;
 
 import java.util.Objects;
 
@@ -23,22 +23,10 @@ import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
 public class RaytraceEvaluation {
   private final BlockInteraction origin;
   private final MovingObjectPosition raycastResult;
-  private final boolean airHit;
-  private final Location raycastLocation;
-  private final Location targetLocation;
 
-  public RaytraceEvaluation(
-    BlockInteraction origin,
-    MovingObjectPosition raycastResult,
-    boolean airHit,
-    Location raycastLocation,
-    Location targetLocation
-  ) {
+  public RaytraceEvaluation(BlockInteraction origin, MovingObjectPosition raycastResult) {
     this.origin = origin;
     this.raycastResult = raycastResult;
-    this.airHit = airHit;
-    this.raycastLocation = raycastLocation;
-    this.targetLocation = targetLocation;
   }
 
   public BlockInteraction origin() {
@@ -49,24 +37,21 @@ public class RaytraceEvaluation {
     return raycastResult;
   }
 
-  public boolean airHit() {
-    return airHit;
+  public BlockPosition raycastBlock() {
+    return hitMiss() ? BlockPosition.ORIGIN : raycastResult.getBlockPos();
   }
 
-  public Location raycastLocation() {
-    return raycastLocation;
-  }
-
-  public Location targetLocation() {
-    return targetLocation;
+  public BlockPosition targetBlock() {
+    return origin.targetBlock();
   }
 
   public boolean facingCheckFailed() {
     if (raycastResult != null && origin.hasFacing()) {
       RawVector3d hitVec = raycastResult.hitVec;
-      float f = (float) (hitVec.x() - targetLocation.getX());
-      float f1 = (float) (hitVec.y() - targetLocation.getY());
-      float f2 = (float) (hitVec.z() - targetLocation.getZ());
+      BlockPosition target = targetBlock();
+      float f = (float) (hitVec.x() - target.getX());
+      float f1 = (float) (hitVec.y() - target.getY());
+      float f2 = (float) (hitVec.z() - target.getZ());
       return Math.abs(compressAndDecompress(f) - origin.facingX()) > 0.01 ||
         Math.abs(compressAndDecompress(f1) - origin.facingY()) > 0.01 ||
         Math.abs(compressAndDecompress(f2) - origin.facingZ()) > 0.01;
@@ -104,18 +89,11 @@ public class RaytraceEvaluation {
   }
 
   public boolean positionMismatch() {
-    return positionMismatch(origin, raycastLocation, targetLocation);
-  }
-
-  private boolean positionMismatch(
-    BlockInteraction interaction,
-    Location raycastLocation,
-    Location targetLocation
-  ) {
-    if (interaction.type() == EMPTY_INTERACT) {
-      return targetLocation.getBlockX() != -1 || targetLocation.getBlockY() != -1 || targetLocation.getBlockZ() != -1;
+    BlockPosition target = targetBlock();
+    if (origin.type() == EMPTY_INTERACT) {
+      return target.getX() != -1 || target.getY() != -1 || target.getZ() != -1;
     }
-    return raycastLocation.distance(targetLocation) > 0;
+    return !raycastBlock().equals(target);
   }
 
   public boolean isValid() {
@@ -132,30 +110,19 @@ public class RaytraceEvaluation {
   }
 
   @Override
-  public boolean equals(Object o) {
-    if (this == o) return true;
-    if (o == null || getClass() != o.getClass()) return false;
-
-    RaytraceEvaluation that = (RaytraceEvaluation) o;
-
-    if (airHit != that.airHit) return false;
-    if (!Objects.equals(origin, that.origin)) return false;
-    if (!Objects.equals(raycastResult, that.raycastResult)) return false;
-    if (!Objects.equals(raycastLocation, that.raycastLocation))
+  public boolean equals(Object other) {
+    if (this == other) {
+      return true;
+    }
+    if (other == null || getClass() != other.getClass()) {
       return false;
-    if (!Objects.equals(targetLocation, that.targetLocation))
-      return false;
-    return Objects.equals(invalidCache, that.invalidCache);
+    }
+    RaytraceEvaluation that = (RaytraceEvaluation) other;
+    return Objects.equals(origin, that.origin) && Objects.equals(raycastResult, that.raycastResult);
   }
 
   @Override
   public int hashCode() {
-    int result = origin != null ? origin.hashCode() : 0;
-    result = 31 * result + (raycastResult != null ? raycastResult.hashCode() : 0);
-    result = 31 * result + (airHit ? 1 : 0);
-    result = 31 * result + (raycastLocation != null ? raycastLocation.hashCode() : 0);
-    result = 31 * result + (targetLocation != null ? targetLocation.hashCode() : 0);
-    result = 31 * result + (invalidCache != null ? invalidCache.hashCode() : 0);
-    return result;
+    return Objects.hash(origin, raycastResult);
   }
 }

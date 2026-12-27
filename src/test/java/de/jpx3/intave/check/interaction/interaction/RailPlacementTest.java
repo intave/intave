@@ -11,13 +11,16 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.fluid.FluidResolver;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.check.interaction.InteractionTestSupport;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +60,16 @@ final class RailPlacementTest {
     BlockVariantRegister.overrideVariants(Map.of());
     Fluids.overrideFluids(Map.of());
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
+  }
+
+  @Test
+  void railPlacementUsesTheClickedBlockOnlyWhenReplaceable() throws ReflectiveOperationException {
+    InteractionEmulator emulator = new InteractionTestSupport().interaction.emulator();
+    var blocks = new MockFullBlockStaticPlane();
+    BlockPosition target = new BlockPosition(-16, -32, 15);
+    assertEquals(target, emulator.placementPosition(blocks, Material.RAIL, Direction.UP, target, true));
+    assertEquals(new BlockPosition(-16, -31, 15),
+      emulator.placementPosition(blocks, Material.RAIL, Direction.UP, target, false));
   }
 
   @Test

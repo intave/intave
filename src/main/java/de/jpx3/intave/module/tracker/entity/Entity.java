@@ -27,7 +27,6 @@ import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.version.ProtocolVersions;
-import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -929,7 +928,7 @@ public class Entity {
     return Math.sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
   }
 
-  public double distanceTo(Vector position) {
+  public double distanceTo(Position position) {
     return distance(position.getX(), position.getY(), position.getZ());
   }
 

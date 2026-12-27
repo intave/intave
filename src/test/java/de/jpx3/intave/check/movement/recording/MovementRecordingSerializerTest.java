@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.check.movement.recording;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.shape.BlockShape;
@@ -33,6 +31,8 @@ import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.meta.AbilityMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -120,6 +120,16 @@ final class MovementRecordingSerializerTest {
 	@BeforeEach
 	public void before() {
 		MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_3);
+	}
+
+	@Test
+	void recordingGameModesKeepTheSurvivalFallback() {
+		for (String name : List.of("NOT_SET", "UNKNOWN", "")) {
+			var state = new MovementFrameState.AbilityState(false, false, false, false, 0.1F, name);
+			assertEquals(GameMode.SURVIVAL, state.gameMode());
+		}
+		var creative = new MovementFrameState.AbilityState(false, true, false, false, 0.1F, "CREATIVE");
+		assertEquals(GameMode.CREATIVE, creative.gameMode());
 	}
 
 	@Test

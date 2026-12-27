@@ -104,7 +104,6 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
     RotationSnapHeuristicMeta meta = metaOf(user);
     if (packet.hasRotation()) meta.rotationPacketCounter++;
     if (movementData.isRiderLook(packet)) return;
-    Player player = user.player();
 
     if (movementData.ticksPast(TELEPORT) == 0) {
       return;
@@ -179,7 +178,7 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
         if (lastEntityPosition != null && tick != null) {
           BoundingBox lastBoundingBox = Entity.entityBoundingBoxFrom(lastEntityPosition, entity);
           Raytrace last = Raytracing.entityRaytrace(
-            player,
+            user,
             lastBoundingBox,
             0,
             tick.posX, tick.posY, tick.posZ,
@@ -189,7 +188,7 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
           );
 
           Raytrace raytrace = Raytracing.entityRaytrace(
-            player,
+            user,
             entity.boundingBox(),
             0,
             movementData.lastPositionX, movementData.lastPositionY, movementData.lastPositionZ,

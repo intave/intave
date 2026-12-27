@@ -14,7 +14,6 @@ package de.jpx3.intave.check.interaction.interaction;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.event.BucketAction;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
@@ -39,6 +38,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.world.permission.WorldPermission;
 import org.bukkit.Location;
@@ -51,7 +51,6 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
-import org.bukkit.util.Vector;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -206,7 +205,7 @@ public final class InteractionEmulator implements EventProcessor {
     User user = userOf(player);
     BlockCache blockStates = user.blockCache();
     World world = interaction.world();
-    Location blockAgainstLocation = interaction.targetBlock().toLocation(world);
+    BlockPosition target = interaction.targetBlock();
 
     if (System.currentTimeMillis() - user.meta().violationLevel().lastBlockPlaceDenyRequest < 1250) {
       return EmulationResult.FAILED_CRITICAL;
@@ -214,20 +213,11 @@ public final class InteractionEmulator implements EventProcessor {
 
     Material itemTypeInHand = interaction.itemTypeInHand();
 
-    int originBlockX = blockAgainstLocation.getBlockX();
-    int originBlockY = blockAgainstLocation.getBlockY();
-    int originBlockZ = blockAgainstLocation.getBlockZ();
-    boolean replace = BlockInteractionAccess.replacedOnPlacement(
-      world, player, new BlockPosition(blockAgainstLocation)
-    );
-
-    Location blockPlacementLocation = placementLocation(
-      world, player, blockStates, itemTypeInHand, interaction.targetDirection(),
-      blockAgainstLocation
-    );
-    int blockX = blockPlacementLocation.getBlockX();
-    int blockY = blockPlacementLocation.getBlockY();
-    int blockZ = blockPlacementLocation.getBlockZ();
+    boolean replace = BlockInteractionAccess.replacedOnPlacement(world, player, target);
+    BlockPosition placement = placementPosition(blockStates, itemTypeInHand, interaction.targetDirection(), target, replace);
+    int blockX = placement.getX();
+    int blockY = placement.getY();
+    int blockZ = placement.getZ();
 
     Material placedBlockType = itemTypeInHand;
     int variant = 0;
@@ -276,9 +266,7 @@ public final class InteractionEmulator implements EventProcessor {
 //        }
       }
 
-      if (!movement.placementTrustChain.tryAction(
-        new BlockPosition(blockPlacementLocation),
-        new BlockPosition(blockAgainstLocation))) {
+      if (!movement.placementTrustChain.tryAction(placement, target)) {
         return EmulationResult.FAILED_CRITICAL;
       }
 
@@ -298,9 +286,7 @@ public final class InteractionEmulator implements EventProcessor {
 
       if (presentType != placedBlockType) {
         interaction.markPlacementEmulated();
-        interaction.setEmulationPosition(
-          new BlockPosition(blockX, blockY, blockZ)
-        );
+        interaction.setEmulationPosition(placement);
       }
       // enforce block reset later
       //      Synchronizer.synchronize(() -> {
@@ -320,8 +306,8 @@ public final class InteractionEmulator implements EventProcessor {
         endOfRaytrace = movingObjectPosition.hitVec.toPosition();
       }
       ac.intave.samples.event.BlockPlaceEvent placeEvent = ac.intave.samples.event.BlockPlaceEvent.create(
-        SampleTypes.position(Position.of(blockX, blockY, blockZ)),
-        replace ? null : SampleTypes.position(Position.of(originBlockX, originBlockY, originBlockZ)),
+        SampleTypes.position(placement.toPosition()),
+        replace ? null : SampleTypes.position(target.toPosition()),
         SampleTypes.direction(interaction.targetDirection()),
         SampleTypes.rotation(movement.rotation()),
         SampleTypes.position(eyePosition), SampleTypes.position(endOfRaytrace),
@@ -357,45 +343,26 @@ public final class InteractionEmulator implements EventProcessor {
 //    player.sendMessage(blockStates.typeAt(blockX, blockY, blockZ) + "");
   }
 
-  public Location placementLocation(
-    World world, Player player,
-    BlockCache blockStates,
-    Material itemTypeInHand,
-    Direction direction,
-    Location blockAgainstLocation
+  BlockPosition placementPosition(
+    BlockCache blockStates, Material itemTypeInHand, Direction direction, BlockPosition target, boolean replace
   ) {
-    int originBlockX = blockAgainstLocation.getBlockX();
-    int originBlockY = blockAgainstLocation.getBlockY();
-    int originBlockZ = blockAgainstLocation.getBlockZ();
-    boolean replace = BlockInteractionAccess.replacedOnPlacement(
-      world, player, new BlockPosition(blockAgainstLocation)
-    );
-
-    // I don't want to hardcode this here, but where else should I put it?
-    Material typeAtOB = blockStates.typeAt(originBlockX, originBlockY, originBlockZ);
-
-    Vector placementVector = direction.directionVector().convertToBukkitVec();
-    Location defaultPlacementLocation = blockAgainstLocation.clone().add(placementVector);
-
-    Material typeAtDPL = blockStates.typeAt(
-      defaultPlacementLocation.getBlockX(),
-      defaultPlacementLocation.getBlockY(),
-      defaultPlacementLocation.getBlockZ()
-    );
-    if (STEP_BLOCKS.contains(typeAtOB) && itemTypeInHand == typeAtOB) {
-      BlockVariant variant = BlockVariantRegister.variantOf(typeAtOB, blockStates.variantIndexAt(originBlockX, originBlockY, originBlockZ));
-      EnumHalf half = variant.enumProperty(EnumHalf.class, STEP_PROPERTY_NAME);
-      if (direction == Direction.UP && half == EnumHalf.BOTTOM) {
+    Material targetType = blockStates.typeAt(target);
+    BlockPosition adjacent = target.offset(direction);
+    Material adjacentType = blockStates.typeAt(adjacent);
+    if (STEP_BLOCKS.contains(targetType) && itemTypeInHand == targetType) {
+      BlockVariant variant = BlockVariantRegister.variantOf(targetType, blockStates.variantIndexAt(target));
+      SlabType slabType = variant.enumProperty(SlabType.class, STEP_PROPERTY_NAME);
+      if (direction == Direction.UP && slabType == SlabType.BOTTOM) {
         replace = true;
-      } else if (direction == Direction.DOWN && half == EnumHalf.TOP) {
+      } else if (direction == Direction.DOWN && slabType == SlabType.TOP) {
         replace = true;
       }
     }
-    if (STEP_BLOCKS.contains(typeAtDPL) && itemTypeInHand == typeAtDPL) {
+    if (STEP_BLOCKS.contains(adjacentType) && itemTypeInHand == adjacentType) {
       replace = true;
     }
 
-    return replace ? blockAgainstLocation : defaultPlacementLocation;
+    return replace ? target : adjacent;
   }
 
   private static final Set<Material> STEP_BLOCKS = MaterialSearch.materialsThatContain("STEP", "SLAB");
@@ -414,7 +381,7 @@ public final class InteractionEmulator implements EventProcessor {
       boolean waterlogged = protocolVersion >= ProtocolVersions.VER_1_17 && fluid.isOfWater() && fluid.isSource();
       boolean eastWest = Direction.fromAngle(playerYaw).axis() == Direction.Axis.X_AXIS;
       Map<String, Comparable<?>> properties = new HashMap<>();
-      properties.put("shape", eastWest ? "EAST_WEST" : "NORTH_SOUTH");
+      properties.put("shape", eastWest ? RailShape.EAST_WEST : RailShape.NORTH_SOUTH);
       properties.put("waterlogged", waterlogged);
       if (!placementType.name().equals("RAIL")) {
         properties.put("powered", false);
@@ -437,7 +404,7 @@ public final class InteractionEmulator implements EventProcessor {
         if (DOUBLE_IN_STEP_TYPE) {
           int uniqueId = 64;
           Set<Integer> possibleIds = BlockVariantReverseLookup.variantsOfConfiguration(
-            placementType, uniqueId, propertyName -> Objects.equals(propertyName, STEP_PROPERTY_NAME) ? "DOUBLE" : Objects.equals(propertyName, "variant") ? variant : null
+            placementType, uniqueId, propertyName -> Objects.equals(propertyName, STEP_PROPERTY_NAME) ? SlabType.DOUBLE : Objects.equals(propertyName, "variant") ? variant : null
           );
           return new EstimationResult(placementType, !possibleIds.isEmpty() ? possibleIds.iterator().next() : 0);
         } else {
@@ -458,9 +425,10 @@ public final class InteractionEmulator implements EventProcessor {
         }
       } else {
         boolean keep = targetDirection != Direction.DOWN && (targetDirection == Direction.UP || facingY <= 0.5);
+        SlabType slabType = keep ? SlabType.BOTTOM : SlabType.TOP;
         int uniqueId = Boolean.hashCode(keep);
         Set<Integer> possibleIds = BlockVariantReverseLookup.variantsOfConfiguration(
-          placementType, uniqueId, propertyName -> Objects.equals(propertyName, STEP_PROPERTY_NAME) ? keep ? "BOTTOM" : "TOP" : null
+          placementType, uniqueId, propertyName -> Objects.equals(propertyName, STEP_PROPERTY_NAME) ? slabType : null
         );
         return new EstimationResult(placementType, !possibleIds.isEmpty() ? possibleIds.iterator().next() : 0);
       }
@@ -486,26 +454,6 @@ public final class InteractionEmulator implements EventProcessor {
     }
   }
 
-  public enum EnumHalf {
-    TOP("top"),
-    BOTTOM("bottom"),
-    DOUBLE("double");
-
-    private final String name;
-
-    EnumHalf(String s) {
-      this.name = s;
-    }
-
-    public String toString() {
-      return this.name;
-    }
-
-    public String getName() {
-      return this.name;
-    }
-  }
-
   public static int floor(double var0) {
     int var2 = (int)var0;
     return var0 < (double)var2 ? var2 - 1 : var2;
@@ -514,13 +462,10 @@ public final class InteractionEmulator implements EventProcessor {
   private EmulationResult emulateInteraction(Player player, BlockInteraction interaction) {
     World world = interaction.world();
     BlockPosition blockPosition = interaction.targetBlock();
-    Location clickedBlockLocation = blockPosition == null ? null : blockPosition.toLocation(world);
-    Block clickedBlock = clickedBlockLocation == null ? null : VolatileBlockAccess.blockAccess(clickedBlockLocation);
-    Material itemTypeInHand = interaction.itemTypeInHand();
-    Location placementLocation = clickedBlock == null ? null :
-      clickedBlockLocation.clone().add(Direction.getFront(interaction.targetDirectionIndex()).normalVec());
+    Block clickedBlock = blockPosition == null ? null : VolatileBlockAccess.blockAccess(world, blockPosition);
     if (clickedBlock != null) {
-      emulateInteractWithHandItem(player, clickedBlock, interaction.type(), placementLocation, itemTypeInHand);
+      BlockPosition placement = blockPosition.offset(interaction.targetDirection());
+      emulateInteractWithHandItem(player, clickedBlock, interaction.type(), placement.toLocation(world), interaction.itemTypeInHand());
       emulatePhysicalInteract(player, clickedBlock);
     }
     return EmulationResult.SUCCEEDED;

@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
@@ -21,7 +19,6 @@ import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.test.record.MaterialVariantStore;
 import de.jpx3.intave.module.test.record.MovementRecording;
@@ -31,16 +28,19 @@ import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.util.Vector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -133,7 +133,7 @@ final class WebPhysicsTest {
     SimulationEnvironment environment = user.meta().movement().mutableView();
     assertTrue(environment.isInVehicle());
     contact(user, environment);
-    assertEquals(new Vector(0.25D, 0.05F, 0.25D), environment.motionMultiplier());
+    assertEquals(new Motion(0.25D, 0.05F, 0.25D), environment.motionMultiplier().toMotion());
   }
 
   @Test
@@ -182,11 +182,11 @@ final class WebPhysicsTest {
     assertNull(root.motionMultiplier());
     assertMotion(user, candidate, 0.5D, 0.25D);
     candidate.commitTo(root);
-    assertEquals(new Vector(0.5D, 0.25D, 0.5D), root.motionMultiplier());
+    assertEquals(new Motion(0.5D, 0.25D, 0.5D), root.motionMultiplier().toMotion());
 
     // Ordinary web contact replaces another block's multiplier instead of multiplying both.
     user.meta().abilities().potions().remove(Effect.WEAVING);
-    candidate.setMotionMultiplier(new Vector(0.8F, 0.75D, 0.8F));
+    candidate.setMotionMultiplier(new RawVector3d(0.8F, 0.75D, 0.8F));
     contact(user, candidate);
     assertMotion(user, candidate, 0.25D, (double) 0.05F);
   }

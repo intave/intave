@@ -14,15 +14,15 @@ package de.jpx3.intave.module.tracker.entity;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.math.SinusCache;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -246,9 +246,7 @@ class EntityRecordingReachTests {
     }
 
     private static double closestSimulatedDistance(Entity entity, Position clientPosition) {
-        double closest = entity.distanceTo(new org.bukkit.util.Vector(
-            clientPosition.getX(), clientPosition.getY(), clientPosition.getZ()
-        ));
+        double closest = entity.distanceTo(clientPosition);
         for (int i = 0; i < entity.positionHistory.size(); i++) {
             closest = Math.min(closest, distance(entity.positionHistory.back(i), clientPosition));
         }

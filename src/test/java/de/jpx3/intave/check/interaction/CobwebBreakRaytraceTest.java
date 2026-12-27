@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.interaction;
 
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
@@ -23,11 +22,13 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
+import de.jpx3.intave.share.PositionAndRotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -126,6 +127,6 @@ final class CobwebBreakRaytraceTest {
     var dig = new BlockInteraction(1, null, world, user.player(), WEB, face.getIndex(),
       InteractionType.BREAK, Material.SHEARS, null, PlayerHand.MAIN_HAND, PlayerDigAction.STOP_DESTROY_BLOCK,
       Float.NaN, Float.NaN, Float.NaN, 1);
-    return check.singleRaytrace(user, dig, new Location(world, x, 64, z, yaw, 0));
+    return check.singleRaytrace(user, dig, new PositionAndRotation(x, 64, z, yaw, 0));
   }
 }
