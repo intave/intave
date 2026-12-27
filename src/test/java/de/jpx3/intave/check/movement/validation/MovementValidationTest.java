@@ -13,7 +13,6 @@ package de.jpx3.intave.check.movement.validation;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
@@ -24,7 +23,6 @@ import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.config.ConfigurationService;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -39,10 +37,17 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.client.ClientTickEndWirePacket;
 import de.jpx3.intave.packet.wire.entity.AttackEntityWirePacket;
 import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
+import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.EntityUseAction;
+import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.MovementCorrection;
+import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.PositionMoveRotation;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.trustfactor.TrustFactorConfiguration;
@@ -51,6 +56,9 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
@@ -62,6 +70,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
@@ -70,6 +79,7 @@ import static org.junit.jupiter.api.Assertions.*;
 final class MovementValidationTest {
   private final IntavePlugin previousPlugin = IntavePlugin.singletonInstance();
   private final List<String> messages = new ArrayList<>();
+  private final List<MovementCorrection> corrections = new ArrayList<>();
   private final MockFullBlockStaticPlane cache = new MockFullBlockStaticPlane();
   private NativeFeedbackTestSupport modules;
   private Movement check;
@@ -110,6 +120,12 @@ final class MovementValidationTest {
         case "receives" -> args[0] == MessageChannel.DEBUG_MOVEMENT;
         case "sendMessage" -> messages.add((String) args[0]);
         case "sendExperienceLevel" -> null;
+        case "movementCorrection" -> {
+          if (args[0] instanceof MovementCorrection correction) {
+            corrections.add(correction);
+          }
+          yield null;
+        }
         default -> method.invoke(base, args);
       });
     user.meta().connection().pendingClientChunkLoad(0, 0).run();
@@ -150,14 +166,90 @@ final class MovementValidationTest {
   }
 
   private void enableMovementReports() throws Exception {
+    enableMovementReports("SILENT");
+  }
+
+  private void enableMovementReports(String mitigation) throws Exception {
     var plugin = IntavePlugin.singletonInstance();
     var trust = new TrustFactorService(plugin);
     TrustFactorConfiguration settings = (key, factor) -> 100;
     field(TrustFactorService.class, "trustFactorConfiguration").set(trust, settings);
     field(IntavePlugin.class, "trustFactorService").set(plugin, trust);
-    plugin.settings().set("check.movement.mitigation", "SILENT");
+    plugin.settings().set("check.movement.mitigation", mitigation);
+    plugin.settings().set("check.movement.refresh-nearby-blocks-on-detection", false);
     check = new Movement();
     cache.horizontalFill(63);
+  }
+
+  @Test
+  void holdingForwardWithHighSlownessDoesNotLoopBetweenSpawnAndCorner() throws Exception {
+    checkSlownessAtSpawn(false);
+  }
+
+  @Test
+  void unearnedGroundMovementWithHighSlownessStillTriggersCorrections() throws Exception {
+    checkSlownessAtSpawn(true);
+  }
+
+  private void checkSlownessAtSpawn(boolean extraGroundMotion) throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_4);
+    createUser(ProtocolVersions.VER_26_4);
+    enableMovementReports("AGGRESSIVE");
+    var abilities = user.meta().abilities();
+    var slowness = AttributeModifier.newBuilder(UUID.randomUUID())
+      .withName("minecraft:effect.slowness").withOperation(AttributeModifier.Operation.ADD_PERCENTAGE)
+      .withAmount((double) -0.15F * 256).build();
+    abilities.updateAttribute(abilities.findAttribute(AttributeType.MOVEMENT_SPEED), 0.1D, List.of(slowness));
+    var movement = user.meta().movement();
+    Position center = new Position(4.5, 64, 4.5);
+    movement.setWorldBorder(movement.border().withCenterAt(center).withSize(1));
+    movement.setOnGround(true);
+    movement.setLastOnGround(true);
+    movement.input = new Input(true, false, false, false, false, false, false);
+    var spawn = PositionMoveRotation.withoutMotion(center, new Rotation(45, 0));
+    // The teleport clears velocity. The first step has zero ground speed and no downward
+    // collision. On the next tick the client uses air control and lands on the floor.
+    double airStep = (double) 0.98F * 0.02F * (float) Math.sqrt(0.5);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      var reports = modules.captureReports();
+      for (int i = 0; i < 12; i++) {
+        movement.applyTeleportMovement(spawn, null);
+        movement.setRotation(spawn.rotation());
+        moveAtSpawn(extraGroundMotion ? center.add(0, 0, 0.16) : center);
+        moveAtSpawn(movement.verifiedLastPosition().add(-airStep, 0, airStep));
+      }
+      if (extraGroundMotion) {
+        assertFalse(reports.isEmpty());
+        assertFalse(corrections.isEmpty());
+      } else {
+        assertTrue(corrections.isEmpty(), corrections::toString);
+        assertTrue(reports.isEmpty());
+        assertEquals(0, user.meta().violationLevel().physicsVL);
+        assertEquals(0, user.meta().violationLevel().physicsOffset);
+      }
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  private void moveAtSpawn(Position target) {
+    var movement = user.meta().movement();
+    movement.updateMovement(target, null);
+    check.receiveMovement(user, true, false);
+    boolean rejected = movement.invalidMovement;
+    if (!rejected) {
+      check.endMovement(user, true, false);
+      movement.setLastOnGround(movement.onGround());
+      movement.setVerifiedLastPosition(movement.position(), "accepted step");
+      movement.recordTickMovement(true, false);
+    }
+    movement.finishMovementPacket();
+    user.meta().completeClientTick();
+    if (rejected) {
+      var correction = corrections.getLast();
+      movement.applyTeleportMovement(correction.change(), correction.onGround());
+    }
   }
 
   @Test

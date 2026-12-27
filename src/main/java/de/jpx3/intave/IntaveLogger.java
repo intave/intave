@@ -11,7 +11,6 @@
 
 package de.jpx3.intave;
 
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.executor.StartupTasks;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.cloud.exception.ExceptionContext;
@@ -19,6 +18,7 @@ import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.resource.FileArchiver;
 import de.jpx3.intave.version.JavaVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.plugin.PluginLogger;
@@ -192,7 +192,7 @@ public final class IntaveLogger extends PluginLogger {
     collectException(throwable, ExceptionContext.DEFAULT);
   }
 
-  private void collectException(Throwable throwable, ExceptionContext context) {
+  public void collectException(Throwable throwable, ExceptionContext context) {
     Cloud cloud = plugin.cloud();
     if (cloud != null) {
       cloud.collectException(throwable, context);

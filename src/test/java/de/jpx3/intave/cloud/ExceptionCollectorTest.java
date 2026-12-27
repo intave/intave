@@ -16,6 +16,9 @@ import com.google.common.base.Throwables;
 import de.jpx3.intave.cloud.exception.ExceptionCollector;
 import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelOutboundBuffer;
+import io.netty.channel.WriteBufferWaterMark;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
@@ -187,6 +190,53 @@ final class ExceptionCollectorTest {
 
   private int drainCount() {
     return exceptions.drain().stream().mapToInt(ServerboundExceptionReport::count).sum();
+  }
+
+  @Test
+  void stalledChannelLeavesReportsForTheNextWritableSession() throws ReflectiveOperationException {
+    var session = new Session(null, new ObjectStore(), Runnable::run);
+    var stalled = new EmbeddedChannel() {
+      @Override
+      protected void doWrite(ChannelOutboundBuffer buffer) {
+        // The peer has stopped reading. Flushing cannot drain the transport.
+      }
+    };
+    var replacement = new EmbeddedChannel();
+    try {
+      setField(session, "channel", stalled);
+      session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("EXCEPTION_REPORT"));
+      session.markStarted();
+      stalled.config().setWriteBufferWaterMark(new WriteBufferWaterMark(1, 16));
+      stalled.write(Unpooled.buffer(32).writeZero(32));
+      assertTrue(stalled.isActive());
+      assertFalse(stalled.isWritable());
+
+      var failure = new IllegalStateException("queued");
+      exceptions.collect(failure, 1);
+      exceptions.collect(new RuntimeException("simulation"), 2, ExceptionContext.SIMULATED);
+      session.flushExceptions(exceptions, true);
+      session.flushExceptions(exceptions);
+      assertFalse(exceptions.isEmpty());
+      stalled.close();
+
+      exceptions.collect(failure, 3);
+      var next = new Session(null, new ObjectStore(), Runnable::run);
+      setField(next, "channel", replacement);
+      next.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("EXCEPTION_REPORT"));
+      next.markStarted();
+      next.flushExceptions(exceptions, true);
+      assertTrue(assertInstanceOf(ServerboundExceptionReport.class, replacement.readOutbound()).flushImmediately());
+      assertNull(replacement.readOutbound());
+      next.flushExceptions(exceptions);
+      var report = assertInstanceOf(ServerboundExceptionReport.class, replacement.readOutbound());
+      assertEquals(2, report.count());
+      assertEquals(1, report.firstOccurrence());
+      assertEquals(3, report.lastOccurrence());
+      assertTrue(exceptions.isEmpty());
+    } finally {
+      stalled.finishAndReleaseAll();
+      replacement.finishAndReleaseAll();
+    }
   }
 
   @Test

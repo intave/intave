@@ -70,7 +70,6 @@ val testShadedJar = tasks.register<Test>("testShadedJar") {
     includeTestsMatching("de.jpx3.classloader.NativeLibraryTest")
     includeTestsMatching("de.jpx3.intave.share.CertificateTest")
     includeTestsMatching("de.jpx3.intave.cloud.*")
-    includeTestsMatching("de.jpx3.intave.report.*")
   }
   systemProperty("intave.test.shadedJar", bundledJarFile.get().asFile.absolutePath)
 }

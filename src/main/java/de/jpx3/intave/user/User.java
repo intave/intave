@@ -13,8 +13,6 @@ package de.jpx3.intave.user;
 
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
-import ac.intave.cloud.protocol.packets.ServerboundReport;
-import com.google.gson.JsonObject;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.UnsupportedFallbackOperationException;
@@ -55,7 +53,6 @@ import de.jpx3.intave.packet.contract.mutable.MutableExperiencePacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
-import de.jpx3.intave.report.Report;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.trustfactor.TrustFactorConfiguration;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -662,13 +659,6 @@ public interface User extends MessageRecipient {
 
   default void refreshSprintState() {
     refreshSprintState(null);
-  }
-
-  default void sendReport(Report report) {
-    // materialize on this thread
-    JsonObject json = report.toJson();
-    // transmission on other threads
-    transmitCloudPacket(value -> new ServerboundReport(value, json));
   }
 
   void transmitCloudPacket(LongFunction<? extends Packet<Serverbound>> packetGenerator);

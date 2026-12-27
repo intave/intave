@@ -43,7 +43,6 @@ import com.google.common.collect.Table;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.cloud.exception.ExceptionCollector;
 import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.cloud.protocol.Attestation;
@@ -57,6 +56,7 @@ import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.ProtocolVersions;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.*;
@@ -72,12 +72,14 @@ import org.jetbrains.annotations.NotNull;
 import javax.crypto.Cipher;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.channels.ClosedChannelException;
 import java.security.Key;
 import java.security.PublicKey;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
@@ -131,6 +133,8 @@ public final class Session {
 	private volatile BanCache banCache;
 	private final Attestations attestations = new Attestations();
 	private final Executor sendExecutor;
+	// Only touched on the channel's event loop. One failed batch shares a cause across its promises.
+	private final Map<ClosedChannelException, Map<String, Integer>> closedWrites = new IdentityHashMap<>();
 
 	public Session(CloudToken cloudToken) {
 		this(cloudToken, new ObjectStore());
@@ -537,8 +541,9 @@ public final class Session {
 			return;
 		}
 		sendExecutor.execute(() -> {
-			// A disconnect while waiting on the executor must leave the batch for the next session.
-			if (canSend(ServerboundExceptionReport.class)) {
+			// Keep reports in the shared collector until a heartbeat has a writable connection.
+			Channel current = channel;
+			if (current != null && current.isWritable() && canSend(ServerboundExceptionReport.class)) {
 				List<ServerboundExceptionReport> reports = immediateOnly ? exceptions.drainImmediate() : exceptions.drain();
 				reports.forEach(this::sendPacketNow);
 			}
@@ -892,17 +897,39 @@ public final class Session {
 				Throwable cause = future.cause();
 				boolean active = currentChannel.isActive();
 				boolean writable = currentChannel.isWritable();
+				// Count every failed write at its original reporting site, except failed reports themselves.
+				if (cause != null && !(packet instanceof ServerboundExceptionReport)) {
+					IntaveLogger.logger().collectException(cause, ExceptionContext.cloudWrite(active, writable));
+				}
+				if (!active && !writable && cause instanceof ClosedChannelException && currentChannel.eventLoop().inEventLoop()) {
+					logClosedWrite(currentChannel.eventLoop(), packet, (ClosedChannelException) cause);
+					return;
+				}
 				String message = "Failed to send serverbound packet '" + packet.name() + "' (version " + packet.version()
 					+ ") to cloud; channel active=" + active + ", writable=" + writable
 					+ ": " + describeFailure(cause);
-				if (packet instanceof ServerboundExceptionReport) {
-					// Reporting a failed report would generate another one on every heartbeat.
-					IntaveLogger.logger().localError(message, cause);
-				} else {
-					IntaveLogger.logger().error(message, cause, ExceptionContext.cloudWrite(active, writable));
-				}
+				IntaveLogger.logger().localError(message, cause);
 			}
 		});
+	}
+
+	private void logClosedWrite(EventLoop loop, Packet<Serverbound> packet, ClosedChannelException failure) {
+		Map<String, Integer> counts = closedWrites.computeIfAbsent(failure, ignored -> new LinkedHashMap<>());
+		String type = packet.name() + " v" + packet.version();
+		boolean first = counts.isEmpty();
+		counts.merge(type, 1, Integer::sum);
+		if (first) {
+			try {
+				loop.execute(() -> logClosedWrites(failure));
+			} catch (RejectedExecutionException shuttingDown) {
+				logClosedWrites(failure);
+			}
+		}
+	}
+
+	private void logClosedWrites(ClosedChannelException failure) {
+		Map<String, Integer> counts = closedWrites.remove(failure);
+		IntaveLogger.logger().localError("Cloud writes failed on a closed channel (active=false, writable=false) " + counts, failure);
 	}
 
 	private boolean packetSupported(Packet<Serverbound> packet) {

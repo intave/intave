@@ -13,6 +13,8 @@ package de.jpx3.intave.cloud;
 
 import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
 import ac.intave.cloud.protocol.packets.base.ServerboundKeepAlive;
+import ac.intave.cloud.protocol.pipeline.Batching;
+import ac.intave.cloud.protocol.pipeline.PacketCodec;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.cloud.exception.ExceptionCollector;
@@ -20,6 +22,7 @@ import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
 import de.jpx3.intave.security.HashAccess;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundBuffer;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.Bukkit;
@@ -38,8 +41,10 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
+import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ExceptionLoggingTest {
@@ -109,11 +114,52 @@ final class ExceptionLoggingTest {
       assertFalse(reports.get(2).stackTrace().contains("local-only connection details"));
       assertTrue(output.toString().contains("java.io.IOException: broken stream"));
       assertTrue(output.toString().contains("write failed for ServerboundExceptionReport"));
+
+      var local = new ByteArrayOutputStream();
+      field(IntaveLogger.class, "outputStreams").set(logger, List.of(new PrintStream(local)));
+      checkBatchFailure(session, collector, local);
     } finally {
       System.setErr(oldError);
       IntaveLogger.DISABLE_COLOR_OUTPUT = oldColor;
       singleton.set(null, oldLogger);
       bukkit.set(null, oldServer);
+      channel.finishAndReleaseAll();
+    }
+  }
+
+  private static void checkBatchFailure(Session session, ExceptionCollector collector, ByteArrayOutputStream local)
+    throws ReflectiveOperationException {
+    var batching = new Batching(128 * 1024, 500, TimeUnit.MILLISECONDS);
+    var channel = new EmbeddedChannel(batching, new PacketCodec(session.protocol(), CLIENTBOUND)) {
+      @Override
+      protected void doWrite(ChannelOutboundBuffer buffer) {
+        // Hold the first batch in Netty while the next one is still being assembled.
+      }
+    };
+    try {
+      channel.freezeTime();
+      field(Session.class, "channel").set(session, channel);
+      for (int i = 0; i < 32; i++) {
+        session.sendPacket(new ServerboundKeepAlive());
+      }
+      channel.advanceTimeBy(1, TimeUnit.SECONDS);
+      channel.runScheduledPendingTasks();
+      session.sendPacket(new ServerboundKeepAlive());
+      session.sendPacket(new ServerboundKeepAlive());
+      session.sendPacket(new ServerboundExceptionReport(new Exception(), 1));
+      assertNull(channel.readOutbound());
+      // An abrupt disconnect bypasses Batching.close and fails every pending promise.
+      channel.pipeline().context(batching).close();
+      channel.runPendingTasks();
+      var reports = collector.drain();
+      assertEquals(List.of(2, 32), reports.stream().map(ServerboundExceptionReport::count).sorted().toList());
+      assertTrue(reports.stream().allMatch(report ->
+        report.stackTrace().startsWith("[Intave cloud write] active=false writable=false")));
+      String log = local.toString();
+      assertEquals(2, log.lines().filter(line -> line.contains("ClosedChannelException")).count());
+      assertTrue(log.contains("KEEP_ALIVE v1=32"));
+      assertTrue(log.contains("KEEP_ALIVE v1=2, EXCEPTION_REPORT v1=1"));
+    } finally {
       channel.finishAndReleaseAll();
     }
   }

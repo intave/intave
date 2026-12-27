@@ -13,7 +13,6 @@ package de.jpx3.intave.check.movement.validation;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.collision.Collision;
@@ -39,12 +38,12 @@ import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.player.FaultKicks;
-import de.jpx3.intave.report.PhysicsReport;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.user.storage.ViolationBufferStorage;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -118,7 +117,6 @@ public final class MovementValidation {
     private BlockCache blockStateAccess;
     Simulation simulation;
     private Motion actualMotion;
-    private PhysicsReport physicsReport;
 
     private boolean spectator;
     private boolean bypass;
@@ -209,7 +207,6 @@ public final class MovementValidation {
       blockStateAccess = null;
       simulation = null;
       actualMotion = null;
-      physicsReport = null;
       verticalTags.clear();
       horizontalTags.clear();
       velocityDetected = false;
@@ -488,7 +485,6 @@ public final class MovementValidation {
       boolean multipleBoxes = intersections.size() > 1;
       String details = (multipleBoxes ? intersections.size() : "one") + " box" + (multipleBoxes ? "es" : "");
       if (!IntaveControl.IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT) {
-        physicsReport = new PhysicsReport(user);
         blockStateAccess.invalidateAll();
       }
       Violation violation = collision.withDetails(details).withVL(0).build();
@@ -516,20 +512,8 @@ public final class MovementValidation {
         if (clientChunkLoaded) {
           violationLevelData.physicsVL = MathHelper.minmax(0, violationLevelData.physicsVL + internalViolationIncrease(), 200);
           violationLevelData.physicsInvalidMovementsInRow += (distance < 0.01 ? 0.25 : (distance < 0.05 ? 0.5 : 1));
-          if (
-            violationLevelData.physicsOffset > OFFSET_THRESHOLD
-              && distance > 0.001
-              && !spectator
-              && violationLevelData.physicsVL > 50
-          ) {
-            if (physicsReport == null) {
-              physicsReport = new PhysicsReport(user);
-            }
-          }
-          if (violationLevelData.physicsVL > 20) {
-            if (!IntaveControl.IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT) {
-              blockStateAccess.invalidateAll();
-            }
+          if (violationLevelData.physicsVL > 20 && !IntaveControl.IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT) {
+            blockStateAccess.invalidateAll();
           }
         }
       } else {
