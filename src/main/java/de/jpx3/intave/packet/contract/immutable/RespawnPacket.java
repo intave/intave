@@ -11,66 +11,10 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import com.viaversion.nbt.tag.CompoundTag;
-import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.MinecraftKey;
 
-public interface RespawnPacket extends Packet {
-	boolean isLegacyDimensionIdAvailable();
-
-	int legacyDimensionId();
-
-	boolean isDimensionTypeIdAvailable();
-
-	int dimensionTypeId();
-
-	boolean isDimensionTypeKeyAvailable();
-
-	MinecraftKey dimensionTypeKey();
-
-	boolean isDimensionTypeDataAvailable();
-
-	/** Returns a detached copy of the dimension type NBT. */
-	CompoundTag dimensionTypeData();
-
-	boolean isWorldKeyAvailable();
-
-	MinecraftKey worldKey();
-
-	boolean isLevelTypeAvailable();
-
-	String levelType();
-
-	boolean isDifficultyIdAvailable();
-
-	int difficultyId();
-
-	boolean isHashedSeedAvailable();
-
-	long hashedSeed();
-
-	int gameModeId();
-
-	boolean isPreviousGameModeAvailable();
-
-	default boolean hasPreviousGameMode() {
-		return previousGameModeId() != -1;
-	}
-
-	/** Returns -1 when the previous game mode is absent. */
-	int previousGameModeId();
-
-	boolean isDebugWorldAvailable();
-
-	boolean debugWorld();
-
-	boolean isFlatWorldAvailable();
-
-	boolean flatWorld();
-
+public interface RespawnPacket extends Packet, DimensionChange {
 	boolean isKeepAttributesAvailable();
 
 	/** The standalone keep-attributes flag used before the keep mask. */
@@ -79,26 +23,6 @@ public interface RespawnPacket extends Packet {
 	boolean isKeepMaskAvailable();
 
 	byte keepMask();
-
-	boolean isLastDeathLocationAvailable();
-
-	default boolean hasLastDeathLocation() {
-		return lastDeathPosition() != null;
-	}
-
-	/** Returns null when the last death location is absent. */
-	@Nullable MinecraftKey lastDeathDimension();
-
-	/** Returns null when the last death location is absent. */
-	@Nullable BlockPosition lastDeathPosition();
-
-	boolean isPortalCooldownAvailable();
-
-	int portalCooldown();
-
-	boolean isSeaLevelAvailable();
-
-	int seaLevel();
 
 	@Override
 	default PacketType type() {

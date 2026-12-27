@@ -17,7 +17,10 @@ import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableRespawnPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.GlobalPosition;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.world.DimensionTypes;
+import de.jpx3.intave.world.WorldHeight;
 import io.netty.buffer.ByteBuf;
 
 import java.util.*;
@@ -63,7 +66,7 @@ public final class RespawnWirePacket {
 		protected int previousMode = -1;
 		protected boolean debug, flat, keepAttributes;
 		protected byte keepMask;
-		protected DeathPosition deathLocation;
+		protected GlobalPosition deathLocation;
 		protected int portalCooldown, seaLevel;
 
 		private Base(Layout layout) {
@@ -90,6 +93,17 @@ public final class RespawnWirePacket {
 		protected static int checkedRange(int value, int min, int max, String name) {
 			if (value < min || value > max) throw new IllegalArgumentException(name + " out of range: " + value);
 			return value;
+		}
+
+		@Override
+		public final @Nullable WorldHeight.Bounds readDimension(int protocol, DimensionTypes types) {
+			if (protocol < 755) {
+				return DimensionTypes.LEGACY;
+			}
+			if (isDimensionTypeDataAvailable()) {
+				return DimensionTypes.bounds(dimensionData);
+			}
+			return isDimensionTypeIdAvailable() ? types.get(dimensionId) : types.get(dimensionTypeKey());
 		}
 
 		@Override
@@ -332,18 +346,18 @@ public final class RespawnWirePacket {
 
 		@Override
 		public final @Nullable MinecraftKey lastDeathDimension() {
-			return deathLocation == null ? null : MinecraftKey.parse(deathLocation.dimension);
+			return deathLocation == null ? null : deathLocation.dimension();
 		}
 
 		@Override
 		public final @Nullable BlockPosition lastDeathPosition() {
-			return deathLocation == null ? null : deathLocation.position;
+			return deathLocation == null ? null : deathLocation.position();
 		}
 
 		@Override
 		public final void setLastDeathLocation(MinecraftKey dimension, BlockPosition position) {
 			edit(DEATH_LOCATION);
-			deathLocation = new DeathPosition(dimension.fullKey(), Objects.requireNonNull(position, "position"));
+			deathLocation = new GlobalPosition(dimension, position);
 		}
 
 		@Override
@@ -527,22 +541,6 @@ public final class RespawnWirePacket {
 		}
 	}
 
-	private static final class DeathPosition {
-		static final StreamCodec<ByteBuf, ByteBuf, DeathPosition> CODEC = StreamCodec.compound(
-			VARINT_STRING, (DeathPosition p) -> p.dimension,
-			BlockPosition.WIRE_STREAM_CODEC, p -> p.position,
-			DeathPosition::new
-		).optional(BOOLEAN);
-
-		final String dimension;
-		final BlockPosition position;
-
-		DeathPosition(String dimension, BlockPosition position) {
-			this.dimension = dimension;
-			this.position = position;
-		}
-	}
-
 	enum Field {
 		DIMENSION_INT(INTEGER, p -> p.dimensionId, (p, v) -> p.dimensionId = v),
 		DIMENSION_VARINT(VARINT, p -> p.dimensionId, (p, v) -> p.dimensionId = v),
@@ -564,7 +562,7 @@ public final class RespawnWirePacket {
 		FLAT(BOOLEAN, p -> p.flat, (p, v) -> p.flat = v),
 		KEEP_ATTRIBUTES(BOOLEAN, p -> p.keepAttributes, (p, v) -> p.keepAttributes = v),
 		KEEP_MASK(BYTE, p -> p.keepMask, (p, v) -> p.keepMask = v),
-		DEATH_LOCATION(DeathPosition.CODEC, p -> p.deathLocation, (p, v) -> p.deathLocation = v),
+		DEATH_LOCATION(GlobalPosition.OPTIONAL_STREAM_CODEC, p -> p.deathLocation, (p, v) -> p.deathLocation = v),
 		COOLDOWN(VARINT, p -> p.portalCooldown, (p, v) -> p.portalCooldown = v),
 		SEA_LEVEL(VARINT, p -> p.seaLevel, (p, v) -> p.seaLevel = v);
 

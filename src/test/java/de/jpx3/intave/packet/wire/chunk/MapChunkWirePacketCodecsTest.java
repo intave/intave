@@ -198,8 +198,15 @@ final class MapChunkWirePacketCodecsTest {
 				if (protocol >= 757) assertEquals(206, section.biomes().value(6));
 				if (protocol >= 778) assertEquals(200 + 4095 % 17, section.biomes().value(15, 15, 15));
 				if (protocol < 477) assertEquals(0x35, section.skyLight()[0]);
-				if (protocol < 755) assertArrayEquals(new long[] {0x8001}, packet.sectionMask());
-				else if (protocol < 757) assertArrayEquals(new long[] {1, 2}, packet.sectionMask());
+				if (protocol < 755) {
+					assertArrayEquals(new long[] {0x8001}, packet.sectionMask());
+					assertEquals(15, section.y());
+				} else if (protocol < 757) {
+					assertArrayEquals(new long[] {1, 2}, packet.sectionMask());
+					assertEquals(65, section.y());
+				} else {
+					assertEquals(1, section.y());
+				}
 				if (protocol >= 573 && protocol < 751 && full) {
 					assertEquals(1024, packet.biomeIds().length);
 					assertEquals(1023, packet.biomeIds()[1023]);
@@ -243,7 +250,11 @@ final class MapChunkWirePacketCodecsTest {
 			packet.setChunkData(new ChunkData(Arrays.asList(section, section), protocol < 573 ? new int[256] : new int[0]));
 			assertThrows(UnsupportedOperationException.class, () -> packet.chunkData().sections().clear());
 			if (protocol < 755) packet.setFullChunk(true);
-			if (protocol < 757) packet.setSectionMask(new long[] {0x8001});
+			if (protocol < 757) {
+				packet.setSectionMask(new long[] {0x8001});
+			}
+			assertEquals(0, packet.chunkData().sections().get(0).y());
+			assertEquals(protocol < 757 ? 15 : 1, packet.chunkData().sections().get(1).y());
 			if (protocol >= 573 && protocol < 751) packet.setBiomeIds(new int[1024]);
 			if (protocol >= 751 && protocol < 757) packet.setBiomeIds(new int[] {1, 300});
 			if (protocol >= 477 && protocol < 770) packet.setHeightmapTag(new CompoundTag());

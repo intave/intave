@@ -16,9 +16,9 @@ import de.jpx3.intave.codec.StreamCodec;
 import io.netty.buffer.ByteBuf;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 
@@ -34,15 +34,30 @@ public final class ChunkData {
 	private final int[] biomeIds;
 
 	public ChunkData(List<ChunkSection> sections) {
-		this(sections, new int[0]);
+		this(sections, new int[0], null);
 	}
 
 	public ChunkData(List<ChunkSection> sections, int[] biomeIds) {
+		this(sections, copyBiomes(biomeIds), null);
+	}
+
+	private ChunkData(List<ChunkSection> sections, int[] biomeIds, BitSet mask) {
 		if (sections.size() > MAX_SECTIONS) {
 			throw new IllegalArgumentException("Too many chunk sections");
 		}
-		List<ChunkSection> copy = new ArrayList<>(sections);
-		copy.forEach(section -> Objects.requireNonNull(section, "section"));
+		List<ChunkSection> copy = new ArrayList<>(sections.size());
+		int y = 0;
+		for (ChunkSection section : sections) {
+			if (mask != null) {
+				y = mask.nextSetBit(y);
+			}
+			copy.add(section.atY(y++));
+		}
+		this.sections = Collections.unmodifiableList(copy);
+		this.biomeIds = biomeIds;
+	}
+
+	private static int[] copyBiomes(int[] biomeIds) {
 		if (biomeIds.length != 0 && biomeIds.length != 256) {
 			throw new IllegalArgumentException("Expected 256 column biomes");
 		}
@@ -51,8 +66,15 @@ public final class ChunkData {
 				throw new IllegalArgumentException("Negative biome ID");
 			}
 		}
-		this.sections = Collections.unmodifiableList(copy);
-		this.biomeIds = biomeIds.clone();
+		return biomeIds.clone();
+	}
+
+	public ChunkData withSectionMask(long... words) {
+		BitSet mask = BitSet.valueOf(words);
+		if (mask.cardinality() != sections.size()) {
+			throw new IllegalArgumentException("Sections do not match the chunk mask");
+		}
+		return new ChunkData(sections, biomeIds, mask);
 	}
 
 	public List<ChunkSection> sections() {

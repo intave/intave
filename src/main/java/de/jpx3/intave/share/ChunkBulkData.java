@@ -24,15 +24,17 @@ public final class ChunkBulkData {
 	private final ChunkData data;
 
 	public ChunkBulkData(int x, int z, int sectionMask, ChunkData data) {
-		if ((sectionMask & ~0xffff) != 0) throw new IllegalArgumentException("Legacy chunk masks have 16 bits");
+		if ((sectionMask & ~0xffff) != 0) {
+			throw new IllegalArgumentException("Legacy chunk masks have 16 bits");
+		}
 		Objects.requireNonNull(data, "data");
-		if (Integer.bitCount(sectionMask) != data.sections().size() || data.biomeIds().length != 256) {
-			throw new IllegalArgumentException("Bulk chunk sections or biomes do not match its header");
+		if (data.biomeIds().length != 256) {
+			throw new IllegalArgumentException("Bulk chunks require column biomes");
 		}
 		this.x = x;
 		this.z = z;
 		this.sectionMask = sectionMask;
-		this.data = data;
+		this.data = data.withSectionMask(sectionMask);
 	}
 
 	public int x() {

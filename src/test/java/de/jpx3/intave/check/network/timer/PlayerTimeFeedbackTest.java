@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.check.network.timer;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
@@ -26,6 +24,7 @@ import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.connection.JoinGameFixture;
 import de.jpx3.intave.packet.wire.connection.PongWirePacket;
 import de.jpx3.intave.packet.wire.window.TransactionAckWirePacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
@@ -34,6 +33,8 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.channel.ChannelInboundHandlerAdapter;
@@ -295,9 +296,7 @@ final class PlayerTimeFeedbackTest {
     PacketReceiveEvent sendLogin() {
       ByteBuf login = channel.alloc().buffer();
       VARINT.encode(login, PacketTypeRegistries.clientbound().idOf(PLAY, PacketType.Server.LOGIN, protocol));
-      login.writeInt(123456);
-      // Include arbitrary world data to catch a lossy decode or re-encode.
-      login.writeBytes(new byte[]{1, -1, 0, 3, 5, 65, 66, 67, 68, 69, 0});
+      JoinGameFixture.write(login, protocol, 123456);
       byte[] expected = ByteBufUtil.getBytes(login);
       assertTrue(channel.writeOutbound(login));
       ByteBuf forwarded = channel.readOutbound();

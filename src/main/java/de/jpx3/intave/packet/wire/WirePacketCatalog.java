@@ -66,7 +66,6 @@ final class WirePacketCatalog {
 			ContainerSlotStateWirePacket.class,
 			SetBeaconWirePacket.class,
 			HandshakeWirePacket.class,
-			JoinGameWirePacket.class,
 			LoginDisconnectWirePacket.class,
 			PingWirePacket.class,
 			PongWirePacket.class,
@@ -156,6 +155,7 @@ final class WirePacketCatalog {
 		packets.addAll(ExplosionWirePacket.registeredClasses());
 		packets.addAll(HorseWindowOpenWirePacket.registeredClasses());
 		packets.addAll(ItemCooldownWirePacket.registeredClasses());
+		packets.addAll(JoinGameWirePacket.registeredClasses());
 		packets.addAll(KeepAliveWirePacket.registeredClasses());
 		packets.addAll(KeepAliveResponseWirePacket.registeredClasses());
 		packets.addAll(LegacyWindowClickWirePacket.registeredClasses());

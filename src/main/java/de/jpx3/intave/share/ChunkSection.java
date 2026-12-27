@@ -13,11 +13,13 @@ package de.jpx3.intave.share;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.world.WorldHeight;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
 
 public final class ChunkSection {
+	private final int y;
 	private final int nonAirCount, fluidCount;
 	private final boolean hasNonAirCount, hasFluidCount;
 	private final ChunkPalette blockStates, biomes;
@@ -28,7 +30,8 @@ public final class ChunkSection {
 	}
 
 	public ChunkSection(int nonAirCount, int fluidCount, ChunkPalette blockStates, ChunkPalette biomes, byte[] blockLight, byte[] skyLight) {
-		this(nonAirCount, fluidCount, nonAirCount != -1, fluidCount != -1, blockStates, biomes, blockLight, skyLight);
+		this(0, nonAirCount, fluidCount, nonAirCount != -1, fluidCount != -1,
+			blockStates, biomes, copyLight(blockLight), copyLight(skyLight));
 		// Keep the construction contract strict. The client treats counters from the wire
 		// as signed metadata and never uses them to size or index the palettes.
 		if (!validCounts(nonAirCount, fluidCount)) {
@@ -36,7 +39,7 @@ public final class ChunkSection {
 		}
 	}
 
-	private ChunkSection(int nonAirCount, int fluidCount, boolean hasNonAirCount, boolean hasFluidCount,
+	private ChunkSection(int y, int nonAirCount, int fluidCount, boolean hasNonAirCount, boolean hasFluidCount,
 			ChunkPalette blockStates, ChunkPalette biomes, byte[] blockLight, byte[] skyLight) {
 		if (Objects.requireNonNull(blockStates, "blockStates").kind() != ChunkPalette.Kind.BLOCK_STATES) {
 			throw new IllegalArgumentException("Expected block state palette");
@@ -44,14 +47,33 @@ public final class ChunkSection {
 		if (biomes != null && biomes.kind() == ChunkPalette.Kind.BLOCK_STATES) {
 			throw new IllegalArgumentException("Expected biome palette");
 		}
+		this.y = y;
 		this.nonAirCount = nonAirCount;
 		this.fluidCount = fluidCount;
 		this.hasNonAirCount = hasNonAirCount;
 		this.hasFluidCount = hasFluidCount;
 		this.blockStates = blockStates;
 		this.biomes = biomes;
-		this.blockLight = copyLight(blockLight);
-		this.skyLight = copyLight(skyLight);
+		this.blockLight = blockLight;
+		this.skyLight = skyLight;
+	}
+
+	/** Section index relative to the dimension's lowest section, including gaps in the mask. */
+	public int y() {
+		return y;
+	}
+
+	/** Absolute section coordinate in the client's dimension. */
+	public int y(WorldHeight.Bounds world) {
+		return (world.minimum >> 4) + y;
+	}
+
+	ChunkSection atY(int y) {
+		if (this.y == y) {
+			return this;
+		}
+		return new ChunkSection(y, nonAirCount, fluidCount, hasNonAirCount, hasFluidCount,
+			blockStates, biomes, blockLight, skyLight);
 	}
 
 	public int nonAirCount() {
@@ -140,7 +162,7 @@ public final class ChunkSection {
 			ChunkPalette biomeData = biomes == null ? null : biomes.decode(input);
 			byte[] block = protocol < 477 ? ByteBufStreamCodecs.bytes(input, 2048) : null;
 			byte[] sky = protocol < 477 && skyLight ? ByteBufStreamCodecs.bytes(input, 2048) : null;
-			return new ChunkSection(count, fluids, transmitsNonAirCount, transmitsFluidCount, blocks, biomeData, block, sky);
+			return new ChunkSection(0, count, fluids, transmitsNonAirCount, transmitsFluidCount, blocks, biomeData, block, sky);
 		});
 	}
 

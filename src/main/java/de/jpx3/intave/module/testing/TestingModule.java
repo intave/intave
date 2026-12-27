@@ -17,6 +17,8 @@ import de.jpx3.intave.packet.contract.immutable.ChunkLoad;
 import de.jpx3.intave.share.ChunkSection;
 import de.jpx3.intave.user.User;
 
+import java.util.Arrays;
+
 public final class TestingModule extends Module {
 	@OnSend
 	public void onSend(User user, ChunkLoad chunks) {
@@ -25,6 +27,9 @@ public final class TestingModule extends Module {
 		for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
 			for (ChunkSection section : chunks.chunkData(chunkIndex).sections()) {
 				sectionCount++;
+				int[] values = section.blockStates().values();
+				int nonAirCount = (int) Arrays.stream(values).filter(value -> value != 0).count();
+//				user.sendMessage("Chunk " + chunkIndex + " section " + section.y() + " has " + nonAirCount + " non-air blocks");
 			}
 		}
 //		user.sendMessage("Sending " + chunkCount + " chunks with " + sectionCount + " sections...");

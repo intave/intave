@@ -22,6 +22,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -45,6 +46,17 @@ import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.share.PlayerDigAction.*;
 
 public final class BlockUpdateTracker extends Module {
+  @OnSend
+  public void dimensionChange(User user, DimensionChange packet) {
+    Binding binding = user.binding();
+    user.meta().connection().clientWorldHeight = packet.readDimension(binding.protocolVersion(), binding.registries().dimensionTypes());
+  }
+
+  @OnReceive
+  public void leavePlay(User user, ConfigurationAckPacket packet) {
+    user.meta().connection().clientWorldHeight = null;
+  }
+
   @OnSend(priority = LATER)
   public void chunkUpdate(User user, ChunkLoad packet, PacketSendEvent event) {
     if (event.isCancelled() || !packet.hasChunks()) {

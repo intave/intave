@@ -129,6 +129,7 @@ public final class MapChunkWirePacket {
 		public void setChunkData(ChunkData data) {
 			markMutated();
 			chunkData = Objects.requireNonNull(data, "chunkData");
+			applySectionMask();
 		}
 
 		public boolean fullChunk() {
@@ -198,6 +199,7 @@ public final class MapChunkWirePacket {
 				scalarMask(value);
 			}
 			sectionMask = value.clone();
+			applySectionMask();
 		}
 
 		public void setBiomeIds(int[] value) {
@@ -290,6 +292,7 @@ public final class MapChunkWirePacket {
 				}
 			}
 			chunkData = ChunkData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).decode(input);
+			applySectionMask();
 			if (format.packedBlockEntities) {
 				blockEntities = readList(input, entityCodec(), 5);
 			} else if (format.blockEntities) {
@@ -409,6 +412,13 @@ public final class MapChunkWirePacket {
 			return Collections.unmodifiableMap(copy);
 		}
 
+		protected final void applySectionMask() {
+			// Either setter can run first. Encoding checks the final section count.
+			if (sectionMask.length != 0 && sectionCount() == chunkData.sections().size()) {
+				chunkData = chunkData.withSectionMask(sectionMask);
+			}
+		}
+
 		private int sectionCount() {
 			int count = 0;
 			for (long word : sectionMask) {
@@ -465,6 +475,7 @@ public final class MapChunkWirePacket {
 				try {
 					boolean sky = raw.readableBytes() == column.length(true);
 					packet.chunkData = column.read(raw, sky);
+					packet.applySectionMask();
 					if (raw.isReadable()) throw new IllegalArgumentException("Trailing legacy chunk bytes");
 					return packet;
 				} finally {

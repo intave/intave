@@ -11,12 +11,15 @@
 
 package de.jpx3.intave.packet.injection;
 
+import com.viaversion.nbt.tag.CompoundTag;
+import com.viaversion.nbt.tag.Tag;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.world.DimensionTypes;
 import io.netty.buffer.ByteBuf;
 
 import java.util.ArrayList;
@@ -32,13 +35,15 @@ public final class Registries {
 	private final Binding binding;
 	private List<String> worldClocks = Collections.emptyList();
 	private List<String> pendingWorldClocks;
+	private DimensionTypes dimensions = new DimensionTypes();
+	private DimensionTypes pendingDimensions;
 
 	Registries(Binding binding) {
 		this.binding = binding;
 	}
 
 	void onPacketSend(List<ByteBuf> outgoing) {
-		if (binding.connectionState() != CONFIGURATION || binding.protocolVersion() < 775) {
+		if (binding.connectionState() != CONFIGURATION) {
 			return;
 		}
 		int registryDataId = PacketTypeRegistries.clientbound().idOf(CONFIGURATION, PacketType.Server.REGISTRY_DATA, binding.protocolVersion());
@@ -52,19 +57,28 @@ public final class Registries {
 	}
 
 	private void readRegistryData(ByteBuf input) {
-		if (pendingWorldClocks == null) {
+		if (pendingDimensions == null) {
+			pendingDimensions = new DimensionTypes();
 			pendingWorldClocks = new ArrayList<>();
 		}
-		if (!WORLD_CLOCK.equals(MinecraftKey.STREAM_CODEC.decode(input))) {
+		if (binding.protocolVersion() < 766) {
+			pendingDimensions.readRegistry((CompoundTag) ByteBufStreamCodecs.TRUSTED_TAG.decode(input));
+			return;
+		}
+		MinecraftKey registry = MinecraftKey.STREAM_CODEC.decode(input);
+		boolean dimensionTypes = DimensionTypes.REGISTRY_KEY.equals(registry);
+		if (!dimensionTypes && !WORLD_CLOCK.equals(registry)) {
 			return;
 		}
 		int count = ByteBufStreamCodecs.count(input, input.readableBytes() / 2);
 		for (int i = 0; i < count; i++) {
-			String name = MinecraftKey.STREAM_CODEC.decode(input).fullKey();
-			if (input.readBoolean()) {
-				ByteBufStreamCodecs.TAG.decode(input);
+			MinecraftKey name = MinecraftKey.STREAM_CODEC.decode(input);
+			Tag data = input.readBoolean() ? ByteBufStreamCodecs.TAG.decode(input) : null;
+			if (dimensionTypes) {
+				pendingDimensions.add(name, (CompoundTag) data);
+			} else {
+				pendingWorldClocks.add(name.fullKey());
 			}
-			pendingWorldClocks.add(name);
 		}
 	}
 
@@ -73,10 +87,16 @@ public final class Registries {
 			return;
 		}
 		// A tag-only reconfiguration retains the client's existing registries.
-		if (pendingWorldClocks != null) {
+		if (pendingDimensions != null) {
+			dimensions = pendingDimensions;
+			pendingDimensions = null;
 			worldClocks = pendingWorldClocks;
 			pendingWorldClocks = null;
 		}
+	}
+
+	public DimensionTypes dimensionTypes() {
+		return dimensions;
 	}
 
 	public @Nullable String worldClockName(int id) {

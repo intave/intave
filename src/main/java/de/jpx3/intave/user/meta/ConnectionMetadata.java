@@ -31,6 +31,7 @@ import de.jpx3.intave.module.feedback.key.KeyGenerator;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityPistonTracker;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.world.WorldHeight;
 import org.bukkit.entity.Player;
 
 import java.util.*;
@@ -61,6 +62,8 @@ public final class ConnectionMetadata {
   private boolean entityTicksFrozen;
   private int frozenTicksToRun;
   private static final long LOADED_CLIENT_CHUNK = 0L;
+  // Bounds for outgoing chunks. Unknown until the client's dimension type is resolved.
+  public volatile @Nullable WorldHeight.Bounds clientWorldHeight;
   private final Map<Long, Long> clientChunkStates = Maps.newConcurrentMap();
   private final AtomicLong clientChunkSequence = new AtomicLong();
   private final ClientScoreboard clientScoreboard = new ClientScoreboard();
