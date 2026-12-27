@@ -212,6 +212,10 @@ public final class ChunkPalette {
 
 	public int[] values() {
 		int[] values = new int[kind.size];
+		if (bits == 0) {
+			Arrays.fill(values, palette[0]);
+			return values;
+		}
 		for (int i = 0; i < values.length; i++) {
 			values[i] = value(i);
 		}

@@ -83,6 +83,11 @@ final class ChunkPaletteCodecTest {
 					ChunkPalette value = codec.decode(input.duplicate());
 					assertEquals(0, value.bitsPerEntry());
 					assertEquals(300, value.value(kind.size() - 1));
+					int[] expanded = value.values();
+					assertEquals(kind.size(), expanded.length);
+					for (int id : expanded) {
+						assertEquals(300, id);
+					}
 					codec.encode(encoded, ChunkPalette.single(kind, 300));
 					assertEquals(input, encoded);
 				} finally {
