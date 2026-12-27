@@ -40,6 +40,21 @@ public final class PackedIntCube {
     this.words = new long[wordCount(initialBitsPerEntry)];
   }
 
+  private PackedIntCube(PackedIntCube source) {
+    sideLength = source.sideLength;
+    cellCount = source.cellCount;
+    bitsPerEntry = source.bitsPerEntry;
+    words = source.words.clone();
+  }
+
+  public PackedIntCube mutableCopy() {
+    return new PackedIntCube(this);
+  }
+
+  public int byteSize() {
+    return words.length * Long.BYTES;
+  }
+
   public int sideLength() {
     return sideLength;
   }
@@ -74,14 +89,32 @@ public final class PackedIntCube {
     return read(index(x, y, z));
   }
 
+  public int get(int index) {
+    checkIndex(index);
+    return read(index);
+  }
+
   public boolean set(int x, int y, int z, int value) {
     if (!mutable) {
       return false;
     }
-    int index = index(x, y, z);
+    setValue(index(x, y, z), value);
+    return true;
+  }
+
+  public boolean set(int index, int value) {
+    if (!mutable) {
+      return false;
+    }
+    checkIndex(index);
+    setValue(index, value);
+    return true;
+  }
+
+  private void setValue(int index, int value) {
     if (hashValid) {
       if (read(index) == value) {
-        return true;
+        return;
       }
       hashValid = false;
     }
@@ -90,7 +123,6 @@ public final class PackedIntCube {
       grow(requiredBits);
     }
     write(words, bitsPerEntry, index, value);
-    return true;
   }
 
   private int wordCount(int bits) {
@@ -112,6 +144,12 @@ public final class PackedIntCube {
       throw new IndexOutOfBoundsException("Position (" + x + ", " + y + ", " + z + ") outside section of side " + sideLength);
     }
     return (y * sideLength + z) * sideLength + x;
+  }
+
+  private void checkIndex(int index) {
+    if (index < 0 || index >= cellCount) {
+      throw new IndexOutOfBoundsException("Cell index " + index + " outside cube of side " + sideLength);
+    }
   }
 
   private int read(int index) {

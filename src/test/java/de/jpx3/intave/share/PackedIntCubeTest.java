@@ -24,6 +24,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class PackedIntCubeTest {
   @Test
+  void linearAccessAndCopiesUseTheSamePackedLayout() {
+    PackedIntCube cube = new PackedIntCube(4, 3);
+    assertEquals(3 * Long.BYTES, cube.byteSize());
+    cube.set(1, 1, 1, 7);
+    assertEquals(7, cube.get(21));
+    assertThrows(IndexOutOfBoundsException.class, () -> cube.get(-1));
+    assertThrows(IndexOutOfBoundsException.class, () -> cube.set(64, 1));
+    cube.setMutable(false);
+    assertFalse(cube.set(21, 0));
+    PackedIntCube copy = cube.mutableCopy();
+    assertEquals(cube.hash(), copy.hash());
+    assertTrue(copy.set(21, 0));
+    assertEquals(0, copy.get(1, 1, 1));
+    assertEquals(7, cube.get(21));
+    assertNotEquals(cube.hash(), copy.hash());
+  }
+
+  @Test
   void mutabilityCanBeDisabledAndReenabled() {
     PackedIntCube cube = new PackedIntCube(2);
     assertTrue(cube.isMutable());
