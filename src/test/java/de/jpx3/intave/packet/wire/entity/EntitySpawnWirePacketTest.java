@@ -44,6 +44,10 @@ final class EntitySpawnWirePacketTest {
         assertEquals(300, packet.entityId());
         if (packet instanceof NamedEntitySpawnPacket named) {
           assertEquals(protocol == 5 ? "Alex" : null, named.profileName());
+          if (protocol <= 47) {
+            var spawn = assertInstanceOf(NamedEntitySpawnWirePacket.WithHeldItem.class, named);
+            assertEquals("dirt", spawn.initialHeldItem(protocol).type().path());
+          }
         }
         assertEquals(protocol <= 47 && kind != NAMED_ENTITY_SPAWN ? null : new UUID(91, -16), packet.entityUuid());
         assertEquals(-0.5, packet.position().getX());

@@ -11,9 +11,11 @@
 
 package de.jpx3.intave.module.nayoro;
 
+import ac.intave.samples.event.EntityEquipmentEvent.Slot;
+import ac.intave.samples.share.Item;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
@@ -77,6 +79,13 @@ public final class LiveEnvironment implements Environment {
     Entity entity = user.meta().connection().entityBy(id);
     if (entity == null || entity instanceof Entity.Destroyed || !entity.hasTypeData()) return null;
     return entity.typeData().size();
+  }
+
+  @Override
+  @Nullable
+  public Item equipment(int id, Slot slot) {
+    Entity entity = user.meta().connection().entityBy(id);
+    return entity == null ? null : entity.equipment(slot);
   }
 
   @Override

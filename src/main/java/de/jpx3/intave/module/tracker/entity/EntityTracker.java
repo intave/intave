@@ -11,10 +11,13 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
+import ac.intave.samples.event.EntityEquipmentEvent;
+import ac.intave.samples.event.EntityEquipmentEvent.Slot;
 import ac.intave.samples.event.EntityMoveEvent;
 import ac.intave.samples.event.EntityRemoveEvent;
 import ac.intave.samples.event.EntityShieldBlockingEvent;
 import ac.intave.samples.event.EntitySizeChangeEvent;
+import ac.intave.samples.event.EntitySwingEvent;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.block.collision.entity.StaticEntityCollisions;
@@ -46,7 +49,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.version.ProtocolVersions;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import org.bukkit.ChatColor;
@@ -66,14 +68,9 @@ import static de.jpx3.intave.module.feedback.FeedbackOptions.*;
 import static de.jpx3.intave.packet.ListenerPriority.*;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_14;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_16;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_5;
-import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public final class EntityTracker extends Module {
-  private static final MinecraftKey SHIELD = MinecraftKey.withDefaultNamespace("shield");
   /*
    TODO: maybe remove entities when their live gets below 0 for 20 ticks. Or debug if entities gets really removed in some kind of root command
    */
@@ -160,6 +157,9 @@ public final class EntityTracker extends Module {
       if (name != null) playerName = name;
     }
     Entity entity = new Entity(packet.entityId(), type, player, uuid, playerName);
+    if (packet instanceof NamedEntitySpawnWirePacket.WithHeldItem && entity.entityId() != user.entityId()) {
+      entity.setEquipment(Slot.MAIN_HAND, ((NamedEntitySpawnWirePacket.WithHeldItem) packet).initialHeldItem(user.protocolVersion()));
+    }
     if (packet instanceof NamedEntitySpawnWirePacket.WithLivingFlags) {
       entity.setLivingFlags(((NamedEntitySpawnWirePacket.WithLivingFlags) packet).initialLivingFlags(user.protocolVersion()));
     }
@@ -253,7 +253,7 @@ public final class EntityTracker extends Module {
         movement.setBaseMotion(Motion.newEmpty());
         movement.clearPostTickMotionCandidates();
       } else if (entity.hasTypeData() && entity.typeData().isBoat()
-        && synchronizeData.isSecondaryPassenger(entity.entityId(), user.player().getEntityId())) {
+        && synchronizeData.isSecondaryPassenger(entity.entityId(), user.entityId())) {
         // Only the first rider sends vehicle moves. The other rider may take over on the next tick.
         movement.syncBoatPassengerPosition(entity.position.toPosition());
       }
@@ -487,7 +487,7 @@ public final class EntityTracker extends Module {
     entity.spawnAt(spawn, user.protocolVersion());
     entity.setSpawnRotation(rotation);
     registerEntity(user, entity);
-    if (user.receives(MessageChannel.DEBUG_HITBOX_CHANGES) && user.protocolVersion() >= ProtocolVersions.VER_1_19_4) {
+    if (user.receives(MessageChannel.DEBUG_HITBOX_CHANGES) && user.protocolVersion() >= VER_1_19_4) {
       DebugBoxRenderer debugBoxes = Modules.debugBoxes();
       if (debugBoxes != null) {
         debugBoxes.recordHitboxChange(
@@ -502,7 +502,7 @@ public final class EntityTracker extends Module {
   private static void observeHitboxChanges(User user, Entity entity, Runnable action) {
     EntityTypeData before = entity.typeData();
     DebugBoxRenderer debugBoxes = user.receives(MessageChannel.DEBUG_HITBOX_CHANGES)
-      && user.protocolVersion() >= ProtocolVersions.VER_1_19_4 ? Modules.debugBoxes() : null;
+      && user.protocolVersion() >= VER_1_19_4 ? Modules.debugBoxes() : null;
     if (debugBoxes == null) {
       action.run();
     } else {
@@ -516,9 +516,7 @@ public final class EntityTracker extends Module {
     }
   }
 
-  private static void updateShield(User user, Entity entity, EmptyFeedbackCallback update) {
-    PlayerHand before = entity.blockingHand();
-    update.success();
+  private static void emitShieldChange(User user, Entity entity, @Nullable PlayerHand before) {
     PlayerHand after = entity.blockingHand();
     if (before != after && recordingEntity(user, entity)) {
       Modules.nayoro().emit(user, new EntityShieldBlockingEvent(entity.entityId(), SampleTypes.hand(after)));
@@ -553,8 +551,8 @@ public final class EntityTracker extends Module {
     // Since 1.16 the server can send a hand swap in place of two equipment entries.
     if (status == 55) {
       if (entity.hasTypeData() && entity.typeData().isLivingEntity()
-        && user.protocolVersion() >= VER_1_16 && entity.entityId() != user.player().getEntityId()) {
-        Modules.feedback().synchronize(user, event, () -> updateShield(user, entity, entity::swapHandEquipment));
+        && user.protocolVersion() >= VER_1_16 && entity.entityId() != user.entityId()) {
+        synchronizeEquipment(user, event, entity, Arrays.asList(Slot.MAIN_HAND, Slot.OFF_HAND), entity::swapHandEquipment);
       }
       return;
     }
@@ -567,32 +565,53 @@ public final class EntityTracker extends Module {
   }
 
   @OnSend(priority = LATER)
-  public void sendEntityHandEquipment(User user, EntityEquipmentPacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || user.protocolVersion() < VER_1_9 || packet.entityId() == user.player().getEntityId()) return;
-    Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity == null || !entity.hasTypeData() || !entity.typeData().isLivingEntity()) return;
-
-    Boolean mainHand = null;
-    Boolean offHand = null;
-    for (EntityEquipmentPacket.Entry entry : packet.equipment()) {
-      switch (entry.slot()) {
-        case MAIN_HAND: mainHand = isShield(entry.item()); break;
-        case OFF_HAND: offHand = isShield(entry.item()); break;
-      }
+  public void sendEntityEquipment(User user, EntityEquipmentPacket packet, PacketSendEvent event) {
+    if (event.isCancelled() || packet.entityId() == user.entityId()) {
+      return;
     }
-    if (mainHand != null || offHand != null) {
-      EmptyFeedbackCallback update = entity.prepareShieldEquipment(mainHand, offHand);
-      Modules.feedback().synchronize(user, event, () -> updateShield(user, entity, update));
+    Entity entity = entityByIdentifier(user, packet.entityId());
+    if (entity == null || !entity.hasTypeData() || !entity.typeData().isLivingEntity()) {
+      return;
+    }
+
+    if (!entity.isPlayer && user.protocolVersion() < VER_1_9) {
+      return;
+    }
+
+    Map<Slot, ItemStack> changes = new LinkedHashMap<>();
+    for (EntityEquipmentPacket.Entry entry : packet.equipment()) {
+      Slot slot = SampleTypes.equipmentSlot(entry.slot());
+      if (slot == null) {
+        continue;
+      }
+      if (!entity.isPlayer && slot != Slot.MAIN_HAND && slot != Slot.OFF_HAND) {
+        continue;
+      }
+      changes.put(slot, entry.item());
+    }
+    if (!changes.isEmpty()) {
+      synchronizeEquipment(user, event, entity, changes.keySet(), () -> changes.forEach(entity::setEquipment));
     }
   }
 
-  private boolean isShield(ItemStack item) {
-    return item != null && SHIELD.equals(item.type());
+  private void synchronizeEquipment(
+    User user, PacketSendEvent event, Entity entity, Collection<Slot> slots, EmptyFeedbackCallback update
+  ) {
+    Modules.feedback().synchronize(user, event, () -> {
+      PlayerHand before = entity.blockingHand();
+      update.success();
+      if (entity.isPlayer && recordingEntity(user, entity)) {
+        for (Slot slot : slots) {
+          Modules.nayoro().emit(user, new EntityEquipmentEvent(entity.entityId(), slot, entity.equipment(slot)));
+        }
+      }
+      emitShieldChange(user, entity, before);
+    });
   }
 
   @OnSend(priority = LATER)
   public void receiveEntityMetadata(User user, EntityMetadataPacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || packet.entityId() == user.player().getEntityId()) {
+    if (event.isCancelled() || packet.entityId() == user.entityId()) {
 	    return;
     }
     Entity entity = entityByIdentifier(user, packet.entityId());
@@ -626,13 +645,44 @@ public final class EntityTracker extends Module {
   }
 
   @OnSend(priority = LATER)
-  public void sendLegacyWakeup(User user, EntityAnimationPacket packet, PacketSendEvent event) {
-    if (!event.isCancelled() && packet.animation() == EntityAnimation.WAKEUP) updateLegacySleep(user, packet.entityId(), false);
+  public void sendEntityAnimation(User user, EntityAnimationPacket packet, PacketSendEvent event) {
+    if (event.isCancelled()) {
+      return;
+    }
+    EntityAnimation animation = packet.animation();
+    if (animation == EntityAnimation.WAKEUP) {
+      updateLegacySleep(user, packet.entityId(), false);
+    } else if (animation == EntityAnimation.SWING || animation == EntityAnimation.SWING_OFFHAND) {
+      PlayerHand hand = animation == EntityAnimation.SWING ? PlayerHand.MAIN_HAND : PlayerHand.OFF_HAND;
+      recordSwing(user, event, packet.entityId(), hand);
+    }
+  }
+
+  @OnSend(priority = LATER)
+  public void sendSwingAnimation(User user, SwingAnimationPacket packet, PacketSendEvent event) {
+    if (!event.isCancelled() && packet.animation() != SwingAnimationPacket.Animation.NONE) {
+      recordSwing(user, event, packet.entityId(), packet.hand());
+    }
+  }
+
+  private void recordSwing(User user, PacketSendEvent event, int id, @Nullable PlayerHand hand) {
+    if (hand == null || id == user.entityId()) {
+      return;
+    }
+    Entity entity = entityByIdentifier(user, id);
+    if (entity == null || !entity.isPlayer || !recordingEntity(user, entity)) {
+      return;
+    }
+    Modules.feedback().synchronize(user, event, () -> {
+      if (recordingEntity(user, entity)) {
+        Modules.nayoro().emit(user, new EntitySwingEvent(id, SampleTypes.hand(hand)));
+      }
+    });
   }
 
   private void updateLegacySleep(User user, int id, boolean sleeping) {
     int protocol = user.protocolVersion();
-    if (protocol >= VER_1_14 || id == user.player().getEntityId()) return;
+    if (protocol >= VER_1_14 || id == user.entityId()) return;
     Entity entity = entityByIdentifier(user, id);
     if (entity != null) {
       observeHitboxChanges(user, entity, () -> entity.updateLegacySleep(protocol, sleeping));
@@ -699,7 +749,9 @@ public final class EntityTracker extends Module {
 
     Modules.feedback().synchronize(user, event, () -> {
       if (livingFlags != null) {
-        updateShield(user, entity, () -> entity.setLivingFlags(livingFlags));
+        PlayerHand before = entity.blockingHand();
+        entity.setLivingFlags(livingFlags);
+        emitShieldChange(user, entity, before);
       }
       if (traceHealth) {
 	      entity.health = health;
@@ -721,7 +773,7 @@ public final class EntityTracker extends Module {
 
   private void handleFirework(User user, EntityMetadataPacket packet, PacketSendEvent event) {
     OptionalInt attached = packet.attachedEntityId();
-    if (attached == null || !attached.isPresent() || attached.getAsInt() != user.player().getEntityId()) {
+    if (attached == null || !attached.isPresent() || attached.getAsInt() != user.entityId()) {
 	    return;
     }
     MovementMetadata movement = user.meta().movement();

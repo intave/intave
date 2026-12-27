@@ -16,11 +16,11 @@ import ac.intave.samples.serial.JsonWriter;
 import ac.intave.samples.share.BlockUpdate;
 import ac.intave.samples.share.Classifier;
 import com.github.luben.zstd.ZstdOutputStream;
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.module.nayoro.stream.ManualBufferedOutputStream;
 import de.jpx3.intave.module.nayoro.stream.PeriodicFlushOutputStream;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.ProtocolVersionConverter;
 
 import java.io.BufferedWriter;
@@ -124,6 +124,16 @@ final class RecordEventSink extends EventSink {
 
   @Override
   public void visit(EntityMoveEvent event) {
+    visitTracked(event.entityId(), event);
+  }
+
+  @Override
+  public void visit(EntityEquipmentEvent event) {
+    visitTracked(event.entityId(), event);
+  }
+
+  @Override
+  public void visit(EntitySwingEvent event) {
     visitTracked(event.entityId(), event);
   }
 

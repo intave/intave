@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.module.nayoro;
 
+import ac.intave.samples.event.EntityEquipmentEvent.Slot;
+import ac.intave.samples.share.Item;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.PlayerHand;
@@ -36,6 +38,9 @@ public interface Environment {
 
   @Nullable
   HitboxSize hitboxSizeOf(int entity);
+
+  @Nullable
+  Item equipment(int entity, Slot slot);
 
   @Nullable
   PlayerHand blockingHand(int entity);

@@ -12,15 +12,18 @@
 package de.jpx3.intave.module.nayoro;
 
 import ac.intave.samples.event.*;
+import ac.intave.samples.event.EntityEquipmentEvent.Slot;
 import ac.intave.samples.serial.JsonReader;
-import de.jpx3.intave.share.HitboxSize;
+import ac.intave.samples.share.Item;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -78,6 +81,15 @@ abstract class Playback extends SinkEnvironment {
   @Override
   public void visit(EntitySpawnEvent event) {
     entities.put(event.id(), new PlaybackEntity(event));
+    visitAny(event);
+  }
+
+  @Override
+  public void visit(EntityEquipmentEvent event) {
+    PlaybackEntity entity = entities.get(event.entityId());
+    if (entity != null && event.slot() != null) {
+      entity.equipment.put(event.slot(), event.item());
+    }
     visitAny(event);
   }
 
@@ -161,6 +173,12 @@ abstract class Playback extends SinkEnvironment {
   }
 
   @Override
+  public Item equipment(int entity, Slot slot) {
+    PlaybackEntity state = entities.get(entity);
+    return state == null ? null : state.equipment.get(slot);
+  }
+
+  @Override
   public PlayerHand blockingHand(int entity) {
     PlaybackEntity state = entities.get(entity);
     return state == null ? null : state.blockingHand;
@@ -186,6 +204,7 @@ abstract class Playback extends SinkEnvironment {
   private static final class PlaybackEntity {
     private final Position position = Position.mutableEmpty();
     private final Rotation rotation = Rotation.zero();
+    private final Map<Slot, Item> equipment = new EnumMap<>(Slot.class);
     private HitboxSize size;
     private PlayerHand blockingHand;
     private double movement;

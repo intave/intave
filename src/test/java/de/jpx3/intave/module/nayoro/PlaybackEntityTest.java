@@ -12,8 +12,11 @@
 package de.jpx3.intave.module.nayoro;
 
 import ac.intave.samples.event.*;
+import ac.intave.samples.event.EntityEquipmentEvent.Slot;
 import ac.intave.samples.share.Hand;
 import ac.intave.samples.share.HitboxSize;
+import ac.intave.samples.share.Item;
+import ac.intave.samples.share.ItemCategory;
 import ac.intave.samples.share.Position;
 import ac.intave.samples.share.Rotation;
 import de.jpx3.intave.entity.type.EntityTypeData;
@@ -69,11 +72,18 @@ final class PlaybackEntityTest {
 
       ByteArrayOutputStream bytes = new ByteArrayOutputStream();
       LiveEnvironment live = new LiveEnvironment(user);
+      Item sword = new Item("IRON_SWORD", 1, ItemCategory.SWORD, false, 6, 0, 0.5F);
       assertEquals(target.rotation(), live.rotationOf(7));
       try (RecordEventSink sink = new RecordEventSink(live, bytes)) {
         sink.setupIfNeeded();
+        new EntityEquipmentEvent(8, Slot.MAIN_HAND, sword).accept(sink);
+        new EntitySwingEvent(8, Hand.MAIN_HAND).accept(sink);
         new EntityShieldBlockingEvent(8, Hand.MAIN_HAND).accept(sink);
         new EntitySizeChangeEvent(8, crouching).accept(sink);
+        new EntityEquipmentEvent(7, Slot.MAIN_HAND, sword).accept(sink);
+        new EntitySwingEvent(7, Hand.MAIN_HAND).accept(sink);
+        new EntityEquipmentEvent(7, Slot.MAIN_HAND, null).accept(sink);
+        new EntityEquipmentEvent(7, Slot.OFF_HAND, sword).accept(sink);
         new EntitySizeChangeEvent(7, HitboxSize.playerDefault()).accept(sink);
         new EntityMoveEvent(7, 1, new Position(0.25, 0, 0), Rotation.ZERO, true).accept(sink);
         new EntityMoveEvent(7, 8, Position.ZERO, new Rotation(30, 0), true).accept(sink);
@@ -81,10 +91,14 @@ final class PlaybackEntityTest {
         new EntityShieldBlockingEvent(7, null).accept(sink);
         new EntityShieldBlockingEvent(7, Hand.MAIN_HAND).accept(sink);
         new EntityRemoveEvent(7).accept(sink);
+        new EntitySwingEvent(7, Hand.OFF_HAND).accept(sink);
+        new EntityEquipmentEvent(7, Slot.OFF_HAND, null).accept(sink);
         new EntitySizeChangeEvent(7, crouching).accept(sink);
         new EntityShieldBlockingEvent(7, Hand.OFF_HAND).accept(sink);
         new EntitySpawnEvent(null, 7, "Player", HitboxSize.playerDefault(), null, Position.ZERO).accept(sink);
         new WorldChangeEvent("world", "nether").accept(sink);
+        new EntityEquipmentEvent(7, Slot.MAIN_HAND, sword).accept(sink);
+        new EntitySwingEvent(7, Hand.MAIN_HAND).accept(sink);
         new EntityShieldBlockingEvent(7, Hand.MAIN_HAND).accept(sink);
       }
 
@@ -103,6 +117,14 @@ final class PlaybackEntityTest {
         assertFalse(playback.entityMoved(7, 0.01));
         step(playback, EntityShieldBlockingEvent.class);
         assertEquals(PlayerHand.OFF_HAND, playback.blockingHand(7));
+        step(playback, EntityEquipmentEvent.class);
+        assertEquals("IRON_SWORD", playback.equipment(7, Slot.MAIN_HAND).type());
+        assertEquals(Hand.MAIN_HAND, step(playback, EntitySwingEvent.class).hand());
+        assertEquals(0.5F, playback.equipment(7, Slot.MAIN_HAND).durabilityFraction());
+        step(playback, EntityEquipmentEvent.class);
+        assertNull(playback.equipment(7, Slot.MAIN_HAND));
+        step(playback, EntityEquipmentEvent.class);
+        assertEquals("IRON_SWORD", playback.equipment(7, Slot.OFF_HAND).type());
         step(playback, EntitySizeChangeEvent.class);
         assertEquals(1.8F, playback.hitboxSizeOf(7).height());
         assertTrue(playback.isShieldRaised(7));
@@ -118,11 +140,13 @@ final class PlaybackEntityTest {
         step(playback, EntityShieldBlockingEvent.class);
         assertEquals(PlayerHand.MAIN_HAND, playback.blockingHand(7));
         step(playback, EntityRemoveEvent.class);
+        assertNull(playback.equipment(7, Slot.OFF_HAND));
         assertNull(playback.positionOf(7));
         assertNull(playback.rotationOf(7));
         assertNull(playback.hitboxSizeOf(7));
         assertFalse(playback.isShieldRaised(7));
         assertNull(step(playback, EntitySpawnEvent.class).playerName());
+        assertNull(playback.equipment(7, Slot.OFF_HAND));
         assertEquals(Rotation.ZERO, SampleTypes.rotation(playback.rotationOf(7)));
         assertFalse(playback.isShieldRaised(7));
         assertFalse(playback.inSight(7));

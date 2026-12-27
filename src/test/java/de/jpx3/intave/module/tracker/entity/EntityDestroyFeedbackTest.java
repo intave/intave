@@ -11,17 +11,17 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
+import ac.intave.samples.event.EntityEquipmentEvent;
+import ac.intave.samples.event.EntityEquipmentEvent.Slot;
 import ac.intave.samples.event.EntityMoveEvent;
 import ac.intave.samples.event.EntityShieldBlockingEvent;
 import ac.intave.samples.event.EntitySizeChangeEvent;
 import ac.intave.samples.event.EntitySpawnEvent;
+import ac.intave.samples.event.EntitySwingEvent;
 import ac.intave.samples.event.Event;
 import ac.intave.samples.event.EventSink;
 import ac.intave.samples.share.Hand;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.Pose;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
@@ -50,9 +50,11 @@ import de.jpx3.intave.packet.wire.entity.EntityLookWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
+import de.jpx3.intave.packet.wire.entity.SwingAnimationWirePacket;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.EntityUseAction;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
@@ -62,6 +64,8 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
@@ -398,7 +402,7 @@ final class EntityDestroyFeedbackTest {
     try (Client client = new Client(VER_1_21_11)) {
       Entity boat = client.trackType(10, "oak_boat", false);
       client.track(11, "Player");
-      int driver = client.user.player().getEntityId();
+      int driver = client.user.entityId();
       var movement = client.user.meta().movement();
       movement.setPast(TELEPORT, 5);
       client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{driver}));
@@ -421,7 +425,7 @@ final class EntityDestroyFeedbackTest {
     try (Client client = new Client(VER_1_21_11)) {
       Entity boat = client.trackType(10, "oak_boat", false);
       client.track(11, "Player");
-      int rider = client.user.player().getEntityId();
+      int rider = client.user.entityId();
       var movement = client.user.meta().movement();
       movement.setPast(TELEPORT, 5);
       client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{11, rider}));
@@ -447,7 +451,7 @@ final class EntityDestroyFeedbackTest {
     try (Client client = new Client(VER_1_21_11)) {
       client.trackType(10, "oak_boat", false);
       client.track(11, "Player");
-      int rider = client.user.player().getEntityId();
+      int rider = client.user.entityId();
       var movement = client.user.meta().movement();
       movement.setPast(TELEPORT, 5);
       client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{rider, 11}));
@@ -475,7 +479,7 @@ final class EntityDestroyFeedbackTest {
       var connection = client.user.meta().connection();
       Entity vehicle = client.track(10, "Horse");
       Entity passenger = client.track(11, "Pig");
-      int playerId = client.user.player().getEntityId();
+      int playerId = client.user.entityId();
       client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{11, playerId}));
       client.acknowledge();
       client.destroy(true, 10);
@@ -724,7 +728,7 @@ final class EntityDestroyFeedbackTest {
       client.track(11, "Player").setTypeData(null);
       client.write(Server.ENTITY_METADATA, packet);
 
-      int selfId = client.user.player().getEntityId();
+      int selfId = client.user.entityId();
       Entity self = client.track(selfId, "Player");
       packet.setEntityId(selfId);
       client.write(Server.ENTITY_METADATA, packet);
@@ -1132,6 +1136,106 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
+  void seedsLegacyArmorWhenTracingStartsAndRecordsItsRemoval() throws Exception {
+    try (Client client = new Client(47)) {
+      client.write(Server.NAMED_ENTITY_SPAWN, roundTrip(CLIENTBOUND, Server.NAMED_ENTITY_SPAWN, 47, out -> {
+        VARINT.encode(out, 10);
+        out.writeZero(16 + 12 + 2); // UUID, position, rotation.
+        out.writeShort(267).writeByte(127); // Iron sword and empty metadata.
+      }));
+      Entity player = client.user.meta().connection().entityBy(10);
+      Queue<Event> samples = client.recordEvents();
+      LiveEnvironment live = new LiveEnvironment(client.user);
+      Packet helmet = roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 47, out -> {
+        out.writeByte(10).writeShort(4);
+        ItemStack.codecFor(47).encode(out, new ItemStack(MinecraftKey.withDefaultNamespace("golden_helmet"), 1, 47));
+      });
+      client.write(Server.ENTITY_EQUIPMENT, helmet);
+      assertNull(live.equipment(10, Slot.HEAD));
+      client.acknowledge();
+      assertTrue(samples.isEmpty());
+      assertEquals("GOLDEN_HELMET", live.equipment(10, Slot.HEAD).type());
+      player.setResponseTracingEnabled(true);
+      SampleTypes.emitEntitySpawn(player, samples::add);
+      assertInstanceOf(EntitySpawnEvent.class, samples.remove());
+      assertEquipment(samples, Slot.MAIN_HAND, "IRON_SWORD");
+      assertEquipment(samples, Slot.HEAD, "GOLDEN_HELMET");
+      assertTrue(samples.isEmpty());
+
+      client.write(Server.ENTITY_EQUIPMENT, roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 47,
+        out -> out.writeByte(10).writeShort(4).writeShort(-1)));
+      assertTrue(samples.isEmpty());
+      client.acknowledge();
+      assertEquipment(samples, Slot.HEAD, null);
+      assertNull(live.equipment(10, Slot.HEAD));
+      assertTrue(PacketEventBus.dispatch(new PacketSendEvent(client.user, helmet, true)).isEmpty());
+      assertNull(live.equipment(10, Slot.HEAD));
+      assertTrue(samples.isEmpty());
+    }
+  }
+
+  @Test
+  void samplesOnlyAcknowledgedSwingsOfTheSameTracedPlayer() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity player = client.spawn(10, "Player");
+      Entity zombie = client.trackType(11, "zombie", true);
+      zombie.setResponseTracingEnabled(true);
+      Queue<Event> samples = client.recordEvents();
+      Packet main = SwingAnimationWirePacket.mainHand(776, 10);
+      client.write(Server.ANIMATION, main);
+      player.setResponseTracingEnabled(true);
+      client.write(Server.ANIMATION, SwingAnimationWirePacket.mainHand(776, 11));
+      client.write(Server.ANIMATION, SwingAnimationWirePacket.mainHand(776, client.user.entityId()));
+      client.write(Server.ANIMATION, roundTrip(CLIENTBOUND, Server.ANIMATION, 776, out -> out.writeByte(10).writeByte(4)));
+      assertTrue(PacketEventBus.dispatch(new PacketSendEvent(client.user, main, true)).isEmpty());
+      assertNull(client.channel.readOutbound());
+      assertTrue(samples.isEmpty());
+
+      client.write(Server.ANIMATION, main);
+      assertTrue(samples.isEmpty());
+      client.acknowledge();
+      EntitySwingEvent swing = assertInstanceOf(EntitySwingEvent.class, samples.remove());
+      assertEquals(10, swing.entityId());
+      assertEquals(Hand.MAIN_HAND, swing.hand());
+      client.write(Server.ANIMATION, roundTrip(CLIENTBOUND, Server.ANIMATION, 776, out -> out.writeByte(10).writeByte(3)));
+      client.acknowledge();
+      assertEquals(Hand.OFF_HAND, assertInstanceOf(EntitySwingEvent.class, samples.remove()).hand());
+
+      var pending = PacketEventBus.dispatch(new PacketSendEvent(client.user, main));
+      client.spawn(10, "Player").setResponseTracingEnabled(true);
+      PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(client.user, pending.get(1)));
+      assertTrue(samples.isEmpty());
+    }
+  }
+
+  @Test
+  void samplesDedicatedSwingAnimationsWithTheirHand() throws Exception {
+    try (Client client = new Client(777)) {
+      client.trackType(10, "player", true).setResponseTracingEnabled(true);
+      Queue<Event> samples = client.recordEvents();
+      client.write(Server.SWING_ANIMATION, roundTrip(CLIENTBOUND, Server.SWING_ANIMATION, 777,
+        out -> out.writeByte(10).writeByte(0).writeByte(0).writeByte(6)));
+      assertNull(client.channel.readOutbound());
+      client.write(Server.SWING_ANIMATION, SwingAnimationWirePacket.mainHand(777, 10));
+      assertTrue(samples.isEmpty());
+      client.acknowledge();
+      assertEquals(Hand.MAIN_HAND, assertInstanceOf(EntitySwingEvent.class, samples.remove()).hand());
+      client.write(Server.SWING_ANIMATION, roundTrip(CLIENTBOUND, Server.SWING_ANIMATION, 777,
+        out -> out.writeByte(10).writeByte(1).writeByte(2).writeByte(6)));
+      client.acknowledge();
+      assertEquals(Hand.OFF_HAND, assertInstanceOf(EntitySwingEvent.class, samples.remove()).hand());
+      assertTrue(samples.isEmpty());
+    }
+  }
+
+  private static void assertEquipment(Queue<Event> samples, Slot slot, String type) {
+    EntityEquipmentEvent event = assertInstanceOf(EntityEquipmentEvent.class, samples.remove());
+    assertEquals(10, event.entityId());
+    assertEquals(slot, event.slot());
+    assertEquals(type, event.item() == null ? null : event.item().type());
+  }
+
+  @Test
   void shieldUseFollowsTheAcknowledgedHandAndEquipmentForEachSpawn() throws Exception {
     try (Client client = new Client(776)) {
       Entity player = client.spawn(10, "Player");
@@ -1146,7 +1250,10 @@ final class EntityDestroyFeedbackTest {
       });
       client.write(Server.ENTITY_EQUIPMENT, equipment);
       assertFalse(player.isHoldingShield());
+      assertTrue(samples.isEmpty());
       client.acknowledge();
+      assertEquipment(samples, Slot.MAIN_HAND, "BOW");
+      assertEquipment(samples, Slot.OFF_HAND, "SHIELD");
       assertTrue(player.isHoldingShield());
       assertFalse(player.isShieldRaised());
 
@@ -1171,6 +1278,8 @@ final class EntityDestroyFeedbackTest {
 
       SampleTypes.emitEntitySpawn(player, samples::add);
       assertInstanceOf(EntitySpawnEvent.class, samples.remove());
+      assertEquipment(samples, Slot.MAIN_HAND, "BOW");
+      assertEquipment(samples, Slot.OFF_HAND, "SHIELD");
       assertEquals(Hand.OFF_HAND, assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).hand());
 
       var unrelated = client.metadata(10);
@@ -1190,6 +1299,8 @@ final class EntityDestroyFeedbackTest {
 
       client.write(Server.ENTITY_STATUS, roundTrip(CLIENTBOUND, Server.ENTITY_STATUS, 776, out -> out.writeInt(10).writeByte(55)));
       client.acknowledge();
+      assertEquipment(samples, Slot.MAIN_HAND, "SHIELD");
+      assertEquipment(samples, Slot.OFF_HAND, "BOW");
       metadata.setLivingFlags((byte) 1);
       client.write(Server.ENTITY_METADATA, metadata);
       client.acknowledge();
@@ -1200,9 +1311,13 @@ final class EntityDestroyFeedbackTest {
       client.write(Server.ENTITY_STATUS, swap);
       assertTrue(samples.isEmpty());
       client.acknowledge();
+      assertEquipment(samples, Slot.MAIN_HAND, "BOW");
+      assertEquipment(samples, Slot.OFF_HAND, "SHIELD");
       assertFalse(assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).blocking());
       client.write(Server.ENTITY_STATUS, swap);
       client.acknowledge();
+      assertEquipment(samples, Slot.MAIN_HAND, "SHIELD");
+      assertEquipment(samples, Slot.OFF_HAND, "BOW");
       assertEquals(Hand.MAIN_HAND, assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).hand());
 
       client.write(Server.ENTITY_EQUIPMENT, roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 776,
@@ -1211,6 +1326,7 @@ final class EntityDestroyFeedbackTest {
       client.acknowledge();
       assertFalse(player.isShieldRaised());
       assertFalse(player.isHoldingShield());
+      assertEquipment(samples, Slot.MAIN_HAND, null);
       assertFalse(assertInstanceOf(EntityShieldBlockingEvent.class, samples.remove()).blocking());
 
       metadata.setLivingFlags((byte) 3);
@@ -1275,7 +1391,7 @@ final class EntityDestroyFeedbackTest {
       var movement = client.user.meta().movement();
       movement.gliding = true;
       var packet = client.metadata(10);
-      packet.setAttachedEntityId(client.user.player().getEntityId());
+      packet.setAttachedEntityId(client.user.entityId());
       ItemStack rocket = new ItemStack(MinecraftKey.withDefaultNamespace("firework_rocket"), 1, 776);
       rocket.setComponents(rocket.components().with(MinecraftKey.withDefaultNamespace("fireworks"),
         ItemComponentValue.fields(Map.of("flight_duration", ItemComponentValue.of(3), "explosions", ItemComponentValue.list(java.util.List.of())))));

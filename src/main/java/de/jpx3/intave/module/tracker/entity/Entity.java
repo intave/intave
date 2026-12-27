@@ -11,14 +11,17 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
+import ac.intave.samples.event.EntityEquipmentEvent.Slot;
+import ac.intave.samples.share.Item;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.block.collision.Collision;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.feedback.FeedbackObserver;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
+import de.jpx3.intave.module.nayoro.SampleTypes;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataEntries;
 import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
 import de.jpx3.intave.share.*;
@@ -45,6 +48,7 @@ public class Entity {
   */
   private static Entity DESTROYED_ENTITY;
   private static final int PROTOCOL_1_16_2 = 751;
+  private static final MinecraftKey SHIELD = MinecraftKey.withDefaultNamespace("shield");
   private volatile EntityTypeData typeData;
   private final EntityTypeData spawnTypeData;
   private SteppedEntityInterpolation interpolation;
@@ -60,6 +64,7 @@ public class Entity {
   private String metadataDescription;
   private boolean mainHandShield;
   private boolean offHandShield;
+  private EnumMap<Slot, Item> equipment;
   private byte livingFlags;
 
   private final int entityId;
@@ -153,17 +158,36 @@ public class Entity {
     livingFlags = flags;
   }
 
-  EmptyFeedbackCallback prepareShieldEquipment(Boolean mainHand, Boolean offHand) {
-    return () -> {
-      if (mainHand != null) mainHandShield = mainHand;
-      if (offHand != null) offHandShield = offHand;
-    };
+  @Nullable
+  public Item equipment(Slot slot) {
+    return equipment == null ? null : equipment.get(slot);
+  }
+
+  void setEquipment(Slot slot, @Nullable ItemStack stack) {
+    if (slot == Slot.MAIN_HAND) {
+      mainHandShield = stack != null && SHIELD.equals(stack.type());
+    } else if (slot == Slot.OFF_HAND) {
+      offHandShield = stack != null && SHIELD.equals(stack.type());
+    }
+    if (!isPlayer || (equipment == null && stack == null)) {
+      return;
+    }
+    // Keep only the visible item snapshot for recordings that start after this update.
+    if (equipment == null) {
+      equipment = new EnumMap<>(Slot.class);
+    }
+    equipment.put(slot, SampleTypes.wireItem(stack));
   }
 
   void swapHandEquipment() {
     boolean previousMainHand = mainHandShield;
     mainHandShield = offHandShield;
     offHandShield = previousMainHand;
+    if (equipment != null) {
+      Item main = equipment.get(Slot.MAIN_HAND);
+      equipment.put(Slot.MAIN_HAND, equipment.get(Slot.OFF_HAND));
+      equipment.put(Slot.OFF_HAND, main);
+    }
   }
 
   public boolean isHoldingShield() {

@@ -133,7 +133,7 @@ public final class EntitySpawnWirePacket {
       if (hasUuid) uuid = readUuid(input);
       if (typeCodec != null) typeId = typeCodec.decode(input);
       position = positionCodec.decode(input);
-      readSpawnRotation(input.duplicate());
+      readSpawnTail(input.duplicate());
       remaining = ByteBufStreamCodecs.bytes(input, input.readableBytes());
     }
 
@@ -141,7 +141,7 @@ public final class EntitySpawnWirePacket {
 
     void writeUuid(ByteBuf output, UUID uuid) { ByteBufStreamCodecs.UUID.encode(output, uuid); }
 
-    private void readSpawnRotation(ByteBuf tail) {
+    void readSpawnTail(ByteBuf tail) {
       if (type() == Server.SPAWN_ENTITY) {
         if (firstProtocol >= 773) RawVector3d.LOW_PRECISION_STREAM_CODEC.decode(tail);
         pitch = tail.readByte();

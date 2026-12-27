@@ -11,19 +11,21 @@
 
 package de.jpx3.intave.module.nayoro;
 
+import ac.intave.samples.event.EntityEquipmentEvent;
 import ac.intave.samples.event.EntityMoveEvent;
 import ac.intave.samples.event.EntityShieldBlockingEvent;
 import ac.intave.samples.event.EntitySpawnEvent;
 import ac.intave.samples.event.Event;
 import ac.intave.samples.event.InventoryActionEvent.Action;
 import ac.intave.samples.share.*;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.immutable.EntityEquipmentPacket;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.HitboxSize;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -91,6 +93,14 @@ public final class SampleTypes {
     if (!angles.isZero()) {
       emit.accept(new EntityMoveEvent(entity.entityId(), position, position, rotation(angles), ac.intave.samples.share.Rotation.ZERO));
     }
+    if (entity.isPlayer) {
+      for (EntityEquipmentEvent.Slot slot : EntityEquipmentEvent.Slot.values()) {
+        Item item = entity.equipment(slot);
+        if (item != null) {
+          emit.accept(new EntityEquipmentEvent(entity.entityId(), slot, item));
+        }
+      }
+    }
     PlayerHand blockingHand = entity.blockingHand();
     if (blockingHand != null) {
       emit.accept(new EntityShieldBlockingEvent(entity.entityId(), hand(blockingHand)));
@@ -105,6 +115,13 @@ public final class SampleTypes {
 
   public static Hand hand(PlayerHand hand) {
     return hand == null ? null : Hand.valueOf(hand.name());
+  }
+
+  public static EntityEquipmentEvent.Slot equipmentSlot(EntityEquipmentPacket.Slot slot) {
+    if (slot == EntityEquipmentPacket.Slot.BODY || slot == EntityEquipmentPacket.Slot.SADDLE) {
+      return null;
+    }
+    return EntityEquipmentEvent.Slot.valueOf(slot.name());
   }
 
   static PlayerHand playerHand(Hand hand) {
@@ -132,7 +149,7 @@ public final class SampleTypes {
     return slotUpdates(itemStacks, SampleTypes::wireItem);
   }
 
-  static Item wireItem(ItemStack stack) {
+  public static Item wireItem(ItemStack stack) {
     return stack == null ? null : item(Inventory.Item.fromWireItem(stack));
   }
 

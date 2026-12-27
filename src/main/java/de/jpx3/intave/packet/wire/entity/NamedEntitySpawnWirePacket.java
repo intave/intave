@@ -11,10 +11,14 @@
 
 package de.jpx3.intave.packet.wire.entity;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.item.ItemRegistry;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.packet.contract.immutable.EntitySpawnData;
 import de.jpx3.intave.packet.contract.immutable.NamedEntitySpawnPacket;
+import de.jpx3.intave.share.MinecraftKey;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Arrays;
@@ -24,6 +28,10 @@ import java.util.UUID;
 
 public final class NamedEntitySpawnWirePacket {
   private NamedEntitySpawnWirePacket() {}
+
+  public interface WithHeldItem extends EntitySpawnData {
+    @Nullable ItemStack initialHeldItem(int protocol);
+  }
 
   public interface WithLivingFlags extends EntitySpawnData {
     byte initialLivingFlags(int protocol);
@@ -35,14 +43,37 @@ public final class NamedEntitySpawnWirePacket {
     ));
   }
 
-  static final class Protocol5 extends EntitySpawnWirePacket.Base implements NamedEntitySpawnPacket {
+  abstract static class Legacy extends EntitySpawnWirePacket.Base implements NamedEntitySpawnPacket, WithHeldItem {
+    private int heldItemId;
+
+    Legacy(int protocol) {
+      super(null, null, protocol);
+    }
+
+    @Override
+    void readSpawnTail(ByteBuf tail) {
+      super.readSpawnTail(tail);
+      heldItemId = tail.readShort();
+    }
+
+    @Override
+    public ItemStack initialHeldItem(int protocol) {
+      if (heldItemId <= 0) {
+        return null;
+      }
+      MinecraftKey item = ItemRegistry.forProtocol(protocol).keyById(heldItemId);
+      return item == null ? null : new ItemStack(item, 1, protocol);
+    }
+  }
+
+  static final class Protocol5 extends Legacy {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol5::new);
 
     String name;
     private byte[] profile;
 
-    Protocol5() { super(null, null, 5); }
+    Protocol5() { super(5); }
     private Protocol5(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol == 5; }
     @Override public String profileName() { return name; }
@@ -80,11 +111,11 @@ public final class NamedEntitySpawnWirePacket {
     }
   }
 
-  static final class Protocol47 extends EntitySpawnWirePacket.Base implements NamedEntitySpawnPacket {
+  static final class Protocol47 extends Legacy {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol47::new);
 
-    Protocol47() { super(null, null, 47); }
+    Protocol47() { super(47); }
     private Protocol47(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 47 && protocol < 107; }
   }
