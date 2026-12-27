@@ -11,14 +11,13 @@
 
 package de.jpx3.intave.check.interaction.inventory;
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Inventory;
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 
@@ -45,8 +44,8 @@ public final class NotOpenCheck extends CheckPart<Inventory> {
         .withDetails("slot " + packet.slot() + " in inventory " + packet.containerId())
         .withVL(5).build();
       Modules.violationProcessor().processViolation(violation);
-      Synchronizer.synchronize(user, user.player()::closeInventory);
       cancellable.setCancelled(true);
+      user.closeInventory();
     } else if (packet.containerId() == 0) {
       inventory.updateInventoryOpenState(true);
     }

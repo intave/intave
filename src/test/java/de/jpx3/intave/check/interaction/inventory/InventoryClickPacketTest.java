@@ -11,15 +11,10 @@
 
 package de.jpx3.intave.check.interaction.inventory;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
-import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.interaction.Inventory;
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -32,17 +27,16 @@ import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.player.inventory.InventoryTestConnection;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.WindowClickType;
-import de.jpx3.intave.test.FakePlayerFactory;
-import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Bukkit;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Server;
 import org.junit.jupiter.api.AfterEach;
@@ -53,10 +47,8 @@ import sun.reflect.ReflectionFactory;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.*;
-import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -67,6 +59,7 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.CLOSE_WINDOW;
 import static de.jpx3.intave.packet.contract.PacketType.Client.PLAYER_INPUT;
 import static de.jpx3.intave.packet.contract.PacketType.Client.WINDOW_CLICK;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.player.inventory.InventoryTestConnection.user;
 import static de.jpx3.intave.share.WindowClickType.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -188,6 +181,40 @@ final class InventoryClickPacketTest {
   }
 
   @Test
+  void sortingAdjacentStorageSlotsBelowAFurnaceDoesNotWrapAcrossTheScreen() throws Exception {
+    withCursorReports(777, (user, clock, history, reports) -> {
+      openModernMenu(user, 14); // furnace
+      // The three furnace slots come first. The first player row spans slots 3..11.
+      swapOccupiedSlots(user, clock, 1, 7, 8, 9, 380);
+      closeMenu(user, 1);
+      assertEquals(31, history.size());
+      assertEquals(0, reports.get());
+    });
+  }
+
+  @Test
+  void crossingTheWholePlayerRowBelowAFurnaceStillFlagsExcessiveSpeed() throws Exception {
+    withCursorReports(777, (user, clock, history, reports) -> {
+      openModernMenu(user, 14); // furnace
+      swapOccupiedSlots(user, clock, 1, 3, 11, 12, 260);
+      closeMenu(user, 1);
+      assertEquals(31, history.size());
+      assertEquals(1, reports.get(), "Only the independent speed check should flag");
+    });
+  }
+
+  @Test
+  void furnaceMenusUseTheVisibleInputFuelAndOutputPositions() {
+    for (String type : List.of("minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker")) {
+      SlotLayout layout = SlotLayout.menu(type);
+      assertEquals(2d, layout.distance(0, 1));
+      assertEquals(Math.hypot(60 / 18d, 1), layout.distance(1, 2));
+      assertEquals(Math.hypot(48 / 18d, 31 / 18d), layout.distance(1, 3));
+      assertEquals(22 / 18d, layout.distance(21, 30));
+    }
+  }
+
+  @Test
   void adjacentPersonalCraftingSlotsAreOneStepApartInBothDirections() throws Exception {
     withCursorReports(777, (user, clock, history, reports) -> {
       // InventoryMenu puts slots 1 and 2 above 3 and 4, with the result in slot 0.
@@ -223,6 +250,52 @@ final class InventoryClickPacketTest {
       clock.addAndGet(elapsedMillis.applyAsInt(i));
       click(user, container, i % 2 == 1 ? first : second, PICKUP, items[i % items.length]);
     }
+  }
+
+  @Test
+  void crossingFromAChestToStorageTakesLongerThanADiagonalWithinStorage() throws Exception {
+    withCursorReports(777, (user, clock, history, reports) -> {
+      openModernMenu(user, 2); // generic_9x3
+      // ChestMenu puts 18 and 27 in the same column, 31 pixels apart.
+      // The following diagonals from 27 to 37 are only about 25 pixels.
+      swapOccupiedSlots(user, clock, 1, 18, 27, 37, 390);
+      closeMenu(user, 1);
+      assertEquals(31, history.size());
+      assertEquals(0, reports.get());
+    });
+  }
+
+  @Test
+  void chestDistanceStillFlagsFasterTravelOverTheLongerGap() throws Exception {
+    withCursorReports(777, (user, clock, history, reports) -> {
+      openModernMenu(user, 2); // generic_9x3
+      swapOccupiedSlots(user, clock, 1, 18, 27, 37, 120);
+      closeMenu(user, 1);
+      assertEquals(1, reports.get());
+    });
+  }
+
+  private void openModernMenu(User user, int menuType) {
+    OpenScreenPacket open = roundTrip(PacketDirection.CLIENTBOUND, PacketType.Server.OPEN_WINDOW, user.protocolVersion(), out -> {
+      VARINT.encode(out, 1);
+      VARINT.encode(out, menuType);
+      out.writeByte(8).writeShort(0); // Empty string title
+    });
+    var sent = PacketEventBus.dispatch(new PacketSendEvent(user, open));
+    PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, sent.get(1)));
+  }
+
+  @Test
+  void chestAndShulkerLayoutsUseTheGapsAboveStorageAndTheHotbar() {
+    for (int rows = 1; rows <= 6; rows++) {
+      SlotLayout layout = SlotLayout.menu("minecraft:generic_9x" + rows);
+      int storage = rows * 9;
+      assertEquals(31 / 18d, layout.distance(storage - 9, storage));
+      assertEquals(22 / 18d, layout.distance(storage + 18, storage + 27));
+      assertEquals(1d, layout.distance(storage, storage + 9));
+    }
+    assertEquals(30 / 18d, SlotLayout.menu("minecraft:shulker_box").distance(18, 27));
+    assertSame(SlotLayout.GRID, SlotLayout.menu("minecraft:chest"), "No row count in the legacy menu name");
   }
 
   @Test
@@ -473,29 +546,30 @@ final class InventoryClickPacketTest {
 
   @Test
   void checksWalkingOnClicksAndExcludesDragsAndStaleWindows() throws Exception {
-    User user = user(777);
-    linker.linkSubscriptionsIn(new MovementDispatcher());
-    input(user, Input.none().withKeysSetTo(1, 0, false, false, false));
-    var movement = user.meta().movement();
-    movement.keyForward = movement.input.forward();
-    movement.updateMovement(0, 64, 0.06, 0, 0, true, false);
-    withWalkingCheck(closes -> {
+    try (var feedback = new NativeFeedbackTestSupport(); var connection = new InventoryTestConnection(777)) {
+      enableWalkingCheck(feedback);
+      User user = connection.user;
+      input(user, Input.none().withKeysSetTo(1, 0, false, false, false));
+      var movement = user.meta().movement();
+      movement.keyForward = movement.input.forward();
+      movement.updateMovement(0, 64, 0.06, 0, 0, true, false);
       assertFalse(click(user, 0, 5, PICKUP, null).isCancelled());
       movement.setSneaking(true);
       assertFalse(click(user, 0, 5, QUICK_CRAFT, null).isCancelled());
       assertFalse(click(user, 2, 5, PICKUP, null).isCancelled());
       assertFalse(click(user, 0, 60, PICKUP, null).isCancelled());
       assertTrue(click(user, 0, 5, PICKUP, null).isCancelled());
-      assertEquals(1, closes.size());
-    });
+      connection.assertClose(0);
+      connection.assertNoPackets();
+    }
   }
 
   @Test
   void allowsChestShiftClickAfterReleasingMovementWithoutAnotherPositionPacket() throws Exception {
-    linker.linkSubscriptionsIn(new MovementDispatcher());
-    withWalkingCheck(closes -> {
-      for (int protocol : new int[]{768, 774, 777}) {
-        User user = user(protocol);
+    for (int protocol : new int[]{768, 774, 777}) {
+      try (var feedback = new NativeFeedbackTestSupport(); var connection = new InventoryTestConnection(protocol)) {
+        enableWalkingCheck(feedback);
+        User user = connection.user;
         var movement = user.meta().movement();
         // ChestAfterSprintGameTest measured a final 0.10192-block step through a berry bush.
         input(user, Input.none().withKeysSetTo(1, 0, false, false, true));
@@ -509,30 +583,34 @@ final class InventoryClickPacketTest {
         var inventory = user.meta().inventory().playerInventory();
         inventory.recordMenuOpen(1, MinecraftKey.withDefaultNamespace("generic_9x3")).acknowledgeOpen();
         var contents = new HashMap<Integer, ItemStack>();
-        for (int slot = 0; slot < 63; slot++) contents.put(slot, null);
+        for (int slot = 0; slot < 63; slot++) {
+          contents.put(slot, null);
+        }
         contents.put(27, new ItemStack(MinecraftKey.withDefaultNamespace("apple"), 1, protocol));
         inventory.update(protocol, 1, true, contents, false, null).run();
 
         // The client releases both keys as the chest opens and clicks before the next position update.
         input(user, Input.none());
-        for (int tick = 0; tick < 10; tick++) tickEnd(user);
+        for (int tick = 0; tick < 10; tick++) {
+          tickEnd(user);
+        }
 
         assertTrue(inventory.acceptsMenuClick(protocol, 1, 27));
         assertEquals(Input.none(), movement.input);
         assertEquals(1, movement.keyForward);
         assertEquals(0.10192, movement.offsetMotionZ(), 1e-6);
         assertFalse(click(user, 1, 27, QUICK_MOVE, null).isCancelled(), "protocol " + protocol);
-        assertTrue(closes.isEmpty());
+        connection.assertNoPackets();
       }
-    });
+    }
   }
 
   @Test
   void chestClickBeforeTheNextInputTickDoesNotUseTheApproachStep() throws Exception {
-    linker.linkSubscriptionsIn(new MovementDispatcher());
-    withWalkingCheck(closes -> {
-      for (int protocol : new int[]{774, 776, 777}) {
-        User user = user(protocol);
+    for (int protocol : new int[]{774, 776, 777}) {
+      try (var feedback = new NativeFeedbackTestSupport(); var connection = new InventoryTestConnection(protocol)) {
+        enableWalkingCheck(feedback);
+        User user = connection.user;
         var movement = user.meta().movement();
         input(user, Input.none().withKeysSetTo(1, 0, false, false, false));
         movement.keyForward = movement.input.forward();
@@ -546,48 +624,70 @@ final class InventoryClickPacketTest {
         assertTrue(menu.acknowledgeOpen());
         user.meta().inventory().updateInventoryOpenState(true);
         var contents = new HashMap<Integer, ItemStack>();
-        for (int slot = 0; slot < 63; slot++) contents.put(slot, null);
+        for (int slot = 0; slot < 63; slot++) {
+          contents.put(slot, null);
+        }
         contents.put(22, new ItemStack(MinecraftKey.withDefaultNamespace("apple"), 1, protocol));
         inventory.update(protocol, 1, true, contents, false, null).run();
 
         // ChestFirstFrameGameTest sends a right-click before the next player input releases W.
         assertEquals(1, movement.input.forward());
         assertTrue(inventory.acceptsMenuClick(protocol, 1, 22));
-        int before = closes.size();
         assertFalse(click(user, 1, 22, PICKUP, "apple", false, 1).isCancelled());
-        assertEquals(before, closes.size());
+        connection.assertNoPackets();
 
         // A new step with W held belongs to the open menu, even before its first tick end.
         movement.setVerifiedLastPosition(movement.position(), "chest open");
         movement.updateMovement(new Position(0, 64, 0.43), movement.rotation());
         movement.recordTickMovement(true, false);
         assertTrue(click(user, 1, 22, PICKUP, "apple", false, 1).isCancelled());
-        assertEquals(before + 1, closes.size());
+        connection.assertClose(1);
 
         // A later contents refresh must not restart the exemption.
         tickEnd(user);
         inventory.update(protocol, 1, true, contents, false, null).run();
         assertTrue(click(user, 1, 22, PICKUP, "apple", false, 1).isCancelled());
-        assertEquals(before + 2, closes.size());
+        connection.assertClose(1);
+        connection.assertNoPackets();
       }
-    });
+    }
   }
 
   @Test
   void checksStrafingWithAndWithoutFullInputPackets() throws Exception {
-    linker.linkSubscriptionsIn(new MovementDispatcher());
-    withWalkingCheck(closes -> {
-      for (int protocol : new int[]{767, 774, 777}) {
-        User user = user(protocol);
-        if (protocol == 777) user.meta().protocol().setInputPacketsAvailable(false);
-        if (user.meta().protocol().sendsInputs()) input(user, Input.none().withKeysSetTo(0, 1, false, false, false));
+    for (int protocol : new int[]{767, 774, 777}) {
+      try (var feedback = new NativeFeedbackTestSupport(); var connection = new InventoryTestConnection(protocol)) {
+        enableWalkingCheck(feedback);
+        User user = connection.user;
+        if (protocol == 777) {
+          user.meta().protocol().setInputPacketsAvailable(false);
+        }
+        if (user.meta().protocol().sendsInputs()) {
+          input(user, Input.none().withKeysSetTo(0, 1, false, false, false));
+        }
         var movement = user.meta().movement();
         movement.keyStrafe = 1;
         movement.updateMovement(0.2, 64, 0, 0, 0, true, false);
         assertTrue(click(user, 0, 5, QUICK_MOVE, null).isCancelled(), "protocol " + protocol);
+        connection.assertClose(0);
+        connection.assertNoPackets();
       }
-      assertEquals(3, closes.size());
-    });
+    }
+  }
+
+  @Test
+  void legacyClickWithoutAnOpenClosesTheSentMenuRegardlessOfClickId() throws Exception {
+    linker.linkSubscriptionsIn(new NotOpenCheck(check));
+    try (var feedback = new NativeFeedbackTestSupport(); var connection = new InventoryTestConnection(47)) {
+      feedback.captureReports();
+      feedback.linker.linkSubscriptionsIn(new InventoryTracker());
+      User user = connection.user;
+      user.meta().inventory().playerInventory().recordMenuOpen(153, MinecraftKey.withDefaultNamespace("chest"));
+      assertTrue(click(user, 2, 5, PICKUP, null).isCancelled());
+      connection.assertClose(153);
+      connection.acknowledgeClose();
+      connection.assertNoPackets();
+    }
   }
 
   private static void input(User user, Input keys) {
@@ -600,28 +700,10 @@ final class InventoryClickPacketTest {
     PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
   }
 
-  @SuppressWarnings("unchecked")
-  private void withWalkingCheck(Consumer<List<Runnable>> assertions) throws Exception {
-    linker.linkSubscriptionsIn(new OnMoveCheck(check));
-    var closes = new ArrayList<Runnable>();
-    var executor = field(Synchronizer.class, "synchronizationExecutor");
-    var server = field(Bukkit.class, "server");
-    var savedServer = server.get(null);
-    var savedExecutor = executor.get(null);
-    var pool = field(Modules.class, "pool").get(null);
-    var modules = (Map<Class<?>, Object>) field(pool.getClass(), "moduleClassMappings").get(pool);
-    var savedProcessor = modules.put(ViolationProcessor.class, new ViolationProcessor());
-    try {
-      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
-        (proxy, method, args) -> null)); // The violation processor skips offline players.
-      executor.set(null, (Executor) closes::add);
-      assertions.accept(closes);
-    } finally {
-      if (savedProcessor == null) modules.remove(ViolationProcessor.class);
-      else modules.put(ViolationProcessor.class, savedProcessor);
-      executor.set(null, savedExecutor);
-      server.set(null, savedServer);
-    }
+  private void enableWalkingCheck(NativeFeedbackTestSupport feedback) throws ReflectiveOperationException {
+    feedback.captureReports();
+    feedback.linker.linkSubscriptionsIn(new MovementDispatcher());
+    feedback.linker.linkSubscriptionsIn(new OnMoveCheck(check));
   }
 
   @Test
@@ -738,21 +820,6 @@ final class InventoryClickPacketTest {
     part.finishTotemMove(user, meta, 5, totem);
     assertNull(server.getItemInOffHand());
     assertSame(stone, server.getItem(5));
-  }
-
-  private User user(int protocol) {
-    var world = FakeWorldFactory.createWorld((name, args) -> null);
-    var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
-      case "getWorld" -> world;
-      case "getLocation" -> new Location(world, 0, 64, 0);
-      default -> null;
-    });
-    var cache = BlockCaches.emptyCache();
-    return UserFactory.createTestUserFor(player, (user, method) -> switch (method) {
-      case "protocolVersion" -> protocol;
-      case "blockCache" -> cache;
-      default -> null;
-    });
   }
 
   private static PacketReceiveEvent click(User user, int container, int slot, WindowClickType type, String itemName) {

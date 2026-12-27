@@ -11,16 +11,15 @@
 
 package de.jpx3.intave.check.interaction.inventory;
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.WindowClickType;
 import de.jpx3.intave.user.User;
@@ -65,7 +64,9 @@ public final class OnMoveCheck extends CheckPart<Inventory> {
     // displacement still describe the last step until the client reports movement again.
     if (user.meta().protocol().sendsInputs()) {
       Input input = movementData.input;
-      if (input.forward() == 0 && input.strafe() == 0) return;
+      if (input.forward() == 0 && input.strafe() == 0) {
+        return;
+      }
     }
 
     double distanceMoved = Hypot.fast(movementData.offsetMotionX(), movementData.offsetMotionZ());
@@ -78,7 +79,7 @@ public final class OnMoveCheck extends CheckPart<Inventory> {
         .build();
       Modules.violationProcessor().processViolation(violation);
       cancellable.setCancelled(true);
-      Synchronizer.synchronize(user, user.player()::closeInventory);
+      user.closeInventory();
     }
   }
 }

@@ -13,6 +13,10 @@ package de.jpx3.intave.check.interaction.inventory;
 
 import de.jpx3.intave.version.ProtocolVersions;
 
+import java.util.Map;
+
+import static java.util.Map.entry;
+
 /** Vanilla menu coordinates, measured in pixels from the top left of the menu. */
 final class SlotLayout {
   private static final int PITCH = 18;
@@ -26,8 +30,30 @@ final class SlotLayout {
     .slot(0, 124, 35).grid(1, 3, 3, 30, 17).storage(10, 84);
   private static final SlotLayout HOPPER = new SlotLayout(41)
     .grid(0, 5, 1, 44, 20).storage(5, 51);
+  private static final SlotLayout FURNACE = new SlotLayout(39)
+    .slot(0, 56, 17).slot(1, 56, 53).slot(2, 116, 35).storage(3, 84);
   private static final SlotLayout DISPENSER = new SlotLayout(45)
     .grid(0, 3, 3, 62, 17).storage(9, 84);
+  private static final SlotLayout SHULKER_BOX = new SlotLayout(63)
+    .grid(0, 9, 3, 8, 18).storage(27, 84);
+  private static final Map<String, SlotLayout> MENUS = Map.ofEntries(
+    entry("minecraft:generic_9x1", chest(1)),
+    entry("minecraft:generic_9x2", chest(2)),
+    entry("minecraft:generic_9x3", chest(3)),
+    entry("minecraft:generic_9x4", chest(4)),
+    entry("minecraft:generic_9x5", chest(5)),
+    entry("minecraft:generic_9x6", chest(6)),
+    entry("minecraft:shulker_box", SHULKER_BOX),
+    entry("minecraft:crafting", CRAFTING),
+    entry("minecraft:crafting_table", CRAFTING),
+    entry("minecraft:hopper", HOPPER),
+    entry("minecraft:furnace", FURNACE),
+    entry("minecraft:blast_furnace", FURNACE),
+    entry("minecraft:smoker", FURNACE),
+    entry("minecraft:dispenser", DISPENSER),
+    entry("minecraft:dropper", DISPENSER),
+    entry("minecraft:generic_3x3", DISPENSER)
+  );
 
   private final int[] x;
   private final int[] y;
@@ -41,20 +67,14 @@ final class SlotLayout {
     return protocol < ProtocolVersions.VER_1_9 ? LEGACY_PLAYER : PLAYER;
   }
 
+  private static SlotLayout chest(int rows) {
+    // ChestMenu leaves 13 extra pixels before the player's first storage row.
+    int slots = rows * 9;
+    return new SlotLayout(slots + 36).grid(0, 9, rows, 8, 18).storage(slots, 18 + rows * PITCH + 13);
+  }
+
   static SlotLayout menu(String type) {
-    switch (type) {
-      case "minecraft:crafting":
-      case "minecraft:crafting_table":
-        return CRAFTING;
-      case "minecraft:hopper":
-        return HOPPER;
-      case "minecraft:dispenser":
-      case "minecraft:dropper":
-      case "minecraft:generic_3x3":
-        return DISPENSER;
-      default:
-        return GRID;
-    }
+    return MENUS.getOrDefault(type, GRID);
   }
 
   private SlotLayout slot(int index, int left, int top) {
@@ -76,7 +96,7 @@ final class SlotLayout {
 
   double distance(int from, int to) {
     if (from < 0 || from >= x.length || to < 0 || to >= x.length) {
-      // Preserve the existing nine-column estimate for chests and unsupported windows.
+      // Older named chests lack a row count. Keep the grid estimate for unknown layouts.
       return Math.hypot(from % 9 - to % 9, from / 9 - to / 9);
     }
     // Normalize before taking the length so equal diagonals match the grid fallback exactly.

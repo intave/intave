@@ -377,6 +377,10 @@ public final class PlayerInventory {
 		return copyItem(view.slot(container, index));
 	}
 
+	public synchronized int sentMenuId() {
+		return sentMenu.id;
+	}
+
 	/** A click for a closed menu or an invalid slot is discarded before server click handling. */
 	public synchronized boolean acceptsMenuClick(int protocol, int container, int slot) {
 		return sentMenu.id == container && (slot == -999 || sentMenu.validSlot(protocol, slot));

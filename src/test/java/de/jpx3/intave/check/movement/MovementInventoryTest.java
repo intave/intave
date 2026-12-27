@@ -17,19 +17,15 @@ import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.check.interaction.inventory.NotOpenCheck;
 import de.jpx3.intave.config.ConfigurationService;
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.player.InventoryTracker;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
-import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.test.FakePlayerFactory;
-import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.player.inventory.InventoryTestConnection;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserFactory;
-import org.bukkit.Location;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,40 +33,22 @@ import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
-import java.util.ArrayDeque;
-import java.util.concurrent.Executor;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementInventoryTest {
   private final YamlConfiguration settings = new YamlConfiguration();
-  private final ArrayDeque<Runnable> scheduled = new ArrayDeque<>();
   private final IntavePlugin previousPlugin = IntavePlugin.singletonInstance();
-  private Object previousExecutor;
   private NativeFeedbackTestSupport feedback;
+  private InventoryTestConnection connection;
   private User user;
-  private PacketReceiveEvent closeAcknowledgement;
 
   @BeforeEach
   void setUp() throws Exception {
     feedback = new NativeFeedbackTestSupport();
     feedback.linker.linkSubscriptionsIn(new InventoryTracker());
-    var executor = field(Synchronizer.class, "synchronizationExecutor");
-    previousExecutor = executor.get(null);
-    executor.set(null, (Executor) scheduled::add);
-    var world = FakeWorldFactory.createWorld((name, args) -> null);
-    var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
-      case "getWorld" -> world;
-      case "getLocation" -> new Location(world, 0, 64, 0);
-      case "closeInventory" -> {
-        var close = WirePackets.createPlayPacket(PacketType.Server.CLOSE_WINDOW, user.protocolVersion());
-        var sent = PacketEventBus.dispatch(new PacketSendEvent(user, close));
-        closeAcknowledgement = NativeFeedbackTestSupport.acknowledgement(user, sent.getLast());
-        yield true;
-      }
-      default -> null;
-    });
-    user = UserFactory.createTestUserFor(player, 774);
+    connection = new InventoryTestConnection(774);
+    user = connection.user;
 
     var plugin = withoutConstructor(IntavePlugin.class);
     var config = new ConfigurationService();
@@ -82,7 +60,7 @@ final class MovementInventoryTest {
   @AfterEach
   void tearDown() throws Exception {
     field(IntavePlugin.class, "singletonInstance").set(null, previousPlugin);
-    field(Synchronizer.class, "synchronizationExecutor").set(null, previousExecutor);
+    connection.close();
     feedback.close();
   }
 
@@ -93,7 +71,9 @@ final class MovementInventoryTest {
     feedback.linker.linkSubscriptionsIn(new NotOpenCheck(inventory));
     settings.set("check.movement.on-detection.close-inventory", true);
     for (var mode : MitigationStrategy.values()) {
-      if (mode == MitigationStrategy.NOT_SUPPORTED) continue;
+      if (mode == MitigationStrategy.NOT_SUPPORTED) {
+        continue;
+      }
       settings.set("check.movement.mitigation", mode.name());
       var movement = new Movement();
       var click = WirePackets.createPlayPacket(PacketType.Client.WINDOW_CLICK, user.protocolVersion());
@@ -101,17 +81,42 @@ final class MovementInventoryTest {
       assertTrue(user.meta().inventory().inventoryOpen());
 
       movement.onViolation(user);
-      assertEquals(1, scheduled.size(), mode.name());
-      assertNull(closeAcknowledgement);
-      scheduled.remove().run();
-      assertNotNull(closeAcknowledgement);
-      assertTrue(user.meta().inventory().inventoryOpen());
-      PacketEventBus.dispatch(closeAcknowledgement);
-      closeAcknowledgement = null;
+      connection.assertClose(0);
+      assertTrue(user.meta().inventory().inventoryOpen(), mode.name());
+      connection.acknowledgeClose();
       assertFalse(user.meta().inventory().inventoryOpen());
       movement.onViolation(user);
-      assertTrue(scheduled.isEmpty());
+      connection.assertNoPackets();
     }
+  }
+
+  @Test
+  void closesTheLatestSentMenuWhileItsOpenIsStillPending() {
+    var inventory = user.meta().inventory();
+    var menus = inventory.playerInventory();
+    var chest = MinecraftKey.withDefaultNamespace("generic_9x3");
+    menus.recordMenuOpen(1, chest).acknowledgeOpen();
+    inventory.updateInventoryOpenState(true);
+    var pending = menus.recordMenuOpen(300, chest);
+
+    new Movement().onViolation(user);
+
+    connection.assertClose(300);
+    assertTrue(inventory.inventoryOpen());
+    assertEquals(0, menus.sentMenuId());
+    connection.acknowledgeClose();
+    assertFalse(inventory.inventoryOpen());
+    assertFalse(pending.acknowledgeOpen());
+    connection.assertNoPackets();
+  }
+
+  @Test
+  void ignoresClosedConnections() {
+    user.meta().inventory().updateInventoryOpenState(true);
+    user.binding().close();
+    new Movement().onViolation(user);
+    connection.assertNoPackets();
+    assertTrue(user.meta().inventory().inventoryOpen());
   }
 
   @Test
@@ -120,10 +125,14 @@ final class MovementInventoryTest {
     user.meta().inventory().updateInventoryOpenState(true);
     settings.set("check.movement.inventory-close-mode", "SILENT");
     new Movement().onViolation(user);
-    assertEquals(1, scheduled.size());
+    connection.assertClose(0);
+    connection.acknowledgeClose();
+
+    user.meta().inventory().updateInventoryOpenState(true);
     settings.set("check.movement.on-detection.close-inventory", false);
     new Movement().onViolation(user);
-    assertEquals(1, scheduled.size());
+    connection.assertNoPackets();
+    assertTrue(user.meta().inventory().inventoryOpen());
   }
 
   @Test
@@ -133,13 +142,15 @@ final class MovementInventoryTest {
     settings.set("check.movement.refresh-nearby-blocks-on-detection", false);
     var legacy = new Movement();
     legacy.onViolation(user);
-    assertTrue(scheduled.isEmpty());
+    connection.assertNoPackets();
     assertFalse(legacy.refreshNearbyBlocksOnDetection());
 
     settings.set("check.movement.on-detection.reset-item-usage", false);
     var grouped = new Movement();
     grouped.onViolation(user);
-    assertEquals(1, scheduled.size());
+    connection.assertClose(0);
+    connection.acknowledgeClose();
+    connection.assertNoPackets();
     assertTrue(grouped.refreshNearbyBlocksOnDetection());
   }
 

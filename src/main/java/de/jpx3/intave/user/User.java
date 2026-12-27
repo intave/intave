@@ -45,6 +45,8 @@ import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableWindowCloseInPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableWindowCloseOutPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.injection.Binding;
@@ -75,6 +77,8 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongFunction;
 import java.util.function.Predicate;
+
+import static de.jpx3.intave.packet.contract.PacketType.*;
 
 /**
  * A {@link User} serves as a {@link Player}-oriented extension companion, providing meta storage,
@@ -602,7 +606,7 @@ public interface User extends MessageRecipient {
 
   default void sendExperienceLevel(int level) {
     if (hasPlayer()) {
-      MutableExperiencePacket packet = WirePackets.createPlayPacket(PacketType.Server.EXPERIENCE, protocolVersion());
+      MutableExperiencePacket packet = WirePackets.createPlayPacket(Server.EXPERIENCE, protocolVersion());
       packet.setLevel(level);
       PacketSender.send(this, packet);
     }
@@ -624,12 +628,35 @@ public interface User extends MessageRecipient {
     }
     inventory.lastFoodConsumptionBlockRequest = now;
     Binding binding = binding();
-    MutableBlockDigPacket release = WirePackets.createPlayPacket(PacketType.Client.BLOCK_DIG, binding.protocolVersion());
+    MutableBlockDigPacket release = WirePackets.createPlayPacket(Client.BLOCK_DIG, binding.protocolVersion());
     release.setAction(PlayerDigAction.RELEASE_USE_ITEM);
     binding.sendServerboundPacketSilently(release);
     if (IntaveControl.DEBUG_ITEM_USAGE) {
       sendMessage(ChatColor.DARK_PURPLE + "Release item");
     }
+  }
+
+  default void closeInventory() {
+    if (!hasPlayer()) {
+      return;
+    }
+    Binding binding = binding();
+    binding.executeOnEventLoop(() -> {
+      if (!binding.isActivePlayConnection()) {
+        return;
+      }
+      int protocol = binding.protocolVersion();
+      int containerId = meta().inventory().playerInventory().sentMenuId();
+
+      // Let the server release the menu without treating the synthetic close as player input.
+      MutableWindowCloseInPacket serverbound = WirePackets.createPlayPacket(Client.CLOSE_WINDOW, protocol);
+      serverbound.setContainerId(containerId);
+      binding.sendServerboundPacketSilently(serverbound);
+
+      MutableWindowCloseOutPacket clientbound = WirePackets.createPlayPacket(Server.CLOSE_WINDOW, protocol);
+      clientbound.setContainerId(containerId);
+      PacketSender.send(this, clientbound);
+    });
   }
 
   default void refreshInventory() {

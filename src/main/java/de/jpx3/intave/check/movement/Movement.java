@@ -33,7 +33,6 @@ import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.check.movement.validation.MovementValidation;
 import de.jpx3.intave.diagnostic.KeyPressStudy;
 import de.jpx3.intave.diagnostic.timings.Timings;
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
@@ -79,7 +78,7 @@ public final class Movement extends Check {
   @Override
   public void onViolation(User user) {
     if (settings.closeInventory() && user.meta().inventory().inventoryOpen()) {
-      Synchronizer.synchronize(user, user.player()::closeInventory);
+      user.closeInventory();
     }
   }
 
