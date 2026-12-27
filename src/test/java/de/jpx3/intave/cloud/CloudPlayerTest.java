@@ -52,7 +52,6 @@ import ac.intave.cloud.protocol.packets.sampling.ServerboundPassSample;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.cloud.protocol.CloudToken;
 import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
 import de.jpx3.intave.cloud.request.CloudStorageGateaway;
@@ -86,6 +85,7 @@ import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
 import de.jpx3.intave.user.storage.Storages;
+import de.jpx3.intave.version.MinecraftVersion;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelHandlerContext;
@@ -173,7 +173,7 @@ final class CloudPlayerTest {
       case "id" -> uuid;
       case "binding" -> binding;
       case "meta" -> metadata;
-      case "language", "translation", "sendTranslatedMessage" -> InvocationHandler.invokeDefault(proxy, method, args);
+      case "name", "language", "translation", "sendTranslatedMessage" -> InvocationHandler.invokeDefault(proxy, method, args);
       case "applyMessageChannels" -> {
         channels.apply((long) args[0], (Set<String>) args[1]);
         yield null;

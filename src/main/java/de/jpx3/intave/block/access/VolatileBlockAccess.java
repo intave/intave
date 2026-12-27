@@ -12,16 +12,16 @@
 package de.jpx3.intave.block.access;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
-import de.jpx3.intave.cleanup.GarbageCollector;
+import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.world.WorldHeight;
 import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import org.bukkit.Bukkit;

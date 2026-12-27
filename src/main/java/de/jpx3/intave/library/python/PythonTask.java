@@ -1,7 +1,7 @@
 package de.jpx3.intave.library.python;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.cleanup.ShutdownTasks;
+import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.executor.IntaveThreadFactory;
 
 import java.io.*;

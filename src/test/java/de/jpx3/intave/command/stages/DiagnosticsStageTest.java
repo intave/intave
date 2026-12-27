@@ -13,7 +13,7 @@ package de.jpx3.intave.command.stages;
 
 import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.cleanup.GarbageCollector;
+import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.cloud.ObjectStore;
 import de.jpx3.intave.cloud.Session;

@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.module.test;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.test.record.MovementFrameState;
@@ -28,8 +26,9 @@ import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
-import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -215,18 +214,11 @@ final class PhysicsTestRecorderTest {
 
 	private static User user(int protocol) {
 		UUID id = UUID.randomUUID();
-		Player player = (Player) Proxy.newProxyInstance(
-			Player.class.getClassLoader(), new Class<?>[]{Player.class},
-			(proxy, method, args) -> switch (method.getName()) {
-				case "getUniqueId" -> id;
-				default -> throw new AssertionError("Unexpected player access: " + method.getName());
-			}
-		);
 		return (User) Proxy.newProxyInstance(
 			User.class.getClassLoader(), new Class<?>[]{User.class},
 			(proxy, method, args) -> switch (method.getName()) {
 				case "hasPlayer" -> true;
-				case "player" -> player;
+				case "id" -> id;
 				case "isDead" -> false;
 				case "protocolVersion" -> protocol;
 				default -> throw new AssertionError("Unexpected user access: " + method.getName());

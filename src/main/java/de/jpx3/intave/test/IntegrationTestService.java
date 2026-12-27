@@ -26,7 +26,7 @@ import de.jpx3.intave.block.shape.resolve.BlockShapePipelineTests;
 import de.jpx3.intave.block.state.BlockStateMaterialTests;
 import de.jpx3.intave.block.variant.BlockVariantTests;
 import de.jpx3.intave.check.EventProcessor;
-import de.jpx3.intave.cleanup.ShutdownTasks;
+import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.entity.size.EntitySizeTests;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.Synchronizer;

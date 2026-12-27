@@ -3,7 +3,7 @@ package de.jpx3.intave.block.shape.resolve;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
-import de.jpx3.intave.cleanup.ReferenceMap;
+import de.jpx3.intave.gc.ReferenceMap;
 import de.jpx3.intave.diagnostic.MemoryWatchdog;
 import de.jpx3.intave.user.User;
 import org.bukkit.Material;

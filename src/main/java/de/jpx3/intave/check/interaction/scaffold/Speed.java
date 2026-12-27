@@ -13,7 +13,7 @@ package de.jpx3.intave.check.interaction.scaffold;
 
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Scaffold;
-import de.jpx3.intave.cleanup.GarbageCollector;
+import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;

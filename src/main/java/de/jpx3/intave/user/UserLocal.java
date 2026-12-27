@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.user;
 
-import de.jpx3.intave.cleanup.GarbageCollector;
+import de.jpx3.intave.gc.GarbageCollector;
 import org.bukkit.entity.Player;
 
 import java.util.HashMap;
@@ -55,7 +55,7 @@ public final class UserLocal<T> {
     if (!user.hasPlayer()) {
       return initializer.apply(user);
     }
-    UUID id = user.player().getUniqueId();
+    UUID id = user.id();
     if (finalizer != null && !finalizerSet) {
       GarbageCollector.subscribeToRemoval(id, () -> finalizer.accept(user));
       finalizerSet = true;

@@ -26,7 +26,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
-import de.jpx3.intave.version.DurationTranslator;
+import de.jpx3.intave.user.i18n.DurationTranslator;
 import org.bukkit.ChatColor;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;

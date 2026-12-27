@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
-import de.jpx3.intave.cleanup.ShutdownTasks;
+import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.Bukkit;

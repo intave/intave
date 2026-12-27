@@ -16,7 +16,7 @@ import ac.intave.cloud.protocol.packets.player.Ban;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerBanUpload;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoRequest;
 import de.jpx3.intave.user.i18n.Language;
-import de.jpx3.intave.version.DurationTranslator;
+import de.jpx3.intave.user.i18n.DurationTranslator;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;

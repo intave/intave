@@ -1,6 +1,6 @@
 package de.jpx3.intave.klass.locate;
 
-import de.jpx3.intave.cleanup.ShutdownTasks;
+import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 

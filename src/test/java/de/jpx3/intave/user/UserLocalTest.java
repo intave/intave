@@ -1,13 +1,13 @@
 package de.jpx3.intave.user;
 
-import de.jpx3.intave.cleanup.GarbageCollector;
-import org.bukkit.entity.Player;
+import de.jpx3.intave.gc.GarbageCollector;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -69,6 +69,27 @@ final class UserLocalTest {
   }
 
   @Test
+  void quitOnAnotherThreadCanEvictWhileALocalValueIsBeingCreated() {
+    UUID leavingId = new UUID(0, 1);
+    User leaving = user(leavingId);
+    User joining = user(new UUID(0, 2));
+    ThreadUserLocal<Object> local = ThreadUserLocal.withInitial(user -> {
+      if (user == joining) {
+        CompletableFuture.runAsync(() -> GarbageCollector.clear(leavingId)).orTimeout(5, SECONDS).join();
+      }
+      return new Object();
+    });
+
+    Object beforeQuit = local.get(leaving);
+    Object created = local.get(joining);
+
+    assertSame(created, local.get(joining));
+    Object afterQuit = local.get(leaving);
+    assertNotSame(beforeQuit, afterQuit);
+    assertNotSame(afterQuit, CompletableFuture.supplyAsync(() -> local.get(leaving)).orTimeout(5, SECONDS).join());
+  }
+
+  @Test
   void retriesInitializationAfterNullResult() {
     User user = user(UUID.randomUUID());
     AtomicInteger initialized = new AtomicInteger();
@@ -90,18 +111,11 @@ final class UserLocalTest {
   }
 
   private static User user(UUID id) {
-    Player player = id == null ? null : (Player) Proxy.newProxyInstance(
-      Player.class.getClassLoader(), new Class<?>[]{Player.class},
-      (proxy, method, args) -> {
-        if (method.getName().equals("getUniqueId")) return id;
-        throw new AssertionError("Unexpected player access: " + method.getName());
-      }
-    );
     return (User) Proxy.newProxyInstance(
       User.class.getClassLoader(), new Class<?>[]{User.class},
       (proxy, method, args) -> switch (method.getName()) {
-        case "hasPlayer" -> player != null;
-        case "player" -> player;
+        case "hasPlayer" -> id != null;
+        case "id" -> id;
         default -> throw new AssertionError("Unexpected user access: " + method.getName());
       }
     );

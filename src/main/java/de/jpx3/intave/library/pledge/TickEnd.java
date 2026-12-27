@@ -1,6 +1,6 @@
 package de.jpx3.intave.library.pledge;
 
-import de.jpx3.intave.cleanup.ShutdownTasks;
+import de.jpx3.intave.executor.ShutdownTasks;
 
 import java.util.ArrayList;
 import java.util.List;

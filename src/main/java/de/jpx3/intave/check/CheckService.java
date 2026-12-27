@@ -27,7 +27,7 @@ import de.jpx3.intave.check.network.Filter;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.check.other.Cloud;
-import de.jpx3.intave.cleanup.ShutdownTasks;
+import de.jpx3.intave.executor.ShutdownTasks;
 
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;

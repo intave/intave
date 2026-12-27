@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.user;
 
-import de.jpx3.intave.cleanup.GarbageCollector;
+import de.jpx3.intave.gc.GarbageCollector;
 import org.bukkit.entity.Player;
 
 import java.util.Collections;

@@ -20,7 +20,8 @@ public final class ThreadUserLocal<T> {
 	private final ThreadLocal<UserLocal<T>> local;
 
 	private ThreadUserLocal(Function<? super User, ? extends T> initializer) {
-		this.local = ThreadLocal.withInitial(() -> UserLocal.withInitialThreadUnsafe(initializer));
+		// Player quit cleanup removes entries from every thread's cache.
+		this.local = ThreadLocal.withInitial(() -> UserLocal.withInitial(initializer));
 	}
 
 	public T get(Player player) {

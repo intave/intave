@@ -9,8 +9,9 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.cleanup;
+package de.jpx3.intave.gc;
 
+import de.jpx3.intave.executor.ShutdownTasks;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;

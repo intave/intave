@@ -18,7 +18,6 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
-import org.bukkit.util.StringUtil;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -57,8 +56,13 @@ public final class CommandForwarder implements CommandExecutor, TabCompleter {
     if (tabCompletions == null) {
       return null;
     }
+    String prefix = arguments[arguments.length - 1];
     List<String> completions = new ArrayList<>();
-    StringUtil.copyPartialMatches(arguments[arguments.length - 1], tabCompletions, completions);
+    for (String candidate : tabCompletions) {
+      if (candidate.regionMatches(true, 0, prefix, 0, prefix.length())) {
+        completions.add(candidate);
+      }
+    }
     return completions;
   }
 }

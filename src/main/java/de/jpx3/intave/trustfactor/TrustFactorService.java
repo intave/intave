@@ -18,7 +18,7 @@ import de.jpx3.intave.access.player.trust.DefaultForwardingPermissionTrustFactor
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.access.player.trust.TrustFactorResolver;
 import de.jpx3.intave.annotate.HighOrderService;
-import de.jpx3.intave.cleanup.StartupTasks;
+import de.jpx3.intave.executor.StartupTasks;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriber;

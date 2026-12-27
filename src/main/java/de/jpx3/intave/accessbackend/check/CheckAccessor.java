@@ -20,7 +20,7 @@ import de.jpx3.intave.access.check.MitigationStrategy;
 import de.jpx3.intave.access.check.UnknownCheckException;
 import de.jpx3.intave.access.player.UnknownPlayerException;
 import de.jpx3.intave.check.Check;
-import de.jpx3.intave.cleanup.ReferenceMap;
+import de.jpx3.intave.gc.ReferenceMap;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.Player;

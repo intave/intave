@@ -1,4 +1,4 @@
-package de.jpx3.intave.cleanup;
+package de.jpx3.intave.gc;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;

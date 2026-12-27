@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.check;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
@@ -25,7 +23,8 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.user.User;
-import org.bukkit.entity.Player;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -205,13 +204,11 @@ public final class CheckLinkerTest {
 
   private static User user() {
     UUID id = UUID.randomUUID();
-    Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
-      (proxy, method, arguments) -> method.getName().equals("getUniqueId") ? id : null);
     return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
-      (proxy, method, arguments) -> {
-        if (method.getName().equals("hasPlayer")) return true;
-        if (method.getName().equals("player")) return player;
-        return null;
+      (proxy, method, arguments) -> switch (method.getName()) {
+        case "hasPlayer" -> true;
+        case "id" -> id;
+        default -> throw new AssertionError(method);
       });
   }
 

@@ -25,7 +25,7 @@ import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
-import de.jpx3.intave.cleanup.GarbageCollector;
+import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.command.CommandStage;

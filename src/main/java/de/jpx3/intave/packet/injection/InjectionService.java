@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.packet.injection;
 
-import de.jpx3.intave.cleanup.ShutdownTasks;
+import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.packet.injection.pipeline.DefaultPipelineInjector;
 import de.jpx3.intave.packet.injection.pipeline.PaperPipelineInjector;
 import de.jpx3.intave.packet.injection.pipeline.PipelineInjector;

@@ -15,8 +15,8 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.block.state.BlockStates;
 import de.jpx3.intave.block.variant.index.VariantIndex;
-import de.jpx3.intave.cleanup.ReferenceMap;
-import de.jpx3.intave.cleanup.StartupTasks;
+import de.jpx3.intave.gc.ReferenceMap;
+import de.jpx3.intave.executor.StartupTasks;
 import org.bukkit.Material;
 
 import java.util.EnumMap;

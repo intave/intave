@@ -12,10 +12,10 @@
 package de.jpx3.intave.player;
 
 import ac.intave.cloud.protocol.packets.player.KickReasons;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.i18n.Language;
-import de.jpx3.intave.version.DurationTranslator;
+import de.jpx3.intave.user.i18n.DurationTranslator;
+import de.jpx3.intave.version.MinecraftVersions;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.md_5.bungee.api.ChatColor;
@@ -97,7 +97,7 @@ public final class PlayerKick {
     Language language = user.language();
     long expires = banExpiry(reason);
     if (expires > 0) {
-      return banMessage(language, user.player().getName(), user.id(), expires);
+      return banMessage(language, user.name(), user.id(), expires);
     }
     return language.localize(reason);
   }

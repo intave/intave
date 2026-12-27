@@ -1,7 +1,7 @@
 package de.jpx3.intave.module.test;
 
 import de.jpx3.intave.block.type.MaterialSearch;
-import de.jpx3.intave.cleanup.GarbageCollector;
+import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;

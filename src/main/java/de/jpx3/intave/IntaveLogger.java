@@ -12,7 +12,7 @@
 package de.jpx3.intave;
 
 import de.jpx3.intave.version.MinecraftVersions;
-import de.jpx3.intave.cleanup.StartupTasks;
+import de.jpx3.intave.executor.StartupTasks;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.diagnostic.ConsoleOutput;

@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.codec;
 
-import de.jpx3.intave.cleanup.ReferenceMap;
+import de.jpx3.intave.gc.ReferenceMap;
 import io.netty.buffer.ByteBuf;
 
 import java.lang.reflect.Field;

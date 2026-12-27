@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.executor.task;
 
-import de.jpx3.intave.cleanup.ShutdownTasks;
+import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.executor.Synchronizer;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;

@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.variant;
 
-import de.jpx3.intave.cleanup.ReferenceMap;
+import de.jpx3.intave.gc.ReferenceMap;
 import org.bukkit.Material;
 
 import java.util.*;

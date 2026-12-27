@@ -4,8 +4,8 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.Maps;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.PlayerClicks;
-import de.jpx3.intave.cleanup.GarbageCollector;
-import de.jpx3.intave.cleanup.ReferenceMap;
+import de.jpx3.intave.gc.GarbageCollector;
+import de.jpx3.intave.gc.ReferenceMap;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
