@@ -34,6 +34,7 @@ import sun.reflect.ReflectionFactory;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -132,6 +133,30 @@ final class DiagnosticsStageTest {
     var field = owner.getClass().getDeclaredField(name);
     field.setAccessible(true);
     field.set(owner, value);
+  }
+
+  @Test
+  void blockCheckRequiresModifyPermissionAndValidClientStateIds() {
+    assertTrue(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY), "").contains("blockcheck"));
+    assertFalse(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_VIEW), "").contains("blockcheck"));
+    assertFalse(diagnostics.tabComplete(sender(ConsoleCommandSender.class, COMMAND_DIAGNOSTICS_MODIFY), "").contains("blockcheck"));
+
+    var messages = new ArrayList<String>();
+    diagnostics.blockCheckCommand(blockCheckUser(5, messages), 1, null);
+    User user = blockCheckUser(777, messages);
+    diagnostics.blockCheckCommand(user, -1, null);
+    diagnostics.blockCheckCommand(user, Integer.MAX_VALUE, null);
+    diagnostics.blockCheckCommand(user, 0, 0);
+    assertEquals(Collections.nCopies(4, "command.usage"), messages);
+  }
+
+  private static User blockCheckUser(int protocol, List<String> messages) {
+    return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "protocolVersion" -> protocol;
+        case "sendTranslatedMessage" -> messages.add((String) args[0]);
+        default -> throw new AssertionError(method);
+      });
   }
 
   @Test

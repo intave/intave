@@ -48,6 +48,7 @@ import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
 import de.jpx3.intave.packet.contract.immutable.HurtAnimationPacket;
 import de.jpx3.intave.packet.contract.immutable.MountEntityPacket;
 import de.jpx3.intave.packet.contract.immutable.NamedEntitySpawnPacket;
+import de.jpx3.intave.packet.contract.immutable.OutboundChat;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerInfoPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerInfoRemovePacket;
@@ -102,6 +103,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
 import static de.jpx3.intave.packet.ConnectionState.HANDSHAKING;
 import static de.jpx3.intave.packet.ConnectionState.LOGIN;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
@@ -980,6 +982,7 @@ class DebugBoxRendererTest {
           metadata.collectMetadata(777, keycap.typeData(), (index, field, value, description) ->
             fields.put(field.name, field.name.equals("text") ? description.get() : value));
           assertTrue(fields.get("text").toString().contains(" " + label + " "));
+          assertEquals((byte) 0x02, fields.get("style_flags"), "Key must remain visible through blocks: " + label);
           assertEquals(Set.of("W", "S", "Jump", "Sprint").contains(label) ? pressed : released, fields.get("background_color"));
         }
         tick.run();
@@ -2239,6 +2242,393 @@ class DebugBoxRendererTest {
       PacketEventBus.removeListener(listener);
       renderer.disable();
     }
+  }
+
+  @Test
+  void blockCheckUsesClientIdsAndParticlesOnEveryProtocolBeforeDisplays() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      try {
+        for (int protocol : Blocks.supportedProtocolVersions()) {
+          if (protocol < 762) {
+            checkParticlePreview(renderer, protocol);
+          }
+        }
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  private static void checkParticlePreview(DebugBoxRenderer renderer, int protocol) throws Exception {
+    try (var viewer = new Viewer(protocol)) {
+      var messages = new ArrayList<String>();
+      var user = debugUser(viewer.user, FakePlayerFactory.createPlayer(), null, messages::add);
+      viewer.meta.protocol().setProtocolVersion(protocol);
+      viewer.meta.movement().setPosition(-1.5, 64, 0.5);
+      viewer.meta.movement().setRotation(0, 0);
+      var anchor = new BlockPosition(-2, 65, 3);
+      viewer.wire.freezeTime();
+      Runnable tick = () -> {
+        viewer.wire.advanceTimeBy(50, TimeUnit.MILLISECONDS);
+        viewer.wire.runScheduledPendingTasks();
+      };
+      renderer.toggleBlockCheck(user, null, 1);
+      assertBlockChange(viewer.wire, protocol, anchor, 0);
+      assertBlockReadout(viewer.wire, protocol, messages, "#0  AIR");
+
+      renderer.onOverlayTick(user, WirePackets.createPlayPacket(FLYING, protocol));
+      assertNull(viewer.wire.readOutbound());
+      tick.run();
+      int stoneId = protocol < 393 ? 16 : 1;
+      assertBlockChange(viewer.wire, protocol, anchor, stoneId);
+      assertStationaryCorners(viewer.wire, protocol, new BoundingBox(-2, 65, 3, -1, 66, 4));
+      assertBlockReadout(viewer.wire, protocol, messages, "#" + stoneId + "  STONE");
+      // Changing material with identical geometry should not stack another set of sprites.
+      tick.run();
+      int next = protocol == 5 ? 32 : stoneId + 1;
+      assertBlockChange(viewer.wire, protocol, anchor, next);
+      assertBlockReadout(viewer.wire, protocol, messages, "#" + next + "  " + (protocol == 5 ? "GRASS_BLOCK" : "GRANITE"));
+
+      renderer.toggleBlockCheck(user, null, 1);
+      assertBlockChange(viewer.wire, protocol, anchor, 0);
+      if (protocol >= 47) {
+        var cleared = assertInstanceOf(OutboundChat.class, read(viewer.wire, protocol));
+        assertTrue(cleared.isActionBar());
+        assertEquals("", ChatColor.stripColor(cleared.message().legacyText()));
+      }
+      tick.run();
+      assertNull(viewer.wire.readOutbound());
+    }
+  }
+
+  private static void assertStationaryCorners(EmbeddedChannel wire, int protocol, BoundingBox box) {
+    var corners = new HashSet<Position>();
+    int packetId = PacketTypeRegistries.clientbound().idOf(PLAY, Server.WORLD_PARTICLES, protocol);
+    for (int i = 0; i < 8; i++) {
+      ByteBuf packet = wire.readOutbound();
+      assertNotNull(packet, "Missing corner on protocol " + protocol);
+      try {
+        assertEquals(packetId, VARINT.decode(packet));
+        if (protocol == 5) {
+          assertEquals("largeexplode", VARINT_STRING.decode(packet));
+        } else {
+          int particleId = protocol >= 759 ? VARINT.decode(packet) : packet.readInt();
+          int expectedId = switch (protocol) {
+            case 393, 401, 404 -> 19;
+            case 755, 756 -> 24;
+            case 757, 758, 759, 760, 761 -> 23;
+            default -> protocol < 393 ? 1 : 22;
+          };
+          assertEquals(expectedId, particleId, "Explosion sprite on protocol " + protocol);
+          assertFalse(packet.readBoolean());
+        }
+        corners.add(protocol < 573 ? new Position(packet.readFloat(), packet.readFloat(), packet.readFloat())
+          : Position.STREAM_CODEC.decode(packet));
+        float offsetX = packet.readFloat();
+        assertEquals(0f, packet.readFloat());
+        assertEquals(0f, packet.readFloat());
+        float speed = packet.readFloat();
+        assertEquals(1f / 32, 2f - speed * offsetX, "Sprite half-width");
+        assertEquals(0, packet.readInt(), "A positive count randomizes the position and size");
+        assertFalse(packet.isReadable());
+      } finally {
+        packet.release();
+      }
+    }
+    assertEquals(Set.copyOf(box.vertices()), corners, "Protocol " + protocol);
+  }
+
+  @Test
+  void blockCheckRefreshesTheSameHalfSlabCornersBeforeTheyExpire() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(340)) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
+      viewer.meta.protocol().setProtocolVersion(340);
+      viewer.meta.movement().setPosition(0.5, 64, 0.5);
+      viewer.meta.movement().setRotation(0, 0);
+      var wire = viewer.wire;
+      wire.freezeTime();
+      try {
+        int bottomSlab = 44 << 4;
+        var slab = new BoundingBox(0, 65, 3, 1, 65.5, 4);
+        renderer.toggleBlockCheck(user, bottomSlab, 10);
+        assertBlockChange(wire, 340, new BlockPosition(0, 65, 3), bottomSlab);
+        assertStationaryCorners(wire, 340, slab);
+        assertInstanceOf(OutboundChat.class, read(wire, 340));
+        for (int tick = 1; tick <= 5; tick++) {
+          assertNull(wire.readOutbound());
+          wire.advanceTimeBy(50, TimeUnit.MILLISECONDS);
+          wire.runScheduledPendingTasks();
+        }
+        assertStationaryCorners(wire, 340, slab);
+        assertInstanceOf(OutboundChat.class, read(wire, 340));
+        assertNull(wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void idleClientSkipsUnusedBlockIdsWithoutWaitingForEachMetadataSlot() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(340)) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
+      viewer.meta.protocol().setProtocolVersion(340);
+      viewer.meta.movement().setPosition(40.5, 64, 0.5);
+      viewer.meta.movement().setRotation(0, 0);
+      var anchor = new BlockPosition(40, 65, 3);
+      var wire = viewer.wire;
+      wire.freezeTime();
+      try {
+        renderer.toggleBlockCheck(user, 4047, 2);
+        assertBlockChange(wire, 340, anchor, 4047);
+        assertStationaryCorners(wire, 340, new BoundingBox(40, 65, 3, 41, 66, 4));
+        assertInstanceOf(OutboundChat.class, read(wire, 340));
+        wire.advanceTimeBy(50, TimeUnit.MILLISECONDS);
+        wire.runScheduledPendingTasks();
+        wire.advanceTimeBy(49, TimeUnit.MILLISECONDS);
+        wire.runScheduledPendingTasks();
+        assertNull(wire.readOutbound());
+
+        // IDs 253 and 254 have no blocks. The next valid state is 255 << 4.
+        wire.advanceTimeBy(1, TimeUnit.MILLISECONDS);
+        wire.runScheduledPendingTasks();
+        assertBlockChange(wire, 340, anchor, 4080);
+        assertInstanceOf(OutboundChat.class, read(wire, 340));
+        renderer.leavePlay(user, null);
+        wire.advanceTimeBy(1, TimeUnit.SECONDS);
+        wire.runScheduledPendingTasks();
+        assertNull(wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  private static void assertBlockReadout(EmbeddedChannel wire, int protocol, List<String> messages, String expected) {
+    if (protocol == 5) {
+      assertTrue(messages.stream().anyMatch(line -> line.contains(expected)), messages::toString);
+    } else {
+      var bar = assertInstanceOf(OutboundChat.class, read(wire, protocol));
+      assertTrue(bar.isActionBar());
+      assertTrue(bar.message().legacyText().contains(expected), bar.message()::legacyText);
+    }
+    assertNull(wire.readOutbound());
+  }
+
+  @Test
+  void blockCheckStepsThroughWireIdsAtTheOriginalPositionAndStopsOnToggle() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(); var other = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
+      viewer.meta.protocol().setProtocolVersion(777);
+      var movement = viewer.meta.movement();
+      movement.setPosition(0.5, 64, 0.5);
+      movement.setRotation(0, 0);
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      try {
+        renderer.toggleBlockCheck(user, null, 2);
+        var anchor = new BlockPosition(0, 65, 3);
+        assertBlockChange(viewer.wire, 777, anchor, 0);
+        var label = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+        assertEquals("text_display", label.entityType().path());
+        assertEquals(label.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
+        var ids = new HashSet<>(Set.of(label.entityId()));
+
+        movement.setPosition(30, 75, -15);
+        movement.setRotation(180, 45);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        tick.run();
+        assertBlockChange(viewer.wire, 777, anchor, 1);
+        for (int i = 0; i < DebugWireframe.EDGE_COUNT; i++) {
+          var edge = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+          assertTrue(ids.add(edge.entityId()));
+          assertTrue(edge.position().distanceSquared(0.5, 65.5, 3.5) < 1);
+          assertEquals(edge.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
+        }
+        String stone = readInspectionTextUpdate(viewer.wire, label.entityId());
+        assertTrue(stone.contains("#1  STONE") && stone.contains("Collision + outline   1 box"), stone);
+        tick.run();
+        tick.run();
+        assertBlockChange(viewer.wire, 777, anchor, 2);
+        assertTrue(readInspectionTextUpdate(viewer.wire, label.entityId()).contains("#2  GRANITE"));
+        renderer.toggleBlockCheck(user, null, 2);
+        assertBlockChange(viewer.wire, 777, anchor, 0);
+        assertRemoved(viewer.wire, ids);
+        tick.run();
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        assertNull(other.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void blockCheckShortensTheDelayForVariantsAndResetsItForTheNextMaterial() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
+      viewer.meta.protocol().setProtocolVersion(777);
+      viewer.meta.movement().setPosition(0.5, 64, 0.5);
+      viewer.meta.movement().setRotation(0, 0);
+      var anchor = new BlockPosition(0, 65, 3);
+      var registry = Blocks.forProtocol(777);
+      int stateId = registry.stateId(registry.get(de.jpx3.intave.block.type.Material.OAK_LOG).states().get(0));
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      try {
+        renderer.toggleBlockCheck(user, stateId, 10);
+        assertBlockChange(viewer.wire, 777, anchor, stateId);
+        readDisplayIds(viewer.wire);
+        var label = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+        assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire));
+
+        // The three oak log axes are followed by spruce logs.
+        for (int delay : new int[]{10, 2, 2, 10}) {
+          for (int i = 1; i < delay; i++) {
+            tick.run();
+            assertNull(viewer.wire.readOutbound());
+          }
+          tick.run();
+          stateId++;
+          assertBlockChange(viewer.wire, 777, anchor, stateId);
+          readInspectionTextUpdate(viewer.wire, label.entityId());
+        }
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void blockCheckDrawsSharedBoxesOnceAndDistinctOutlinesInCyan() throws Exception {
+    for (int protocol : Blocks.supportedProtocolVersions()) {
+      if (protocol < 762) {
+        continue;
+      }
+      try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(protocol)) {
+        var renderer = new DebugBoxRenderer();
+        modules.register(renderer);
+        renderer.enable();
+        var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
+        viewer.meta.protocol().setProtocolVersion(protocol);
+        viewer.meta.movement().setPosition(-3.5, 64, 0.5);
+        viewer.meta.movement().setRotation(90, 0);
+        try {
+          assertBlockCheckShapes(renderer, user, viewer.wire, de.jpx3.intave.block.type.Material.HOPPER, 7, 0);
+          assertBlockCheckShapes(renderer, user, viewer.wire, de.jpx3.intave.block.type.Material.BAMBOO, 1, 1);
+          assertBlockCheckShapes(renderer, user, viewer.wire, de.jpx3.intave.block.type.Material.DANDELION, 0, 1);
+        } finally {
+          renderer.disable();
+        }
+      }
+    }
+  }
+
+  private static void assertBlockCheckShapes(DebugBoxRenderer renderer, User user, EmbeddedChannel wire,
+                                             de.jpx3.intave.block.type.Material material, int collisions, int extraOutlines) {
+    int protocol = user.protocolVersion();
+    var registry = Blocks.forProtocol(protocol);
+    int stateId = registry.defaultStateId(material);
+    int orange = registry.defaultStateId(de.jpx3.intave.block.type.Material.ORANGE_CONCRETE);
+    int cyan = registry.defaultStateId(de.jpx3.intave.block.type.Material.CYAN_CONCRETE);
+    renderer.toggleBlockCheck(user, stateId, 1);
+    var anchor = new BlockPosition(-7, 65, 0);
+    assertBlockChange(wire, protocol, anchor, stateId);
+    var ids = new HashSet<Integer>();
+    for (int box = 0; box < collisions + extraOutlines; box++) {
+      for (int edge = 0; edge < DebugWireframe.EDGE_COUNT; edge++) {
+        var frame = assertInstanceOf(EntitySpawnData.class, read(wire, protocol));
+        assertTrue(ids.add(frame.entityId()));
+        assertDisplayState(wire, protocol, frame, box < collisions ? orange : cyan);
+      }
+    }
+    var label = assertInstanceOf(EntitySpawnData.class, read(wire, protocol));
+    assertEquals("text_display", label.entityType().path());
+    ids.add(label.entityId());
+    assertEquals(label.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(wire, protocol)).entityId());
+    renderer.respawn(user, null);
+    assertBlockChange(wire, protocol, anchor, 0);
+    var removed = assertInstanceOf(EntityDestroyPacket.class, read(wire, protocol));
+    assertEquals(ids, Arrays.stream(removed.entityIds()).boxed().collect(Collectors.toSet()));
+    assertNull(wire.readOutbound());
+  }
+
+  @Test
+  void blockCheckRestartsAndRetiresTheLastStateAfterItsFullInterval() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      renderer.enable();
+      var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
+      viewer.meta.protocol().setProtocolVersion(777);
+      viewer.meta.movement().setPosition(0.5, 64, 0.5);
+      viewer.meta.movement().setRotation(0, 0);
+      var registry = Blocks.forProtocol(777);
+      int last = 0;
+      while (registry.hasStateId(last + 1)) {
+        last++;
+      }
+      Runnable tick = () -> renderer.onOverlayTick(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777));
+      try {
+        renderer.toggleBlockCheck(user, 1, 2);
+        var first = new BlockPosition(0, 65, 3);
+        assertBlockChange(viewer.wire, 777, first, 1);
+        var firstIds = readDisplayIds(viewer.wire);
+        var firstLabel = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+        firstIds.add(firstLabel.entityId());
+        assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire));
+        viewer.meta.movement().setPosition(5.5, 64, 0.5);
+        renderer.toggleBlockCheck(user, last, 2);
+        assertBlockChange(viewer.wire, 777, first, 0);
+        assertRemoved(viewer.wire, firstIds, false);
+        var second = new BlockPosition(5, 65, 3);
+        assertBlockChange(viewer.wire, 777, second, last);
+        var ids = new HashSet<Integer>();
+        while (!viewer.wire.outboundMessages().isEmpty()) {
+          var entity = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+          assertTrue(ids.add(entity.entityId()));
+          assertEquals(entity.entityId(), assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire)).entityId());
+        }
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        tick.run();
+        assertBlockChange(viewer.wire, 777, second, 0);
+        assertRemoved(viewer.wire, ids);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  private static void assertBlockChange(EmbeddedChannel wire, int protocol, BlockPosition position, int stateId) {
+    var packet = assertInstanceOf(SingleBlockChangePacket.class, read(wire, protocol));
+    assertEquals(position, packet.blockPosition());
+    assertEquals(stateId, packet.blockUpdate().stateId());
+  }
+
+  private static void assertDisplayState(EmbeddedChannel wire, int protocol, EntitySpawnData display, int stateId) {
+    var metadata = assertInstanceOf(EntityMetadataEntries.class, read(wire, protocol));
+    assertEquals(display.entityId(), metadata.entityId());
+    var fields = new HashMap<String, Object>();
+    metadata.collectMetadata(protocol, display.typeData(), (index, field, value, description) -> fields.put(field.name, value));
+    assertEquals(stateId, fields.get("block_state"));
   }
 
   @Test

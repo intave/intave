@@ -20,6 +20,7 @@ import com.google.gson.JsonParser;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
@@ -101,6 +102,7 @@ import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTI
 import static org.bukkit.attribute.Attribute.GENERIC_MOVEMENT_SPEED;
 
 public final class DiagnosticsStage extends CommandStage implements BukkitEventSubscriber {
+  private static final String BLOCK_CHECK_USAGE = "[<startId>] [<ticks>]";
   private static final DateTimeFormatter MESSAGE_DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH.mm.ss.SSS");
   private static final DateTimeFormatter FILE_MESSAGE_DATE_FORMATTER = DateTimeFormatter.ofPattern("dd-MM-yyyy-HH-mm-ss");
   private static DiagnosticsStage singletonInstance;
@@ -239,6 +241,21 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   )
   public void attackBotCommand(User user) {
     Modules.debugBoxes().toggleAttackBot(user);
+  }
+
+  @SubCommand(
+    selectors = "blockcheck",
+    usage = BLOCK_CHECK_USAGE,
+    description = "help.blockcheck",
+    permission = COMMAND_DIAGNOSTICS_MODIFY
+  )
+  public void blockCheckCommand(User user, @Optional Integer startId, @Optional Integer ticks) {
+    int interval = ticks == null ? 10 : ticks;
+    if (interval < 1 || (startId != null && !Blocks.forProtocol(user.protocolVersion()).hasStateId(startId))) {
+      user.sendTranslatedMessage("command.usage", commandPath() + "blockcheck ", BLOCK_CHECK_USAGE);
+      return;
+    }
+    Modules.debugBoxes().toggleBlockCheck(user, startId, interval);
   }
 
   @SubCommand(

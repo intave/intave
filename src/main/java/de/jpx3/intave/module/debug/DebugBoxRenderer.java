@@ -119,7 +119,9 @@ public final class DebugBoxRenderer extends Module {
   public void onOverlayTick(User user, OncePerTick packet) {
     if (!enabled || !user.meta().movement().countsAsClientTick(packet)) return;
     ViewerDisplays displays = viewers.get(user);
-    if (displays != null) displays.updateBots(user);
+    if (displays != null) {
+      displays.tickDiagnostics(user);
+    }
     for (DebugOverlay.Kind kind : TICK_OVERLAYS) {
       if (user.receives(kind.channel) && kind.active(user, displays)) {
         if (displays == null) displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
@@ -251,6 +253,21 @@ public final class DebugBoxRenderer extends Module {
     user.binding().executeOnEventLoop(() -> {
       if (enabled && user.receives(DEBUG_PACKETS) && user.binding().isActivePlayConnection()) {
         viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).sortPacketTraffic(sort);
+      }
+    });
+  }
+
+  public void toggleBlockCheck(User user, Integer startId, int interval) {
+    user.binding().executeOnEventLoop(() -> {
+      if (!enabled || !user.binding().isActivePlayConnection()) {
+        return;
+      }
+      ViewerDisplays displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
+      if (displays.toggleBlockCheck(user, startId, interval)) {
+        user.sendTranslatedMessage("blockcheck.on", "/intave diagnostics blockcheck");
+      }
+      if (displays.isEmpty()) {
+        viewers.remove(user, displays);
       }
     });
   }

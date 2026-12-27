@@ -48,14 +48,15 @@ class BlockDisplayWirePacketTest {
         var spawn = (EntitySpawnData) EntitySpawnWirePacket.textDisplay(protocol, -7, UUID.randomUUID(), Position.of(0, 64, 0));
         var panel = EntityMetadataWirePacket.billboardPanel(protocol, -7, ChatComponent.legacy("Map"), 0, 0, -2, 1);
         var label = EntityMetadataWirePacket.billboardLabel(protocol, -7, "Cursor", 0, 0, -1.6f, 1);
-        for (var packet : List.of(panel, label)) {
+        var key = EntityMetadataWirePacket.seeThroughPanel(protocol, -7, ChatComponent.legacy("W"), 0, 0, -2, 1, 0xFF167456);
+        for (var packet : List.of(panel, label, key)) {
           buf.clear();
           WirePackets.encodePacket(PLAY, packet, protocol, buf);
           EntityMetadataEntries decoded = WirePackets.decodePacket(CLIENTBOUND, PLAY, protocol, buf);
           var fields = new HashMap<String, Object>();
           decoded.collectMetadata(protocol, spawn.typeData(), (index, field, value, description) -> fields.put(field.name, value));
           assertEquals(protocol >= 764 ? 1 : null, fields.get("pos_rot_interpolation_duration"));
-          assertEquals(0, (byte) fields.get("style_flags") & 0x02); // Allow the cloud pass to read the display's depth.
+          assertEquals(packet == key ? 0x02 : 0, (byte) fields.get("style_flags") & 0x02);
         }
       } finally {
         buf.release();

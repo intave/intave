@@ -108,11 +108,19 @@ public final class EntityMetadataWirePacket {
 	}
 
 	public static Packet billboardPanel(int protocol, int id, ChatComponent text, float x, float y, float z, float scale, boolean alignLeft, int backgroundColor) {
+		return billboardPanel(protocol, id, text, x, y, z, scale, alignLeft ? Base.TEXT_ALIGN_LEFT : 0, backgroundColor);
+	}
+
+	public static Packet seeThroughPanel(int protocol, int id, ChatComponent text, float x, float y, float z, float scale, int backgroundColor) {
+		return billboardPanel(protocol, id, text, x, y, z, scale, Base.TEXT_SEE_THROUGH, backgroundColor);
+	}
+
+	private static Packet billboardPanel(int protocol, int id, ChatComponent text, float x, float y, float z, float scale, int styleFlags, int backgroundColor) {
 		Base packet = followingBillboard(protocol, id, x, y, z, scale, scale, scale);
 		packet.setDisplayText(text);
 		packet.set("text_display", "line_width", out -> VARINT.encode(out, 512));
 		packet.setBackgroundColor(backgroundColor);
-		packet.set("text_display", "style_flags", out -> out.writeByte(alignLeft ? 0x08 : 0));
+		packet.set("text_display", "style_flags", out -> out.writeByte(styleFlags));
 		return packet;
 	}
 
@@ -130,7 +138,9 @@ public final class EntityMetadataWirePacket {
 		Base packet = followingBillboard(protocol, id, left + 2 * pixel, bottom, z, pixel / 0.025f, height / (lineHeight * 0.025f), 1f);
 		packet.setDisplayText(" ");
 		packet.set("text_display", "background_color", out -> VARINT.encode(out, argb));
-		if (seeThrough) packet.set("text_display", "style_flags", out -> out.writeByte(0x02));
+		if (seeThrough) {
+			packet.set("text_display", "style_flags", out -> out.writeByte(Base.TEXT_SEE_THROUGH));
+		}
 		return packet;
 	}
 
@@ -146,7 +156,7 @@ public final class EntityMetadataWirePacket {
 		packet.set("display", "brightness_override", out -> VARINT.encode(out, 15 << 4 | 15 << 20));
 		packet.setDisplayText(text);
 		packet.set("text_display", "line_width", out -> VARINT.encode(out, 240));
-		packet.set("text_display", "style_flags", out -> out.writeByte(0x08)); // Left aligned
+		packet.set("text_display", "style_flags", out -> out.writeByte(Base.TEXT_ALIGN_LEFT));
 		return packet;
 	}
 
@@ -234,6 +244,9 @@ public final class EntityMetadataWirePacket {
 	}
 
 	static abstract class Base extends AbstractMutable implements MutableEntityMetadataPacket, EntityMetadataEntries {
+		private static final int TEXT_SEE_THROUGH = 0x02;
+		private static final int TEXT_ALIGN_LEFT = 0x08;
+
 		private int entityId;
 		private final MetadataLayout layout;
 		// The client applies a list, including repeated indexes, in wire order.

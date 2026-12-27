@@ -86,8 +86,8 @@ final class InputOverlay implements DebugOverlay.Ticking {
       int color = pressed ? PRESSED_COLOR : RELEASED_COLOR;
       if (spawn) {
         PacketSender.sendSilently(user, EntitySpawnWirePacket.textDisplay(protocol, id, UUID.randomUUID(), eyes));
-        PacketSender.sendSilently(user, EntityMetadataWirePacket.billboardPanel(protocol, id, key.label,
-          key.x, key.y, -PANEL_DEPTH, KEY_SCALE, false, color));
+        PacketSender.sendSilently(user, EntityMetadataWirePacket.seeThroughPanel(protocol, id, key.label,
+          key.x, key.y, -PANEL_DEPTH, KEY_SCALE, color));
       } else if (pressed != key.pressed.test(previous)) {
         PacketSender.sendSilently(user, EntityMetadataWirePacket.textDisplayBackgroundColor(protocol, id, color));
       }

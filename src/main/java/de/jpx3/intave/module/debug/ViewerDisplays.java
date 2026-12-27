@@ -11,14 +11,15 @@
 
 package de.jpx3.intave.module.debug;
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityDestroyPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.PlayerProfile;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
@@ -26,6 +27,8 @@ import de.jpx3.intave.user.User;
 
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_DESTROY;
@@ -38,6 +41,8 @@ final class ViewerDisplays {
   private int nextEntityId = Integer.MIN_VALUE;
   private final Map<StationaryBot.Kind, StationaryBot> bots = new EnumMap<>(StationaryBot.Kind.class);
   private ReplayAnimation replay;
+  private BlockCheck blockCheck;
+  private ScheduledFuture<?> blockCheckTimer;
 
   void playReplay(User user, PlayerProfile profile) {
     if (replay != null) return;
@@ -48,8 +53,57 @@ final class ViewerDisplays {
     replay.advance();
   }
 
-  void updateBots(User user) {
-    for (StationaryBot bot : bots.values()) bot.lookAtViewer(user);
+  void tickDiagnostics(User user) {
+    for (StationaryBot bot : bots.values()) {
+      bot.lookAtViewer(user);
+    }
+    if (blockCheck != null && blockCheckTimer == null) {
+      tickBlockCheck(user);
+    }
+  }
+
+  private void tickBlockCheck(User user) {
+    if (!blockCheck.tick(user, this::allocateIds, ids -> destroy(user, ids))) {
+      stopBlockCheck(user);
+    }
+  }
+
+  boolean toggleBlockCheck(User user, Integer startId, int interval) {
+    if (blockCheck != null) {
+      stopBlockCheck(user);
+      if (startId == null) {
+        return false;
+      }
+    }
+    blockCheck = new BlockCheck(user, startId == null ? 0 : startId, interval);
+    tickBlockCheck(user);
+    // Older clients can send only one movement packet per second while standing still.
+    if (blockCheck != null && user.protocolVersion() < ClientTickEndPacket.FIRST_PROTOCOL) {
+      blockCheckTimer = user.binding().eventLoop().scheduleWithFixedDelay(() -> {
+        if (!user.binding().isActivePlayConnection()) {
+          discardBlockCheck();
+          return;
+        }
+        tickBlockCheck(user);
+      }, 50, 50, TimeUnit.MILLISECONDS);
+    }
+    return true;
+  }
+
+  private void stopBlockCheck(User user) {
+    if (blockCheck != null) {
+      blockCheck.clear(user);
+      destroy(user, blockCheck.entityIds().toArray());
+      discardBlockCheck();
+    }
+  }
+
+  private void discardBlockCheck() {
+    if (blockCheckTimer != null) {
+      blockCheckTimer.cancel(false);
+      blockCheckTimer = null;
+    }
+    blockCheck = null;
   }
 
   void interact(User user, Cancellable cancellation, EntityInteraction packet) {
@@ -58,6 +112,7 @@ final class ViewerDisplays {
 
   void leavePlay() {
     // The client has already changed protocol state. Don't send play packets here.
+    discardBlockCheck();
     ticking.values().forEach(DebugOverlay.Ticking::close);
     for (StationaryBot bot : bots.values()) bot.stop();
     bots.clear();
@@ -126,7 +181,7 @@ final class ViewerDisplays {
   }
 
   boolean isEmpty() {
-    return bots.isEmpty() && replay == null && ticking.isEmpty() && wireframes.isEmpty();
+    return bots.isEmpty() && replay == null && blockCheck == null && ticking.isEmpty() && wireframes.isEmpty();
   }
 
   void clear(User user, MessageChannel channel) {
@@ -137,6 +192,7 @@ final class ViewerDisplays {
   }
 
   void clear(User user) {
+    stopBlockCheck(user);
     if (replay != null) replay.stop(true);
     for (StationaryBot bot : bots.values()) bot.despawn(user);
     bots.clear();
