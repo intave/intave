@@ -12,12 +12,12 @@
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import ac.intave.samples.event.TeleportEvent;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.Packet;
@@ -51,7 +51,6 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.Location;
-import org.bukkit.event.Cancellable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
@@ -691,6 +690,10 @@ class NativeTeleportFeedbackTest {
 		}
 
 		void enterConfiguration() {
+			ByteBuf start = channel.alloc().buffer();
+			VARINT.encode(start, PacketTypeRegistries.clientbound().idOf(PLAY, Server.START_CONFIGURATION, protocol));
+			assertTrue(channel.writeOutbound(start));
+			channel.<ByteBuf>readOutbound().release();
 			ByteBuf ack = channel.alloc().buffer();
 			VARINT.encode(ack, PacketTypeRegistries.serverbound().idOf(PLAY, PacketType.Client.CONFIGURATION_ACK, protocol));
 			assertTrue(channel.writeInbound(ack));

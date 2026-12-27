@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.block.mining.MiningSpeed;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
@@ -26,7 +27,6 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
-import org.bukkit.event.Cancellable;
 
 import java.util.function.LongSupplier;
 import java.util.function.ToDoubleBiFunction;

@@ -31,7 +31,6 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.util.NumberConversions;
 

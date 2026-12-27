@@ -28,12 +28,12 @@ import de.jpx3.intave.packet.contract.immutable.TransactionOutPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.injection.PacketCounter;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 
 import java.security.SecureRandom;
 import java.util.List;

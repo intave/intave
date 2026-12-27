@@ -17,10 +17,10 @@ import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerInfoPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerInfoRemovePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableTabCompleteResponsePacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 
 import java.util.*;
 

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.debug;
 
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
@@ -22,7 +23,6 @@ import de.jpx3.intave.share.PlayerProfile;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
-import org.bukkit.event.Cancellable;
 
 import java.util.EnumMap;
 import java.util.Map;

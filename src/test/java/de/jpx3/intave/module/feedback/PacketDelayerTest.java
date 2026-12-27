@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.module.feedback;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
@@ -39,6 +37,8 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -261,6 +261,12 @@ final class PacketDelayerTest {
   void configurationDiscardsOldPlayPacketsAndLagAloneReplaysOnTheNextSend() {
     assertFalse(write(ENTITY_EQUIPMENT, emptyMainHand(1)));
     for (var type : new PacketType.Client[]{PacketType.Client.CONFIGURATION_ACK, PacketType.Client.FINISH_CONFIGURATION}) {
+      if (type == PacketType.Client.CONFIGURATION_ACK) {
+        ByteBuf start = channel.alloc().buffer();
+        VARINT.encode(start, PacketTypeRegistries.clientbound().idOf(PLAY, PacketType.Server.START_CONFIGURATION, CLIENT));
+        assertTrue(channel.writeOutbound(start));
+        channel.<ByteBuf>readOutbound().release();
+      }
       ByteBuf ack = channel.alloc().buffer();
       VARINT.encode(ack, PacketTypeRegistries.serverbound().idOf(binding.connectionState(), type, CLIENT));
       assertTrue(channel.writeInbound(ack));

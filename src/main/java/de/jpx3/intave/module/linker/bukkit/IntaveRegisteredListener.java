@@ -2,6 +2,7 @@ package de.jpx3.intave.module.linker.bukkit;
 
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.check.EventProcessor;
 import de.jpx3.intave.diagnostic.timings.Timing;
 import de.jpx3.intave.diagnostic.timings.Timings;
@@ -10,12 +11,16 @@ import org.bukkit.Bukkit;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventException;
-import org.bukkit.plugin.EventExecutor;
 import org.bukkit.plugin.RegisteredListener;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Method;
+
 public final class IntaveRegisteredListener extends RegisteredListener {
-  private final IntavePlugin plugin;
-  private final EventExecutor eventExecutor;
+  private static final MethodType HANDLER_TYPE = MethodType.methodType(void.class, BukkitEventSubscriber.class, Event.class);
+  private final MethodHandle handler;
   private final SubscriptionInstanceProvider<? super Event, ?, ? extends BukkitEventSubscriber> listenerProvider;
   private final Class<? extends Event> eventClass;
   private Timing timing;
@@ -24,15 +29,20 @@ public final class IntaveRegisteredListener extends RegisteredListener {
   public IntaveRegisteredListener(
     IntavePlugin plugin,
     SubscriptionInstanceProvider<? super Event, ?, ? extends BukkitEventSubscriber> listenerProvider,
-    EventExecutor eventExecutor,
+    Method method,
     Class<? extends Event> eventClass,
     BukkitEventSubscription eventHandler
   ) {
     super(listenerProvider.fallback(), null, eventHandler.priority(), plugin, true/*eventHandler.ignoreCancelled()*/);
-    this.plugin = plugin;
-    this.eventExecutor = eventExecutor;
     this.eventClass = eventClass;
     this.listenerProvider = listenerProvider;
+    try {
+      method.setAccessible(true);
+      // The provider selects the receiving instance for each player at dispatch time.
+      this.handler = MethodHandles.lookup().unreflect(method).asType(HANDLER_TYPE);
+    } catch (IllegalAccessException exception) {
+      throw new IntaveInternalException("Failed to link Bukkit handler " + method, exception);
+    }
   }
 
   public void initialize() {
@@ -56,17 +66,23 @@ public final class IntaveRegisteredListener extends RegisteredListener {
       }
       timing.start();
     }
-    listenerProvider.apply(event, listener -> {
-      try {
-        eventExecutor.execute(listener, event);
-      } catch (RuntimeException | EventException exception) {
-        IntaveLogger.report("Failed to handle Bukkit event " + event.getEventName(), exception);
+    try {
+      listenerProvider.apply(event, listener -> invoke(listener, event));
+    } finally {
+      if (!asynchronous) {
+        Timings.EXE_SERVER.stop();
+        timing.stop();
       }
-    });
+    }
+  }
 
-    if (!asynchronous) {
-      Timings.EXE_SERVER.stop();
-      timing.stop();
+  private void invoke(BukkitEventSubscriber listener, Event event) {
+    try {
+      handler.invokeExact(listener, event);
+    } catch (Error error) {
+      throw error;
+    } catch (Throwable failure) {
+      IntaveLogger.report("Failed to handle Bukkit event " + event.getEventName(), failure);
     }
   }
 }

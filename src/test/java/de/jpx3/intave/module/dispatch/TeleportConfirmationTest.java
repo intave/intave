@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -28,9 +26,10 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
-import org.bukkit.event.Cancellable;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;

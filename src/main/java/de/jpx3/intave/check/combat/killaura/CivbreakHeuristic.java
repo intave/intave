@@ -15,11 +15,11 @@ import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.version.ProtocolVersions;
-import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.feedback;
 
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.diagnostic.LatencyStudy;
 import de.jpx3.intave.module.Module;
@@ -26,7 +27,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.access.player.trust.TrustFactor.RED;
 import static de.jpx3.intave.packet.CancellationPolicy.AUTOMATIC;

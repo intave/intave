@@ -14,7 +14,7 @@ package de.jpx3.intave.packet.event;
 import de.jpx3.intave.packet.CancellationPolicy;
 import de.jpx3.intave.packet.ListenerPriority;
 import de.jpx3.intave.packet.ListenerStage;
-import org.bukkit.event.Cancellable;
+import de.jpx3.intave.share.Cancellable;
 import org.jspecify.annotations.NonNull;
 
 import java.util.function.BiConsumer;

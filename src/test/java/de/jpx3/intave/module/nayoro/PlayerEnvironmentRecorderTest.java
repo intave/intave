@@ -16,8 +16,6 @@ import ac.intave.samples.event.EventSink;
 import ac.intave.samples.event.TimeEvent;
 import ac.intave.samples.event.WeatherEvent;
 import ac.intave.samples.share.ClockState;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
@@ -34,6 +32,8 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -177,6 +177,12 @@ final class PlayerEnvironmentRecorderTest {
   }
 
   private static void acknowledge(EmbeddedChannel channel, Binding binding, PacketType.Client type) {
+    if (type == PacketType.Client.CONFIGURATION_ACK) {
+      ByteBuf start = channel.alloc().buffer();
+      VARINT.encode(start, PacketTypeRegistries.clientbound().idOf(ConnectionState.PLAY, PacketType.Server.START_CONFIGURATION, binding.protocolVersion()));
+      assertTrue(channel.writeOutbound(start));
+      channel.<ByteBuf>readOutbound().release();
+    }
     ByteBuf packet = channel.alloc().buffer();
     VARINT.encode(packet, PacketTypeRegistries.serverbound().idOf(binding.connectionState(), type, binding.protocolVersion()));
     assertTrue(channel.writeInbound(packet));

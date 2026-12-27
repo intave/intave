@@ -25,6 +25,7 @@ import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.player.CooldownSubtitle;
 import de.jpx3.intave.player.DamageModify;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.MessageChannel;
@@ -34,7 +35,6 @@ import de.jpx3.intave.user.meta.*;
 import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 

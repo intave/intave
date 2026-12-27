@@ -16,9 +16,9 @@ import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 

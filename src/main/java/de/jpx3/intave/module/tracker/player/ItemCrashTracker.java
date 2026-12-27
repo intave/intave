@@ -20,9 +20,9 @@ import de.jpx3.intave.packet.contract.immutable.WindowBulkItemsPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowSetSlotPacket;
 import de.jpx3.intave.player.FaultKicks;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
-import org.bukkit.event.Cancellable;
 
 public final class ItemCrashTracker extends Module {
   @OnSend

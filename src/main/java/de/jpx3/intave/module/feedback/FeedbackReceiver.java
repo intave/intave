@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.feedback;
 
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
@@ -33,7 +34,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 
 import java.util.Locale;
 import java.util.Map;

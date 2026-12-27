@@ -52,7 +52,6 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import io.netty.channel.ChannelFuture;
 import org.bukkit.ChatColor;
-import org.bukkit.event.Cancellable;
 
 import java.util.Deque;
 import java.util.EnumSet;

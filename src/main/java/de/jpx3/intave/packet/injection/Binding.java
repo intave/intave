@@ -76,6 +76,7 @@ public final class Binding implements AutoCloseable {
 	private int bundleDelimiterId = -1;
 	private BundleDelimiterPacket bundleDelimiter;
 	private boolean bundleOpen;
+	private boolean awaitingConfigurationAck;
 	private volatile boolean disconnecting;
 
 	private Binding(Channel channel, HandlerPlacement receivePlacement, HandlerPlacement sendPlacement) {
@@ -360,31 +361,24 @@ public final class Binding implements AutoCloseable {
 				return Collections.singletonList(message);
 			}
 
-			Packet packet = PacketEventBus.hasListeners(type) ? decodePacket(SERVERBOUND, message) : null;
-			ConnectionState nextState = nextStateAfterReceiving(type);
-			try {
-				if (packet != null) {
-					User nullableUser = tryGetUser();
-					PacketReceiveEvent event = new PacketReceiveEvent(nullableUser, packet, false, packetNumber);
-					PacketEventBus.dispatch(event);
-					if (event.isCancelled()) {
-						return Collections.emptyList();
-					}
-					if (event.dirty()) {
-						ByteBuf newMessage = channel.alloc().buffer();
-						try {
-							WirePackets.encodePacket(this.connectionState, event.packet(), this.protocolVersion, newMessage);
-						} catch (RuntimeException | Error failure) {
-							newMessage.release();
-							throw failure;
-						}
-						return Collections.singletonList(newMessage);
-					}
-				}
+			if (isUnsolicitedConfigurationAck(type)) {
 				return Collections.singletonList(message);
-			} finally {
-				transitionTo(nextState);
 			}
+
+			Packet packet = PacketEventBus.hasListeners(type) ? decodePacket(SERVERBOUND, message) : null;
+			ByteBuf forwarded = message;
+			if (packet != null) {
+				PacketReceiveEvent event = new PacketReceiveEvent(tryGetUser(), packet, false, packetNumber);
+				PacketEventBus.dispatch(event);
+				if (event.isCancelled()) {
+					return Collections.emptyList();
+				}
+				if (event.dirty()) {
+					forwarded = encodePacket(this.connectionState, this.protocolVersion, event.packet());
+				}
+			}
+			transitionTo(nextStateAfterReceiving(type));
+			return Collections.singletonList(forwarded);
 		} catch (RuntimeException | Error failure) {
 			logPacketFailure(SERVERBOUND, "processing", failure);
 			throw failure;
@@ -545,9 +539,14 @@ public final class Binding implements AutoCloseable {
 		if (connectionState == PLAY) {
 			playSession++;
 			bundleOpen = false;
+			awaitingConfigurationAck = false;
 		}
 		registries.onStateChange(connectionState, nextState);
 		connectionState = nextState;
+	}
+
+	private boolean isUnsolicitedConfigurationAck(PacketType.Client type) {
+		return connectionState == PLAY && type == PacketType.Client.CONFIGURATION_ACK && !awaitingConfigurationAck;
 	}
 
 	private ConnectionState nextStateAfterReceiving(PacketType.Client type) {
@@ -558,7 +557,7 @@ public final class Binding implements AutoCloseable {
 				}
 				break;
 			case PLAY:
-				if (type == PacketType.Client.CONFIGURATION_ACK) {
+				if (type == PacketType.Client.CONFIGURATION_ACK && awaitingConfigurationAck) {
 					return ConnectionState.CONFIGURATION;
 				}
 				break;
@@ -600,6 +599,9 @@ public final class Binding implements AutoCloseable {
 	void recordClientboundFrame(ConnectionState state, ByteBuf packet) {
 		int id = observedPacketId(packet);
 		PacketType.Server type = PacketTypeRegistries.clientbound().typeOf(state, id, trafficProtocol(state));
+		if (state == PLAY && type == PacketType.Server.START_CONFIGURATION) {
+			awaitingConfigurationAck = true;
+		}
 		// Via may send APPLY_OPTIONS and framed SUCCESS together while the sender is being repositioned.
 		if (state == LOGIN && protocolVersion >= VER_26_4 && channel.pipeline().context("via-compression-options") != null) {
 			if (type == PacketType.Server.APPLY_OPTIONS) {

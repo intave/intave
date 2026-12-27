@@ -21,8 +21,8 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.immutable.TabCompleteRequestPacket;
 import de.jpx3.intave.packet.wire.tabcomplete.TabCompleteResponseWirePacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
-import org.bukkit.event.Cancellable;
 import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.Collections;

@@ -18,9 +18,9 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
-import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.share.PlayerDigAction.STAB;

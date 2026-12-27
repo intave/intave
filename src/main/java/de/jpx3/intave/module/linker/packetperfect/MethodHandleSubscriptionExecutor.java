@@ -20,9 +20,9 @@ import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.event.PacketEvent;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;

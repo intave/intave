@@ -18,7 +18,7 @@ import de.jpx3.intave.packet.PacketDirection;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.BundleDelimiterPacket;
-import org.bukkit.event.Cancellable;
+import de.jpx3.intave.share.Cancellable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

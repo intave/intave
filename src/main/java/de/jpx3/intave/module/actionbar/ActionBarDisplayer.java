@@ -19,9 +19,9 @@ import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.ActionBarDisplay;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.player.ActionBar;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
-import org.bukkit.event.Cancellable;
 
 import java.util.UUID;
 import java.util.concurrent.locks.Lock;

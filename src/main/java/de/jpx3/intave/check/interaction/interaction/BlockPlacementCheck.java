@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
@@ -36,7 +37,6 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.OptionalInt;

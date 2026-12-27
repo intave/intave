@@ -61,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -261,6 +262,8 @@ final class BindingTest {
       }
 
       Runnable stale = binding.replayTaskFor(slot);
+      send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.PLAY,
+        PacketType.Server.START_CONFIGURATION, 769));
       receive(channel, compressionEnvelope(packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY,
         PacketType.Client.CONFIGURATION_ACK, 769)));
       assertEquals(ConnectionState.CONFIGURATION, binding.connectionState());
@@ -608,6 +611,8 @@ final class BindingTest {
           )).get(5, SECONDS);
           assertFalse(queued.get(0).isDone());
           assertFalse(queued.get(1).isDone());
+          binding.onPacketSend(packet(PacketTypeRegistries.clientbound(), ConnectionState.PLAY, PacketType.Server.START_CONFIGURATION, 773))
+            .forEach(ByteBuf::release);
           channel.pipeline().fireChannelRead(packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, PacketType.Client.CONFIGURATION_ACK, 773));
           return queued;
         }).get(5, SECONDS);
@@ -1655,6 +1660,12 @@ final class BindingTest {
     ));
     assertEquals(ConnectionState.PLAY, binding.connectionState());
 
+    send(channel, packet(
+      PacketTypeRegistries.clientbound(),
+      ConnectionState.PLAY,
+      PacketType.Server.START_CONFIGURATION,
+      protocolVersion
+    ));
     receive(channel, packet(
       PacketTypeRegistries.serverbound(),
       ConnectionState.PLAY,
@@ -1665,6 +1676,59 @@ final class BindingTest {
 
     binding.close();
     assertFalse(channel.finishAndReleaseAll());
+  }
+
+  @Test
+  void ignoresUnsolicitedConfigurationAckInPlayAndKeepsStateOnCancelledAck() {
+    int protocol = 769;
+    EmbeddedChannel channel = channelWithViaCodecs();
+    AtomicInteger ackEvents = new AtomicInteger();
+    AtomicInteger heldSlotEvents = new AtomicInteger();
+    AtomicBoolean cancelAck = new AtomicBoolean();
+    PacketSubscription ackListener = PacketSubscription.mutable((event, cancellation) -> {
+      ackEvents.incrementAndGet();
+      if (cancelAck.get()) {
+        cancellation.setCancelled(true);
+      }
+    });
+    PacketSubscription slotListener = PacketSubscription.of(event -> heldSlotEvents.incrementAndGet());
+    PacketEventBus.addListener(ackListener, PacketType.Client.CONFIGURATION_ACK);
+    PacketEventBus.addListener(slotListener, PacketType.Client.HELD_ITEM_SLOT_IN);
+    try (Binding binding = bindAndPlay(channel, protocol)) {
+      // Unsolicited CONFIGURATION_ACK without server START_CONFIGURATION must not leave PLAY or reset listeners.
+      receive(channel, packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, PacketType.Client.CONFIGURATION_ACK, protocol));
+      assertEquals(ConnectionState.PLAY, binding.connectionState());
+      assertTrue(binding.isActivePlayConnection());
+      assertEquals(0, ackEvents.get());
+
+      // Subsequent PLAY packets continue to be dispatched normally.
+      receive(channel, heldSlot(protocol, 2));
+      assertEquals(1, heldSlotEvents.get());
+
+      // Once server sends START_CONFIGURATION, a cancelled CONFIGURATION_ACK must still keep PLAY.
+      send(channel, packet(PacketTypeRegistries.clientbound(), ConnectionState.PLAY, PacketType.Server.START_CONFIGURATION, protocol));
+      cancelAck.set(true);
+      assertFalse(channel.writeInbound(packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, PacketType.Client.CONFIGURATION_ACK, protocol)));
+      assertEquals(ConnectionState.PLAY, binding.connectionState());
+      assertEquals(1, ackEvents.get());
+
+      // An uncancelled CONFIGURATION_ACK transitions to CONFIGURATION.
+      cancelAck.set(false);
+      receive(channel, packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, PacketType.Client.CONFIGURATION_ACK, protocol));
+      assertEquals(ConnectionState.CONFIGURATION, binding.connectionState());
+      assertEquals(2, ackEvents.get());
+
+      // Returning to PLAY clears the pending reconfiguration flag, so another unsolicited ACK is ignored.
+      receive(channel, packet(PacketTypeRegistries.serverbound(), ConnectionState.CONFIGURATION, PacketType.Client.FINISH_CONFIGURATION, protocol));
+      assertEquals(ConnectionState.PLAY, binding.connectionState());
+      receive(channel, packet(PacketTypeRegistries.serverbound(), ConnectionState.PLAY, PacketType.Client.CONFIGURATION_ACK, protocol));
+      assertEquals(ConnectionState.PLAY, binding.connectionState());
+      assertEquals(2, ackEvents.get());
+    } finally {
+      PacketEventBus.removeListener(ackListener);
+      PacketEventBus.removeListener(slotListener);
+      channel.finishAndReleaseAll();
+    }
   }
 
   @Test

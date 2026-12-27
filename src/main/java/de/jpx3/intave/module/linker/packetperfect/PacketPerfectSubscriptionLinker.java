@@ -26,8 +26,8 @@ import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.Mutable;
 import de.jpx3.intave.packet.event.*;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
-import org.bukkit.event.Cancellable;
 
 import java.lang.reflect.Method;
 import java.util.*;

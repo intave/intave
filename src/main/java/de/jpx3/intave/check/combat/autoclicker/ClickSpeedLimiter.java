@@ -24,6 +24,7 @@ import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
@@ -31,7 +32,6 @@ import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.version.ProtocolVersions;
-import org.bukkit.event.Cancellable;
 
 import java.util.ArrayList;
 import java.util.List;

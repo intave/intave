@@ -1,12 +1,8 @@
 package de.jpx3.intave.module.linker.bukkit;
 
-import com.google.common.collect.ImmutableList;
-import com.google.common.collect.Maps;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.klass.create.IRXClassFactory;
-import de.jpx3.intave.library.asm.Type;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.SubscriptionInstanceProvider;
@@ -14,17 +10,15 @@ import org.bukkit.event.Event;
 import org.bukkit.event.EventException;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.AuthorNagException;
-import org.bukkit.plugin.EventExecutor;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.RegisteredListener;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.IntUnaryOperator;
 
 public final class BukkitEventSubscriptionLinker extends Module {
   private final IntavePlugin plugin;
@@ -80,61 +74,31 @@ public final class BukkitEventSubscriptionLinker extends Module {
   private Map<Class<? extends Event>, Set<RegisteredListener>> processLinking(
     SubscriptionInstanceProvider<? super Event, ?, ? extends BukkitEventSubscriber> listener
   ) {
-    Class<? extends BukkitEventSubscriber> listenerClass = listener.type();
-    List<Method> methods = ImmutableList.copyOf(listenerClass.getDeclaredMethods());
-    Map<Class<? extends Event>, Set<RegisteredListener>> ret = Maps.newConcurrentMap();
-
+    Map<Class<? extends Event>, Set<RegisteredListener>> registrations = new HashMap<>();
     int found = 0;
-    for (Method method : methods) {
-      BukkitEventSubscription eventHandler = method.getAnnotation(BukkitEventSubscription.class);
-      if (eventHandler == null) {
+    for (Method method : listener.type().getDeclaredMethods()) {
+      BukkitEventSubscription subscription = method.getAnnotation(BukkitEventSubscription.class);
+      if (subscription == null || method.getParameterCount() != 1) {
         continue;
       }
-      Class<?> checkClass;
-      if (
-        method.getParameterTypes().length == 1 &&
-        Event.class.isAssignableFrom(checkClass = method.getParameterTypes()[0])
-      ) {
-        if (Modifier.isPrivate(method.getModifiers()) || Modifier.isStatic(method.getModifiers())) {
-          throw new IntaveInternalException("Invalid linking for method " + method);
-        }
-        Class<? extends Event> eventClass = checkClass.asSubclass(Event.class);
-        Set<RegisteredListener> registeredListeners = ret.computeIfAbsent(eventClass, k -> new HashSet<>());
-        String listenerClassPath = listenerClass.getCanonicalName().replaceAll("\\.", "/");
-        String eventClassPath = eventClass.getCanonicalName().replaceAll("\\.", "/");
-        Class<EventExecutor> executorClass = IRXClassFactory.assembleCallerClass(
-          BukkitEventSubscriptionLinker.class.getClassLoader(),
-          EventExecutor.class,
-          "<irx>",
-          "execute",
-          "(Lorg/bukkit/event/Listener;Lorg/bukkit/event/Event;)V",
-          "(L" + listenerClassPath + ";L" + eventClassPath + ";)V",
-          listenerClassPath,
-          method.getName(),
-          Type.getMethodDescriptor(method),
-          false, false,
-          IntUnaryOperator.identity()
-        );
-        EventExecutor executor;
-        try {
-          executor = executorClass.newInstance();
-        } catch (InstantiationException | IllegalAccessException exception) {
-          throw new IntaveInternalException(exception);
-        }
-        IntaveRegisteredListener registeredListener = new IntaveRegisteredListener(
-          plugin, listener, executor,
-          eventClass, eventHandler
-        );
-        registeredListener.initialize();
-        registeredListeners.add(registeredListener);
-        found++;
+      Class<?> parameter = method.getParameterTypes()[0];
+      if (!Event.class.isAssignableFrom(parameter)) {
+        continue;
       }
+      if (Modifier.isPrivate(method.getModifiers()) || Modifier.isStatic(method.getModifiers())) {
+        throw new IntaveInternalException("Invalid linking for method " + method);
+      }
+      Class<? extends Event> eventClass = parameter.asSubclass(Event.class);
+      IntaveRegisteredListener registration = new IntaveRegisteredListener(plugin, listener, method, eventClass, subscription);
+      registration.initialize();
+      registrations.computeIfAbsent(eventClass, key -> new HashSet<>()).add(registration);
+      found++;
     }
-
     totalLoaded += found;
-    return ret;
+    return registrations;
   }
 
+  @Override
   public void disable() {
     HandlerList.unregisterAll(plugin);
   }

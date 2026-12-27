@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
@@ -24,7 +25,6 @@ import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
-import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.version.ProtocolVersions.*;

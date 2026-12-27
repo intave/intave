@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.interaction.inventory;
 
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.executor.Synchronizer;
@@ -20,12 +19,13 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Material;
-import org.bukkit.event.Cancellable;
 import org.bukkit.inventory.PlayerInventory;
 
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;

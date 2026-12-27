@@ -20,13 +20,13 @@ import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import org.bukkit.Material;
-import org.bukkit.event.Cancellable;
 
 import java.util.Locale;
 

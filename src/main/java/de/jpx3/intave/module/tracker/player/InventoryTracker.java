@@ -23,6 +23,7 @@ import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.player.inventory.Menu;
 import de.jpx3.intave.player.inventory.PlayerInventory;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.ClientCommand;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -30,7 +31,6 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.event.Cancellable;
 
 import java.util.Collections;
 import java.util.Locale;

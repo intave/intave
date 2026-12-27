@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.combat;
 
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
@@ -52,7 +53,6 @@ import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 
 import java.util.*;
 import java.util.function.Function;

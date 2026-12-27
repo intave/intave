@@ -326,6 +326,12 @@ final class PlayerTimeFeedbackTest {
     }
 
     void acknowledge(ConnectionState state, PacketType.Client type) {
+      if (type == CONFIGURATION_ACK) {
+        ByteBuf start = channel.alloc().buffer();
+        VARINT.encode(start, PacketTypeRegistries.clientbound().idOf(PLAY, PacketType.Server.START_CONFIGURATION, protocol));
+        assertTrue(channel.writeOutbound(start));
+        channel.<ByteBuf>readOutbound().release();
+      }
       int id = PacketTypeRegistries.serverbound().idOf(state, type, protocol);
       assertTrue(id >= 0);
       ByteBuf packet = channel.alloc().buffer();

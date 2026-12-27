@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.tracker.player;
 
 
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.version.MinecraftVersions;
@@ -37,7 +38,6 @@ import de.jpx3.intave.user.meta.PunishmentMetadata;
 import org.bukkit.Material;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.Action;

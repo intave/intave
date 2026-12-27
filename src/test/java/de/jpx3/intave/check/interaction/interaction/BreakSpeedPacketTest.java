@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.block.mining.MiningSpeed;
 import de.jpx3.intave.block.access.BlockAccess;
@@ -66,7 +67,6 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.block.Block;
-import org.bukkit.event.Cancellable;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

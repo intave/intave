@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.interaction.inventory;
 
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.check.movement.simulator.Simulators;
@@ -24,7 +25,6 @@ import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.WindowClickType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.event.Cancellable;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.INVENTORY_OPEN;
 

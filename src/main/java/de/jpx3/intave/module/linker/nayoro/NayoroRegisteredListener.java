@@ -12,27 +12,41 @@
 package de.jpx3.intave.module.linker.nayoro;
 
 import ac.intave.samples.event.Event;
+import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.check.EventProcessor;
 import de.jpx3.intave.module.nayoro.PlayerContainer;
 
-public final class NayoroRegisteredListener {
-  private final NayoroEventSubscriber subscriber;
-  private final NayoroEventExecutor eventExecutor;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Method;
 
-  public NayoroRegisteredListener(NayoroEventSubscriber subscriber, NayoroEventExecutor eventExecutor) {
+public final class NayoroRegisteredListener {
+  private static final MethodType HANDLER_TYPE = MethodType.methodType(void.class, PlayerContainer.class, Event.class);
+  private final NayoroEventSubscriber subscriber;
+  private final MethodHandle handler;
+
+  public NayoroRegisteredListener(NayoroEventSubscriber subscriber, Method method) {
     this.subscriber = subscriber;
-    this.eventExecutor = eventExecutor;
+    try {
+      method.setAccessible(true);
+      this.handler = MethodHandles.lookup().unreflect(method).bindTo(subscriber).asType(HANDLER_TYPE);
+    } catch (IllegalAccessException exception) {
+      throw new IntaveInternalException("Failed to link Nayoro handler " + method, exception);
+    }
   }
 
   public void execute(PlayerContainer player, Event event) {
     if (subscriber instanceof EventProcessor && !((EventProcessor) subscriber).shouldProcessEvents()) {
       return;
     }
-    eventExecutor.execute(subscriber, player, event);
-  }
-
-  public void initialize() {
-
+    try {
+      handler.invokeExact(player, event);
+    } catch (RuntimeException | Error failure) {
+      throw failure;
+    } catch (Throwable failure) {
+      throw new IntaveInternalException("Failed to handle Nayoro event " + event.getClass().getName(), failure);
+    }
   }
 
   public NayoroEventSubscriber subscriber() {

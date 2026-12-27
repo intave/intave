@@ -20,8 +20,8 @@ import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutableTeleportAcceptPacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
-import org.bukkit.event.Cancellable;
 
 import java.util.concurrent.locks.ReentrantLock;
 

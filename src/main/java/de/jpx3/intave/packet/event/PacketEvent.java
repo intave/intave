@@ -14,8 +14,8 @@ package de.jpx3.intave.packet.event;
 import de.jpx3.intave.packet.PacketDirection;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.Mutable;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
-import org.bukkit.event.Cancellable;
 
 import java.util.Objects;
 import java.util.function.BiConsumer;

@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.rotation.RotationSnapHeuristic;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
@@ -40,7 +39,7 @@ import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
-import org.bukkit.event.Cancellable;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;
@@ -48,14 +47,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 
-import static de.jpx3.intave.version.MinecraftVersions.VER1_8_0;
-import static de.jpx3.intave.version.MinecraftVersions.VER26_3;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.FLYING_PACKET_CLIENT;
 import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_8_0;
+import static de.jpx3.intave.version.MinecraftVersions.VER26_3;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {

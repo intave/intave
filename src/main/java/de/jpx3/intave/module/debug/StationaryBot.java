@@ -20,12 +20,12 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityLookWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.packet.wire.payload.EntityHeadRotationWirePacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.PlayerProfile;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.event.Cancellable;
 
 import java.util.Collections;
 import java.util.UUID;

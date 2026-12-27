@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.debug;
 
+import de.jpx3.intave.share.Cancellable;
 import com.google.common.collect.MapMaker;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.block.Material;
@@ -47,7 +48,6 @@ import de.jpx3.intave.world.Particles;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import io.netty.channel.EventLoop;
 import org.bukkit.ChatColor;
-import org.bukkit.event.Cancellable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentMap;
