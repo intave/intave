@@ -12,8 +12,6 @@
 package de.jpx3.intave.block.shape.resolve.patch;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.resolve.patch.cobblewall.WallConnectResolver;
@@ -24,6 +22,7 @@ import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -66,7 +65,6 @@ class CobbleStoneWallPatch extends BlockShapePatch {
     if (!COMBAT_UPDATE || VILLAGE_UPDATE) {
       connectResolver = null;
     } else {
-      ClassLoader classLoader = IntavePlugin.class.getClassLoader();
       // ! Only full class paths (without concatenations) are supported, CHANGE THIS
       String className = "";
       if (AQUATIC_UPDATE) {
@@ -76,8 +74,7 @@ class CobbleStoneWallPatch extends BlockShapePatch {
       } else {
         className = "de.jpx3.intave.block.shape.resolve.patch.cobblewall.v9WallConnectResolver";
       }
-      Class<WallConnectResolver> resolverClass =
-          PatchyLoadingInjector.loadUnloadedClassPatched(classLoader, className);
+      Class<WallConnectResolver> resolverClass = PatchyLoadingInjector.loadPatchedClass(className);
       if (resolverClass != null) {
         try {
           connectResolver = resolverClass.newInstance();

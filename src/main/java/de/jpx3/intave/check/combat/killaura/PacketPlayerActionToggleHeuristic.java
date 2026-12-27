@@ -44,7 +44,6 @@ public final class PacketPlayerActionToggleHeuristic extends ClassicHeuristic<Pa
     SimulationEnvironment movementData = meta.movement();
     AbilityMetadata abilityData = meta.abilities();
     ProtocolMetadata clientData = meta.protocol();
-    PunishmentMetadata punishmentData = user.meta().punishment();
     PacketSprintToggleHeuristicMeta heuristicMeta = metaOf(user);
 
     PlayerAction action = packet.playerAction();
@@ -83,17 +82,6 @@ public final class PacketPlayerActionToggleHeuristic extends ClassicHeuristic<Pa
           details += ", last flying: " + movementData.ticksPast(FLYING_PACKET_ACCURATE) + " ticks ago";
         }
 //        flag(user, message, details);
-//
-//        boolean cancel = (flyingPacketStream || Hypot.fast(movementData.offsetMotionX(), movementData.offsetMotionZ()) > 0.2) && heuristicMeta.threshold++ > 3;
-//        if (cancel) {
-//          if (sprint) {
-//            //dmc12
-//            user.nerf(AttackNerfStrategy.CANCEL, "sprint:toggles");
-//          } else {
-//            punishmentData.timeLastSneakToggleCancel = System.currentTimeMillis();
-//            Synchronizer.synchronize(() -> DataWatcherAccess.setDataWatcherFlag(player, WATCHER_SNEAK_ID, false));
-//          }
-//        }
       }
     } else if (heuristicMeta.threshold > 0) {
       heuristicMeta.threshold -= 0.01;

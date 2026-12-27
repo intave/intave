@@ -37,7 +37,6 @@ import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.tracker.entity.LiveEntityHitboxTests;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
-import de.jpx3.intave.security.HWIDVerification;
 import de.jpx3.intave.security.HashAccess;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
@@ -109,7 +108,6 @@ public final class IntegrationTestService implements EventProcessor {
     bigString.append(System.getProperty("os.version"));
     bigString.append(Bukkit.getVersion());
     bigString.append(Bukkit.getBukkitVersion());
-    bigString.append(HWIDVerification.publicHardwareIdentifier());
     // hash with SHA-256
     MessageDigest digest;
     try {

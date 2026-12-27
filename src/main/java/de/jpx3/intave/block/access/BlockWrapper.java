@@ -11,12 +11,12 @@
 
 package de.jpx3.intave.block.access;
 
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 import de.jpx3.intave.klass.rewrite.PatchyTranslateParameters;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.version.MinecraftVersions;
 import net.minecraft.server.v1_13_R2.BlockPosition;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -30,12 +30,11 @@ import org.jetbrains.annotations.NotNull;
 
 public final class BlockWrapper {
   public static void setup() {
-    ClassLoader classLoader = BlockWrapper.class.getClassLoader();
-    PatchyLoadingInjector.loadUnloadedClassPatched(classLoader, "de.jpx3.intave.block.access.BlockWrapper$InternalWrapper");
+    PatchyLoadingInjector.loadPatchedClass("de.jpx3.intave.block.access.BlockWrapper$InternalWrapper");
     if (MinecraftVersions.VER1_13_0.atOrAbove()) {
-      PatchyLoadingInjector.loadUnloadedClassPatched(classLoader, "de.jpx3.intave.block.access.BlockWrapper$v13WrappedBlock");
+      PatchyLoadingInjector.loadPatchedClass("de.jpx3.intave.block.access.BlockWrapper$v13WrappedBlock");
     } else {
-      PatchyLoadingInjector.loadUnloadedClassPatched(classLoader, "de.jpx3.intave.block.access.BlockWrapper$v8WrappedBlock");
+      PatchyLoadingInjector.loadPatchedClass("de.jpx3.intave.block.access.BlockWrapper$v8WrappedBlock");
     }
 
   }

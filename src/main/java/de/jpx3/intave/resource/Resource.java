@@ -12,7 +12,6 @@
 package de.jpx3.intave.resource;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.resource.legacy.LegacyResource;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -27,7 +26,7 @@ import java.util.stream.Collector;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-public interface Resource extends LegacyResource {
+public interface Resource {
   boolean available();
   long lastModified();
 

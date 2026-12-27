@@ -13,12 +13,11 @@ package de.jpx3.intave.module.patcher;
 
 import com.google.common.collect.Sets;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import org.bukkit.Bukkit;
@@ -41,8 +40,7 @@ public final class ChunkAccessPatcher extends Module {
 
   static {
     if (ENABLED) {
-      ClassLoader classLoader = IntavePlugin.class.getClassLoader();
-      PatchyLoadingInjector.loadUnloadedClassPatched(classLoader, "de.jpx3.intave.module.patcher.SynchronizedBukkitLongHashSet");
+      PatchyLoadingInjector.loadPatchedClass("de.jpx3.intave.module.patcher.SynchronizedBukkitLongHashSet");
     }
   }
 

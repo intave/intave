@@ -16,7 +16,6 @@ import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.access.InvalidDependencyException;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
-import de.jpx3.intave.agent.AgentAccessor;
 import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
 import de.jpx3.intave.block.access.BlockWrapper;
@@ -47,7 +46,6 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.klass.locate.Locate;
 import de.jpx3.intave.library.Libraries;
-import de.jpx3.intave.library.pledge.TickEnd;
 import de.jpx3.intave.math.SinusCache;
 import de.jpx3.intave.metric.Metrics;
 import de.jpx3.intave.metric.ServerHealth;
@@ -61,7 +59,6 @@ import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.reflect.access.ReflectiveAccess;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.resource.Resources;
-import de.jpx3.intave.resource.legacy.EncryptedLegacyResource;
 import de.jpx3.intave.security.Base64RuntimeCheck;
 import de.jpx3.intave.security.PlayerListService;
 import de.jpx3.intave.share.FriendlyByteBuf;
@@ -80,7 +77,6 @@ import org.bukkit.ChatColor;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -96,7 +92,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VERSION_DETAILS;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 public final class IntavePlugin extends JavaPlugin {
   private static IntavePlugin singletonInstance;
@@ -149,8 +144,6 @@ public final class IntavePlugin extends JavaPlugin {
     Libraries.setupLibraries(message -> logger.info(message));
     logger.checkColorAvailability();
 
-    TickEnd.start();
-
     configService = new ConfigurationService();
     configService.init();
 
@@ -173,10 +166,6 @@ public final class IntavePlugin extends JavaPlugin {
 
     // stage 4
     Modules.proceedBoot(BootSegment.STAGE_4);
-
-    if (AgentAccessor.agentAvailable()) {
-      logger.info("Using agent :{~-~}:");
-    }
 
     PacketTypeRegistries.setup();
     DrillResolver.serverInit();
@@ -229,32 +218,10 @@ public final class IntavePlugin extends JavaPlugin {
 
       // stage 7
 
-      EncryptedLegacyResource contextStatusResource = new EncryptedLegacyResource("context-status", false);
-
-	    VERSION_DETAILS |= 0x100;
+      VERSION_DETAILS |= 0x100;
       VERSION_DETAILS |= 0x200;
       if (IntaveControl.DEBUG_GRAYLIST) {
         logger.info(blackListService.encryptedGrayKnowledgeData());
-      }
-
-      boolean writeSuccessLog = true;
-      try {
-        if (contextStatusResource.exists()) {
-          String textString = contextStatusResource.readAsString();
-          if (textString.startsWith("success")) {
-            try {
-              long lastSuccessfulStart = Long.parseLong(textString.split("/")[1]);
-              if (System.currentTimeMillis() - lastSuccessfulStart < TimeUnit.DAYS.toMillis(2)) {
-                writeSuccessLog = false;
-              }
-            } catch (Exception ignored) {
-            }
-          }
-        }
-      } catch (Exception ignored) {
-      }
-      if (writeSuccessLog) {
-        contextStatusResource.write(new ByteArrayInputStream(("success/" + System.currentTimeMillis()).getBytes(UTF_8)));
       }
 
       BlockVariantRegister.index();
@@ -522,15 +489,7 @@ public final class IntavePlugin extends JavaPlugin {
   private static final long FILE_EXPIRE = TimeUnit.DAYS.toMillis(90);
 
   public void clearSaveFolderGarbage() {
-    String operatingSystem = System.getProperty("os.name").toLowerCase(Locale.ROOT);
-    File workDirectory;
-    String filePath;
-    if (operatingSystem.contains("win")) {
-      filePath = System.getenv("APPDATA") + "/Intave/";
-    } else {
-      filePath = System.getProperty("user.home") + "/.intave/";
-    }
-    workDirectory = new File(filePath);
+    File workDirectory = Resources.storageDirectory();
     if (!workDirectory.exists()) {
       return;
     }

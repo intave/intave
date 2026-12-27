@@ -1,6 +1,5 @@
 package de.jpx3.intave.share.link;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 import de.jpx3.intave.share.BlockPosition;
@@ -8,7 +7,7 @@ import de.jpx3.intave.share.BlockPosition;
 public final class BlockPositionLinkage {
   static ClassConverter<BlockPosition> resolveBlockPositionConverter() {
     String boundingBoxResolverClass = "de.jpx3.intave.share.link.BlockPositionLinkage$BlockPositionResolver";
-    PatchyLoadingInjector.loadUnloadedClassPatched(IntavePlugin.class.getClassLoader(), boundingBoxResolverClass);
+    PatchyLoadingInjector.loadPatchedClass(boundingBoxResolverClass);
     return new BlockPositionResolver();
   }
 

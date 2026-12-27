@@ -14,7 +14,6 @@ package de.jpx3.intave.user;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.executor.ShutdownTasks;
-import de.jpx3.intave.diagnostic.MemoryWatchdog;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.mitigate.HurttimeModifier;
 import de.jpx3.intave.packet.injection.Binding;
@@ -33,7 +32,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
 
 public final class UserRepository {
-  private static final CopyOnWriteHashMap<UUID, User> repository = MemoryWatchdog.watch("users", new CopyOnWriteHashMap<>());
+  private static final CopyOnWriteHashMap<UUID, User> repository = new CopyOnWriteHashMap<>();
   private static final ConcurrentMap<Integer, User> usersByEntityId = new ConcurrentHashMap<>();
   private static final User fallbackUser = UserFactory.createFallback();
 

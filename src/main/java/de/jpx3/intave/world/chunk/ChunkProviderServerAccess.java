@@ -11,10 +11,10 @@
 
 package de.jpx3.intave.world.chunk;
 
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
+import de.jpx3.intave.version.MinecraftVersions;
 import net.minecraft.server.v1_8_R3.ChunkProviderServer;
 import org.bukkit.Chunk;
 import org.bukkit.World;
@@ -30,8 +30,7 @@ public final class ChunkProviderServerAccess {
     } else {
       name = "de.jpx3.intave.world.chunk.ChunkProviderServerAccess$LegacyAccess";
     }
-    ClassLoader classLoader = ChunkProviderServerAccess.class.getClassLoader();
-    PatchyLoadingInjector.loadUnloadedClassPatched(classLoader, name);
+    PatchyLoadingInjector.loadPatchedClass(name);
   }
 
   public static Object chunkProviderServerOf(World world) {

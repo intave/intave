@@ -11,11 +11,10 @@
 
 package de.jpx3.intave.block.shape.resolve;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
+import de.jpx3.intave.version.MinecraftVersions;
 
 import static de.jpx3.intave.version.MinecraftVersions.VER1_13_0;
 import static de.jpx3.intave.version.MinecraftVersions.VER1_9_0;
@@ -24,20 +23,7 @@ public final class DrillResolver {
   private static ShapeResolverPipeline drill = DenyShapeResolverPipeline.create();
 
   public static void serverInit() {
-//    PatchyClassSwitchLoader<?> acbbResolver = PatchyClassSwitchLoader
-//      .builderFor("de.jpx3.intave.block.shape.drill.acbbs.v{ver}AlwaysCollidingBoundingBox")
-//      .withVersions(VER1_8_0, VER1_9_0, VER1_12_0)
-//      .ignoreFrom(VER1_13_0)
-//      .complete();
-//
-//    acbbResolver.loadIfAvailable();
-//
-//    PatchyClassSwitchLoader<ResolverPipeline> drillResolver = PatchyClassSwitchLoader
-//      .<ResolverPipeline>builderFor("de.jpx3.intave.block.shape.shape.drill.v{ver}ShapeDrill")
-//      .withVersions(VER1_8_0, VER1_9_0, VER1_12_0, VER1_13_0, VER1_14_0, VER1_17_1)
-//      .complete();
-
-    String drillClassName, acClassName = "";
+    String drillClassName;
 
     if (MinecraftVersions.VER1_20.atOrAbove()) {
       drillClassName = "de.jpx3.intave.block.shape.resolve.drill.v20ShapeDrill";
@@ -49,18 +35,16 @@ public final class DrillResolver {
       drillClassName = "de.jpx3.intave.block.shape.resolve.drill.v13ShapeDrill";
     } else if (MinecraftVersions.VER1_11_0.atOrAbove()) {
       drillClassName = "de.jpx3.intave.block.shape.resolve.drill.v11ShapeDrill";
-      acClassName = "de.jpx3.intave.block.shape.resolve.drill.acbbs.v11AlwaysCollidingBoundingBox";
+      PatchyLoadingInjector.loadPatchedClass("de.jpx3.intave.block.shape.resolve.drill.acbbs.v11AlwaysCollidingBoundingBox");
     } else if (VER1_9_0.atOrAbove()) {
       drillClassName = "de.jpx3.intave.block.shape.resolve.drill.v9ShapeDrill";
-      acClassName = "de.jpx3.intave.block.shape.resolve.drill.acbbs.v9AlwaysCollidingBoundingBox";
+      PatchyLoadingInjector.loadPatchedClass("de.jpx3.intave.block.shape.resolve.drill.acbbs.v9AlwaysCollidingBoundingBox");
     } else {
       drillClassName = "de.jpx3.intave.block.shape.resolve.drill.v8ShapeDrill";
-      acClassName = "de.jpx3.intave.block.shape.resolve.drill.acbbs.v8AlwaysCollidingBoundingBox";
+      PatchyLoadingInjector.loadPatchedClass("de.jpx3.intave.block.shape.resolve.drill.acbbs.v8AlwaysCollidingBoundingBox");
     }
 
-    ClassLoader classLoader = IntavePlugin.class.getClassLoader();
-    PatchyLoadingInjector.loadUnloadedClassPatched(classLoader, acClassName);
-    PatchyLoadingInjector.loadUnloadedClassPatched(classLoader, drillClassName);
+    PatchyLoadingInjector.loadPatchedClass(drillClassName);
 
     // server resolver
     drill = instanceOf(drillClassName);

@@ -20,8 +20,6 @@ import com.google.gson.JsonParser;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
@@ -53,6 +51,7 @@ import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.ResourceRegistry;
 import de.jpx3.intave.security.HashAccess;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -60,13 +59,14 @@ import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.PunishmentMetadata;
 import de.jpx3.intave.user.storage.PlaytimeStorage;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelPipeline;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Turtle;
@@ -78,7 +78,6 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
-import org.bukkit.util.Vector;
 
 import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
@@ -91,7 +90,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_LOGS;
@@ -174,18 +172,15 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     permission = "sibyl"
   )
   public void trustfactorMap(User user) {
-    Map<TrustFactor, AtomicLong> trustfactorDistribution = new HashMap<>();
-    for (Player player : Bukkit.getOnlinePlayers()) {
-      if (UserRepository.hasUser(player)) {
-        TrustFactor trustFactor = UserRepository.userOf(player).trustFactor();
-        trustfactorDistribution
-          .computeIfAbsent(trustFactor, x -> new AtomicLong())
-          .incrementAndGet();
-      }
-    }
+    sendTrustFactorDistribution(user);
+  }
+
+  static void sendTrustFactorDistribution(User user) {
+    Map<TrustFactor, Integer> counts = new EnumMap<>(TrustFactor.class);
+    UserRepository.applyOnOnlineUsers(online -> counts.merge(online.trustFactor(), 1, Integer::sum));
     user.sendMessage(ChatColor.GRAY + "Trustfactor distribution:");
     for (TrustFactor value : TrustFactor.values()) {
-      long count = trustfactorDistribution.getOrDefault(value, new AtomicLong()).get();
+      int count = counts.getOrDefault(value, 0);
       user.sendMessage((count > 0 ? ChatColor.RED + "" + count : ChatColor.GRAY + "0") + ChatColor.GRAY + "x " + value.chatColor() + value.name());
     }
   }
@@ -499,55 +494,8 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void fireballCommand(User user) {
-    Player player = user.player();
-
-//    val gamer = Gamer.getGamer(player);
-
-//    if (gamer == null || gamer.isSpectator()) {
-//      return;
-//    }
-
-//    val damagerPlayer = game.getMetadata().<Player>get(damager, "owner");
-//    if (!game.getSetting(GameSetting.FIREBALL_FRIENDLY_FIRE, true)) {
-//      val team = game.getTeamManager().getTeam(gamer);
-//
-//      if (team != null) {
-//        val damagerGamer = Gamer.getGamer(damagerPlayer);
-//
-//        if (damagerGamer != null && !damagerGamer.equals(gamer) && team.contains(damagerGamer)) {
-//          return;
-//        }
-//      }
-//    }
-
-    player.damage(0);
-
-    double multiply = 1.5;
-    Vector vector = getPosition(player, player.getLocation(), player.getLocation().clone().add(0, 0.5, 0), 1.2);
-
-    vector.setX(vector.getX() * multiply);
-//    if (game.getSetting(GameSetting.MULTIPLY_Y_VELOCITY, false)) {
-    vector.setY(vector.getY() * multiply);
-//    }
-    vector.setZ(vector.getZ() * multiply);
-
-    player.setVelocity(vector);
-  }
-
-  private static Vector getPosition(Entity entity, Location location1, Location location2, double defaultY) {
-    double distance = location1.distance(location2);
-
-    double x = location1.getX() - location2.getX();
-    double y = (defaultY / distance);
-    double z = location1.getZ() - location2.getZ();
-
-    double distanceForce = Math.min(1.2, 0.9 / distance);
-
-    double finalX = x * distanceForce;
-    double finalY = entity.isOnGround() ? (distance <= 1.5 ? defaultY : (y * 1.2)) : defaultY;
-    double finalZ = z * distanceForce;
-
-    return new Vector(finalX, finalY, finalZ);
+    user.player().damage(0);
+    user.sendVelocity(new Motion(0, 1.2 * 1.5, 0));
   }
 
   @SubCommand(
@@ -634,7 +582,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
         task[0].cancel();
         return;
       }
-      player.setVelocity(new Vector(
+      user.sendVelocity(new Motion(
         ThreadLocalRandom.current().nextGaussian() * 0.2,
         0.3,
         ThreadLocalRandom.current().nextGaussian() * 0.2

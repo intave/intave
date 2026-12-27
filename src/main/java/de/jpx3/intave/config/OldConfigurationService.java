@@ -4,112 +4,54 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveBootFailureException;
 import de.jpx3.intave.annotate.HighOrderService;
+import de.jpx3.intave.resource.Resource;
+import de.jpx3.intave.resource.Resources;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
-import java.io.*;
-import java.net.URL;
-import java.net.URLConnection;
-import java.nio.file.Files;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 @HighOrderService
 public final class OldConfigurationService {
-  private final IntavePlugin plugin;
   private final OldConfigurationLoader loader;
   private final String configurationKey;
 
   public OldConfigurationService(IntavePlugin plugin) {
-    this.plugin = plugin;
-    this.configurationKey = resolveConfigurationKey();
+    this.configurationKey = resolveConfigurationKey(plugin.dataFolder());
     this.loader = new OldConfigurationLoader(configurationKey);
   }
 
-  private String resolveConfigurationKey() {
-    File dataFolder = plugin.dataFolder();
+  private String resolveConfigurationKey(File dataFolder) {
     if (!dataFolder.exists()) {
       dataFolder.mkdirs();
     }
-    File configFile;
-    File oldConfigFile = new File(dataFolder, "config.yml");
-    File newConfigFile = new File(dataFolder, "sources.yml");
-    if (oldConfigFile.exists() && !newConfigFile.exists()) {
-      configFile = oldConfigFile;
-    } else if (!oldConfigFile.exists() && newConfigFile.exists()) {
-      configFile = newConfigFile;
-    } else if (!oldConfigFile.exists() && !newConfigFile.exists()) {
-      saveResource("sources.yml", false);
-      configFile = newConfigFile;
-    } else {
+    File config = new File(dataFolder, "config.yml");
+    File sources = new File(dataFolder, "sources.yml");
+    if (config.exists() && sources.exists()) {
       throw new IntaveBootFailureException("Both config.yml and sources.yml exist. Please delete one of them.");
     }
-    try {
-      FileInputStream configStream = new FileInputStream(configFile);
+    Resource selected = Resources.resourceFromFile(config.exists() ? config : sources);
+    if (!config.exists() && !sources.exists()) {
+      Resource defaults = Resources.resourceFromJar("sources.yml");
+      if (!defaults.available()) {
+        throw new IntaveBootFailureException("It seems like we are unable to create the default configuration file");
+      }
+      selected.write(defaults);
+    }
+    try (InputStreamReader reader = new InputStreamReader(selected.read(), UTF_8)) {
       YamlConfiguration configuration = new YamlConfiguration();
-      InputStreamReader reader = new InputStreamReader(configStream);
       configuration.load(reader);
-      configStream.close();
-      reader.close();
       String configurationIdentifier = configuration.getString("config-identifier");
       if (configurationIdentifier == null) {
         throw new IntaveBootFailureException("It seems like you are using an old/invalid configuration");
       }
       return configurationIdentifier;
-    } catch (FileNotFoundException exception) {
-      throw new IntaveBootFailureException("It seems like we are unable to create the default configuration file");
     } catch (InvalidConfigurationException | IOException exception) {
       throw new IntaveBootFailureException("It seems like your configuration is invalid", exception);
-    }
-  }
-
-  // stolen from bukkit
-  public void saveResource(String resourcePath, boolean replace) {
-    if (resourcePath != null && !resourcePath.equals("")) {
-      resourcePath = resourcePath.replace('\\', '/');
-      InputStream in = this.getResource(resourcePath);
-      if (in == null) {
-        throw new IllegalArgumentException("The embedded resource '" + resourcePath + "' cannot be found");
-      } else {
-        File outFile = new File(plugin.dataFolder(), resourcePath);
-        int lastIndex = resourcePath.lastIndexOf(47);
-        File outDir = new File(plugin.dataFolder(), resourcePath.substring(0, Math.max(lastIndex, 0)));
-        if (!outDir.exists()) {
-          outDir.mkdirs();
-        }
-        try {
-          if (!outFile.exists() || replace) {
-            OutputStream out = Files.newOutputStream(outFile.toPath());
-            byte[] buf = new byte[1024];
-            int len;
-            while ((len = in.read(buf)) != -1) {
-              out.write(buf, 0, len);
-            }
-            out.close();
-            in.close();
-          }
-        } catch (IOException ignored) {
-        }
-      }
-    } else {
-      throw new IllegalArgumentException("ResourcePath cannot be null or empty");
-    }
-  }
-
-  public InputStream getResource(String filename) {
-    if (filename == null) {
-      throw new IllegalArgumentException("Filename cannot be null");
-    } else {
-      try {
-        URL url = this.getClass().getClassLoader().getResource(filename);
-        if (url == null) {
-          return null;
-        } else {
-          URLConnection connection = url.openConnection();
-          connection.setUseCaches(false);
-          return connection.getInputStream();
-        }
-      } catch (IOException var4) {
-        return null;
-      }
     }
   }
 

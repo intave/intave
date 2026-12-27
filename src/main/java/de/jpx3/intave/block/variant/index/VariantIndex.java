@@ -1,9 +1,8 @@
 package de.jpx3.intave.block.variant.index;
 
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 
 import java.util.HashMap;
@@ -26,9 +25,7 @@ public class VariantIndex {
     }
     Indexer indexer;
     try {
-      Class<Indexer> indexerClass = PatchyLoadingInjector.loadUnloadedClassPatched(
-        IntavePlugin.class.getClassLoader(), indexerClassName
-      );
+      Class<Indexer> indexerClass = PatchyLoadingInjector.loadPatchedClass(indexerClassName);
       if (indexerClass == null) {
         throw new IllegalStateException("Failed to load indexer class " + indexerClassName);
       }

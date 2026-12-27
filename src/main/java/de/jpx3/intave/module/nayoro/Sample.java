@@ -16,7 +16,6 @@ import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.connect.IntaveDomains;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
-import de.jpx3.intave.security.HWIDVerification;
 import de.jpx3.intave.security.LicenseAccess;
 
 import java.io.File;
@@ -64,7 +63,6 @@ public final class Sample {
     connection.setRequestMethod("POST");
     connection.setRequestProperty("Content-Type", "application/zip");
     connection.setRequestProperty("Identifier", LicenseAccess.rawLicense());
-    connection.setRequestProperty("Hardware", HWIDVerification.publicHardwareIdentifier());
     connection.setRequestProperty("User-Agent", "Intave/" + IntavePlugin.fullVersion());
     long length = 0;
     try (

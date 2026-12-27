@@ -11,6 +11,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import java.util.function.Function;
@@ -18,6 +19,8 @@ import java.util.function.Function;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 public final class Resources {
+  private static final int STATE_FORMAT_VERSION = 4;
+
   public static Resource resourceFromFile(File file) {
     return new FileResource(file);
   }
@@ -61,12 +64,37 @@ public final class Resources {
     return new WebResource(url);
   }
 
+  public static Resource resourceFromWeb(URL url, Map<String, String> headers) {
+    return new WebResource(url, null, headers);
+  }
+
   public static Resource resourceFromWebWithFallback(URL url, Resource fallback) {
     return new WebResource(url, fallback);
   }
 
   public static Resource memoryResource() {
     return new MemoryResource();
+  }
+
+  public static Resource versionedState(String identifier) {
+    return versionedState(storageDirectory(), identifier, IntavePlugin.fullVersion());
+  }
+
+  static Resource versionedState(File directory, String identifier, String version) {
+    // Keep the on-disk IDs of existing state files independent of the rotating cache names.
+    int nameKey = ~identifier.hashCode() | STATE_FORMAT_VERSION | (STATE_FORMAT_VERSION << 2);
+    int versionKey = ~version.hashCode();
+    File file = new File(directory, new UUID(nameKey, versionKey) + "e");
+    return persistentFile(file, EncryptionLayer.STATE_PASSWORD);
+  }
+
+  public static Resource persistentFile(File file, String password) {
+    File directory = file.getParentFile();
+    if (directory != null && !directory.exists()) {
+      directory.mkdirs();
+    }
+    Resource stored = refreshFileAccessDateOnRead(file, resourceFromFile(file)).locked(file);
+    return new EncryptionLayer(stored, password);
   }
 
   public static Resource resourceFromOneOf(URL[] urls) {
@@ -86,7 +114,7 @@ public final class Resources {
   }
 
   static Resource withEncryption(Resource resource) {
-    return new EncryptionLayer(resource);
+    return EncryptionLayer.forCache(resource, cacheQuarter());
   }
 
   static Resource withCompression(Resource resource) {
@@ -192,8 +220,12 @@ public final class Resources {
 
   private static int fileHashCode = 0;
 
+  private static long cacheQuarter() {
+    return ByteVector.startTime / (1000L * 60 * 60 * 24 * 365 / 4);
+  }
+
   private static long versionResourceKey() {
-    long quarterYearsSinceEpoch = ByteVector.startTime / (1000L * 60 * 60 * 24 * 365 / 4);
+    long quarterYearsSinceEpoch = cacheQuarter();
     String asString = String.valueOf(quarterYearsSinceEpoch);
     Random random = new Random(quarterYearsSinceEpoch);
     // compute the hash of the string
@@ -270,15 +302,19 @@ public final class Resources {
     };
   }
 
+  private static boolean isWindows() {
+    return System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win");
+  }
+
+  public static File storageDirectory() {
+    return isWindows()
+      ? new File(System.getenv("APPDATA"), "Intave")
+      : new File(System.getProperty("user.home"), ".intave");
+  }
+
   private static File cacheFileLocationOf(String resourceId) {
-    String operatingSystem = System.getProperty("os.name").toLowerCase(Locale.ROOT);
-    String filePath;
-    if (operatingSystem.contains("win")) {
-      filePath = System.getenv("APPDATA") + "/Intave/Cache/";
-    } else {
-      filePath = System.getProperty("user.home") + "/.intave/cache/";
-    }
-    File workDirectory = new File(filePath + "/" + (resourceId.length() > 4 ? resourceId.substring(0, 4) : "????") + "/");
+    File cacheDirectory = new File(storageDirectory(), isWindows() ? "Cache" : "cache");
+    File workDirectory = new File(cacheDirectory, resourceId.length() > 4 ? resourceId.substring(0, 4) : "????");
     if (!workDirectory.exists()) {
       workDirectory.mkdirs();
     }

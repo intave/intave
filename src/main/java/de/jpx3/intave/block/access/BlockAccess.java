@@ -1,9 +1,8 @@
 package de.jpx3.intave.block.access;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
+import de.jpx3.intave.version.MinecraftVersions;
 
 public final class BlockAccess {
   private static BlockAccessor blockAccessor;
@@ -22,8 +21,7 @@ public final class BlockAccess {
     if (MinecraftVersions.VER1_20.atOrAbove()) {
       resolverName = "de.jpx3.intave.block.access.v20BlockAccessor";
     }
-    ClassLoader classLoader = IntavePlugin.class.getClassLoader();
-    PatchyLoadingInjector.loadUnloadedClassPatched(classLoader, resolverName);
+    PatchyLoadingInjector.loadPatchedClass(resolverName);
     blockAccessor = instanceOf(resolverName);
   }
 

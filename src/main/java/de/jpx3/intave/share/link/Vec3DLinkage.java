@@ -1,10 +1,9 @@
 package de.jpx3.intave.share.link;
 
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 import de.jpx3.intave.share.RawVector3d;
+import de.jpx3.intave.version.MinecraftVersions;
 import net.minecraft.server.v1_8_R3.Vec3D;
 
 public final class Vec3DLinkage {
@@ -13,7 +12,7 @@ public final class Vec3DLinkage {
     String vec3DResolverClass = atLeastCombatUpdate
       ? "de.jpx3.intave.share.link.Vec3DLinkage$Vec3DCombatUpdateResolver"
       : "de.jpx3.intave.share.link.Vec3DLinkage$Vec3DLegacyResolver";
-    PatchyLoadingInjector.loadUnloadedClassPatched(IntavePlugin.class.getClassLoader(), vec3DResolverClass);
+    PatchyLoadingInjector.loadPatchedClass(vec3DResolverClass);
     return atLeastCombatUpdate ? new Vec3DCombatUpdateResolver() : new Vec3DLegacyResolver();
   }
 

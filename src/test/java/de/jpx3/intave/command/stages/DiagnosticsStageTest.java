@@ -18,6 +18,7 @@ import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.cloud.ObjectStore;
 import de.jpx3.intave.cloud.Session;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -44,6 +45,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class DiagnosticsStageTest {
   private final DiagnosticsStage diagnostics = new DiagnosticsStage(null, null);
+
+  @Test
+  void fireballSendsAnUpwardVelocityAfterTheDamageEffect() {
+    var effects = new ArrayList<Object>();
+    Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+      (proxy, method, args) -> {
+        assertEquals("damage", method.getName());
+        effects.add(args[0]);
+        return null;
+      });
+    User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "player" -> player;
+        case "sendVelocity" -> effects.add(args[0]);
+        default -> throw new AssertionError(method);
+      });
+
+    diagnostics.fireballCommand(user);
+
+    assertEquals(List.of(0.0, new Motion(0, 1.8, 0)), effects);
+  }
 
   @Test
   void attackBotRequiresDiagnosticsModify() {

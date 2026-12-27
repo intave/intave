@@ -12,8 +12,6 @@
 package de.jpx3.intave.check.combat.killaura;
 
 import de.jpx3.intave.check.combat.Killaura;
-import de.jpx3.intave.entity.datawatcher.DataWatcherAccess;
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
@@ -23,7 +21,6 @@ import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Material;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
@@ -80,8 +77,6 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
       flag(user, "violation.unblock", meta.ticksBetweenBlockAndUnblock + " ticks");
       user.nerf(AttackNerfStrategy.BLOCKING, "block:speed");
       user.meta().punishment().timeLastBlockCancel = System.currentTimeMillis();
-      Player player = user.player();
-      Synchronizer.synchronize(user, () -> DataWatcherAccess.setDataWatcherFlag(player, DataWatcherAccess.WATCHER_BLOCKING_ID, false));
     }
   }
 

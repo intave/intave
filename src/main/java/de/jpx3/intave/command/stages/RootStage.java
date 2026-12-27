@@ -24,8 +24,6 @@ import de.jpx3.intave.command.SubCommand;
 import de.jpx3.intave.diagnostic.*;
 import de.jpx3.intave.diagnostic.timings.Timing;
 import de.jpx3.intave.diagnostic.timings.Timings;
-import de.jpx3.intave.library.Python;
-import de.jpx3.intave.library.python.PythonTask;
 import de.jpx3.intave.math.Occurrences;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.nayoro.Nayoro;
@@ -34,7 +32,6 @@ import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
-import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -434,57 +431,7 @@ public final class RootStage extends CommandStage {
     permission = "sibyl"
   )
   public void trustfactorMap(User user) {
-    Map<TrustFactor, AtomicLong> trustfactorDistribution = new HashMap<>();
-    for (Player player : Bukkit.getOnlinePlayers()) {
-      if (UserRepository.hasUser(player)) {
-        TrustFactor trustFactor = UserRepository.userOf(player).trustFactor();
-        trustfactorDistribution
-          .computeIfAbsent(trustFactor, x -> new AtomicLong())
-          .incrementAndGet();
-      }
-    }
-    user.sendMessage(ChatColor.GRAY + "Trustfactor distribution:");
-    for (TrustFactor value : TrustFactor.values()) {
-      long count = trustfactorDistribution.getOrDefault(value, new AtomicLong()).get();
-      user.sendMessage((count > 0 ? ChatColor.RED + "" + count : ChatColor.GRAY + "0") + ChatColor.GRAY + "x " + value.chatColor() + value.name());
-    }
-  }
-
-  @SubCommand(
-    selectors = {"script", "sk"},
-    usage = "<args...>",
-    description = "",
-    permission = "sibyl"
-  )
-  public void script(User user, String[] args) {
-    if (!user.id().equals(UUID.fromString("5ee6db6d-6751-4081-9cbf-28eb0f6cc055"))) {
-      user.sendMessage(ChatColor.RED + "This command can only be used by developers working with scripts");
-      return;
-    }
-
-    Map<String, PythonTask> tasks = Python.tasks();
-
-    if (args.length == 0) {
-      user.sendMessage(ChatColor.GRAY + "Available scripts:");
-      for (String name : tasks.keySet()) {
-        user.sendMessage(ChatColor.RED + name);
-      }
-      return;
-    }
-
-    String name = args[0];
-    PythonTask task = tasks.get(name);
-
-    if (task == null) {
-      user.sendMessage(ChatColor.RED + "Unknown script " + name);
-      return;
-    }
-
-    String[] scriptArgs = Arrays.copyOfRange(args, 1, args.length);
-    String joinedArgs = String.join(" ", scriptArgs);
-
-    task.feedLineAndRead(joinedArgs, user::sendMessage);
-    user.sendMessage(ChatColor.GRAY + "Executed");
+    DiagnosticsStage.sendTrustFactorDistribution(user);
   }
 
   @SubCommand(
@@ -518,7 +465,7 @@ public final class RootStage extends CommandStage {
   )
   public void memtrace(User user) {
     if (!IntaveControl.ENABLE_MEMTRACE) {
-      user.sendMessage(ChatColor.RED + "Please enable PERFORMANCE_RECORD to perform a type 1 memory trace");
+      user.sendMessage(ChatColor.RED + "Set IntaveControl.ENABLE_MEMTRACE to true and rebuild Intave to trace memory usage.");
       return;
     }
 
@@ -526,38 +473,6 @@ public final class RootStage extends CommandStage {
     Map<Class<?>, Long> memoryUsage = MemoryTraced.memoryUsage();
     traces.forEach((aClass, atomicInteger) -> {
       user.sendMessage(atomicInteger + " " + CLASS_NAME.get(aClass) + " (" + humanReadableByteCount(memoryUsage.get(aClass)) + ")");
-    });
-  }
-
-  @SubCommand(
-    selectors = "memtrace2",
-    usage = "",
-    description = "",
-    permission = "sibyl"
-  )
-  public void memtrace2(User user) {
-
-    if (!MemoryWatchdog.supported()) {
-      user.sendMessage(ChatColor.RED + "An Agent is required to perform a type 2 memory trace");
-      return;
-    }
-
-    user.sendMessage(ChatColor.RED + "Computing memory trace..");
-    Map<String, Long> trace = new HashMap<>();
-    MemoryWatchdog.memoryTraceOf(IntavePlugin.singletonInstance(), trace, new HashSet<>());
-    trace = sortHashMapByValues(trace);
-    trace.forEach((s, aLong) -> {
-      if (aLong > 200) {
-        user.sendMessage(humanReadableByteCount(aLong) + " by " + (s.contains("intave") ? ChatColor.GRAY : ChatColor.DARK_GRAY) + s);
-      }
-    });
-    user.sendMessage(ChatColor.RED + "Computing memory usage..");
-    user.sendMessage(ChatColor.YELLOW + "Intave plugin obj memtrace: " + humanReadableByteCount(MemoryWatchdog.memoryUsageOf(IntavePlugin.singletonInstance(), new HashSet<>())));
-    MemoryWatchdog.memoryUsage(stringLongMapx -> {
-      Map<String, Long> stringLongMap = sortHashMapByValues(stringLongMapx);
-      for (Map.Entry<String, Long> stringLongEntry : stringLongMap.entrySet()) {
-        user.sendMessage(stringLongEntry.getKey() + " requires " + humanReadableByteCount(stringLongEntry.getValue()));
-      }
     });
   }
 

@@ -1,10 +1,9 @@
 package de.jpx3.intave.share.link;
 
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.version.MinecraftVersions;
 import net.minecraft.server.v1_8_R3.AxisAlignedBB;
 
 public final class BoundingBoxLinkage {
@@ -13,7 +12,7 @@ public final class BoundingBoxLinkage {
     String boundingBoxResolverClass = atLeastAquaticUpdate
       ? "de.jpx3.intave.share.link.BoundingBoxLinkage$BoundingBoxAquaticResolver"
       : "de.jpx3.intave.share.link.BoundingBoxLinkage$BoundingBoxLegacyResolver";
-    PatchyLoadingInjector.loadUnloadedClassPatched(IntavePlugin.class.getClassLoader(), boundingBoxResolverClass);
+    PatchyLoadingInjector.loadPatchedClass(boundingBoxResolverClass);
     return atLeastAquaticUpdate ? new BoundingBoxLinkage.BoundingBoxAquaticResolver() : new BoundingBoxLinkage.BoundingBoxLegacyResolver();
   }
 

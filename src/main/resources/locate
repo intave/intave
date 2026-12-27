@@ -120,26 +120,6 @@ ChunkProviderServer -> {
   }
 }
 
-DataWatcher -> {
-  [1.17-1.20.4] -> "net/minecraft/network/syncher/DataWatcher"
-  [1.21-26.4.1] -> "net/minecraft/network/syncher/SynchedEntityData"
-  methods {
-    [1.18-1.19.9] -> {
-      "set(RDataWatcherObject;Ljava/lang/Object;)V" -> "b(RDataWatcherObject;Ljava/lang/Object;)V"
-      "get(RDataWatcherObject;)Ljava/lang/Object;" -> "a(RDataWatcherObject;)Ljava/lang/Object;"
-    }
-    [1.20-1.20.4] -> {
-      "set(RDataWatcherObject;Ljava/lang/Object;)V" -> "b(RDataWatcherObject;Ljava/lang/Object;)V"
-      "get(RDataWatcherObject;)Ljava/lang/Object;" -> "b(RDataWatcherObject;)Ljava/lang/Object;"
-    }
-  }
-}
-
-DataWatcherObject -> {
-  [1.17-1.20.4] -> "net/minecraft/network/syncher/DataWatcherObject"
-  [1.21-26.4.1] -> "net/minecraft/network/syncher/EntityDataAccessor"
-}
-
 Entity -> {
   [1.17-26.4.1] -> "net/minecraft/world/entity/Entity"
   fields {
@@ -154,23 +134,6 @@ Entity -> {
     }
     [1.20-1.20.4] -> {
       "onGround" -> "aJ"
-    }
-  }
-  methods {
-    [1.18-1.19.2] -> {
-      "getDataWatcher()RDataWatcher;" -> "ai()RDataWatcher;"
-    }
-    1.19.3 -> {
-      "getDataWatcher()RDataWatcher;" -> "al()RDataWatcher;"
-    }
-    [1.19.4-1.20.2] -> {
-      "getDataWatcher()RDataWatcher;" -> "aj()RDataWatcher;"
-    }
-    [1.20.3-1.20.4] -> {
-      "getDataWatcher()RDataWatcher;" -> "an()RDataWatcher;"
-    }
-    [1.21-26.4.1] -> {
-      "getDataWatcher()RDataWatcher;" -> "getEntityData()RDataWatcher;"
     }
   }
 }

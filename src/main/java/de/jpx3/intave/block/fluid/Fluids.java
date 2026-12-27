@@ -12,7 +12,6 @@
 package de.jpx3.intave.block.fluid;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.variant.BlockVariant;
@@ -57,7 +56,7 @@ public final class Fluids {
     } else {
       className = "de.jpx3.intave.block.fluid.v8FluidResolver";
     }
-    PatchyLoadingInjector.loadUnloadedClassPatched(IntavePlugin.class.getClassLoader(), className);
+    PatchyLoadingInjector.loadPatchedClass(className);
 	  FluidResolver resolver;
 	  try {
       resolver = (FluidResolver) Class.forName(className).newInstance();

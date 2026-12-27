@@ -1,14 +1,12 @@
 package de.jpx3.intave.block.variant.convert;
 
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
+import de.jpx3.intave.version.MinecraftVersions;
 
 public final class ConversionBridges {
   private static final ConversionBridge conversionBridge;
 
   static {
-    ClassLoader classLoader = IntavePlugin.class.getClassLoader();
     String className = "";
     if (MinecraftVersions.VER1_16_0.atOrAbove()) {
       className = "de.jpx3.intave.block.variant.convert.v16ConversionBridge";
@@ -19,7 +17,7 @@ public final class ConversionBridges {
     } else {
       className = "de.jpx3.intave.block.variant.convert.v8ConversionBridge";
     }
-    Class<ConversionBridge> bridgeClass = PatchyLoadingInjector.loadUnloadedClassPatched(classLoader, className);
+    Class<ConversionBridge> bridgeClass = PatchyLoadingInjector.loadPatchedClass(className);
     try {
       conversionBridge = bridgeClass.newInstance();
     } catch (Exception exception) {

@@ -10,10 +10,13 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.*;
+import java.util.Collections;
+import java.util.Map;
 
 final class WebResource implements Resource {
   private final URL url;
   private final Resource fallback;
+  private final Map<String, String> headers;
 
   public WebResource(String url) throws MalformedURLException {
     this(new URL(url), null);
@@ -28,8 +31,13 @@ final class WebResource implements Resource {
   }
 
   public WebResource(URL url, @Nullable Resource fallback) {
+    this(url, fallback, Collections.emptyMap());
+  }
+
+  WebResource(URL url, @Nullable Resource fallback, Map<String, String> headers) {
     this.url = url;
     this.fallback = fallback;
+    this.headers = headers;
   }
 
   @Override
@@ -56,6 +64,8 @@ final class WebResource implements Resource {
       connection.addRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate");
       connection.addRequestProperty("Pragma", "no-cache");
       connection.addRequestProperty("Identifier", LicenseAccess.rawLicense());
+      connection.setUseCaches(false);
+      headers.forEach(connection::addRequestProperty);
       connection.setConnectTimeout(3000);
       connection.setReadTimeout(3000);
       InputStream inputStream = connection.getInputStream();
@@ -63,9 +73,11 @@ final class WebResource implements Resource {
       if (inputStream.available() == 0) {
         byte[] buff = new byte[4096];
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        int i;
-        while ((i = inputStream.read(buff)) != -1) {
-          output.write(buff, 0, i);
+        try (InputStream input = inputStream) {
+          int i;
+          while ((i = input.read(buff)) != -1) {
+            output.write(buff, 0, i);
+          }
         }
         byte[] data = output.toByteArray();
         if (IntaveControl.DEBUG || debug) {
