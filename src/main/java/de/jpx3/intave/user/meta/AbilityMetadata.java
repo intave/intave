@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.player.attribute.Attribute;
@@ -20,6 +19,7 @@ import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.GameMode;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.entity.Player;
 
 import java.util.*;
@@ -160,11 +160,16 @@ public final class AbilityMetadata {
   }
 
   public double movementSpeed() {
-    return attributeValue(AttributeType.MOVEMENT_SPEED);
+    return clampMovementSpeed(attributeValue(AttributeType.MOVEMENT_SPEED));
   }
 
   public double movementSpeedWithoutSprinting() {
-    return attributeValue(AttributeType.MOVEMENT_SPEED, EXCLUDE_SPRINT_MODIFIER);
+    return clampMovementSpeed(attributeValue(AttributeType.MOVEMENT_SPEED, EXCLUDE_SPRINT_MODIFIER));
+  }
+
+  static double clampMovementSpeed(double speed) {
+    // Vanilla bounds the final attribute value. High Slowness can make the product negative.
+    return Double.isNaN(speed) ? 0.0D : Math.max(0.0D, Math.min(1024.0D, speed));
   }
 
   public double maxHealth() {

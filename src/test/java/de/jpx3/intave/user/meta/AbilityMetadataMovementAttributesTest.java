@@ -11,9 +11,6 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.version.ProtocolVersions;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.item.ItemEnchantments;
@@ -28,6 +25,9 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -217,6 +217,50 @@ final class AbilityMetadataMovementAttributesTest {
     assertEquals(0.2F, movement.friction(false), 1e-6F);
     assertEquals(0.26F, movement.friction(true), 1e-6F);
     assertFalse(abilities.hasAttribute(AttributeType.ATTACK_SPEED));
+  }
+
+  @Test
+  void movementSpeedIsClampedAfterAllModifiersIncludingSprint() {
+    for (int protocol : new int[]{ProtocolVersions.VER_1_8, ProtocolVersions.VER_26_4}) {
+      User player = user(protocol);
+      var movement = player.meta().movement();
+      var abilities = player.meta().abilities();
+      var speed = abilities.findAttribute(AttributeType.MOVEMENT_SPEED);
+      var sprint = MovementMetadata.SPRINTING_MODIFIER;
+      var slow = AttributeModifier.newBuilder(UUID.randomUUID())
+        .withName("slow").withOperation(AttributeModifier.Operation.ADD_PERCENTAGE).withAmount(-1.05D).build();
+      abilities.updateAttribute(speed, 0.1D, List.of(slow, sprint));
+      movement.updateMovement(0, 64, 0, 0, 0, true, false);
+      assertEquals(0.0D, abilities.movementSpeed());
+      assertEquals(0.0D, abilities.movementSpeedWithoutSprinting());
+      assertEquals(0.0F, movement.aiMoveSpeed(false));
+      assertEquals(0.0F, movement.aiMoveSpeed(true));
+
+      abilities.updateAttribute(speed, 900.0D, List.of(sprint));
+      movement.updateMovement(0, 64, 0, 0, 0, true, false);
+      assertEquals(900.0F, movement.aiMoveSpeed(false));
+      assertEquals(1024.0F, movement.aiMoveSpeed(true));
+      assertEquals(1024.0D, abilities.movementSpeed());
+
+      var half = AttributeModifier.newBuilder(UUID.randomUUID())
+        .withName("half").withOperation(AttributeModifier.Operation.ADD_PERCENTAGE).withAmount(-0.5D).build();
+      abilities.updateAttribute(speed, 1500.0D, List.of(half));
+      assertEquals(750.0D, abilities.movementSpeedWithoutSprinting());
+      assertEquals(750.0D, abilities.movementSpeed());
+
+      abilities.updateAttribute(speed, Double.NaN, List.of());
+      assertEquals(0.0D, abilities.movementSpeed());
+      assertEquals(0.0D, abilities.movementSpeedWithoutSprinting());
+    }
+  }
+
+  @Test
+  void sprintSpeedUsesTheFullModifierBeforeConversionToFloat() {
+    User player = user(ProtocolVersions.VER_26_4);
+    player.meta().abilities().modifyBaseValue(AttributeType.MOVEMENT_SPEED, 0.1F);
+    var movement = player.meta().movement();
+    movement.updateMovement(0, 64, 0, 0, 0, true, false);
+    assertEquals((float) (0.1F * (1.0D + 0.3F)), movement.aiMoveSpeed(true));
   }
 
   @Test

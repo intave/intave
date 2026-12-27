@@ -12,8 +12,6 @@
 package de.jpx3.intave.check.movement.recording;
 
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.fluid.Fluids;
@@ -61,7 +59,8 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.version.ProtocolVersions;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.Unpooled;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -86,8 +85,7 @@ import static de.jpx3.intave.check.movement.search.PostTickMotionType.SENT_OFFSE
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setOffhandItem;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_14;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementRecordingPhysicsTests {
@@ -126,6 +124,47 @@ final class MovementRecordingPhysicsTests {
 		processRecordingResource(
 			"physics_test_runs/pose/elytra/elytra_fireworks_water.ptr"
 		);
+	}
+
+	@Test
+	void sneakJumpKeepsForwardMotionAtTheEdge() throws IOException {
+		List<Integer> checked = new ArrayList<>();
+		processRecordingResource("physics_test_runs/casual/sneak_jump_from_ledge.ptr", (tick, simulation, actual) -> {
+			if (tick == 24) {
+				var environment = simulation.environment();
+				assertTrue(environment.onGround());
+				assertTrue(environment.isSneaking());
+				assertTrue(simulation.configuration().isJumping());
+				assertEquals(0.42F, actual.motionY(), 1.0E-7);
+				assertEquals(0.215859, actual.motionZ(), 1.0E-6);
+				assertFalse(simulation.result().edgeSneak());
+				assertEquals(actual.motionZ(), simulation.offsetMotion().motionZ(), 1.0E-7);
+
+				User user = environment.user();
+				var walking = user.collider().collide(user, environment, new Motion(0, 0, actual.motionZ()),
+					environment.verifiedLastPositionX(), environment.verifiedLastPositionY(), environment.verifiedLastPositionZ(), false);
+				assertTrue(walking.edgeSneak());
+				assertEquals(0.015859, walking.offsetMotion().motionZ(), 1.0E-6);
+				checked.add(tick);
+			} else if (tick == 25) {
+				assertEquals(actual.motionZ(), simulation.offsetMotion().motionZ(), 1.0E-7);
+				checked.add(tick);
+			}
+		});
+		assertEquals(List.of(24, 25), checked);
+	}
+
+	@Test
+	void highSlownessKeepsForwardInputStationary() throws IOException {
+		// This short 26.3 capture ends inside the aggregate replay's warm-up period.
+		List<Integer> checked = new ArrayList<>();
+		processRecordingResource("physics_test_runs/attributes/strong_slowness.ptr", (tick, simulation, actual) -> {
+			assertEquals(1, simulation.configuration().forward());
+			assertEquals(0.0, actual.horizontalLength());
+			assertEquals(0.0, simulation.offsetMotion().horizontalLength(), "Horizontal motion at tick " + tick);
+			checked.add(tick);
+		});
+		assertEquals(List.of(1, 2, 3), checked);
 	}
 
 	@Test
@@ -229,7 +268,7 @@ final class MovementRecordingPhysicsTests {
 		for (MinecraftVersion server : new MinecraftVersion[]{
 			new MinecraftVersion("1.8.8"), MinecraftVersions.VER1_21_2, MinecraftVersions.VER1_21_3
 		}) {
-			for (int client : new int[]{ProtocolVersions.VER_1_21, VER_1_21_2, ProtocolVersions.VER_26_3}) {
+			for (int client : new int[]{VER_1_21, VER_1_21_2, VER_26_3}) {
 				assertReplayInputs(MovementRecording.create(client, server), client >= VER_1_21_2);
 			}
 		}
@@ -404,7 +443,7 @@ final class MovementRecordingPhysicsTests {
 
 	@Test
 	void stationaryAttacksOnSeparateClientTicksDoNotSlowSubsequentWalking() {
-		var recording = MovementRecording.create(ProtocolVersions.VER_26_3, MinecraftVersions.VER26_3);
+		var recording = MovementRecording.create(VER_26_3, MinecraftVersions.VER26_3);
 		preparePhysicsTestRuntime(recording);
 		recording.collisionShapes().put(Material.STONE, Map.of(0, BlockShapes.originCube()));
 		var floor = Map.of(new BlockPosition(0, 63, 0), MaterialVariantStore.of(Material.STONE, 0));
@@ -464,7 +503,7 @@ final class MovementRecordingPhysicsTests {
 
 	@Test
 	void translatedUseSyncDefersToRecordedUseAndRelease() {
-		MovementRecording recording = MovementRecording.create(ProtocolVersions.VER_1_20_5, MinecraftVersions.VER1_8_0);
+		MovementRecording recording = MovementRecording.create(VER_1_20_5, MinecraftVersions.VER1_8_0);
 		preparePhysicsTestRuntime(recording);
 		World world = createReplayWorld();
 		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
@@ -572,7 +611,7 @@ final class MovementRecordingPhysicsTests {
 	@Test
 	void recordedMinecraft19MainHandUseEndsAtTheSlotPacket() {
 		MovementRecording recording = MovementRecording.create(
-			ProtocolVersions.VER_1_9,
+			VER_1_9,
 			MinecraftVersions.VER1_21_4
 		);
 		preparePhysicsTestRuntime(recording);
@@ -605,7 +644,7 @@ final class MovementRecordingPhysicsTests {
 	@Test
 	void recordedMinecraft19OffhandUseSurvivesMainHandSlotPacket() {
 		MovementRecording recording = MovementRecording.create(
-			ProtocolVersions.VER_1_9,
+			VER_1_9,
 			MinecraftVersions.VER1_21_4
 		);
 		preparePhysicsTestRuntime(recording);
@@ -891,8 +930,8 @@ final class MovementRecordingPhysicsTests {
 		}
 
 		boolean translatedUseSyncs = packetDrivenItemUse && !recording.clientWireMovement()
-			&& user.protocolVersion() >= ProtocolVersions.VER_1_17
-			&& user.protocolVersion() < ProtocolVersions.VER_1_21_5
+			&& user.protocolVersion() >= VER_1_17
+			&& user.protocolVersion() < VER_1_21_5
 			&& !recording.serverVersion().isAtLeast(MinecraftVersions.VER1_9_0);
 		LegacyItemUseReplay legacyUse = translatedUseSyncs ? new LegacyItemUseReplay() : null;
 		ThreeTickSimulationSearch strictSearch = new ThreeTickSimulationSearch(true);
@@ -1434,7 +1473,7 @@ final class MovementRecordingPhysicsTests {
 				case "isFlying" -> replayPlayerState.state().abilities().flying();
 				case "getAllowFlight" -> replayPlayerState.state().abilities().allowFlying();
 				case "getFlySpeed" -> replayPlayerState.state().abilities().flySpeed() * 2.0F;
-				case "getGameMode" -> replayPlayerState.state().abilities().gameMode();
+				case "getGameMode" -> org.bukkit.GameMode.valueOf(replayPlayerState.state().abilities().gameMode().name());
 				case "isOnGround", "isDead" -> false;
 				default -> null;
 			}
@@ -1510,7 +1549,7 @@ final class MovementRecordingPhysicsTests {
 			state.set(nextState);
 			// Old backend captures lost the client-side use hand and item components during translation.
 			// Restore its captured start profile. Release and hotbar packets still run in tick order.
-			boolean recordedSwordStart = user.protocolVersion() >= ProtocolVersions.VER_1_9
+			boolean recordedSwordStart = user.protocolVersion() >= VER_1_9
 				&& MinecraftVersions.VER1_9_0.below()
 				&& !previousState.inventory().recordedSwordUseWithoutClientStack()
 				&& nextState.inventory().recordedSwordUseWithoutClientStack();
@@ -2010,7 +2049,7 @@ final class MovementRecordingPhysicsTests {
 	) {
 		Position position = frame.moveTo();
 		// Server-side captures also include position/rotation syncs forwarded by ViaVersion.
-		return user.protocolVersion() >= ProtocolVersions.VER_1_17 && user.protocolVersion() <= ProtocolVersions.VER_1_21_5
+		return user.protocolVersion() >= VER_1_17 && user.protocolVersion() <= VER_1_21_5
 			&& position != null
 			&& frame.rotateTo() != null
 			&& position.distance(metadata.verifiedLastPosition()) < 0.00001D;

@@ -50,7 +50,8 @@ public final class v21Collider implements Collider {
 
     // "maybeBackOffFromEdge"
     boolean edgeSneak = false;
-    if (environment.onGround()
+    if (offsetMotion.motionY <= 0.0D
+      && environment.onGround()
       && environment.isSneaking()
       && !environment.flying()) {
       edgeSneak = calculateBackOffFromEdge(user, environment, environment.stepHeight(), offsetMotion);

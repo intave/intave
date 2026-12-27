@@ -247,7 +247,8 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Nullable
   private RawVector3d motionMultiplier = null;
   private double jumpMotion;
-  private float aiMoveSpeed, rawJumpMovementFactor;
+  private double aiMoveSpeed;
+  private float rawJumpMovementFactor;
   private boolean eyesInWater;
   private boolean swimming;
   // Vehicle
@@ -619,7 +620,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     MetadataBundle meta = user.meta();
     AbilityMetadata abilityData = meta.abilities();
     rawJumpMovementFactor = 0.02f;
-    aiMoveSpeed = (float) abilityData.movementSpeedWithoutSprinting();
+    aiMoveSpeed = abilityData.movementSpeedWithoutSprinting();
   }
 
   public boolean blockOnPositionSoulSpeedAffected() {
@@ -1696,11 +1697,14 @@ public final class MovementMetadata implements SimulationEnvironment {
 
   @Deprecated
   public float aiMoveSpeed() {
-    return aiMoveSpeed;
+    return (float) aiMoveSpeed;
   }
 
   public float aiMoveSpeed(boolean sprinting) {
-    return sprinting ? aiMoveSpeed * 1.3f : aiMoveSpeed;
+    if (sprinting) {
+      return (float) AbilityMetadata.clampMovementSpeed(aiMoveSpeed * (1.0D + SPRINTING_MODIFIER.amount()));
+    }
+    return (float) aiMoveSpeed;
   }
 
   public float rawJumpMovementFactor() {
