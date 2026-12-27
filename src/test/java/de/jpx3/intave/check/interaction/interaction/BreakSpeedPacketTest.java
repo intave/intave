@@ -11,10 +11,9 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.block.mining.MiningSpeed;
-import de.jpx3.intave.block.access.BlockAccess;
-import de.jpx3.intave.block.access.BlockAccessor;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.mining.MiningSpeed;
+import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.combat.Killaura;
@@ -25,6 +24,7 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.immutable.BlockChangedAckPacket;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
@@ -74,10 +74,10 @@ import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.Executor;
+import java.util.function.ToIntFunction;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
@@ -112,7 +112,7 @@ final class BreakSpeedPacketTest {
   private long nowMillis = 1_000;
   private MinecraftVersion savedVersion;
   private Object savedExecutor;
-  private Object savedAccessor;
+  private Object savedStateId;
   private RestartCheck restart;
   private CompletionDurationCheck completion;
 
@@ -123,15 +123,12 @@ final class BreakSpeedPacketTest {
     Field executor = field(Synchronizer.class, "synchronizationExecutor");
     savedExecutor = executor.get(null);
     executor.set(null, (Executor) scheduled::add);
-    Field accessor = field(BlockAccess.class, "blockAccessor");
-    savedAccessor = accessor.get(null);
-    accessor.set(null, Proxy.newProxyInstance(BlockAccessor.class.getClassLoader(), new Class<?>[]{BlockAccessor.class},
-      (proxy, method, args) -> {
-        if (method.getName().equals("replacementPlace")) return false;
-        assertEquals("wireStateId", method.getName());
-        assertSame(block, args[0]);
-        return VER1_13_0.below() ? InvocationHandler.invokeDefault(proxy, method, args) : serverStateId;
-      }));
+    Field stateId = field(BlockVariantNativeAccess.class, "flattenedStateId");
+    savedStateId = stateId.get(null);
+    stateId.set(null, (ToIntFunction<Block>) input -> {
+      assertSame(block, input);
+      return serverStateId;
+    });
     channel.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
     channel.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
     binding = Binding.bind(channel);
@@ -149,7 +146,7 @@ final class BreakSpeedPacketTest {
     linker.disable();
     binding.close();
     channel.finishAndReleaseAll();
-    field(BlockAccess.class, "blockAccessor").set(null, savedAccessor);
+    field(BlockVariantNativeAccess.class, "flattenedStateId").set(null, savedStateId);
     field(Synchronizer.class, "synchronizationExecutor").set(null, savedExecutor);
     field(MinecraftVersion.class, "currentVersion").set(null, savedVersion);
   }
@@ -200,32 +197,21 @@ final class BreakSpeedPacketTest {
   @Test
   void bothChecksTrackTheDigAndOnlyScoreTheFirstStartAtTheSamePosition() throws Exception {
     User user = user(777);
-    Field accessor = field(BlockAccess.class, "blockAccessor");
-    Object saved = accessor.get(null);
-    accessor.set(null, Proxy.newProxyInstance(BlockAccessor.class.getClassLoader(), new Class<?>[]{BlockAccessor.class},
-      (proxy, method, args) -> {
-        assertEquals("blockDamage", method.getName());
-        return 0.25f;
-      }));
-    try {
-      var start = restart.metaOf(user);
-      var finish = completion.metaOf(user);
-      dig(user, START_DESTROY_BLOCK, true);
-      assertFalse(finish.breakProcess);
-      assertEquals(0, field(start.getClass(), "blockBreakStartVL").getDouble(start));
-      dig(user, START_DESTROY_BLOCK, false);
-      dig(user, START_DESTROY_BLOCK, false);
-      assertEquals(6, field(start.getClass(), "blockBreakStartVL").getDouble(start));
-      assertEquals(TARGET, finish.targetBlockPosition);
-      dig(user, DROP_ITEM, false);
-      assertTrue(finish.breakProcess);
-      dig(user, ABORT_DESTROY_BLOCK, false);
-      assertFalse(finish.breakProcess);
-      assertNull(finish.targetBlockPosition);
-      assertNull(field(start.getClass(), "targetBlockPosition").get(start));
-    } finally {
-      accessor.set(null, saved);
-    }
+    var start = restart.metaOf(user);
+    var finish = completion.metaOf(user);
+    dig(user, START_DESTROY_BLOCK, true);
+    assertFalse(finish.breakProcess);
+    assertEquals(0, field(start.getClass(), "blockBreakStartVL").getDouble(start));
+    dig(user, START_DESTROY_BLOCK, false);
+    dig(user, START_DESTROY_BLOCK, false);
+    assertEquals(6, field(start.getClass(), "blockBreakStartVL").getDouble(start));
+    assertEquals(TARGET, finish.targetBlockPosition);
+    dig(user, DROP_ITEM, false);
+    assertTrue(finish.breakProcess);
+    dig(user, ABORT_DESTROY_BLOCK, false);
+    assertFalse(finish.breakProcess);
+    assertNull(finish.targetBlockPosition);
+    assertNull(field(start.getClass(), "targetBlockPosition").get(start));
   }
 
   @Test
@@ -413,6 +399,65 @@ final class BreakSpeedPacketTest {
         movement(user, FLYING, false);
       }
       assertEquals(0, completion.metaOf(user).balance);
+    }
+  }
+
+  @Test
+  void onlyGuaranteedTicksCanProveAnEarlyStopWithinTheClockTolerance() throws Exception {
+    // Both breaks take 360 ms to arrive. STOP accounts for the eighth damage tick only after seven tick ends.
+    blockDamage = 0.125f;
+    for (int protocol : new int[]{47, 774, 777}) {
+      assertEquals(0, completionBalance(protocol, 50, 7, TARGET), "on time");
+      assertEquals(1, completionBalance(protocol, 50, 6, TARGET), "one damage tick short");
+      assertEquals(0, completionBalance(protocol, 50, 6, TARGET.up()), "unrelated target");
+    }
+    assertEquals(0, completionBalance(767, 50, 6, TARGET), "idle ticks can be omitted");
+  }
+
+  @Test
+  void cancelledTickMakesOnlyTheCurrentBreakUncertain() throws Exception {
+    blockDamage = 0.25f;
+    for (int protocol : new int[]{47, 777}) {
+      User user = miningUser(protocol);
+      for (boolean filtered : new boolean[]{true, false}) {
+        for (int tick = 0; tick < 6; tick++) {
+          miningTick(user);
+        }
+        dig(user, START_DESTROY_BLOCK, false);
+        miningTick(user);
+        miningTick(user);
+        if (filtered) {
+          nowMillis += 50;
+          movement(user, protocol == 47 ? FLYING : CLIENT_TICK_END, true);
+        }
+        assertFalse(dig(user, STOP_DESTROY_BLOCK, false).isCancelled());
+        assertEquals(filtered ? 0 : 1, completion.metaOf(user).balance);
+      }
+    }
+  }
+
+  @Test
+  void repeatedOneTickEarlyStopsTriggerASingleBlockCorrection() throws Exception {
+    blockDamage = 8f / 1.5f / 30f;
+    try (var ignored = offlineViolations()) {
+      for (int protocol : new int[]{47, 777}) {
+        User user = miningUser(protocol);
+        for (int round = 1; round <= 4; round++) {
+          for (int tick = 0; tick < 6; tick++) {
+            miningTick(user);
+          }
+          assertFalse(dig(user, START_DESTROY_BLOCK, false).isCancelled());
+          for (int tick = 0; tick < 4; tick++) {
+            miningTick(user);
+          }
+          assertEquals(round == 4, dig(user, STOP_DESTROY_BLOCK, false).isCancelled(), "round " + round);
+          assertFalse(completion.metaOf(user).breakProcess);
+          assertEquals(0, restartBalance(user));
+        }
+        assertEquals(1, scheduled.size());
+        scheduled.remove().run();
+        assertCorrection(protocol, protocol == 47 ? (1 << 4) | 3 : serverStateId);
+      }
     }
   }
 
@@ -990,6 +1035,82 @@ final class BreakSpeedPacketTest {
       }
     }
     assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void onlyAForwardedRespawnEndsMiningAndDiscardsPendingCorrections() throws Exception {
+    linker.linkSubscriptionsIn(new CivbreakHeuristic(enabledCheck(Killaura.class)));
+    for (int protocol : new int[]{47, 767, 777}) {
+      User user = miningUser(protocol);
+      var finish = completion.metaOf(user);
+      var start = restart.metaOf(user);
+      var target = field(start.getClass(), "targetBlockPosition");
+      var cancelStop = field(start.getClass(), "cancelNextStop");
+      assertFalse(dig(user, START_DESTROY_BLOCK, false).isCancelled());
+      miningTick(user);
+      finish.balance = 1;
+      double restartBefore = restartBalance(user);
+      cancelStop.setBoolean(start, true);
+      var respawn = WirePackets.<Packet>createPlayPacket(RESPAWN, protocol);
+      PacketEventBus.dispatch(new PacketSendEvent(user, respawn, true));
+      assertTrue(finish.breakProcess);
+      assertEquals(TARGET, target.get(start));
+      assertTrue(cancelStop.getBoolean(start));
+
+      PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
+      assertFalse(finish.breakProcess);
+      assertNull(finish.targetBlockPosition);
+      assertNull(target.get(start));
+      assertFalse(cancelStop.getBoolean(start));
+      assertEquals(1, finish.balance);
+      assertEquals(restartBefore, restartBalance(user));
+      assertFalse(dig(user, START_DESTROY_BLOCK, false).isCancelled());
+      for (int tick = 0; tick < 3; tick++) {
+        miningTick(user);
+      }
+      assertFalse(dig(user, STOP_DESTROY_BLOCK, false).isCancelled());
+      assertTrue(restartBalance(user) <= restartBefore, "the previous life cannot impose a restart delay");
+      assertTrue(finish.balance < 1, "the new break must only decay the previous balance");
+      assertTrue(scheduled.isEmpty());
+    }
+  }
+
+  @Test
+  void aLegacyStopCannotCompleteAnOldBreakAfterRespawn() throws Exception {
+    linker.linkSubscriptionsIn(new CivbreakHeuristic(enabledCheck(Killaura.class)));
+    User user = miningUser(47);
+    assertFalse(dig(user, START_DESTROY_BLOCK, false).isCancelled());
+    PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(RESPAWN, 47)));
+    assertTrue(dig(user, STOP_DESTROY_BLOCK, false).isCancelled());
+  }
+
+  @Test
+  void respawnDiscardsHeldAndSpeculativeInteractionsBeforeTheNextMovement() throws Exception {
+    var interaction = linkInteraction();
+    for (int protocol : new int[]{47, 759, 777}) {
+      User user = user(protocol);
+      var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
+      holdNextBreak(user, meta);
+      var packet = placementPacket(protocol);
+      var held = placement(user, packet);
+      held.holdPlacement(binding, packet);
+      meta.speculativeInteraction = held;
+      pendingInteractions(meta).add(held);
+      var respawn = WirePackets.<Packet>createPlayPacket(RESPAWN, protocol);
+      PacketEventBus.dispatch(new PacketSendEvent(user, respawn, true));
+      assertEquals(2, pendingInteractions(meta).size());
+      assertSame(held, meta.speculativeInteraction);
+      assertEquals(1, meta.remainingBlockStart);
+
+      PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
+      assertTrue(pendingInteractions(meta).isEmpty());
+      assertNull(meta.speculativeInteraction);
+      assertEquals(0, meta.remainingBlockStart);
+      assertFalse(interaction.receiveMovement(user));
+      held.replay();
+      assertNull(channel.readInbound());
+      assertNull(channel.readOutbound());
+    }
   }
 
   @Test

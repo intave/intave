@@ -16,9 +16,7 @@ import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.access.InvalidDependencyException;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
-import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
-import de.jpx3.intave.block.access.BlockWrapper;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.modifier.CollisionModifiers;
 import de.jpx3.intave.block.fluid.Fluids;
@@ -226,9 +224,6 @@ public final class IntavePlugin extends JavaPlugin {
 
       BlockVariantRegister.index();
 
-      BlockWrapper.setup();
-//      ShapeResolver.setup();
-
       // stage 7
       Modules.proceedBoot(BootSegment.STAGE_7);
 
@@ -238,9 +233,8 @@ public final class IntavePlugin extends JavaPlugin {
       Fluids.setup();
 
       VolatileBlockAccess.setup();
-      BlockAccess.setup();
-      BlockInteractionAccess.setup();
       BlockVariantNativeAccess.setup();
+      BlockInteractionAccess.setup();
       BlockTypeAccess.setup();
       CollisionModifiers.setup();
       ViaVersionAdapter.setup();

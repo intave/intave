@@ -544,7 +544,7 @@ class NativeFeedbackTest {
 					assertFalse(channel.writeInbound(encode(ConnectionState.PLAY, response, protocol)));
 					types.set(types.size() - 1, PacketType.Server.PING);
 				} else if (type == PacketType.Server.RESOURCE_PACK_PUSH) {
-					Packet response = new ResourcePackStatusWirePacket(ByteBufStreamCodecs.UUID.decode(bytes), ResourcePackStatusPacket.INVALID_URL);
+					Packet response = ResourcePackStatusWirePacket.of(ByteBufStreamCodecs.UUID.decode(bytes), ResourcePackStatusPacket.INVALID_URL);
 					assertFalse(channel.writeInbound(encode(ConnectionState.PLAY, response, protocol)));
 					types.set(types.size() - 1, PacketType.Server.PING);
 				} else if (type == PacketType.Server.KEEP_ALIVE_OUT) {

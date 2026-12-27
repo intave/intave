@@ -127,7 +127,7 @@ public final class Cloud {
 			openSession(cloudConfig.connectionSettings());
 			ShutdownTasks.add(this::disable);
 		} else if (cloudConfig.connectionError() != null) {
-			IntaveLogger.logger().error("[Cloud] " + cloudConfig.connectionError() + ". No connection attempted.");
+			IntaveLogger.logger().error(cloudConfig.connectionError() + ". No connection attempted.");
 		} else {
 			IntaveLogger.logger().info("Cloud is disabled");
 		}

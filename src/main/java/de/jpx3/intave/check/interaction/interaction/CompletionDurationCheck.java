@@ -17,22 +17,25 @@ import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.module.violation.ViolationProcessor;
-import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 
 import java.util.function.LongSupplier;
 import java.util.function.ToDoubleBiFunction;
 
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class CompletionDurationCheck extends MetaCheckPart<Interaction, CompletionDurationCheck.BreakSpeedFinishMeta> {
   // Match the ten-tick catch-up limit used by PlayerTime.
@@ -52,15 +55,53 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     this.damage = damage;
   }
 
+  @OnSend(stage = AFTER)
+  public void sentRespawn(User user, RespawnPacket packet) {
+    resetMining(user, metaOf(user));
+  }
+
+  private BreakSpeedFinishMeta currentMining(User user) {
+    BreakSpeedFinishMeta meta = metaOf(user);
+    if (meta.acknowledgedRespawns != user.meta().movement().acknowledgedRespawns) {
+      resetMining(user, meta);
+    }
+    return meta;
+  }
+
+  private void resetMining(User user, BreakSpeedFinishMeta meta) {
+    meta.acknowledgedRespawns = user.meta().movement().acknowledgedRespawns;
+    meta.breakProcess = false;
+    meta.targetBlockPosition = null;
+    meta.lastTickEndMillis = 0;
+    meta.queuedDelayMillis = 0;
+    meta.queuedTickEnds = 0;
+  }
+
+  // Compare arrivals with accepted ticks so filtering a movement packet cannot create a mining deficit.
+  @OnReceive(stage = BEFORE)
+  public void observeTick(User user, OncePerTick packet) {
+    if (!packet.countsAsClientTick(user.protocolVersion()) || !countsEveryTick(user)) {
+      return;
+    }
+    BreakSpeedFinishMeta meta = currentMining(user);
+    if (meta.breakProcess) {
+      meta.receivedTickEnds++;
+    }
+  }
+
+  // Legacy movement and modern tick ends include idle ticks. Clients in between can omit them.
+  private boolean countsEveryTick(User user) {
+    ProtocolMetadata protocol = user.meta().protocol();
+    return protocol.sendsClientTickEnd() || protocol.emptyFlyingPacketsAreExplicitlySent();
+  }
+
   @OnReceive(stage = AFTER, priority = NORMAL)
   public void tickUpdate(User user, OncePerTick packet) {
     if (!user.meta().movement().countsAsClientTick(packet)) {
       return;
     }
-    BreakSpeedFinishMeta meta = metaOf(user);
-    // 1.8 sends movement after mining on every tick, even when standing still.
-    // The versions between 1.8 and client tick ends can omit idle ticks.
-    if (packet instanceof ClientTickEndPacket || user.meta().protocol().emptyFlyingPacketsAreExplicitlySent()) {
+    BreakSpeedFinishMeta meta = currentMining(user);
+    if (countsEveryTick(user)) {
       long now = millis.getAsLong();
       meta.queuedDelayMillis = meta.breakProcess ? 0 : remainingDelay(meta, now);
       if (now - meta.lastTickEndMillis >= 50L) {
@@ -69,7 +110,7 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
       meta.queuedTickEnds = meta.queuedDelayMillis > 0 ? meta.queuedTickEnds + 1 : 0;
       meta.lastTickEndMillis = now;
       if (meta.breakProcess) {
-        meta.breakTickEnds++;
+        meta.acceptedTickEnds++;
       }
     }
     if (meta.breakProcess && meta.progress < 1f) {
@@ -85,8 +126,10 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
 
   /** Returns the expected damage ticks for a completed break, or zero without a duration estimate. */
   int receiveBlockAction(User user, Cancellable cancellable, PlayerDigAction digType, BlockPosition blockPosition) {
-    if (blockPosition == null) return 0;
-    BreakSpeedFinishMeta meta = metaOf(user);
+    if (blockPosition == null) {
+      return 0;
+    }
+    BreakSpeedFinishMeta meta = currentMining(user);
     int requiredTicks = 0;
 
     switch (digType) {
@@ -94,7 +137,8 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
         float blockDamage = (float) damage.applyAsDouble(user, blockPosition);
         meta.breakProcess = true;
         meta.breakProcessStartTime = millis.getAsLong();
-        meta.breakTickEnds = 0;
+        meta.receivedTickEnds = 0;
+        meta.acceptedTickEnds = 0;
         // Tick ends ahead of START have already spent part of the backlog.
         // Limit only the delay still available to this break.
         meta.startDelayMillis = Math.min(remainingDelay(meta, meta.breakProcessStartTime), MAX_START_DELAY_MILLIS);
@@ -108,11 +152,14 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
       }
       case STOP_DESTROY_BLOCK: {
         BlockPosition target = meta.targetBlockPosition;
-        if (target == null) return 0;
+        if (target == null) {
+          return 0;
+        }
 
         float finalDamage = (float) damage.applyAsDouble(user, blockPosition);
         boolean matches = target.equals(blockPosition);
-        if (matches && !user.meta().protocol().sendsClientTickEnd() && !user.meta().protocol().emptyFlyingPacketsAreExplicitlySent()) {
+        boolean guaranteedTicks = countsEveryTick(user);
+        if (matches && !guaranteedTicks) {
           // Stationary clients in these versions can omit ticks. Their distribution across speeds is unknown.
           requiredTicks = damageTicks(0f, 0, Math.max(meta.fastestDamage, finalDamage));
         } else {
@@ -121,15 +168,19 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
         // Retain the existing wall-clock scoring ceiling even when a long dig has more observed ticks.
         long requiredDuration = Math.min(requiredTicks, MAX_ESTIMATED_TICKS) * 50L;
         long actualDuration = millis.getAsLong() - meta.breakProcessStartTime;
-        // STOP precedes the final tick end. The matching break must still have
-        // enough client ticks to deal all the damage, regardless of the delay.
-        if (meta.breakTickEnds + 1 >= requiredTicks && target.equals(blockPosition)) {
+        // STOP precedes the last tick end. Delivery jitter changes elapsed time but cannot add damage ticks.
+        int availableTicks = meta.acceptedTickEnds + 1;
+        boolean completeHistory = guaranteedTicks && meta.receivedTickEnds == meta.acceptedTickEnds;
+        boolean missingTicks = matches && completeHistory && availableTicks < requiredTicks;
+        if (matches && availableTicks >= requiredTicks) {
           actualDuration += meta.startDelayMillis;
         }
         long exceeded = Math.max(0, requiredDuration - actualDuration);
 
-        if (exceeded > 100 && meta.balance++ >= 2) {
-          String details = MathHelper.formatDouble(exceeded / 50d, 2) + " ticks faster than expected";
+        if ((missingTicks || exceeded > 100) && meta.balance++ >= 2) {
+          String details = missingTicks
+            ? availableTicks + " of " + requiredTicks + " mining ticks"
+            : MathHelper.formatDouble(exceeded / 50d, 2) + " ticks faster than expected";
           ViolationProcessor violationProcessor = Modules.violationProcessor();
           Violation violation = Violation.builderFor(Interaction.class)
             .forUser(user).withTranslatedMessage("violation.breakSpeed").withDetails(details)
@@ -160,12 +211,16 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     if (interval >= 50L) {
       return interval - 50L;
     }
-    if (meta.queuedTickEnds >= MAX_CATCH_UP_TICKS) return 0;
+    if (meta.queuedTickEnds >= MAX_CATCH_UP_TICKS) {
+      return 0;
+    }
     return Math.max(0L, meta.queuedDelayMillis - (50L - interval));
   }
 
   private int damageTicks(float progress, int ticks, float finalDamage) {
-    if (Float.isNaN(progress) || (progress < 1f && !(finalDamage > 0f))) return 0;
+    if (Float.isNaN(progress) || (progress < 1f && !(finalDamage > 0f))) {
+      return 0;
+    }
     // STOP can arrive before the last tick end. Bound only the projection for unobserved ticks.
     int projected = 0;
     while (progress < 1f && projected < MAX_ESTIMATED_TICKS) {
@@ -176,6 +231,7 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
   }
 
   public static final class BreakSpeedFinishMeta extends CheckCustomMetadata {
+    private int acknowledgedRespawns;
     public BlockPosition targetBlockPosition;
     private float progress;
     private float fastestDamage;
@@ -186,7 +242,8 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     private long queuedDelayMillis;
     private int queuedTickEnds;
     private long startDelayMillis;
-    private int breakTickEnds;
+    private int receivedTickEnds;
+    private int acceptedTickEnds;
     public double balance;
   }
 }

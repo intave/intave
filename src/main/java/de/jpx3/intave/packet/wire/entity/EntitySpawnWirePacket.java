@@ -233,20 +233,45 @@ public final class EntitySpawnWirePacket {
 
   }
 
-  static final class Protocol5 extends Base implements EntitySpawnPacket {
+  public interface WithLaunchVelocity extends EntitySpawnData {
+    RawVector3d launchVelocity();
+  }
+
+  abstract static class Legacy extends Base implements EntitySpawnPacket, WithLaunchVelocity {
+    private RawVector3d velocity = RawVector3d.ZERO;
+
+    Legacy(String version, int protocol) {
+      super(version, UNSIGNED_BYTE, protocol);
+    }
+
+    @Override
+    void readSpawnTail(ByteBuf tail) {
+      super.readSpawnTail(tail);
+      if (tail.readableBytes() >= 10 && tail.readInt() > 0) {
+        velocity = new RawVector3d(tail.readShort() / 8000.0, tail.readShort() / 8000.0, tail.readShort() / 8000.0);
+      }
+    }
+
+    @Override
+    public RawVector3d launchVelocity() {
+      return velocity;
+    }
+  }
+
+  static final class Protocol5 extends Legacy {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol5::new);
 
-    Protocol5() { super("1.7.10", UNSIGNED_BYTE, 5); }
+    Protocol5() { super("1.7.10", 5); }
     private Protocol5(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol == 5; }
   }
 
-  static final class Protocol47 extends Base implements EntitySpawnPacket {
+  static final class Protocol47 extends Legacy {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol47::new);
 
-    Protocol47() { super("1.8.9", UNSIGNED_BYTE, 47); }
+    Protocol47() { super("1.8.9", 47); }
     private Protocol47(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 47 && protocol < 107; }
   }

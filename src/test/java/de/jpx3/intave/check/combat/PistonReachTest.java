@@ -11,12 +11,8 @@
 
 package de.jpx3.intave.check.combat;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.type.Material;
-import de.jpx3.intave.check.Check;
-import de.jpx3.intave.check.CheckViolationLevelDecrementer;
-import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -36,8 +32,6 @@ import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
-import de.jpx3.intave.trustfactor.TrustFactorConfiguration;
-import de.jpx3.intave.trustfactor.TrustFactorService;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
@@ -47,7 +41,6 @@ import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import sun.reflect.ReflectionFactory;
 
 import java.util.ArrayList;
 import java.util.UUID;
@@ -135,10 +128,11 @@ final class PistonReachTest {
   @Test
   void checksLatencyBeforeAndAfterAnExemptClickEvenWhenTheTargetRecovers() throws Exception {
     var settings = new ArrayList<String>();
-    Hitbox check = linkHitbox((key, trust) -> {
+    Hitbox check = HitboxTestSupport.create((key, trust) -> {
       settings.add(key);
       return 10;
     });
+    feedback.linker.linkSubscriptionsIn(check);
     user.meta().abilities().unsynchronizedHealth = 20;
     spawn(TARGET, 0.5, 3.9375);
     acknowledge(piston(new BlockPosition(0, 64, 5), Direction.NORTH));
@@ -284,32 +278,5 @@ final class PistonReachTest {
 
   private Hitbox.Attack attack(int id) {
     return new Hitbox.Attack(id, 0, Pose.STANDING, user);
-  }
-
-  // Provide the timeout settings normally initialized by Bukkit at plugin startup.
-  private Hitbox linkHitbox(TrustFactorConfiguration settings) throws ReflectiveOperationException {
-    var trust = withoutConstructor(TrustFactorService.class);
-    setField(TrustFactorService.class, trust, "trustFactorConfiguration", settings);
-    var plugin = withoutConstructor(IntavePlugin.class);
-    setField(IntavePlugin.class, plugin, "trustFactorService", trust);
-    var check = withoutConstructor(Hitbox.class);
-    setField(Check.class, check, "plugin", plugin);
-    setField(Check.class, check, "configurationKey", "hitbox");
-    setField(Check.class, check, "enabled", true);
-    setField(MetaCheck.class, check, "metaClass", Hitbox.HitboxMeta.class);
-    setField(Hitbox.class, check, "timeoutDecrementer", new CheckViolationLevelDecrementer(check, 1));
-    feedback.linker.linkSubscriptionsIn(check);
-    return check;
-  }
-
-  private static <T> T withoutConstructor(Class<T> type) throws ReflectiveOperationException {
-    return type.cast(ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(type, Object.class.getConstructor()).newInstance());
-  }
-
-  private static void setField(Class<?> owner, Object instance, String name, Object value) throws ReflectiveOperationException {
-    var field = owner.getDeclaredField(name);
-    field.setAccessible(true);
-    field.set(instance, value);
   }
 }

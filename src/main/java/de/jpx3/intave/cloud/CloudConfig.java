@@ -78,7 +78,7 @@ public final class CloudConfig {
   private void readToken(@Nullable String token) {
     String trimmed = token == null ? "" : token.trim();
     if (trimmed.isEmpty() || "ct_EXAMPLE-TOKEN".equals(trimmed)) {
-      connectionError = "Cloud is enabled but the token is missing or still set to the example value";
+      connectionError = "Cloud is enabled but the token is missing. You can obtain a token from https://intave.ac";
       return;
     }
     Result<CloudToken, String> parsed = CloudToken.fromString(token);

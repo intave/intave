@@ -11,8 +11,11 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
+import de.jpx3.intave.annotate.Nullable;
+
 import java.util.UUID;
 
 public interface ResourcePackId {
+	@Nullable
 	UUID id();
 }

@@ -21,6 +21,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableItemUseRequest;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.*;
+import de.jpx3.intave.user.User;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.bukkit.Material;
@@ -57,6 +58,7 @@ public final class BlockInteraction {
   private boolean blockPlacementEmulation = false;
 
   private MovingObjectPosition raytraceResult;
+  private double positionUncertainty;
 
   public BlockInteraction(
     long interactionId, BiConsumer<BlockPosition, Direction> replay,
@@ -230,6 +232,17 @@ public final class BlockInteraction {
 
   public float facingZ() {
     return facingZ;
+  }
+
+  // The next movement can resolve a held click, but its position flag belongs to a later tick.
+  public void capturePositionUncertainty(User user) {
+    boolean omittedPosition = user.meta().movement().lastPositionUpdate > 0;
+    positionUncertainty = omittedPosition && user.meta().protocol().flyingPacketsCausePositionUncertainty()
+      ? user.meta().protocol().flyingPacketUncertaintyRadius() : 0;
+  }
+
+  double positionUncertainty() {
+    return positionUncertainty;
   }
 
   public MovingObjectPosition raytraceResult() {

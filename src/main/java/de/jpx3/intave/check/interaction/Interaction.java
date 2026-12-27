@@ -112,7 +112,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
 
   @OnReceive(priority = LAST)
   public void receiveInteractionAndPlace(User user, Cancellable cancellable, ItemUseRequest packet, PacketEvent event) {
-    InteractionMeta meta = metaOf(user);
+    InteractionMeta meta = currentInteractions(user);
     BlockInteraction interaction = placement.prepare(user, cancellable, packet, meta);
     if (interaction == null || multiActions.cancelInvalidPlacement(user, cancellable, interaction)) return;
 
@@ -166,7 +166,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     if (cancellable.isCancelled() && !breaking.isBlockAction(action)) return;
     receivedAnyTickContextPacket(user, false, BLOCK_DIG.name());
 
-    InteractionMeta meta = metaOf(user);
+    InteractionMeta meta = currentInteractions(user);
     AttackMetadata attack = user.meta().attack();
     if (packet.blockPosition() == null || cancellable.isCancelled()) {
       clearBreak(meta, attack);
@@ -214,6 +214,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   }
 
   private PreprocessResult preprocess(User user, InteractionMeta meta, BlockInteraction interaction) {
+    interaction.capturePositionUncertainty(user);
     return meta.remainingBlockStart > 0 ? PreprocessResult.ENFORCE_ROUTING : raytrace.preprocess(user, interaction);
   }
 
@@ -230,7 +231,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   @DispatchTarget
   public boolean receiveMovement(User user) {
     MovementMetadata movementData = user.meta().movement();
-    InteractionMeta interactionMeta = metaOf(user);
+    InteractionMeta interactionMeta = currentInteractions(user);
     List<BlockInteraction> interactionList = interactionMeta.interactionList;
     if (interactionList.isEmpty()) {
       return false;
@@ -256,16 +257,31 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
 
   @OnReceive(stage = ListenerStage.BEFORE)
   public void leavePlay(User user, ConfigurationAckPacket packet) {
-    InteractionMeta meta = metaOf(user);
-    meta.interactionList.clear();
-    meta.speculativeInteraction = null;
-    meta.remainingBlockStart = 0;
-    clearBreak(meta, user.meta().attack());
+    discardInteractions(user, metaOf(user));
   }
 
   @OnSend(stage = ListenerStage.AFTER)
   public void sentRespawn(User user, RespawnPacket packet) {
-    clearBreak(metaOf(user), user.meta().attack());
+    discardInteractions(user, metaOf(user));
+  }
+
+  private InteractionMeta currentInteractions(User user) {
+    InteractionMeta meta = metaOf(user);
+    if (meta.acknowledgedRespawns != user.meta().movement().acknowledgedRespawns) {
+      discardInteractions(user, meta);
+    }
+    return meta;
+  }
+
+  private void discardInteractions(User user, InteractionMeta meta) {
+    meta.acknowledgedRespawns = user.meta().movement().acknowledgedRespawns;
+    for (BlockInteraction interaction : meta.interactionList) {
+      interaction.discardHeldPacket();
+    }
+    meta.interactionList.clear();
+    meta.speculativeInteraction = null;
+    meta.remainingBlockStart = 0;
+    clearBreak(meta, user.meta().attack());
   }
 
   @OnReceive(stage = ListenerStage.BEFORE)
@@ -291,7 +307,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   }
 
   public boolean isBreakingBlock(User user) {
-    InteractionMeta interaction = metaOf(user);
+    InteractionMeta interaction = currentInteractions(user);
     if (interaction.isBreakingBlock && interaction.breakingTarget != null
       && breaking.targetDisappeared(user, interaction.breakingTarget)) {
       clearBreak(interaction, user.meta().attack());
@@ -332,7 +348,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   private void receivedAnyTickContextPacket(
     User user, boolean isAnimation, String debugMessage
   ) {
-    InteractionMeta interactionMeta = metaOf(user);
+    InteractionMeta interactionMeta = currentInteractions(user);
     if (interactionMeta.speculativeInteraction != null) {
       BlockInteraction speculativeInteraction = interactionMeta.speculativeInteraction;
       interactionMeta.speculativeInteraction = null;
@@ -456,7 +472,12 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   @OnSend
   public void clearInvalidBreakingUpdates(User viewer, MutableBlockBreakAnimationPacket packet) {
     User breakingUser = UserRepository.findByEntityId(viewer, packet.entityId());
-    if (breakingUser != null && !metaOf(breakingUser).isBreakingBlock) {
+    if (breakingUser == null) {
+      return;
+    }
+    // The viewer's packet thread must not discard the other player's queued interactions.
+    InteractionMeta meta = metaOf(breakingUser);
+    if (!meta.isBreakingBlock || meta.acknowledgedRespawns != breakingUser.meta().movement().acknowledgedRespawns) {
       packet.setProgress(11);
     }
   }
@@ -496,6 +517,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   }
 
   public static class InteractionMeta extends CheckCustomMetadata {
+    private int acknowledgedRespawns;
     final List<BlockInteraction> interactionList = new CopyOnWriteArrayList<>();
     public volatile boolean isBreakingBlock;
     private BlockPosition breakingTarget;

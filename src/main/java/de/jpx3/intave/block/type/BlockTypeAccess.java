@@ -12,8 +12,8 @@
 package de.jpx3.intave.block.type;
 
 import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
+import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.user.User;
@@ -76,7 +76,7 @@ public final class BlockTypeAccess {
   public static Material typeAccess(Block block) {
     try {
       SERVICE_TYPE_LOOKUP.start();
-      return BlockAccess.global().typeOf(block);
+      return BlockVariantNativeAccess.typeOf(block);
     } finally {
       SERVICE_TYPE_LOOKUP.stop();
     }

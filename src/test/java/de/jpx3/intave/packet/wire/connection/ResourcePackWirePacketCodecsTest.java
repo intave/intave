@@ -33,12 +33,16 @@ final class ResourcePackWirePacketCodecsTest {
 		UUID id = UUID.randomUUID();
 		ChatComponent prompt = ChatComponent.legacy("Custom prompt");
 		for (int protocol : registry(CLIENTBOUND).supportedProtocolVersions()) {
+			if (protocol == 47) {
+				assertLegacyPackRoundTrip(protocol);
+				continue;
+			}
 			if (protocol < 765) {
 				assertUnsupported(CLIENTBOUND, PacketType.Server.RESOURCE_PACK_PUSH, protocol);
 				assertUnsupported(SERVERBOUND, PacketType.Client.RESOURCE_PACK_STATUS, protocol);
 				continue;
 			}
-			ResourcePackPushWirePacket empty = roundTrip(CLIENTBOUND, PacketType.Server.RESOURCE_PACK_PUSH, protocol, output -> {
+			ResourcePackPushPacket empty = roundTrip(CLIENTBOUND, PacketType.Server.RESOURCE_PACK_PUSH, protocol, output -> {
 				ByteBufStreamCodecs.UUID.encode(output, id);
 				ByteBufStreamCodecs.VARINT_STRING.encode(output, "");
 				ByteBufStreamCodecs.stringCodec(40).encode(output, "");
@@ -51,7 +55,7 @@ final class ResourcePackWirePacketCodecsTest {
 			assertFalse(empty.required());
 			assertNull(empty.prompt());
 
-			ResourcePackPushWirePacket withPrompt = roundTrip(CLIENTBOUND, PacketType.Server.RESOURCE_PACK_PUSH, protocol, output -> {
+			ResourcePackPushPacket withPrompt = roundTrip(CLIENTBOUND, PacketType.Server.RESOURCE_PACK_PUSH, protocol, output -> {
 				ByteBufStreamCodecs.UUID.encode(output, id);
 				ByteBufStreamCodecs.VARINT_STRING.encode(output, "https://example.invalid/pack.zip");
 				ByteBufStreamCodecs.stringCodec(40).encode(output, "0123456789abcdef0123456789abcdef01234567");
@@ -66,13 +70,38 @@ final class ResourcePackWirePacketCodecsTest {
 			assertNotNull(withPrompt.prompt());
 			assertEquals(prompt.json(), withPrompt.prompt().json());
 
-			ResourcePackStatusWirePacket status = roundTrip(SERVERBOUND, PacketType.Client.RESOURCE_PACK_STATUS, protocol, output -> {
+			ResourcePackStatusPacket status = roundTrip(SERVERBOUND, PacketType.Client.RESOURCE_PACK_STATUS, protocol, output -> {
 				ByteBufStreamCodecs.UUID.encode(output, id);
 				ByteBufStreamCodecs.VARINT.encode(output, ResourcePackStatusPacket.INVALID_URL);
 			});
 			assertEquals(id, status.id());
+			assertNull(status.hash());
 			assertEquals(ResourcePackStatusPacket.INVALID_URL, status.action());
 		}
+	}
+
+	private void assertLegacyPackRoundTrip(int protocol) {
+		var generator = new ResourcePackKeyGenerator();
+		String hash = "0123456789abcdef0123456789abcdef01234567";
+		ResourcePackPushPacket offer = roundTrip(CLIENTBOUND, PacketType.Server.RESOURCE_PACK_PUSH, protocol, output -> {
+			ByteBufStreamCodecs.VARINT_STRING.encode(output, "https://example.invalid/pack.zip");
+			ByteBufStreamCodecs.VARINT_STRING.encode(output, hash);
+		});
+		assertNull(offer.id());
+		assertEquals("https://example.invalid/pack.zip", offer.url());
+		assertEquals(hash, offer.hash());
+		assertFalse(offer.required());
+		assertNull(offer.prompt());
+		assertNull(generator.keyFromPacket(offer));
+
+		ResourcePackStatusPacket status = roundTrip(SERVERBOUND, PacketType.Client.RESOURCE_PACK_STATUS, protocol, output -> {
+			ByteBufStreamCodecs.VARINT_STRING.encode(output, hash);
+			ByteBufStreamCodecs.VARINT.encode(output, 3);
+		});
+		assertNull(status.id());
+		assertEquals(hash, status.hash());
+		assertEquals(ResourcePackStatusPacket.ACCEPTED, status.action());
+		assertNull(generator.keyFromPacket(status));
 	}
 
 	@Test

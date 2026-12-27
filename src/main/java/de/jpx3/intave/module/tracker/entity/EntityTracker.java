@@ -39,6 +39,7 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataEntries;
 import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
+import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.packet.wire.entity.NamedEntitySpawnWirePacket;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeInstance;
@@ -66,6 +67,7 @@ import java.util.function.UnaryOperator;
 
 import static de.jpx3.intave.module.feedback.FeedbackOptions.*;
 import static de.jpx3.intave.packet.ListenerPriority.*;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.version.ProtocolVersions.*;
@@ -105,24 +107,40 @@ public final class EntityTracker extends Module {
     coverageSelector.disableTask();
   }
 
-  @OnSend(priority = LATER)
+  @OnSend(stage = AFTER, priority = LATER)
   public void sendMountEntityPacket(User user, MountEntityPacket packet, PacketSendEvent event) {
-    if (event.isCancelled()) {
-	    return;
-    }
     int vehicleId = packet.entityId();
     int[] passengers = packet.copyPassengerIds();
-    Modules.feedback().synchronize(user, event, () -> mountTracker.applyPassengers(user, vehicleId, passengers));
+    boolean mountsPlayer = user.protocolVersion() < VER_1_21_2 && IntArrayList.wrap(passengers).contains(user.entityId());
+    synchronizeMount(user, event, mountsPlayer, () -> mountTracker.applyPassengers(user, vehicleId, passengers));
   }
 
-  @OnSend(priority = LATER)
+  @OnSend(stage = AFTER, priority = LATER)
   public void sendAttachEntityPacket(User user, AttachEntityPacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || !packet.isMount()) {
-	    return;
+    if (!packet.isMount()) {
+      return;
     }
     int passengerId = packet.entityId();
     int vehicleId = packet.vehicleId();
-    Modules.feedback().synchronize(user, event, () -> mountTracker.applyAttachment(user, passengerId, vehicleId));
+    boolean mountsPlayer = packet.attached() && passengerId == user.entityId();
+    synchronizeMount(user, event, mountsPlayer, () -> mountTracker.applyAttachment(user, passengerId, vehicleId));
+  }
+
+  private void synchronizeMount(User user, PacketSendEvent event, boolean mountsPlayer, EmptyFeedbackCallback apply) {
+    if (!mountsPlayer) {
+      Modules.feedback().synchronize(user, event, apply);
+      return;
+    }
+    // A dismount or respawn can already be in flight when the client starts steering.
+    MovementMetadata movement = user.meta().movement();
+    movement.pendingVehicleMounts.incrementAndGet();
+    Modules.feedback().synchronize(user, event, () -> {
+      try {
+        apply.success();
+      } finally {
+        movement.pendingVehicleMounts.decrementAndGet();
+      }
+    });
   }
 
   @OnSend(priority = LATER)
@@ -157,6 +175,9 @@ public final class EntityTracker extends Module {
       if (name != null) playerName = name;
     }
     Entity entity = new Entity(packet.entityId(), type, player, uuid, playerName);
+    if (type.isLargeFireball() && packet instanceof EntitySpawnWirePacket.WithLaunchVelocity) {
+      entity.launchFireball(((EntitySpawnWirePacket.WithLaunchVelocity) packet).launchVelocity());
+    }
     if (packet instanceof NamedEntitySpawnWirePacket.WithHeldItem && entity.entityId() != user.entityId()) {
       entity.setEquipment(Slot.MAIN_HAND, ((NamedEntitySpawnWirePacket.WithHeldItem) packet).initialHeldItem(user.protocolVersion()));
     }
@@ -165,6 +186,18 @@ public final class EntityTracker extends Module {
     }
     Rotation rotation = packet instanceof Rotated ? ((Rotated) packet).rotation() : null;
     processEntitySpawn(user, entity, packet.position(), rotation);
+  }
+
+  @OnSend(stage = AFTER)
+  public void sentVelocity(User user, EntityVelocityPacket packet) {
+    if (user.protocolVersion() > VER_1_8 || packet.entityId() == user.entityId()) {
+      return;
+    }
+    Entity entity = entityByIdentifier(user, packet.entityId());
+    if (entity != null && entity.hasTypeData() && entity.typeData().isLargeFireball()) {
+      // The client can redirect the projectile before its next position update.
+      entity.clientSynchronized = false;
+    }
   }
 
   @OnSend(priority = LATER)

@@ -109,7 +109,7 @@ repositories {
 val viaRunPlugins = configurations.create("viaRunPlugins") {
   isCanBeConsumed = false
   isTransitive = false
-  resolutionStrategy.cacheDynamicVersionsFor(0, "seconds")
+  resolutionStrategy.cacheDynamicVersionsFor(4, "hours")
 }
 
 dependencies {
@@ -937,12 +937,28 @@ fun registerTestAllTask() {
   }
 }
 
+fun RunServer.installDefaultPlugins(serverVersion: String) {
+  pluginJars.from(tasks.named("shadowJar"), viaRunPlugins)
+
+  // Modrinth uses the same Voxy release number for different Minecraft and loader builds.
+  val voxyVersionId = when (serverVersion) {
+    "1.21.1" -> "H0L1Bm1o"
+    "1.21.11" -> "HfkbSejW"
+    "26.1.2" -> "H5oSNMZe" // Last supported release is 0.21.1
+    "26.2" -> "h4uk7wAv"
+    "26.3" -> "ReqPCUR0"
+    "26.4", "26.4.1" -> "VGlUbBdE"
+    else -> return
+  }
+  downloadPlugins.modrinth("voxy-server-side", voxyVersionId)
+}
+
 fun registerPaperRunTask(serverVersion: String, javaVersion: Int) {
   tasks.register<RunServer>("runPaper${serverVersion.taskSuffix()}") {
     group = IntaveTaskGroups.SERVER_RUNS
     description = "Runs Intave on Paper $serverVersion"
     dependsOn("shadowJar")
-    pluginJars.from(tasks.named("shadowJar"), viaRunPlugins)
+    installDefaultPlugins(serverVersion)
     minecraftVersion(serverVersion)
     // Minecraft 1.8.8 requires special patches to work with Java 17
     if (serverVersion == "1.8.8") {
@@ -971,7 +987,7 @@ fun registerFoliaRunTask(serverVersion: String, javaVersion: Int) {
     group = IntaveTaskGroups.SERVER_RUNS
     description = "Runs Intave on Folia $serverVersion"
     dependsOn("shadowJar")
-    pluginJars.from(tasks.named("shadowJar"), viaRunPlugins)
+    installDefaultPlugins(serverVersion)
     minecraftVersion(serverVersion)
     runDirectory(File("runs/folia_${serverVersion}-j$javaVersion"))
     jvmArgs("-Dcom.mojang.eula.agree=true")
@@ -1043,7 +1059,7 @@ fun registerLeafRunTask(
     group = IntaveTaskGroups.SERVER_RUNS
     description = "Runs Intave on Leaf $serverVersion build $build"
     dependsOn("shadowJar", downloadTask)
-    pluginJars.from(tasks.named("shadowJar"), viaRunPlugins)
+    installDefaultPlugins(serverVersion)
     minecraftVersion(serverVersion)
     serverJar(leafServerJar.asFile)
     runDirectory(File("runs/leaf_${serverVersion}-j$javaVersion"))

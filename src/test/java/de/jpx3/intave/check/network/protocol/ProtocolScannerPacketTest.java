@@ -31,6 +31,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableVehicleMovePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -100,6 +101,39 @@ final class ProtocolScannerPacketTest extends ProtocolPacketTestBase {
     assertTrue(user.meta().inventory().releaseItemNextTick);
     assertTrue(user.meta().inventory().lastFoodConsumptionBlockRequest > 0);
     assertEquals(1, reports);
+  }
+
+  @Test
+  void legacyAirUseRequiresTheWirePositionsForEachLayout() {
+    for (int protocol : new int[]{5, 47}) {
+      User user = user(protocol);
+      linker.linkSubscriptionsIn(new Constraints(user, check));
+      MutableUseItemOnPacket use = packet(user, USE_ITEM_ON);
+      use.setDirection(null);
+      use.setBlockPosition(new BlockPosition(-1, protocol == 5 ? 255 : -1, -1));
+      use.setHitPosition(RawVector3d.ZERO);
+      int before = reports;
+      assertFalse(receive(user, USE_ITEM_ON, use).isCancelled());
+      use.setBlockPosition(BlockPosition.ORIGIN);
+      use.setDirection(Direction.UP);
+      use.setHitPosition(new RawVector3d(0.5, 1, 0.5));
+      assertFalse(receive(user, USE_ITEM_ON, use).isCancelled(), "ordinary block use at the origin");
+      assertEquals(before, reports);
+      use.setDirection(null);
+      use.setHitPosition(RawVector3d.ZERO);
+      assertTrue(receive(user, USE_ITEM_ON, use).isCancelled());
+      assertEquals(before + 1, reports);
+    }
+  }
+
+  @Test
+  void modernDirectUseDoesNotRequireBlockCoordinates() {
+    for (int protocol : new int[]{107, 767, 777}) {
+      User user = user(protocol);
+      linker.linkSubscriptionsIn(new Constraints(user, check));
+      assertFalse(receive(user, USE_ITEM).isCancelled());
+      assertEquals(0, reports);
+    }
   }
 
   @Test

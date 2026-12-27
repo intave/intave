@@ -16,8 +16,10 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
 import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck;
+import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck.PreprocessResult;
 import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.check.interaction.interaction.RaytraceEvaluation;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
@@ -158,7 +160,122 @@ final class InteractionShapeBreakTest {
     assertTrue(evaluate(target, -5.5f, Direction.NORTH).wrongBlockFace());
   }
 
+  @Test
+  void speculativeRaysRespectTheBlockRangeAttributeAtTheChestOutline() throws ReflectiveOperationException {
+    var target = new BlockPosition(0, 65, 6);
+    setup(target, Material.CHEST, BlockShapes.column(14, 0, 14));
+    user.meta().abilities().modifyBaseValue(AttributeType.BLOCK_INTERACTION_RANGE, 5.25);
+    double surface = target.getZ() + 1.0 / 16;
+    assertEquals(PreprocessResult.OK, click(target, 0.5, surface - 5.25));
+    assertEquals(PreprocessResult.FAILED_CRITICAL, click(target, 0.5, surface - 5.26));
+  }
+
+  @Test
+  void legacyPlacementsRespectSurvivalAndCreativeReach() throws ReflectiveOperationException {
+    var target = new BlockPosition(0, 65, 6);
+    setup(target, Material.STONE, BlockShapes.originCube(), ProtocolVersions.VER_1_8);
+    user.meta().abilities().setGameMode(de.jpx3.intave.share.GameMode.SURVIVAL);
+    assertEquals(PreprocessResult.OK, click(target, 0.5, 1.5, InteractionType.PLACE));
+    assertEquals(PreprocessResult.FAILED_CRITICAL, click(target, 0.5, 1.49, InteractionType.PLACE));
+    user.meta().abilities().setGameMode(de.jpx3.intave.share.GameMode.CREATIVE);
+    assertEquals(PreprocessResult.OK, click(target, 0.5, 1.0, InteractionType.PLACE));
+    assertEquals(PreprocessResult.FAILED_CRITICAL, click(target, 0.5, 0.99, InteractionType.PLACE));
+  }
+
+  @Test
+  void omittedPositionExtendsPlacementReachIn1_18_1() throws ReflectiveOperationException {
+    var target = new BlockPosition(0, 65, 6);
+    setup(target, Material.STONE, BlockShapes.originCube(), ProtocolVersions.VER_1_18);
+    user.meta().movement().lastPositionUpdate = 1;
+    assertEquals(PreprocessResult.OK, click(target, 0.5, 6 - 4.529, InteractionType.PLACE));
+    assertEquals(PreprocessResult.FAILED_CRITICAL, click(target, 0.5, 6 - 4.531, InteractionType.PLACE));
+  }
+
+  @Test
+  void finalRaytraceAcceptsTheExactUncertaintyLimitForMining() throws ReflectiveOperationException {
+    var target = new BlockPosition(0, 65, 6);
+    setup(target, Material.STONE, BlockShapes.originCube(), ProtocolVersions.VER_1_18);
+    user.meta().movement().lastPositionUpdate = 1;
+    var start = new BlockInteraction(1, null, user.player().getWorld(), user.player(), target, Direction.NORTH.getIndex(),
+      InteractionType.START_BREAK, tool, null, PlayerHand.MAIN_HAND, PlayerDigAction.START_DESTROY_BLOCK,
+      Float.NaN, Float.NaN, Float.NaN, 1);
+    start.capturePositionUncertainty(user);
+    // At 4.53 the initial 0.03 offset ends exactly on the face. The final pass can trace through it.
+    var origin = new PositionAndRotation(0.5, 64, 6 - 4.53, 0, 0);
+    assertEquals(BlockRaytraceCheck.Decision.ALLOW, check.check(user, start, origin, origin));
+    assertEquals(target, start.raytraceResult().getBlockPos());
+  }
+
+  @Test
+  void omittedPositionDoesNotExtendPlacementReachIn1_18_2() throws ReflectiveOperationException {
+    var target = new BlockPosition(0, 65, 6);
+    setup(target, Material.STONE, BlockShapes.originCube(), ProtocolVersions.VER_1_18_2);
+    user.meta().movement().lastPositionUpdate = 1;
+    assertEquals(PreprocessResult.OK, click(target, 0.5, 6 - 4.5, InteractionType.PLACE));
+    // Even the tiny threshold still used by movement simulation must not extend block reach.
+    assertEquals(PreprocessResult.FAILED_CRITICAL, click(target, 0.5, 6 - 4.50000001, InteractionType.PLACE));
+  }
+
+  @Test
+  void omittedPositionsDoNotExtendModernCustomBlockRange() throws ReflectiveOperationException {
+    var target = new BlockPosition(0, 65, 6);
+    setup(target, Material.STONE, BlockShapes.originCube());
+    user.meta().abilities().modifyBaseValue(AttributeType.BLOCK_INTERACTION_RANGE, 5.25);
+    user.meta().movement().lastPositionUpdate = 3;
+    assertEquals(PreprocessResult.OK, click(target, 0.5, 6 - 5.25));
+    assertEquals(PreprocessResult.FAILED_CRITICAL, click(target, 0.5, 6 - 5.251));
+  }
+
+  @Test
+  void diagonalOffsetsCannotCombineTwoLegacyMovementAllowances() throws ReflectiveOperationException {
+    var target = new BlockPosition(0, 65, 6);
+    setup(target, Material.STONE, BlockShapes.originCube(), ProtocolVersions.VER_1_8);
+    user.meta().movement().lastPositionUpdate = 1;
+    // Aim just inside the north-west corner. Moving both axes by 0.03 would add over 0.04 of reach.
+    double inside = 4.52 / Math.sqrt(2);
+    double outside = 4.536 / Math.sqrt(2);
+    assertEquals(PreprocessResult.OK, click(target, 0.002 - inside, 6 - inside, -45, InteractionType.INTERACT));
+    assertEquals(PreprocessResult.FAILED_CRITICAL, click(target, 0.002 - outside, 6 - outside, -45, InteractionType.INTERACT));
+  }
+
+  @Test
+  void nearbyEdgesAndUnreportedLegacyMovementStillAllowSpeculativeHits() throws ReflectiveOperationException {
+    var target = new BlockPosition(0, 65, 6);
+    setup(target, Material.STONE, BlockShapes.originCube(), ProtocolVersions.VER_1_8);
+    assertEquals(PreprocessResult.OK, click(target, -0.005, 2.0), "lateral offset within reach");
+    assertEquals(PreprocessResult.FAILED_CRITICAL, click(target, 0.5, 1.48), "known position");
+    user.meta().movement().lastPositionUpdate = 1;
+    assertEquals(PreprocessResult.OK, click(target, 0.5, 1.48), "last movement omitted its position");
+  }
+
+  private PreprocessResult click(BlockPosition target, double x, double z) {
+    return click(target, x, z, InteractionType.INTERACT);
+  }
+
+  private PreprocessResult click(BlockPosition target, double x, double z, InteractionType type) {
+    return click(target, x, z, 0, type);
+  }
+
+  private PreprocessResult click(BlockPosition target, double x, double z, float yaw, InteractionType type) {
+    var movement = user.meta().movement();
+    movement.setPosition(x, 64, z);
+    movement.setLastPosition(movement.position());
+    movement.setVerifiedLastPosition(movement.position(), "facing north face");
+    movement.setRotation(yaw, 0);
+    movement.setLastRotation(yaw, 0);
+    // Start after placement classification, which requires the live Bukkit material registry.
+    var click = new BlockInteraction(1, null, user.player().getWorld(), user.player(), target, Direction.NORTH.getIndex(),
+      type, type == InteractionType.PLACE ? Material.STONE : Material.AIR, null, PlayerHand.MAIN_HAND, null,
+      Float.NaN, Float.NaN, Float.NaN, 1);
+    click.capturePositionUncertainty(user);
+    return check.preprocess(user, click);
+  }
+
   private void setup(BlockPosition target, Material material, BlockShape outline) throws ReflectiveOperationException {
+    setup(target, material, outline, ProtocolVersions.VER_26_3);
+  }
+
+  private void setup(BlockPosition target, Material material, BlockShape outline, int protocol) throws ReflectiveOperationException {
     MinecraftVersion.setCurrent(new MinecraftVersion("26.3"));
     var world = FakeWorldFactory.createWorld((method, args) -> null);
     var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
@@ -178,7 +295,7 @@ final class InteractionShapeBreakTest {
         };
       });
     user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "protocolVersion" -> ProtocolVersions.VER_26_3;
+      case "protocolVersion" -> protocol;
       case "blockCache" -> blocks;
       default -> null;
     });

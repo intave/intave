@@ -12,6 +12,7 @@
 package de.jpx3.intave.world.chunk;
 
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 import de.jpx3.intave.version.MinecraftVersions;
@@ -19,6 +20,9 @@ import net.minecraft.server.v1_8_R3.ChunkProviderServer;
 import org.bukkit.Chunk;
 import org.bukkit.World;
 import org.bukkit.craftbukkit.v1_9_R2.CraftWorld;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 
 public final class ChunkProviderServerAccess {
   private static final boolean MODERN_ACCESS = MinecraftVersions.VER1_9_0.atOrAbove();
@@ -39,6 +43,11 @@ public final class ChunkProviderServerAccess {
 
   public static @Nullable Chunk legacyChunkIfLoaded(World world, int chunkX, int chunkZ) {
     return LegacyAccess.chunkIfLoaded(world, chunkX, chunkZ);
+  }
+
+  /** 1.14+ block and shape reads must also work off the server thread without loading chunks. */
+  public static @Nullable Object nativeChunkIfLoaded(World world, int chunkX, int chunkZ) {
+    return ModernAccess.chunkIfLoaded(world, chunkX, chunkZ);
   }
 
   @PatchyAutoTranslation
@@ -62,9 +71,27 @@ public final class ChunkProviderServerAccess {
 
   @PatchyAutoTranslation
   static class ModernAccess {
+    private static final Method LIGHT_CHUNK_LOOKUP = MinecraftVersions.VER1_20.atOrAbove()
+      ? Lookup.serverMethod("ChunkProviderServer", "c", new Class<?>[]{int.class, int.class}, Lookup.serverClass("LightChunk"))
+      : null;
+
     @PatchyAutoTranslation
     private static Object chunkProviderServerOf(org.bukkit.World world) {
       return ((CraftWorld) world).getHandle().getChunkProvider();
+    }
+
+    @PatchyAutoTranslation
+    static Object chunkIfLoaded(World world, int chunkX, int chunkZ) {
+      net.minecraft.server.v1_14_R1.ChunkProviderServer provider =
+        ((org.bukkit.craftbukkit.v1_14_R1.CraftWorld) world).getHandle().getChunkProvider();
+      if (LIGHT_CHUNK_LOOKUP == null) {
+        return provider.c(chunkX, chunkZ);
+      }
+      try {
+        return LIGHT_CHUNK_LOOKUP.invoke(provider, chunkX, chunkZ);
+      } catch (IllegalAccessException | InvocationTargetException ignored) {
+        return null;
+      }
     }
   }
 }

@@ -188,6 +188,7 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     private final User user;
     private final BlockInteraction interaction;
     private final RaytraceMeta meta;
+    private final double reachSquared;
     private RaytraceEvaluation best;
     private int index;
     private boolean previousYawFirst;
@@ -198,24 +199,35 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
       this.user = user;
       this.interaction = interaction;
       this.meta = metaOf(user);
+      double reach = Raytracing.blockReachDistanceOf(user) + interaction.positionUncertainty();
+      this.reachSquared = reach * reach;
     }
 
     private boolean trace(PositionAndRotation current, PositionAndRotation previousYaw, Pose pose, double[] offsets, boolean rememberYaw) {
       previousYawFirst = meta.estimateMouseDelayFix;
+      RawVector3d eyes = Raytracing.resolvePositionEyes(current, current, user.meta().movement().eyeHeight(pose), 1f);
       for (index = 0; index < offsets.length * offsets.length; index++) {
         double dx = offsets[index / offsets.length];
         double dz = offsets[index % offsets.length];
         PositionAndRotation normal = current.offset(dx, 0, dz);
         PositionAndRotation delayed = previousYaw.offset(dx, 0, dz);
-        RaytraceEvaluation evaluation = evaluate(previousYawFirst ? delayed : normal, pose);
-        if (evaluation == null) return false;
-        if (evaluation.isValid()) return true;
+        RaytraceEvaluation evaluation = evaluate(previousYawFirst ? delayed : normal, pose, eyes);
+        if (evaluation == null) {
+          return false;
+        }
+        if (evaluation.isValid()) {
+          return true;
+        }
 
         previousYawFirst = !previousYawFirst;
-        evaluation = evaluate(previousYawFirst ? delayed : normal, pose);
-        if (evaluation == null) return false;
+        evaluation = evaluate(previousYawFirst ? delayed : normal, pose, eyes);
+        if (evaluation == null) {
+          return false;
+        }
         if (evaluation.isValid()) {
-          if (rememberYaw) meta.estimateMouseDelayFix = previousYawFirst;
+          if (rememberYaw) {
+            meta.estimateMouseDelayFix = previousYawFirst;
+          }
           return true;
         }
 
@@ -229,9 +241,14 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
       return true;
     }
 
-    private RaytraceEvaluation evaluate(PositionAndRotation origin, Pose pose) {
+    private RaytraceEvaluation evaluate(PositionAndRotation origin, Pose pose, RawVector3d eyes) {
       RaytraceEvaluation evaluation = singleRaytrace(user, interaction, origin, pose);
       if (evaluation != null) {
+        // Offsets can resolve an edge hit, but the outline must be reachable from the unshifted eyes.
+        MovingObjectPosition hit = evaluation.raycastResult();
+        if (index != 0 && hit != null && eyes.squareDistanceTo(hit.hitVec) > reachSquared) {
+          return new RaytraceEvaluation(interaction, null);
+        }
         if (best == null || (best.isInvalid() && evaluation.isValid())) {
           best = evaluation;
         }

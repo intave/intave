@@ -16,10 +16,12 @@ import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -41,6 +43,18 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 	public RestartCheck(Interaction parentCheck, CompletionDurationCheck completion) {
 		super(parentCheck, RestartCheck.BreakSpeedStartMeta.class);
 		this.completion = completion;
+	}
+
+	@OnSend(stage = AFTER)
+	public void sentRespawn(User user, RespawnPacket packet) {
+		resetMining(user, metaOf(user));
+	}
+
+	private void resetMining(User user, BreakSpeedStartMeta meta) {
+		meta.acknowledgedRespawns = user.meta().movement().acknowledgedRespawns;
+		abortBreak(meta);
+		// The first new break owes no restart delay to the previous player.
+		meta.blockBreakTick = meta.ticks - EXPECTED_RESTART_DELAY_TICKS;
 	}
 
 	@OnReceive(stage = AFTER, priority = NORMAL)
@@ -68,6 +82,9 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 		// Both checks finish before Civbreak handles the stop, including when either check cancels it.
 		int damageTicks = completion.receiveBlockAction(user, cancellable, action, position);
 		BreakSpeedStartMeta meta = metaOf(user);
+		if (meta.acknowledgedRespawns != user.meta().movement().acknowledgedRespawns) {
+			resetMining(user, meta);
+		}
 
 		switch (action) {
 			case START_DESTROY_BLOCK: {
@@ -119,12 +136,16 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 				break;
 			}
 			case ABORT_DESTROY_BLOCK:
-				meta.pendingRestartDelay = 0;
-				meta.breakProcess = false;
-				meta.targetBlockPosition = null;
-				meta.cancelNextStop = false;
+				abortBreak(meta);
 				break;
 		}
+	}
+
+	private void abortBreak(BreakSpeedStartMeta meta) {
+		meta.pendingRestartDelay = 0;
+		meta.breakProcess = false;
+		meta.targetBlockPosition = null;
+		meta.cancelNextStop = false;
 	}
 
 	static boolean isRepeatedActiveStart(
@@ -162,6 +183,7 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 	}
 
 	public static final class BreakSpeedStartMeta extends CheckCustomMetadata {
+		private int acknowledgedRespawns;
 		private BlockPosition targetBlockPosition;
 		private int ticks;
 		private int blockBreakTick;

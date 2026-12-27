@@ -90,6 +90,10 @@ public final class EntityTypeData {
     return fireball;
   }
 
+  public boolean isLargeFireball() {
+    return "LargeFireball".equalsIgnoreCase(entityName);
+  }
+
   public boolean isArmorStand() {
     return armorstand;
   }

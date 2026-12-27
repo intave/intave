@@ -14,7 +14,9 @@ package de.jpx3.intave.check.combat.killaura;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
 import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
@@ -23,6 +25,7 @@ import de.jpx3.intave.version.ProtocolVersions;
 
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class CivbreakHeuristic extends MetaCheckPart<Killaura, CivbreakHeuristic.CivbreakMeta> {
 
@@ -30,17 +33,27 @@ public final class CivbreakHeuristic extends MetaCheckPart<Killaura, CivbreakHeu
     super(parentCheck, CivbreakMeta.class);
   }
 
+  @OnSend(stage = AFTER)
+  public void sentRespawn(User user, RespawnPacket packet) {
+    metaOf(user).isMining = false;
+  }
+
   @OnReceive(priority = LATER, cancellationPolicy = RECEIVE_CANCELLED)
   public void receiveDig(User user, BlockDigPacket packet, Cancellable cancellable) {
     // Record an accepted start before Interaction can hold it for replay.
     if (packet.action() == PlayerDigAction.START_DESTROY_BLOCK && !cancellable.isCancelled()) {
-      metaOf(user).isMining = true;
+      CivbreakMeta meta = metaOf(user);
+      meta.isMining = true;
+      meta.acknowledgedRespawns = user.meta().movement().acknowledgedRespawns;
       return;
     }
-    if (packet.action() != PlayerDigAction.STOP_DESTROY_BLOCK) return;
+    if (packet.action() != PlayerDigAction.STOP_DESTROY_BLOCK) {
+      return;
+    }
     CivbreakMeta meta = metaOf(user);
     // Starting in 1.14 a client can legitimately stop again without sending another start.
-    if (!meta.isMining && user.protocolVersion() < ProtocolVersions.VER_1_14) {
+    boolean active = meta.isMining && meta.acknowledgedRespawns == user.meta().movement().acknowledgedRespawns;
+    if (!active && user.protocolVersion() < ProtocolVersions.VER_1_14) {
       cancellable.setCancelled(true);
     }
     meta.isMining = false;
@@ -48,5 +61,6 @@ public final class CivbreakHeuristic extends MetaCheckPart<Killaura, CivbreakHeu
 
   public static final class CivbreakMeta extends CheckCustomMetadata {
     private boolean isMining;
+    private int acknowledgedRespawns;
   }
 }

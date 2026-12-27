@@ -294,6 +294,7 @@ final class MovementDispatcherPacketTest {
     for (int protocol : new int[]{47, 767}) {
       User user = client(protocol);
       var movement = user.meta().movement();
+      movement.restoreRecordedVehicle(new Entity(10, null, false));
       receive(user, PLAYER_INPUT, b -> b.writeFloat(-0.98F).writeFloat(0.98F).writeByte(3));
       assertTrue(movement.legacyVehicleKeyInput);
       assertEquals(-1, movement.legacyVehicleStrafeKey);
@@ -301,9 +302,28 @@ final class MovementDispatcherPacketTest {
       assertTrue(movement.clientPressedJump);
       assertFalse(movement.sneaking);
       assertEquals(Input.none(), movement.input);
+      movement.restoreRecordedVehicle(null);
+      assertFalse(movement.legacyVehicleKeyInput);
+      assertEquals(0, movement.legacyVehicleStrafeKey);
+      assertEquals(0, movement.legacyVehicleForwardKey);
+      assertFalse(movement.clientPressedJump);
       command(user, 0);
       assertTrue(movement.sneaking);
       command(user, 1);
+      assertFalse(movement.sneaking);
+    }
+  }
+
+  @Test
+  void analogSteeringCannotSetWalkingKeysWithoutTheProtocolCheck() {
+    for (int protocol : new int[]{47, 767}) {
+      User user = client(protocol);
+      var movement = user.meta().movement();
+      receive(user, PLAYER_INPUT, b -> b.writeFloat(-0.98F).writeFloat(0.98F).writeByte(3));
+      assertFalse(movement.legacyVehicleKeyInput);
+      assertEquals(0, movement.legacyVehicleStrafeKey);
+      assertEquals(0, movement.legacyVehicleForwardKey);
+      assertFalse(movement.clientPressedJump);
       assertFalse(movement.sneaking);
     }
   }

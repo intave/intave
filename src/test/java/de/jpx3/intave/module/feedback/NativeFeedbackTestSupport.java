@@ -111,7 +111,7 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 			return new PacketReceiveEvent(user, new CookieResponseWirePacket(((CookieRequestPacket) packet).key(), null));
 		}
 		if (packet.type() == PacketType.Server.RESOURCE_PACK_PUSH) {
-			return new PacketReceiveEvent(user, new ResourcePackStatusWirePacket(
+			return new PacketReceiveEvent(user, ResourcePackStatusWirePacket.of(
 				((ResourcePackPushPacket) packet).id(), ResourcePackStatusPacket.INVALID_URL));
 		}
 		if (packet.type() == PacketType.Server.KEEP_ALIVE_OUT) {

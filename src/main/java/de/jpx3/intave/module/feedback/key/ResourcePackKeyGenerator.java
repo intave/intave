@@ -46,7 +46,7 @@ public final class ResourcePackKeyGenerator extends ShortKeyGenerator {
 	@Override
 	public ResourcePackPushPacket packetFor(User user, long key) {
 		UUID id = new UUID(magicMsb, magicLsbTag | Short.toUnsignedLong((short) key));
-		return new ResourcePackPushWirePacket(id, "", "", false, null);
+		return ResourcePackPushWirePacket.of(id, "", "", false, null);
 	}
 
 	@Override
@@ -55,7 +55,7 @@ public final class ResourcePackKeyGenerator extends ShortKeyGenerator {
 			return null;
 		}
 		UUID id = ((ResourcePackId) packet).id();
-		if (id.getMostSignificantBits() != magicMsb || (id.getLeastSignificantBits() & MAGIC_LSB_MASK) != magicLsbTag) {
+		if (id == null || id.getMostSignificantBits() != magicMsb || (id.getLeastSignificantBits() & MAGIC_LSB_MASK) != magicLsbTag) {
 			return null;
 		}
 		return (long) (short) id.getLeastSignificantBits();

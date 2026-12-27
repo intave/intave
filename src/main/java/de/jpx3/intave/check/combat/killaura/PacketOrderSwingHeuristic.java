@@ -11,28 +11,33 @@
 
 package de.jpx3.intave.check.combat.killaura;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 
+import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerPriority.NORMAL;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 
 public final class PacketOrderSwingHeuristic extends ClassicHeuristic<PacketOrderSwingHeuristic.PacketOrderSwingHeuristicMeta> {
-  private final IntavePlugin plugin;
-
   public PacketOrderSwingHeuristic(Killaura parentCheck) {
     super(parentCheck, HeuristicsClassicType.SWING_ORDER, PacketOrderSwingHeuristicMeta.class);
-    this.plugin = IntavePlugin.singletonInstance();
+  }
+
+  @OnSend(stage = AFTER)
+  public void sentRespawn(User user, RespawnPacket packet) {
+    metaOf(user).swingTick = false;
   }
 
   @OnReceive(stage = AFTER, priority = NORMAL)
@@ -44,24 +49,30 @@ public final class PacketOrderSwingHeuristic extends ClassicHeuristic<PacketOrde
 
   @OnReceive(stage = BEFORE)
   public void receiveSwing(User user, ArmSwing packet) {
-    metaOf(user).swingTick = true;
+    PacketOrderSwingHeuristicMeta meta = metaOf(user);
+    meta.swingTick = true;
+    meta.acknowledgedRespawns = user.meta().movement().acknowledgedRespawns;
   }
 
-  @OnReceive(stage = BEFORE)
-  public void receiveUseEntity(User user, EntityInteraction packet) {
+  @OnReceive(priority = EARLY)
+  public void receiveUseEntity(User user, Cancellable cancellable, EntityInteraction packet) {
     ProtocolMetadata protocol = user.meta().protocol();
-    PacketOrderSwingHeuristicMeta heuristicMeta = metaOf(user);
-    if (user.meta().abilities().ignoringMovementPackets()) {
+    if (packet.action() != ATTACK || !protocol.emptyFlyingPacketsAreExplicitlySent()
+      || user.meta().abilities().ignoringMovementPackets()) {
       return;
     }
-    if (packet.action() == ATTACK && protocol.emptyFlyingPacketsAreExplicitlySent() && !heuristicMeta.swingTick) {
+    // Legacy clients swing before each attack, even for multiple clicks in one tick.
+    PacketOrderSwingHeuristicMeta meta = metaOf(user);
+    if (!meta.swingTick || meta.acknowledgedRespawns != user.meta().movement().acknowledgedRespawns) {
+      cancellable.setCancelled(true);
       flag(user, "violation.swingOrder", "version: " + protocol.versionString());
-      //dmc11
       user.nerf(AttackNerfStrategy.DMG_LIGHT, "11");
     }
+    meta.swingTick = false;
   }
 
   public static final class PacketOrderSwingHeuristicMeta extends CheckCustomMetadata {
     private boolean swingTick;
+    private int acknowledgedRespawns;
   }
 }

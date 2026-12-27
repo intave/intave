@@ -141,7 +141,7 @@ public final class NativePacketTests extends IntegrationTests {
       } else if (feedback instanceof CookieRequestPacket) {
         replyPacket = new CookieResponseWirePacket(((CookieRequestPacket) feedback).key(), null);
       } else {
-        replyPacket = new ResourcePackStatusWirePacket(((ResourcePackPushPacket) feedback).id(), ResourcePackStatusPacket.INVALID_URL);
+        replyPacket = ResourcePackStatusWirePacket.of(((ResourcePackPushPacket) feedback).id(), ResourcePackStatusPacket.INVALID_URL);
       }
       PacketReceiveEvent reply = new PacketReceiveEvent(user, replyPacket);
       PacketEventBus.dispatch(reply);

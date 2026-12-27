@@ -12,9 +12,15 @@
 package de.jpx3.intave.block.access;
 
 import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.cache.BlockCaches;
+import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.block.type.MaterialSearch;
+import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.test.*;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
@@ -23,7 +29,7 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.craftbukkit.v1_8_R3.util.LongHashSet;
-import org.bukkit.inventory.ItemStack;
+import org.bukkit.entity.Player;
 
 import java.util.Set;
 
@@ -52,34 +58,26 @@ public final class BlockAccessTests extends IntegrationTests {
     severity = Severity.ERROR
   )
   public void testBlockTypes() {
-    ItemStack diamondPickaxe = new ItemStack(Material.DIAMOND_PICKAXE);
-    BlockPosition blockPosition = new BlockPosition(0, 1, 0);
-
     for (Material value : Material.values()) {
       if (value.isBlock() && !blacklistedMaterials.contains(value)) {
+        // Older servers can retain the previous tile entity across a direct block swap.
+        if (MinecraftVersions.VER1_15_0.below()) {
+          block.setType(Material.AIR, false);
+        }
         block.setType(value, false);
         if (block.getType() == Material.OBSIDIAN) {
           // oh yes that happens
           continue;
         }
         assertEquals(value, block.getType());
-        assertEquals(value, BlockAccess.global().typeOf(block));
-        try {
-          BlockAccess.global().blockDamage(block.getWorld(), null, diamondPickaxe, blockPosition);
-        } catch (NullPointerException e) {
-          // pass test
-        }
-        try {
-          BlockAccess.global().replacementPlace(block.getWorld(), null, blockPosition);
-        } catch (NullPointerException e) {
-          // pass test
-        }
+        assertEquals(value, BlockTypeAccess.typeAccess(block));
       }
     }
   }
 
   @After
   public void tearDown() {
+    block.setType(Material.AIR, false);
     priorMaterial.restore();
     priorMaterialBelow.restore();
   }
@@ -102,7 +100,7 @@ public final class BlockAccessTests extends IntegrationTests {
       assertEquals(13, read.getX());
       assertEquals(64, read.getY());
       assertEquals(7, read.getZ());
-      assertSame(read.getChunk(), BlockWrapper.emit(null, read).getChunk());
+      assertSame(block.getChunk(), read.getChunk());
       assertTrue(unloads.contains(0, 0));
     } finally {
       if (added) {
@@ -114,7 +112,26 @@ public final class BlockAccessTests extends IntegrationTests {
   @Test(testCode = "wire-state", severity = Severity.ERROR)
   public void readsPlacedBlockWireState() {
     block.setType(Material.FURNACE, false);
-    BlockAccessor access = BlockAccess.global();
-    assertSame(de.jpx3.intave.block.type.Material.FURNACE, Blocks.forProtocol(ServerProtocolVersion.current()).stateById(access.wireStateId(block)).material());
+    int wireId = BlockVariantNativeAccess.wireStateId(block);
+    assertSame(de.jpx3.intave.block.type.Material.FURNACE, Blocks.forProtocol(ServerProtocolVersion.current()).stateById(wireId).material());
+  }
+
+  @Test(testCode = "placement", severity = Severity.ERROR)
+  public void placementUsesTheTargetState() {
+    World world = block.getWorld();
+    Player player = FakePlayerFactory.createPlayer((method, args) -> method.equals("getWorld") ? world : null);
+    BlockCache cache = BlockCaches.passthroughCacheWithNativeDrill(player);
+    User user = UserFactory.createTestUserFor(player, (ignored, key) -> key.equals("blockCache") ? cache : null);
+    BlockPosition target = new BlockPosition(0, 1, 0);
+    block.setType(Material.AIR, false);
+    assertTrue(BlockInteractionAccess.replacedOnPlacement(user, world, target, Material.STONE));
+    block.setType(Material.STONE, false);
+    assertFalse(BlockInteractionAccess.replacedOnPlacement(user, world, target, Material.DIRT));
+    if (MinecraftVersions.VER1_13_0.atOrAbove()) {
+      Material fern = Material.valueOf("FERN");
+      block.setType(fern, false);
+      assertTrue(BlockInteractionAccess.replacedOnPlacement(user, world, target, Material.STONE));
+      assertFalse(BlockInteractionAccess.replacedOnPlacement(user, world, target, fern));
+    }
   }
 }

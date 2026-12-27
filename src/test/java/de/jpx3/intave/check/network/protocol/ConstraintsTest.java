@@ -21,6 +21,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.feedback.key.KeyGenerators;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Client;
@@ -210,6 +211,39 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       receive(user, VEHICLE_MOVE);
       endWithConflict(user, "unexpected=VEHICLE");
     });
+  }
+
+  @Test
+  void analogSteeringRequiresTheLocalPassengerAndExpiresWithTheMountReply() throws ReflectiveOperationException {
+    var user = user(767);
+    user.meta().abilities().setGameMode(GameMode.SURVIVAL);
+    user.meta().abilities().unsynchronizedHealth = 20;
+    linker.linkSubscriptionsIn(new Constraints(user, check));
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(new EntityTracker());
+      MutableMountEntityPacket mount = WirePackets.createPlayPacket(PacketType.Server.MOUNT, user.protocolVersion());
+      mount.setEntityId(42);
+      mount.setPassengerIds(new int[]{user.entityId() + 1});
+      var other = PacketEventBus.dispatch(new PacketSendEvent(user, mount));
+      assertTrue(receive(user, PLAYER_INPUT).isCancelled());
+      PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, other.getLast()));
+      mount.setPassengerIds(new int[]{user.entityId()});
+      var local = PacketEventBus.dispatch(new PacketSendEvent(user, mount));
+      assertFalse(receive(user, PLAYER_INPUT).isCancelled());
+      PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, local.getLast()));
+      // The client also ignores a mount for an unknown vehicle.
+      assertFalse(user.meta().movement().isInVehicle());
+      assertTrue(receive(user, PLAYER_INPUT).isCancelled());
+      assertEquals(2, reports);
+    }
+  }
+
+  @Test
+  void digitalInputIsValidOnFoot() {
+    var user = user(768);
+    linker.linkSubscriptionsIn(new Constraints(user, check));
+    assertFalse(receive(user, PLAYER_INPUT).isCancelled());
+    assertEquals(0, reports);
   }
 
   @Test

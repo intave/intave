@@ -28,6 +28,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.analysis.LatencyProfile;
 import de.jpx3.intave.module.feedback.analysis.LatencyProfile.LatencyInfo;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
@@ -37,6 +38,7 @@ import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
+import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketEvent;
 import de.jpx3.intave.player.inventory.PlayerInventory;
@@ -87,12 +89,32 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     }
   }
 
+  @OnSend(stage = AFTER)
+  public void sentRespawn(User user, RespawnPacket packet) {
+    clearPendingAttacks(user, metaOf(user));
+  }
+
+  private HitboxMeta currentAttacks(User user) {
+    HitboxMeta meta = metaOf(user);
+    if (meta.acknowledgedRespawns != user.meta().movement().acknowledgedRespawns) {
+      clearPendingAttacks(user, meta);
+    }
+    return meta;
+  }
+
+  private void clearPendingAttacks(User user, HitboxMeta meta) {
+    meta.acknowledgedRespawns = user.meta().movement().acknowledgedRespawns;
+    meta.queuedActions.clear();
+    meta.flyingPacketCounter = 0;
+    meta.lastPosition = null;
+  }
+
   @OnReceive(priority = LAST)
   public void receiveUseEntityPacket(User user, Cancellable cancellable, EntityInteraction packet, PacketEvent event) {
     if (packet.action() == ATTACK) {
       AbilityMetadata abilities = user.meta().abilities();
       MovementMetadata movement = user.meta().movement();
-      List<Action> pendingActions = metaOf(user).queuedActions;
+      List<Action> pendingActions = currentAttacks(user).queuedActions;
       int entityId = packet.entityId();
       Entity entity = EntityTracker.entityByIdentifier(user, entityId);
       boolean debugReach = user.receives(MessageChannel.DEBUG_REACH);
@@ -100,7 +122,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       // Allow attacks on invalid entity states
       if (entity == null
         || entity instanceof Entity.Destroyed
-        || entity.isInVehicle() || !entity.isEntityAlive()
+        || entity.isInVehicle() || !canTraceTarget(user, entity)
         || playerDead
         || abilities.inGameModeIncludePending(GameMode.SPECTATOR)
       ) {
@@ -108,7 +130,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
           String reason = entity == null ? "target not tracked"
             : entity instanceof Entity.Destroyed ? "target destroyed"
             : entity.isInVehicle() ? "target in vehicle"
-            : !entity.isEntityAlive() ? "target not alive"
+            : !canTraceTarget(user, entity) ? "target not alive or projectile position uncertain"
             : playerDead ? "player not alive"
             : "spectator mode";
           Attack snapshot = new Attack(entityId, entity, entity == null ? 0 : entity.pendingFeedbackPackets(), movement.pose(), user);
@@ -131,7 +153,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       Raytrace preliminary = null;
       if (allowImmediately && !attack.pistonExempt()) {
         // Make a first attempt at ray-tracing to enhance player experience
-        preliminary = attack.raytrace(user, computeExpansionFor(user, true));
+        preliminary = attack.raytrace(user, computeExpansionFor(user, entity, true));
         allowImmediately = preliminary.reach() <= attack.maximumReach();
       }
       if (debugReach) {
@@ -175,6 +197,15 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     }
   }
 
+  private boolean canTraceTarget(User user, Entity entity) {
+    if (entity.hasTypeData() && entity.typeData().isFireball()) {
+      // Large fireballs have no health. Only use a known client position for deflections.
+      return user.meta().protocol().emptyFlyingPacketsAreExplicitlySent()
+        && entity.typeData().isLargeFireball() && entity.clientSynchronized && !entity.fakeDead;
+    }
+    return entity.isEntityAlive();
+  }
+
   @OnReceive
   public void receiveStab(User user, BlockDigPacket packet) {
     if (packet.action() != STAB || !user.receives(MessageChannel.DEBUG_REACH)) {
@@ -212,7 +243,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
 
   @OnReceive(priority = LAST)
   public void receiveArmAnimationPacket(User user, Cancellable cancellable, ArmSwing packet, PacketEvent event) {
-    HitboxMeta meta = metaOf(user);
+    HitboxMeta meta = currentAttacks(user);
     List<Action> pendingActions = meta.queuedActions;
 
     Action lastAction = pendingActions.isEmpty() ? null : pendingActions.get(pendingActions.size() - 1);
@@ -240,7 +271,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
 
   private void processQueuedAttacks(User user, boolean flyingWithoutPosition) {
 
-    HitboxMeta meta = metaOf(user);
+    HitboxMeta meta = currentAttacks(user);
     MovementMetadata movement = user.meta().movement();
     ProtocolMetadata protocol = user.meta().protocol();
     List<Action> pendingAttacks = meta.queuedActions;
@@ -276,13 +307,13 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
           || attackedEntity == null
           || attackedEntity instanceof Entity.Destroyed
           || attackedEntity != pendingAttack.target
-          || (attackedEntity.hasTypeData() && attackedEntity.typeData().isFireball())
+          || (attackedEntity.hasTypeData() && attackedEntity.typeData().isFireball() && !canTraceTarget(user, attackedEntity))
         ) {
           String reason = playerDead ? "player no longer alive"
             : attackedEntity == null ? "target no longer tracked"
             : attackedEntity instanceof Entity.Destroyed ? "target destroyed"
             : attackedEntity != pendingAttack.target ? "target replaced"
-            : "fireball target";
+            : "fireball position uncertain";
           debugReachSkipped(user, pendingAttack.entityId(), reason);
           pendingAttack.replayIfHeld();
           continue;
@@ -305,7 +336,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
           if (entityOutOfSync) {
             processAttackRaytraceBruteforceFor(user, attackedEntity, pendingAttack);
           } else {
-            processAttackRaytraceFor(user, attackedEntity, pendingAttack, computeExpansionFor(user, false));
+            processAttackRaytraceFor(user, attackedEntity, pendingAttack, computeExpansionFor(user, attackedEntity, false));
           }
         } else {
           debugReachSkipped(user, pendingAttack.entityId(), "entity position timed out");
@@ -678,17 +709,15 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     return vl;
   }
 
-  /**
-   * Computes the hit box expansion for the player
-   *
-   * @param user The user which is used to compute the expansion
-   * @return The expansion
-   */
-  private float computeExpansionFor(User user, boolean isPre) {
+  private float computeExpansionFor(User user, Entity target, boolean isPre) {
     MetadataBundle meta = user.meta();
     ProtocolMetadata clientData = meta.protocol();
 	  HitboxMeta hitboxMeta = metaOf(user);
 
+    if (target.hasTypeData() && target.typeData().isLargeFireball()) {
+      // EntityFireball uses a full block for picking, plus the usual legacy position uncertainty.
+      return hitboxMeta.flyingPacketCounter > 0 ? 1.03f : 1.0f;
+    }
     boolean sendsClientTickEnd = user.meta().protocol().sendsClientTickEnd();
 
     float baseline;
@@ -714,6 +743,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
    * @since 14.5.8
    */
   public static class HitboxMeta extends CheckCustomMetadata {
+    private int acknowledgedRespawns;
     public int flyingPacketCounter = 0;
     public List<Action> queuedActions = new ArrayList<>();
     public Position lastPosition;

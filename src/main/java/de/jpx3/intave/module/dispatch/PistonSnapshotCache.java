@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.shape.resolve.ShapeResolver;
 import de.jpx3.intave.block.tick.piston.PistonMovement.MovedBlock;
+import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import org.bukkit.Material;
@@ -38,7 +38,7 @@ final class PistonSnapshotCache {
 
   PistonSnapshotCache() {
     this((block, type) -> ShapeResolver.pipelineDrill().collisionShapeOf(
-      block.getWorld(), null, type, BlockAccess.global().variantIndexOf(block),
+      block.getWorld(), null, type, BlockVariantNativeAccess.variantAccess(block, type),
       block.getX(), block.getY(), block.getZ()
     ));
   }

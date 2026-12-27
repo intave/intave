@@ -19,8 +19,8 @@ import de.jpx3.intave.access.UnsupportedFallbackOperationException;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.access.player.trust.TrustFactorResolver;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
+import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
@@ -700,7 +700,7 @@ public interface User extends MessageRecipient {
     if (!VolatileBlockAccess.isInLoadedChunk(location.getWorld(), location.getBlockX(), location.getBlockZ())) {
       return false;
     }
-    int serverStateId = BlockAccess.global().wireStateId(VolatileBlockAccess.blockAccess(location));
+    int serverStateId = BlockVariantNativeAccess.wireStateId(VolatileBlockAccess.blockAccess(location));
     MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(Server.BLOCK_CHANGE, protocol);
     packet.setBlockUpdate(new BlockUpdate(new BlockPosition(location), serverStateId));
     PacketSender.send(this, packet);

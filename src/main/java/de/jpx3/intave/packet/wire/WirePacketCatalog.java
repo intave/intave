@@ -69,8 +69,6 @@ final class WirePacketCatalog {
 			LoginDisconnectWirePacket.class,
 			PingWirePacket.class,
 			PongWirePacket.class,
-			ResourcePackPushWirePacket.class,
-			ResourcePackStatusWirePacket.class,
 			CookieRequestWirePacket.class,
 			CookieResponseWirePacket.class,
 			StoreCookieWirePacket.class,
@@ -78,6 +76,7 @@ final class WirePacketCatalog {
 			AttackEntityWirePacket.class,
 			HurtAnimationWirePacket.class,
 			SwingAnimationWirePacket.class,
+			SpectateWirePacket.class,
 			SpectateEntityWirePacket.class,
 			SpectatorActionWirePacket.class,
 			MountEntityWirePacket.class,
@@ -158,6 +157,8 @@ final class WirePacketCatalog {
 		packets.addAll(JoinGameWirePacket.registeredClasses());
 		packets.addAll(KeepAliveWirePacket.registeredClasses());
 		packets.addAll(KeepAliveResponseWirePacket.registeredClasses());
+		packets.addAll(ResourcePackPushWirePacket.registeredClasses());
+		packets.addAll(ResourcePackStatusWirePacket.registeredClasses());
 		packets.addAll(LegacyWindowClickWirePacket.registeredClasses());
 		packets.addAll(LightUpdateWirePacket.registeredClasses());
 		packets.addAll(MapChunkWirePacket.registeredClasses());

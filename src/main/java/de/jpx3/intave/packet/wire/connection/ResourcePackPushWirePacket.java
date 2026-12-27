@@ -19,66 +19,108 @@ import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.ChatComponent;
 import io.netty.buffer.ByteBuf;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
-public final class ResourcePackPushWirePacket extends AbstractMutable implements ResourcePackPushPacket {
-	public static final StreamCodec<ByteBuf, ByteBuf, ResourcePackPushWirePacket> STREAM_CODEC =
-		StreamCodec.compound(
-			ByteBufStreamCodecs.UUID, ResourcePackPushWirePacket::id,
-			ByteBufStreamCodecs.VARINT_STRING, ResourcePackPushWirePacket::url,
-			ByteBufStreamCodecs.stringCodec(40), ResourcePackPushWirePacket::hash,
-			ByteBufStreamCodecs.BOOLEAN, ResourcePackPushWirePacket::required,
-			ByteBufStreamCodecs.optionalCodecOf(ChatComponent.NBT_CODEC), ResourcePackPushWirePacket::prompt,
-			ResourcePackPushWirePacket::new
-		);
-
-	private final UUID id;
-	private final String url;
-	private final String hash;
-	private final boolean required;
-	private final @Nullable ChatComponent prompt;
-
-	public ResourcePackPushWirePacket() {
-		this(new UUID(0L, 0L), "", "", false, null);
+public final class ResourcePackPushWirePacket {
+	private ResourcePackPushWirePacket() {
 	}
 
-	public ResourcePackPushWirePacket(
-		UUID id, String url, String hash, boolean required, @Nullable ChatComponent prompt
-	) {
-		this.id = id;
-		this.url = url;
-		this.hash = hash;
-		this.required = required;
-		this.prompt = prompt;
+	public static List<Class<?>> registeredClasses() {
+		return Collections.unmodifiableList(Arrays.<Class<?>>asList(Protocol47.class, Protocol765.class));
 	}
 
-	@Override
-	public UUID id() {
-		return this.id;
+	public static ResourcePackPushPacket of(UUID id, String url, String hash, boolean required, @Nullable ChatComponent prompt) {
+		return new Protocol765(id, url, hash, required, prompt);
 	}
 
-	@Override
-	public String url() {
-		return this.url;
+	static abstract class Base extends AbstractMutable implements ResourcePackPushPacket {
+		private final @Nullable UUID id;
+		private final String url;
+		private final String hash;
+		private final boolean required;
+		private final @Nullable ChatComponent prompt;
+
+		Base(@Nullable UUID id, String url, String hash, boolean required, @Nullable ChatComponent prompt) {
+			this.id = id;
+			this.url = url;
+			this.hash = hash;
+			this.required = required;
+			this.prompt = prompt;
+		}
+
+		@Override
+		public @Nullable UUID id() {
+			return id;
+		}
+
+		@Override
+		public String url() {
+			return url;
+		}
+
+		@Override
+		public String hash() {
+			return hash;
+		}
+
+		@Override
+		public boolean required() {
+			return required;
+		}
+
+		@Override
+		public @Nullable ChatComponent prompt() {
+			return prompt;
+		}
 	}
 
-	@Override
-	public String hash() {
-		return this.hash;
+	static final class Protocol47 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.VARINT_STRING, Base::url,
+				ByteBufStreamCodecs.stringCodec(40), Base::hash,
+				Protocol47::new
+			);
+
+		public Protocol47() {
+			this("", "");
+		}
+
+		Protocol47(String url, String hash) {
+			super(null, url, hash, false, null);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 47;
+		}
 	}
 
-	@Override
-	public boolean required() {
-		return this.required;
-	}
+	static final class Protocol765 extends Base {
+		public static final StreamCodec<ByteBuf, ByteBuf, Protocol765> STREAM_CODEC =
+			StreamCodec.compound(
+				ByteBufStreamCodecs.UUID, Base::id,
+				ByteBufStreamCodecs.VARINT_STRING, Base::url,
+				ByteBufStreamCodecs.stringCodec(40), Base::hash,
+				ByteBufStreamCodecs.BOOLEAN, Base::required,
+				ByteBufStreamCodecs.optionalCodecOf(ChatComponent.NBT_CODEC), Base::prompt,
+				Protocol765::new
+			);
 
-	@Override
-	public @Nullable ChatComponent prompt() {
-		return this.prompt;
-	}
+		public Protocol765() {
+			this(new UUID(0L, 0L), "", "", false, null);
+		}
 
-	@Override
-	public boolean appliesTo(int protocolVersion) {
-		return protocolVersion >= 765;
+		Protocol765(UUID id, String url, String hash, boolean required, @Nullable ChatComponent prompt) {
+			super(id, url, hash, required, prompt);
+		}
+
+		@Override
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 765;
+		}
 	}
 }

@@ -87,7 +87,7 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
       Material clicked = VolatileBlockAccess.typeAccess(user, target);
       if (clicked == Material.WHEAT || clicked == BlockTypeAccess.FARMLAND) return null;
 
-      boolean replace = BlockInteractionAccess.replacedOnPlacement(world, player, target);
+      boolean replace = BlockInteractionAccess.replacedOnPlacement(user, world, target, itemType);
       BlockPosition placement = parentCheck().emulator().placementPosition(
         user.blockCache(), itemType, Direction.getFront(face), target, replace
       );
@@ -138,7 +138,7 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     Player player = user.player();
     World world = player.getWorld();
     BlockPosition target = hit.getBlockPos();
-    BlockPosition placement = BlockInteractionAccess.replacedOnPlacement(world, player, target)
+    BlockPosition placement = BlockInteractionAccess.replacedOnPlacement(user, world, target, material)
       ? target : target.offset(hit.sideHit);
     return collides(user, world, placement, material);
   }

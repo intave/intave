@@ -203,7 +203,8 @@ public class PlayerHandTracker extends Module {
     user.sendMessage("§7Cooldown group  §b" + group + "  §f" + (ticks > 0 ? ticks + "t" : "cleared"));
   }
 
-  @OnReceive(priority = FIRST)
+  // Validate legacy air-use coordinates before committing the hand state.
+  @OnReceive(priority = EARLY)
   public void receiveBlockPlace(
     User user, Cancellable cancellable, ItemUseRequest packet
   ) {
@@ -344,9 +345,18 @@ public class PlayerHandTracker extends Module {
       case RELEASE_USE_ITEM:
         inventoryData.releaseActiveItem();
         break;
+      case DROP_ITEM:
+        // InventoryTracker predicts the decrement later. A partial drop leaves the active stack in place.
+        if (!user.meta().protocol().combatUpdate() && inventoryData.handActive()
+          && inventoryData.playerInventory().hasCertainMainHand()) {
+          ItemStack held = inventoryData.playerInventory().interactionItem(PlayerHand.MAIN_HAND);
+          if (held != null && held.amount() > 1 && inventoryData.matchesActiveItem(held)) {
+            return;
+          }
+        }
+        // Fall through when the drop empties the hand or the remaining stack is unknown.
       case CANCEL_USE_ITEM:
-      case DROP_ALL_ITEMS:
-      case DROP_ITEM: {
+      case DROP_ALL_ITEMS: {
         inventoryData.deactivateHand();
         break;
       }

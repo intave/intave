@@ -54,6 +54,7 @@ public class Entity {
   private float yaw, pitch, targetYaw, targetPitch;
   private PistonPosition pistonPosition = PistonPosition.TRACKED;
   private HorsePassengerAttachment horseAttachment;
+  private LegacyFireballFlight fireballFlight;
   private boolean blockAlignedShulker;
   private EntityDimensions dimensions;
   private float pendingInteractionScale;
@@ -421,6 +422,9 @@ public class Entity {
 
   void onUpdate(float tickSpeed) {
     this.ticksAlive++;
+    if (fireballFlight != null && clientSynchronized) {
+      fireballFlight.tick();
+    }
     if (horseAttachment != null) horseAttachment.tick();
     if (dimensions != null) {
       BoundingBox before = currentBoxIfObserving();
@@ -1080,8 +1084,36 @@ public class Entity {
     return boundingBox;
   }
 
+  void launchFireball(RawVector3d velocity) {
+    fireballFlight = new LegacyFireballFlight(velocity.normalize());
+  }
+
+  private static final class LegacyFireballFlight {
+    private final RawVector3d direction;
+    private double speed;
+    private double distance;
+
+    private LegacyFireballFlight(RawVector3d direction) {
+      this.direction = direction;
+    }
+
+    private void tick() {
+      // The launch vector supplies acceleration. Air drag gives the furthest possible travel.
+      distance += speed;
+      speed = (speed + 0.1) * 0.95F;
+    }
+
+    private BoundingBox possiblePositions(BoundingBox spawn) {
+      // The spawn is not acknowledged, so the client may be behind the tracked tick.
+      return spawn.expand(direction.scale(distance));
+    }
+  }
+
   public BoundingBox reachHitbox(boolean useAlternativeY) {
     BoundingBox box = boundingBox();
+    if (fireballFlight != null && clientSynchronized) {
+      return fireballFlight.possiblePositions(box);
+    }
     double shift = alternativePosition.posY - position.posY;
     return useAlternativeY && shift != 0 ? box.addJustMaxY(shift) : box;
   }

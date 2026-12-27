@@ -13,9 +13,7 @@ package de.jpx3.intave.check.network.timer;
 
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
-import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
-import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.Modules;
@@ -72,13 +70,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
@@ -114,17 +110,9 @@ final class PlayerTimeClientTickEndTest {
   @SuppressWarnings("unchecked")
   void setUp() throws Exception {
     feedback = new NativeFeedbackTestSupport();
-    var factory = ReflectionFactory.getReflectionFactory();
-    timerCheck = (Timer) factory.newConstructorForSerialization(Timer.class, Object.class.getConstructor()).newInstance();
-    setField(Check.class, timerCheck, "checkName", "Timer");
-    setField(Check.class, timerCheck, "configurationKey", "timer");
-    setField(Check.class, timerCheck, "statistics", new CheckStatistics());
-    setField(Check.class, timerCheck, "perTrustFactorStatistics", new EnumMap<>(TrustFactor.class));
-    setField(Timer.class, timerCheck, "blinkLimit", -1);
-    var decrementer = new CheckViolationLevelDecrementer(timerCheck, 0.2);
-    setField(Timer.class, timerCheck, "decrementer", decrementer);
-
-    check = new PlayerTime(timerCheck, () -> now);
+    var support = new TimerTestSupport(() -> now);
+    timerCheck = support.timer;
+    check = support.playerTime;
     feedback.linker.linkSubscriptionsIn(check);
 
     var pool = field(Modules.class, "pool").get(null);
@@ -614,7 +602,6 @@ final class PlayerTimeClientTickEndTest {
 
   private void linkPassengerMovement() throws Exception {
     setField(Timer.class, timerCheck, "blinkLimit", 60);
-    setField(Timer.class, timerCheck, "playerTime", check);
     feedback.register(new PacketLogging());
     var dispatcher = new MovementDispatcher();
     setField(MovementDispatcher.class, dispatcher, "timerCheck", timerCheck);

@@ -70,7 +70,7 @@ final class CloudConfigTest {
     assertTrue(missingTokenConfig.connectionError().contains("missing"));
     assertFalse(exampleTokenConfig.isEnabled());
     assertFalse(exampleTokenConfig.hasConnectionSettings());
-    assertTrue(exampleTokenConfig.connectionError().contains("example"));
+    assertEquals(missingTokenConfig.connectionError(), exampleTokenConfig.connectionError());
   }
 
   @Test

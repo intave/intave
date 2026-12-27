@@ -24,7 +24,6 @@ Block -> {
   methods {
     [1.18-1.20.4] -> {
       "getCombinedId(RIBlockData;)I" -> "i(RIBlockData;)I"
-      "getDamage(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F" -> "a(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F"
     }
     [1.18-1.18.9] -> {
       "getBlockData()RIBlockData;" -> "n()RIBlockData;"
@@ -70,7 +69,6 @@ Block -> {
     }
     [1.21-26.4.1] -> {
       "getCombinedId(RIBlockData;)I" -> "getId(RIBlockData;)I"
-      "getDamage(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F" -> "getDestroyProgress(RIBlockData;REntityHuman;RIBlockAccess;RBlockPosition;)F"
       "getBlockData()RIBlockData;" -> "defaultBlockState()RIBlockData;"
       "getItem()RItem;" -> "asItem()RItem;"
       "getStates()RBlockStateList;" -> "getStateDefinition()RBlockStateList;"

@@ -95,6 +95,7 @@ import static de.jpx3.intave.user.MessageChannel.DEBUG_TELEPORT;
 import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public final class MovementDispatcher extends Module {
+  private static final double GROUND_CONTACT_TOLERANCE = 1.0E-4;
   private static final double PISTON_SYNC_DISTANCE = 8;
   // A sticky retraction can start a twelve-block chain two cells from the base.
   private static final double MAX_PISTON_DISTANCE = PISTON_SYNC_DISTANCE + 13;
@@ -220,6 +221,12 @@ public final class MovementDispatcher extends Module {
       movement.pistonHorizontalAllowance = 0;
       movement.pistonVerticalAllowance = 0;
       movement.pistonCollisionArea = null;
+      movement.acknowledgedRespawns++;
+      if (user.protocolVersion() < VER_1_21_2) {
+        meta.connection().noteDismount(user.entityId());
+        movement.dismountRidingEntity("Respawn", false);
+      }
+      movement.lastPositionUpdate = 0;
       movement.sneaking = false;
       movement.sleepingBedPosition = null;
       movement.setRiptideSpin(null);
@@ -564,10 +571,13 @@ public final class MovementDispatcher extends Module {
     if (!movement.isRiderLook(packet) && !vehicleMove && !movement.isSleeping() && !movement.invalidMovement && !movement.dropPostTickMotionProcessing) {
       boolean claimsToBeOnGround = Boolean.TRUE.equals(packet.onGround());
       if (claimsToBeOnGround != movement.onGround) {
-        double requiredFallDistance = Collision.present(user, movement, movement.boundingBox().grow(0.1, 0.1, 0.1)) ? 0.5 : 0.1;
+        double requiredFallDistance = 0.1;
         boolean shulkerInteraction = movement.shulkerXToleranceRemaining > 0 || movement.shulkerYToleranceRemaining > 0 || movement.shulkerZToleranceRemaining > 0;
         if (shulkerInteraction) {
-          requiredFallDistance = Math.max(requiredFallDistance, 3);
+          requiredFallDistance = 3;
+        } else if (movement.artificialFallDistance > requiredFallDistance
+          && Collision.present(user, movement, movement.boundingBox().grow(0.1, 0.1, 0.1))) {
+          requiredFallDistance = 0.5;
         }
         if (movement.artificialFallDistance > requiredFallDistance && !movement.onGround && claimsToBeOnGround) {
           Violation violation = Violation.builderFor(Movement.class)
@@ -579,7 +589,8 @@ public final class MovementDispatcher extends Module {
             .build();
           Modules.violationProcessor().processViolation(violation);
         }
-        if (movement.artificialFallDistance > requiredFallDistance || Math.abs(movement.offsetMotionY()) > 0.01) {
+        if (movement.artificialFallDistance > requiredFallDistance || Math.abs(movement.offsetMotionY()) > 0.01
+          || (movement.onGround && !shulkerInteraction && hasStableFooting(user, movement))) {
           packet.setOnGround(movement.onGround);
         }
       }
@@ -590,6 +601,21 @@ public final class MovementDispatcher extends Module {
       cancellable.setCancelled(true);
       commitMovement(user, packet);
     }
+  }
+
+  private boolean hasStableFooting(User user, MovementMetadata movement) {
+    if (movement.isInVehicle() || movement.flying() || movement.step || movement.collidedWithEntity()
+      || movement.inRecovery || movement.inRespawnScreen || movement.ticksPast(TELEPORT) <= 1
+      || movement.pistonMotionToleranceRemaining > 0) {
+      return false;
+    }
+    // The wider fall-distance probe also sees walls and blocks just beyond a ledge.
+    BoundingBox box = BoundingBox.fromPosition(user, movement, movement.positionX(), movement.positionY(), movement.positionZ());
+    double inset = user.meta().protocol().flyingPacketUncertaintyRadius();
+    return Collision.present(user, movement, new BoundingBox(
+      box.minX + inset, box.minY - GROUND_CONTACT_TOLERANCE, box.minZ + inset,
+      box.maxX - inset, box.minY, box.maxZ - inset
+    ));
   }
 
   @OnReceive(stage = AFTER, priority = LATER)
@@ -646,6 +672,9 @@ public final class MovementDispatcher extends Module {
     MovementMetadata movement = user.meta().movement();
     Input input = packet.input();
     if (input == null) {
+      if (!movement.isInVehicle()) {
+        return;
+      }
       int strafeKey = (int) (packet.strafe() / 0.98F);
       int forwardKey = (int) (packet.forward() / 0.98F);
       if ((Math.abs(strafeKey) > 1 || Math.abs(forwardKey) > 1) && FaultKicks.INVALID_KEY_INPUT) {

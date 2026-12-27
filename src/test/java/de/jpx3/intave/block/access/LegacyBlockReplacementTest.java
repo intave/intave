@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class LegacyBlockReplacementTest {
   @Test
   void usesThePlayersSnowLayersAfterTheServerClearsTheBlock() throws Exception {
-    URL classes = v8BlockAccessor.class.getProtectionDomain().getCodeSource().getLocation();
+    URL classes = BlockInteractionAccess.class.getProtectionDomain().getCodeSource().getLocation();
     URL spigot = Path.of("libs/spigot-1.8.8.jar").toUri().toURL();
     try (var loader = new URLClassLoader(new URL[]{classes, spigot}, ClassLoader.getPlatformClassLoader())) {
       String nms = "net.minecraft.server.v1_8_R3.";
@@ -47,15 +47,15 @@ class LegacyBlockReplacementTest {
         .make().load(loader).getLoaded();
       var world = ReflectionFactory.getReflectionFactory()
         .newConstructorForSerialization(airWorld, Object.class.getConstructor()).newInstance();
-      var accessor = loader.loadClass(v8BlockAccessor.class.getName()).getConstructor().newInstance();
-      var replace = accessor.getClass().getDeclaredMethod("replacementPlace", worldType, positionType,
+      var placement = loader.loadClass(BlockInteractionAccess.LegacyPlacement.class.getName());
+      var replace = placement.getDeclaredMethod("canReplace", worldType, positionType,
         loader.loadClass(nms + "IBlockData"));
       replace.setAccessible(true);
 
-      assertEquals(false, replace.invoke(accessor, world, position, state.invoke(blocks.getField("STONE").get(null), 0)));
-      assertEquals(true, replace.invoke(accessor, world, position, state.invoke(blocks.getField("TALLGRASS").get(null), 1)));
+      assertEquals(false, replace.invoke(null, world, position, state.invoke(blocks.getField("STONE").get(null), 0)));
+      assertEquals(true, replace.invoke(null, world, position, state.invoke(blocks.getField("TALLGRASS").get(null), 1)));
       for (int layers = 1; layers <= 8; layers++) {
-        assertEquals(layers == 1, replace.invoke(accessor, world, position, state.invoke(snow, layers - 1)));
+        assertEquals(layers == 1, replace.invoke(null, world, position, state.invoke(snow, layers - 1)));
       }
     }
   }

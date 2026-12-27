@@ -410,12 +410,13 @@ final class AttackDispatcherTest {
 
     packets.send(tick);
     packets.dig(PlayerDigAction.START_DESTROY_BLOCK);
-    int spectateId = PacketTypeRegistries.serverbound().idOf(PLAY, SPECTATE, protocol);
-    assertTrue(spectateId >= 0);
-    assertFalse(WirePackets.packetIdKnown(SERVERBOUND, PLAY, spectateId, protocol));
-    ByteBuf spectate = Unpooled.buffer();
-    VARINT.encode(spectate, spectateId);
-    packets.send(spectate.writeLong(0L).writeLong(1L));
+    // Even a packet without a wire decoder must break the dig/swing pair.
+    int boatMoveId = PacketTypeRegistries.serverbound().idOf(PLAY, BOAT_MOVE, protocol);
+    assertTrue(boatMoveId >= 0);
+    assertFalse(WirePackets.packetIdKnown(SERVERBOUND, PLAY, boatMoveId, protocol));
+    ByteBuf boatMove = Unpooled.buffer();
+    VARINT.encode(boatMove, boatMoveId);
+    packets.send(boatMove.writeBoolean(false).writeBoolean(true));
     packets.send(swing);
     assertEquals(0, cooldown.minimumTicksSinceLastAttack());
     assertTrue(cooldown.possiblyCharged(4.0));

@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.block.shape.resolve;
 
-import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
+import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
@@ -347,7 +347,7 @@ public final class BlockShapeDrillTests extends IntegrationTests {
     Material material = block.getType();
     BlockShape shape = CompletableFuture.supplyAsync(() -> drill.collisionShapeOf(
       world, user, material, 0, 0, 0, 0)).get(5, TimeUnit.SECONDS);
-    assertEquals(material, CompletableFuture.supplyAsync(() -> BlockAccess.global().typeOf(block)).get(5, TimeUnit.SECONDS));
+    assertEquals(material, CompletableFuture.supplyAsync(() -> BlockTypeAccess.typeAccess(block)).get(5, TimeUnit.SECONDS));
     if (!shape.isCubic()) {
       fail("Loaded grass block has no solid collision shape off the server thread: " + shape.elementaryBoxes());
     }

@@ -213,7 +213,7 @@ public final class InteractionEmulator implements EventProcessor {
 
     Material itemTypeInHand = interaction.itemTypeInHand();
 
-    boolean replace = BlockInteractionAccess.replacedOnPlacement(world, player, target);
+    boolean replace = BlockInteractionAccess.replacedOnPlacement(user, world, target, itemTypeInHand);
     BlockPosition placement = placementPosition(blockStates, itemTypeInHand, interaction.targetDirection(), target, replace);
     int blockX = placement.getX();
     int blockY = placement.getY();

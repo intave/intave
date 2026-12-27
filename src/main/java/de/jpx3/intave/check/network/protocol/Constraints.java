@@ -18,6 +18,8 @@ import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.check.network.protocol.constraints.ChunkBatchOrder;
 import de.jpx3.intave.check.network.protocol.constraints.ClientTickOrder;
 import de.jpx3.intave.check.network.protocol.constraints.ClientTickOrder.Action;
+import de.jpx3.intave.check.network.protocol.constraints.LegacyPlayerActions;
+import de.jpx3.intave.check.network.protocol.constraints.ResourcePackOffers;
 import de.jpx3.intave.check.network.protocol.constraints.ScreenHistory;
 import de.jpx3.intave.check.network.protocol.constraints.ScreenHistory.Menu;
 import de.jpx3.intave.module.Modules;
@@ -32,11 +34,13 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.share.PlayerDigAction;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -50,11 +54,14 @@ import java.util.OptionalInt;
 import java.util.Set;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
+import static de.jpx3.intave.packet.ListenerPriority.FIRST;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public final class Constraints extends PlayerCheckPart<Protocol> {
+  private static final BlockPosition AIR_USE = new BlockPosition(-1, -1, -1);
+  private static final BlockPosition BYTE_Y_AIR_USE = new BlockPosition(-1, 255, -1);
   private static final int WAIT_FOR_PLAYER_LOADED = -1;
   private static final int CLIENT_LOAD_TIMEOUT_TICKS = 60;
 
@@ -65,8 +72,10 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   private int loadReplies;
   private long lastLoad;
   private final ChunkBatchOrder batches = new ChunkBatchOrder();
+  private final ResourcePackOffers packOffers = new ResourcePackOffers();
   private final ScreenHistory screens = new ScreenHistory();
   private final ClientTickOrder order = new ClientTickOrder();
+  private final LegacyPlayerActions legacyActions = new LegacyPlayerActions();
   private Input lastInput;
   private PlayerAction lastSprint;
   private boolean hasPrediction;
@@ -120,6 +129,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     protocol = user == null ? 0 : user.protocolVersion();
     loadReplies = 1;
     batches.reset(joined);
+    packOffers.reset();
     screens.reset(joined);
     resetPlayer();
   }
@@ -128,6 +138,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     tick = 0;
     remainingLoadTicks = 0;
     order.reset(0);
+    legacyActions.reset();
     lastInput = null;
     lastSprint = null;
     hasPrediction = false;
@@ -245,6 +256,45 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     }
   }
 
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendResourcePack(ResourcePackPushPacket packet) {
+    if (packet.id() == null) {
+      packOffers.sent(packet.hash());
+    }
+  }
+
+  @OnReceive(state = PLAY)
+  public void receiveResourcePack(User user, Cancellable cancellable, ResourcePackStatusPacket packet) {
+    String hash = packet.hash();
+    if (hash != null && !packOffers.receive(hash, packet.action())) {
+      rejectPacket(user, cancellable, packet, "resource pack status " + packet.action() + " does not match an outstanding offer");
+    }
+  }
+
+  @OnReceive(state = PLAY)
+  public void receiveSpectateTeleport(User user, Cancellable cancellable, SpectatePacket packet) {
+    if (!user.meta().abilities().maySendSpectatorAction()) {
+      rejectPacket(user, cancellable, packet, "spectator teleport outside spectator mode");
+    }
+  }
+
+  private void rejectPacket(User user, Cancellable cancellable, Packet packet, String reason) {
+    cancellable.setCancelled(true);
+    Modules.violationProcessor().processViolation(buildRejectedPacketViolation(user, packet, reason));
+  }
+
+  Violation buildRejectedPacketViolation(User user, Packet packet, String reason) {
+    String type = packet.type().lookupName();
+    return Violation.builderFor(Protocol.class)
+      .forUser(user)
+      .withTranslatedMessage("violation.unexpectedPacket")
+      .withDetails(type + " on protocol " + user.protocolVersion() + ", " + reason)
+      .addGranular("unexpected", type)
+      .addGranular("reason", reason)
+      .withVL(0)
+      .build();
+  }
+
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveSpectate(SpectateEntityPacket packet) {
     if (canSpectate()) {
@@ -304,10 +354,35 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     }
   }
 
+  @OnReceive(state = PLAY)
+  public void filterLegacyInventoryAttack(User user, Cancellable cancellable, EntityUsePacket packet) {
+    // Later clients do not explicitly announce the opening of their own inventory.
+    if (packet.action() != EntityUseAction.ATTACK || !user.meta().protocol().supportsInventoryAchievementPacket()
+      || user.meta().abilities().ignoringMovementPackets()) {
+      return;
+    }
+    if (user.meta().inventory().inventoryOpen() && user.meta().inventory().forceInventoryOnClickOpen) {
+      rejectPacket(user, cancellable, packet, "attack while inventory is open");
+    }
+  }
+
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveAnimation(ArmSwing packet) {
     if (order.active()) {
 	    order.animation(packet instanceof PunchPacket, packet.hand());
+    }
+  }
+
+  @OnReceive(state = PLAY, priority = FIRST)
+  public void filterLegacyAirUse(User user, Cancellable cancellable, UseItemOnPacket packet) {
+    if (!packet.isDirectItemUseRequest()) {
+      return;
+    }
+    // The pre-1.9 placement packet encodes air use with face 255. In 1.7 Y is an unsigned byte.
+    BlockPosition expected = user.protocolVersion() == VER_1_7_10 ? BYTE_Y_AIR_USE : AIR_USE;
+    RawVector3d cursor = packet.hitPosition();
+    if (!expected.equals(packet.blockPosition()) || cursor == null || cursor.lengthSqr() != 0.0) {
+      rejectPacket(user, cancellable, packet, "invalid target or cursor for use in air");
     }
   }
 
@@ -446,6 +521,27 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     hasPrediction = true;
   }
 
+  @OnReceive(state = PLAY)
+  public void filterLegacyCommand(User user, Cancellable cancellable, PlayerActionPacket packet) {
+    if (user.meta().protocol().sendsClientTickEnd()) {
+      return;
+    }
+    if (!canTrackLegacyActions(user)) {
+      legacyActions.reset();
+      return;
+    }
+    String reason = legacyActions.receive(packet.playerAction(), user.meta());
+    if (reason != null) {
+      rejectPacket(user, cancellable, packet, reason);
+    }
+  }
+
+  private boolean canTrackLegacyActions(User user) {
+    MovementMetadata movement = user.meta().movement();
+    return !user.meta().abilities().ignoringMovementPackets() && !movement.isInVehicle()
+      && !movement.inRespawnScreen && !movement.inRecovery && !user.isDead() && !user.isDeadOnServer();
+  }
+
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveCommand(PlayerActionPacket packet) {
     if (!order.active()) {
@@ -499,6 +595,14 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     }
     lastInput = input;
     order.observe(Action.INPUT);
+  }
+
+  @OnReceive(state = PLAY)
+  public void filterVehicleInput(User user, Cancellable cancellable, PlayerInputPacket packet) {
+    // The client can start steering before we receive the mount acknowledgement.
+    if (!packet.hasDigitalInput() && user.meta().movement().pendingVehicleMounts.get() == 0 && canTrackLegacyActions(user)) {
+      rejectPacket(user, cancellable, packet, "vehicle input while on foot");
+    }
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
@@ -737,6 +841,14 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveMovement(User user, PlayerMovement packet) {
+    if (!user.meta().protocol().sendsClientTickEnd()) {
+      if (!canTrackLegacyActions(user)) {
+        legacyActions.reset();
+      } else if (user.meta().movement().countsAsClientTick(packet)) {
+        legacyActions.nextTick();
+      }
+      return;
+    }
     if (!order.active()) {
 	    return;
     }

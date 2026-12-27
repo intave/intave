@@ -129,6 +129,8 @@ public final class MovementMetadata implements SimulationEnvironment {
   public Motion lastVelocity = Motion.newEmpty();
   public float frictionMultiplier = 0.09998f;
   public int lastPositionUpdate;
+  // Packets in flight when the server sends respawn still belong to the previous player state.
+  public int acknowledgedRespawns;
   @Nullable
   public Fluid interactingFluid;
   public boolean inRespawnScreen;
@@ -140,6 +142,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public boolean aquaticUpdateInLava;
   public double aquaticUpdateLavaDepth;
   public AtomicInteger pendingVelocityPackets = new AtomicInteger();
+  public final AtomicInteger pendingVehicleMounts = new AtomicInteger();
   public int physicsPacketRelinkFlyVL; // In Air
   public boolean invalidMovement, suspiciousMovement;
   public boolean movementCheckFailed;
@@ -1991,6 +1994,10 @@ public final class MovementMetadata implements SimulationEnvironment {
         finishScheduledCorrection(recoveryGeneration);
         if (this.vehicle == null || vehicle == null || this.vehicle.entityId() != vehicle.entityId()) {
           boatInput = Input.none();
+          legacyVehicleKeyInput = false;
+          legacyVehicleForwardKey = 0;
+          legacyVehicleStrafeKey = 0;
+          clientPressedJump = false;
         }
         this.vehicle = vehicle;
         setSimulator(vehicle != null && !vehicle.hasTypeData() ? Simulators.PLAYER : Simulators.selectFor(this));

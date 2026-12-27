@@ -11,21 +11,12 @@
 
 package de.jpx3.intave.check.movement.recording;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
-import de.jpx3.intave.check.movement.Movement;
-import de.jpx3.intave.check.network.Timer;
-import de.jpx3.intave.check.network.timer.MicroBlink;
-import de.jpx3.intave.check.network.timer.PlayerTime;
-import de.jpx3.intave.config.ConfigurationService;
-import de.jpx3.intave.module.debug.DebugBoxRenderer;
-import de.jpx3.intave.module.dispatch.MovementDispatcher;
-import de.jpx3.intave.module.dispatch.TeleportController;
+import de.jpx3.intave.module.dispatch.MovementDispatcherTestSupport;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.action.ReceiveVelocity;
-import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -36,14 +27,9 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import sun.reflect.ReflectionFactory;
-
-import java.lang.reflect.Field;
-import java.util.function.LongSupplier;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
@@ -56,15 +42,14 @@ final class VerticalKnockbackPacketTest {
   private static final String RECORDING = "physics_test_runs/velocity/vertical_knockback_look_1.8.9.ptr";
   private static final int WIRE_VELOCITY_Y = 2891;
   private static final double EPSILON = 1E-10;
-  private final IntavePlugin previousPlugin = IntavePlugin.singletonInstance();
-  private NativeFeedbackTestSupport modules;
+  private MovementDispatcherTestSupport dispatcher;
   private MovementRecording recording;
   private PlaybackBlockCacheView blocks;
   private User user;
 
   @BeforeEach
   void setUp() throws Exception {
-    modules = new NativeFeedbackTestSupport();
+    dispatcher = new MovementDispatcherTestSupport();
     recording = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(RECORDING));
     blocks = new PlaybackBlockCacheView(recording);
     var first = recording.frames().getFirst();
@@ -73,38 +58,17 @@ final class VerticalKnockbackPacketTest {
     user = MovementRecordingPhysicsTests.createReplayUser(recording, blocks, start);
     user.meta().connection().pendingClientChunkLoad(start.getBlockX() >> 4, start.getBlockZ() >> 4).run();
 
-    var plugin = ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
-    var config = new ConfigurationService();
-    field(ConfigurationService.class, "configuration").set(config, new YamlConfiguration());
-    field(IntavePlugin.class, "configService").set(plugin, config);
-    field(IntavePlugin.class, "singletonInstance").set(null, plugin);
-    modules.register(new PacketLogging());
-    modules.register(new DebugBoxRenderer());
-    var dispatcher = new MovementDispatcher();
-    field(MovementDispatcher.class, "physicsCheck").set(dispatcher, new Movement());
-    field(MovementDispatcher.class, "teleportController").set(dispatcher, new TeleportController());
-    field(MovementDispatcher.class, "timerCheck").set(dispatcher, timerWithoutHeartbeat());
-    field(MovementDispatcher.class, "interactionRaytraceCheck").set(dispatcher, new InteractionTestSupport().interaction);
-    modules.linker.linkSubscriptionsIn(dispatcher);
-  }
-
-  private static Timer timerWithoutHeartbeat() throws ReflectiveOperationException {
-    // The normal constructor schedules a repeating Bukkit task.
-    var timer = (Timer) ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(Timer.class, Object.class.getConstructor()).newInstance();
-    var constructor = PlayerTime.class.getDeclaredConstructor(Timer.class, LongSupplier.class);
-    constructor.setAccessible(true);
-    field(Timer.class, "playerTime").set(timer, constructor.newInstance(timer, (LongSupplier) System::nanoTime));
-    field(Timer.class, "microBlink").set(timer, new MicroBlink(timer));
-    return timer;
+    dispatcher.link(new InteractionTestSupport().interaction);
   }
 
   @AfterEach
   void tearDown() throws Exception {
-    if (user != null) UserRepository.unregisterUser(user.player());
-    field(IntavePlugin.class, "singletonInstance").set(null, previousPlugin);
-    modules.close();
+    if (user != null) {
+      UserRepository.unregisterUser(user.player());
+    }
+    if (dispatcher != null) {
+      dispatcher.close();
+    }
   }
 
   @Test
@@ -242,11 +206,5 @@ final class VerticalKnockbackPacketTest {
     var movement = user.meta().movement();
     if (position != null) assertEquals(position, movement.verifiedLastPosition());
     if (rotation != null) assertEquals(rotation.pitch(), movement.rotationPitch());
-  }
-
-  private static Field field(Class<?> owner, String name) throws ReflectiveOperationException {
-    Field field = owner.getDeclaredField(name);
-    field.setAccessible(true);
-    return field;
   }
 }

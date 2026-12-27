@@ -11,10 +11,11 @@
 
 package de.jpx3.intave.block.cache;
 
-import de.jpx3.intave.block.access.BlockAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
+import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.world.WorldHeight;
@@ -41,8 +42,8 @@ final class PassthroughBlockCache implements BlockCache {
   @Override
   public @NotNull BlockShape outlineShapeAt(int posX, int posY, int posZ) {
     Block block = VolatileBlockAccess.blockAccess(player.getWorld(), posX, posY, posZ);
-    Material type = block.getType();
-    int variant = BlockAccess.global().variantIndexOf(block);
+    Material type = BlockTypeAccess.typeAccess(block);
+    int variant = BlockVariantNativeAccess.variantAccess(block, type);
     User user = UserRepository.userOf(player);
 
     return resolver.outlineShapeOf(
@@ -53,8 +54,8 @@ final class PassthroughBlockCache implements BlockCache {
   @Override
   public @NotNull BlockShape collisionShapeAt(int posX, int posY, int posZ) {
     Block block = VolatileBlockAccess.blockAccess(player.getWorld(), posX, posY, posZ);
-    Material type = block.getType();
-    int variant = BlockAccess.global().variantIndexOf(block);
+    Material type = BlockTypeAccess.typeAccess(block);
+    int variant = BlockVariantNativeAccess.variantAccess(block, type);
     User user = UserRepository.userOf(player);
 
     return resolver.collisionShapeOf(
@@ -64,12 +65,13 @@ final class PassthroughBlockCache implements BlockCache {
 
   @Override
   public @NotNull Material typeAt(int posX, int posY, int posZ) {
-    return VolatileBlockAccess.blockAccess(player.getWorld(), posX, posY, posZ).getType();
+    return BlockTypeAccess.typeAccess(VolatileBlockAccess.blockAccess(player.getWorld(), posX, posY, posZ));
   }
 
   @Override
   public int variantIndexAt(int posX, int posY, int posZ) {
-    return BlockAccess.global().variantIndexOf(VolatileBlockAccess.blockAccess(player.getWorld(), posX, posY, posZ));
+    Block block = VolatileBlockAccess.blockAccess(player.getWorld(), posX, posY, posZ);
+    return BlockVariantNativeAccess.variantAccess(block, BlockTypeAccess.typeAccess(block));
   }
 
   @Override

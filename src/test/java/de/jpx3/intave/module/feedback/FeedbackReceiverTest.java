@@ -506,7 +506,7 @@ final class FeedbackReceiverTest {
         user.meta().connection().transactionNumCounter++, 0
       ));
 
-      var foreign = new PacketReceiveEvent(user, new ResourcePackStatusWirePacket(UUID.randomUUID(), ResourcePackStatusPacket.INVALID_URL));
+      var foreign = new PacketReceiveEvent(user, ResourcePackStatusWirePacket.of(UUID.randomUUID(), ResourcePackStatusPacket.INVALID_URL));
       PacketEventBus.dispatch(foreign);
       assertFalse(foreign.isCancelled());
       assertTrue(calls.isEmpty());
