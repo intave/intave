@@ -68,6 +68,14 @@ public enum Pose {
     }
   }
 
+  public float scale(User user) {
+    if (this == SLEEPING) {
+      return 1.0F;
+    }
+    double scale = user.meta().abilities().scale();
+    return Double.isNaN(scale) ? 1.0F : (float) scale;
+  }
+
   public BoundingBox boundingBoxOf(
     User user, SimulationEnvironment environment
   ) {
@@ -100,6 +108,9 @@ public enum Pose {
   private HitboxSize size(User user, SimulationEnvironment environment) {
     Simulator simulator = environment.simulator();
     if (simulator == Simulators.BOAT) return BOAT_SIZE;
+    if (simulator == Simulators.MOUNT) {
+      return environment.vehicle().typeData().size();
+    }
     // HORSE is also the fallback simulator for other non-boat mounts.
     if (simulator == Simulators.HORSE) {
       Entity vehicle = environment.vehicle();

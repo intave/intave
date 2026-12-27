@@ -24,6 +24,7 @@ import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MovementCharacteristics;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.evaluation.EvaluationTag;
+import de.jpx3.intave.check.movement.evaluation.LegacyWebContact;
 import de.jpx3.intave.check.movement.evaluation.NearbyBlockRefresh;
 import de.jpx3.intave.check.movement.evaluation.SimulationEvaluator;
 import de.jpx3.intave.check.movement.search.TickSearch;
@@ -58,6 +59,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.*;
+import static de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator.scoreHorizontalOverspeed;
+import static de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator.scoreVerticalDeviation;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.math.MathHelper.formatPosition;
 import static de.jpx3.intave.share.ClientMath.floor;
@@ -116,6 +119,7 @@ public final class MovementValidation {
     private Player player;
     private BlockCache blockStateAccess;
     Simulation simulation;
+    private Simulation webSetback;
     private Motion actualMotion;
 
     private boolean spectator;
@@ -126,13 +130,14 @@ public final class MovementValidation {
     int keyForward, keyStrafe;
     private double differenceX, differenceY, differenceZ;
     double distance;
+    private LegacyWebContact.Deviation web;
     private double verticalViolationIncrease;
     private double horizontalViolationIncrease;
     private double violationLevelIncrease;
     private boolean velocityDetected;
     private boolean flyingJump;
 
-    private Validator(User user) {
+    Validator(User user) {
       this.user = user;
       MetadataBundle meta = user.meta();
       movementData = meta.movement();
@@ -147,18 +152,34 @@ public final class MovementValidation {
       boolean onLadder = updateClimbableState();
       boolean skipVLCalculation = distance <= 0.00005;
       calculateViolations(onLadder, skipVLCalculation);
+      web = webDeviation(onLadder);
 
       BoundingBox bounds = movementData.boundingBox();
-      updateAccumulatedOffset(bounds);
+      boolean uncertainMount = movementData.simulator() == Simulators.MOUNT
+        && (!clientChunkLoaded || !movementData.canValidateMount());
+      if (!uncertainMount) {
+        updateAccumulatedOffset(bounds);
+      }
+      applyWebDeviation();
+      if (IntaveControl.NO_TOLERANCE_PHYSICS) {
+        if (verticalViolationIncrease > 1) {
+          verticalViolationIncrease = 10000;
+        }
+        if (horizontalViolationIncrease > 1) {
+          horizontalViolationIncrease = 10000;
+        }
+      }
       checkVelocity(bounds, onLadder, skipVLCalculation);
       applyMotionOverrides();
       checkSafeWalk();
       decayBuffers();
-      calculateViolationIncrease(bounds);
+      updateExpectedMotion();
+      calculateViolationIncrease(bounds, uncertainMount);
 
       BoundingBox currentBounds = checkBlockIntersection();
       updateViolationLevel();
-      boolean offsetRequirement = violationLevelData.physicsOffset > OFFSET_THRESHOLD && distance > 0.001;
+      boolean offsetRequirement = violationLevelData.physicsOffset > OFFSET_THRESHOLD
+        && (distance > 0.001 || web.horizontal > 0.001 || web.vertical > 0.001);
       logMovement();
       performMovementSanityChecks();
 
@@ -206,6 +227,7 @@ public final class MovementValidation {
       player = null;
       blockStateAccess = null;
       simulation = null;
+      webSetback = null;
       actualMotion = null;
       verticalTags.clear();
       horizontalTags.clear();
@@ -235,17 +257,28 @@ public final class MovementValidation {
         onLadder, collidedWithEntity, horizontalTags
       );
 
-      if (IntaveControl.NO_TOLERANCE_PHYSICS) {
-        if (verticalViolationIncrease > 1) {
-          verticalViolationIncrease = 10000;
-        }
-        if (horizontalViolationIncrease > 1) {
-          horizontalViolationIncrease = 10000;
-        }
-      }
-
       if (onLadder) {
         movementData.artificialFallDistance = 0;
+      }
+    }
+
+    private LegacyWebContact.Deviation webDeviation(boolean onLadder) {
+      LegacyWebContact contact = movementData.reportedWebContact;
+      if (contact == null || !movementData.inWeb() || movementData.treatThisFlyPacketAsMovePacket
+        || onLadder || movementData.collidedWithEntity() || !clientChunkLoaded) {
+        return LegacyWebContact.Deviation.NONE;
+      }
+      return contact.evaluate(movementData, predictedMotion);
+    }
+
+    private void applyWebDeviation() {
+      if (web.horizontal > 0) {
+        horizontalViolationIncrease = Math.max(horizontalViolationIncrease, scoreHorizontalOverspeed(web.horizontal));
+        horizontalTags.add(EvaluationTag.WEB);
+      }
+      if (web.vertical > 0) {
+        verticalViolationIncrease = Math.max(verticalViolationIncrease, scoreVerticalDeviation(web.vertical, false));
+        verticalTags.add(EvaluationTag.WEB);
       }
     }
 
@@ -266,6 +299,12 @@ public final class MovementValidation {
       double biasedDistance = MathHelper.hypot3d(differenceX * horizontalFactor, differenceY * verticalFactor, differenceZ * horizontalFactor);
       if (movementData.receivedFlyingPacketIn(2) && movementData.sentOffsetMotion().length() < 0.1) {
         biasedDistance = Math.max(0, biasedDistance - 0.03);
+      }
+      // The confirmed interval already includes this step. Count the larger discrepancy once.
+      if (web != LegacyWebContact.Deviation.NONE) {
+        double webHorizontal = web.horizontal * (freeOfHorizontalColliders ? 3 : 1);
+        double webVertical = web.vertical * (freeOfVerticalColliders ? 3 : 2);
+        biasedDistance = Math.max(biasedDistance, Math.hypot(webHorizontal, webVertical));
       }
       if (biasedDistance > 0 && appliedReduce()) {
         biasedDistance *= REDUCE_OFFSET_MULTIPLIER;
@@ -371,14 +410,57 @@ public final class MovementValidation {
       }
     }
 
-    private void calculateViolationIncrease(BoundingBox bounds) {
-      violationLevelIncrease = horizontalViolationIncrease + verticalViolationIncrease;
-      if (movementData.simulator() == Simulators.HORSE) {
-        violationLevelIncrease = 0;
+    // Leniency and mitigation can use a second prediction. Distance still refers to the search result.
+    private void updateExpectedMotion() {
+      boolean significantDeviation = distance > 0.001;
+      if (significantDeviation) {
+        movementData.suspiciousMovement = true;
       }
-      Motion expected = distance > 0.001 ? expectedMotionForSetback() : predictedMotion;
-      expectedMotion.setTo(expected.motionX, expected.motionY, expected.motionZ);
-      if (spectator) {
+      if (!significantDeviation || hasAirborneSneakVelocity()) {
+        expectedMotion.setTo(predictedMotion);
+        return;
+      }
+
+      Simulation prediction = movementData.inWeb()
+        ? webSetbackSimulation()
+        : simulateSetbackTick(IntaveControl.SETBACK_WITH_PRESSED_KEYS);
+      expectedMotion.setTo(prediction.offsetMotion());
+    }
+
+    private boolean hasAirborneSneakVelocity() {
+      return movementData.isSneaking() && !movementData.onGround() && movementData.sneakPatchVelocity != null;
+    }
+
+    private Simulation webSetbackSimulation() {
+      if (webSetback == null) {
+        // The simulator reuses its result. Keep the keyless tick through violation processing.
+        webSetback = simulateSetbackTick(false).reusableCopy();
+      }
+      return webSetback;
+    }
+
+    Simulation simulateSetbackTick(boolean withPressedKeys) {
+      Simulator simulator = Simulators.selectFor(movementData);
+      MovementConfiguration config = withPressedKeys && simulator.affectedByMovementKeys()
+        ? setbackKeypress() : MovementConfiguration.blank();
+      return simulator.simulateTick(user, movementData.mutableBaseMotionCopy(), movementData.immutableView(), config);
+    }
+
+    private MovementConfiguration setbackKeypress() {
+      // The selected branch already resolved packet input, including vehicle steering.
+      MovementConfiguration selected = simulation.configuration();
+      boolean hasPacketInput = protocol.sendsInputs() || movementData.legacyVehicleKeyInput;
+      int forward = hasPacketInput ? selected.forward() : movementData.lastKeyForward;
+      int strafe = hasPacketInput ? selected.strafe() : movementData.lastKeyStrafe;
+      if (!selected.allowsKeypress(forward, strafe, inventory.inventoryOpen())) {
+        return MovementConfiguration.blank();
+      }
+      return MovementConfiguration.blank().withKeypress(forward, strafe);
+    }
+
+    private void calculateViolationIncrease(BoundingBox bounds, boolean uncertainMount) {
+      violationLevelIncrease = horizontalViolationIncrease + verticalViolationIncrease;
+      if (spectator || movementData.simulator() == Simulators.HORSE || uncertainMount) {
         violationLevelIncrease = 0;
       }
       applyInsignificantMovementBuffer(bounds);
@@ -387,26 +469,6 @@ public final class MovementValidation {
         violationLevelData.physicsVL *= 0.990;
         violationLevelData.physicsVL -= 0.012;
       }
-    }
-
-    // Leniency and mitigation use this second prediction. The measured differences
-    // and distance always refer to the simulation selected by the search.
-    private Motion expectedMotionForSetback() {
-      movementData.suspiciousMovement = true;
-
-      Simulator simulator = Simulators.selectFor(movementData);
-      Motion motion = movementData.mutableBaseMotionCopy();
-      MovementConfiguration config = MovementConfiguration.blank();
-      if (IntaveControl.SETBACK_WITH_PRESSED_KEYS) {
-        config = config.withKeypress(movementData.lastKeyForward, movementData.lastKeyStrafe);
-      }
-      Simulation otherSimulation = simulator.simulateTick(user, motion, user.meta().movement().immutableView(), config);
-
-      Motion setbackMotion = otherSimulation.offsetMotion();
-      if (movementData.isSneaking() && !movementData.onGround() && movementData.sneakPatchVelocity != null) {
-        return predictedMotion;
-      }
-      return setbackMotion;
     }
 
     private void applyInsignificantMovementBuffer(BoundingBox bounds) {
@@ -566,8 +628,8 @@ public final class MovementValidation {
       }
 
       check.statisticApply(user, CheckStatistics::increaseFails);
-      MovementCorrection nextTick = simulation.setbackPosition(user, 0);
-      user.movementCorrection(nextTick);
+      Simulation correction = movementData.inWeb() ? webSetbackSimulation() : simulation;
+      user.movementCorrection(correction.setbackPosition(user, 0));
       refreshNearbyBlocks();
       movementData.invalidMovement = true;
       return true;
@@ -599,6 +661,11 @@ public final class MovementValidation {
       granularDebugs.put("expected", expected);
       granularDebugs.put("actual", actual);
       granularDebugs.put("distance", formatDouble(distance, 3));
+      if (web != LegacyWebContact.Deviation.NONE) {
+        granularDebugs.put("web/ticks", Integer.toString(web.ticks));
+        granularDebugs.put("web/excess-xz", formatDouble(web.horizontal, 6));
+        granularDebugs.put("web/excess-y", formatDouble(web.vertical, 6));
+      }
       granularDebugs.put("pose", movementData.pose().name());
       if (movementData.isInVehicle()) {
         granularDebugs.put("vehicle", movementData.isInVehicle() ? (movementData.isInRidingVehicle() ? "riding" : "passive") : "none");

@@ -37,10 +37,15 @@ public final class EntityRelativeMoveWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableEntityRelativeMovePacket {
+	static abstract class Base extends AbstractMutable implements MutableEntityRelativeMovePacket, EntityPositionPath.Grounded {
 		protected int entityId;
 		protected boolean onGround, stepped;
 		protected List<EntityRelativeMoveStep> steps;
+
+		@Override
+		public boolean onGround() {
+			return onGround;
+		}
 
 		protected Base() {
 			this(

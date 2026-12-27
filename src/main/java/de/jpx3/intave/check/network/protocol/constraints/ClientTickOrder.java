@@ -11,14 +11,18 @@
 
 package de.jpx3.intave.check.network.protocol.constraints;
 
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.contract.immutable.ClientboundPlayerRotationPacket;
 import de.jpx3.intave.packet.contract.immutable.ContainerSlotStatePacket;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
-import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerHand;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.share.WindowClickType;
+import de.jpx3.intave.user.meta.MetadataBundle;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -35,6 +39,7 @@ public final class ClientTickOrder {
   private int protocol;
   private int phases;
   private Action previous;
+  private Action beforeMainHandSwing;
   private Action expected;
   private Action conflict;
   private String reason;
@@ -52,6 +57,9 @@ public final class ClientTickOrder {
   private boolean heldItemChanged;
   private boolean downAbort;
   private boolean formerVehiclePosition;
+  private final ArrayDeque<ClientboundPlayerRotationPacket> rotations = new ArrayDeque<>(2);
+  private ClientboundPlayerRotationPacket possibleRegularLook;
+  private long lastRotation;
   private BlockPosition block;
   private Direction face;
   // Unlike the crosshair, the block being mined can survive a tick boundary.
@@ -70,12 +78,19 @@ public final class ClientTickOrder {
     if (this.protocol != protocol || protocol == 0) {
       keepAlives.clear();
     }
+    if (protocol == 0 || this.protocol != 0 && this.protocol != protocol) {
+      rotations.clear();
+    } else if (possibleRegularLook != null) {
+      rotations.addFirst(possibleRegularLook);
+    }
+    possibleRegularLook = null;
     if (this.protocol != protocol || protocol == 0 || conflict != null) {
 	    clearMining();
     }
     this.protocol = protocol;
     phases = protocol == 0 ? 0 : Phase.REPLY.bit;
     previous = null;
+    beforeMainHandSwing = null;
     expected = null;
     conflict = null;
     reason = null;
@@ -140,6 +155,26 @@ public final class ClientTickOrder {
     observe(action, !mounted && action != Action.LEAVE_BED);
   }
 
+  public void slot(boolean mayHaveInstabuild) {
+    if (!slotSynchronized) {
+      observe(Action.SLOT);
+      return;
+    }
+    // On 768 pickBlock selects locally using instabuild. Sending the creative
+    // slot edit separately requires creative mode and an enabled item.
+    boolean entityPick = target == Target.ENTITY && phases == Phase.ATTACK.bit
+      && (mayHaveInstabuild || previous == Action.CREATIVE_SLOT);
+    boolean blockPick = target == Target.BLOCK && phases == Phase.USE.bit;
+    if (protocol != VER_1_21_2 || !entityPick && !blockPick) {
+      reject(Action.SLOT, "slot already synchronized");
+      return;
+    }
+    observe(Action.SLOT);
+    if (conflict == null) {
+      phases = entityPick ? Phase.PICK.bit : Phase.LATE_PICK.bit;
+    }
+  }
+
   private void observe(Action action, boolean requiresTick) {
     if (!active() || conflict != null) {
 	    return;
@@ -169,7 +204,9 @@ public final class ClientTickOrder {
         reject(action, "repeated mining abort");
         return;
       }
-      if (action != Action.START_DESTROY) current = Phase.CONTINUATION.bit;
+      if (action != Action.START_DESTROY) {
+        current = Phase.CONTINUATION.bit;
+      }
       downAbort = false;
     }
     int next = action.advance(current);
@@ -177,13 +214,9 @@ public final class ClientTickOrder {
       reject(action, "out of order or repeated");
       return;
     }
-    if (action == Action.SLOT && slotSynchronized) {
-      // 1.21.2/3 still select a picked block locally. Held mining can flush that change.
-      if (protocol != VER_1_21_2 || target != Target.BLOCK || phases != Phase.USE.bit) {
-        reject(action, "slot already synchronized");
-        return;
-      }
-      next = Phase.LATE_PICK.bit;
+    if (possibleRegularLook != null && action != Action.SETTINGS && action != Action.VEHICLE
+      && !(action == Action.SPRINT && (current & Phase.VEHICLE.bit) != 0)) {
+      possibleRegularLook = null;
     }
     if (awaitingFirstFeedback && firstTickAction == null && requiresTick) {
       firstTickAction = action;
@@ -233,6 +266,28 @@ public final class ClientTickOrder {
     return (phases & Phase.REPLY.bit) != 0;
   }
 
+  public void sentRotation(ClientboundPlayerRotationPacket packet) {
+    // A turn sent during loading may arrive after the first complete boundary.
+    rotations.addLast(packet);
+    lastRotation = System.nanoTime();
+  }
+
+  public void look(Rotation rotation, boolean possibleReply, boolean classified) {
+    if (!possibleReply || !canReceiveCorrection()) {
+      observe(Action.LOOK);
+    } else if (classified) {
+      rotations.pollFirst();
+      observe(Action.LOOK_REPLY);
+    } else if (!rotations.isEmpty() && rotations.peekFirst().matchesReply(rotation)) {
+      // The dispatcher may stop at cancellation or a teleport before matching
+      // the turn. An ordinary airborne look can also arrive before that reply.
+      observe(Action.LOOK_OR_REPLY);
+      possibleRegularLook = rotations.removeFirst();
+    } else {
+      observe(Action.LOOK);
+    }
+  }
+
   public void observeAfter(Action action, Action required) {
     if (previous != required) {
       reject(action, "missing " + required);
@@ -253,7 +308,7 @@ public final class ClientTickOrder {
       // Misses and held mining can punch without a preceding action packet.
       observe(Action.PUNCH);
     } else {
-      // A swing can also originate in the UI or from an item, but is synchronous.
+      beforeMainHandSwing = hand == PlayerHand.MAIN_HAND ? previous : null;
       observe(Action.SWING);
     }
   }
@@ -295,7 +350,7 @@ public final class ClientTickOrder {
   }
 
   public boolean awaitingFeedback() {
-    return awaitingFirstFeedback || awaitingKeepAliveFeedback();
+    return awaitingFirstFeedback || awaitingKeepAliveFeedback() || !rotations.isEmpty() || possibleRegularLook != null;
   }
 
   private boolean awaitingKeepAliveFeedback() {
@@ -303,6 +358,10 @@ public final class ClientTickOrder {
   }
 
   public void receivedFeedback(long requestSentAt, boolean hasViewEntity) {
+    if (requestSentAt - lastRotation > 0) {
+      rotations.clear();
+      possibleRegularLook = null;
+    }
     // The client drains queued ping and cookie requests before ticking, even on idle ticks.
     // Report the first action in its original context, including when a required pair followed it.
     if (awaitingFirstFeedback && firstTickAction != null && !hasViewEntity && conflict == null) {
@@ -364,7 +423,6 @@ public final class ClientTickOrder {
       miningFace = direction;
       unconfirmedMiningTool = false;
     }
-    expect(protocol >= VER_26_3 ? Action.PUNCH : Action.SWING);
   }
 
   private void abort(Direction direction) {
@@ -461,7 +519,8 @@ public final class ClientTickOrder {
   // in that hand and then the offhand. Either hand can be empty on a miss.
   private void beginHand(Action action, PlayerHand hand) {
     if (hand == PlayerHand.OFF_HAND) {
-      if (useHand != PlayerHand.MAIN_HAND || !allowsItemFallback() && previous != Action.USE_ITEM) {
+      Action prior = action == Action.USE_ITEM_ON ? beforeItemPrediction() : previous;
+      if (useHand != PlayerHand.MAIN_HAND || !allowsItemFallback(prior) && prior != Action.USE_ITEM) {
         reject(action, "missing main hand interaction");
       }
     } else if (phases == Phase.HELD_USE.bit) {
@@ -470,24 +529,38 @@ public final class ClientTickOrder {
     useHand = hand;
   }
 
-  private boolean allowsItemFallback() {
-    return previous == Action.USE_ITEM_ON || previous == Action.INTERACT
-      || previous == Action.INTERACT_AT && protocol >= VER_26_1_1;
+  // Both useItem and useItemOn predict before sending. Dropping an overflow item
+  // during prediction sends one main-hand swing, even when using the offhand.
+  private Action beforeItemPrediction() {
+    return previous == Action.SWING ? beforeMainHandSwing : previous;
   }
 
-  // The pick predates the hotbar keys. A custom weapon may reach farther
-  // than the separate interaction range introduced in 1.21.11.
-  private boolean maySkipEntityInteraction(PlayerInventory inventory) {
-    return protocol >= VER_1_21_11 && useHand == null
-      && (heldItemChanged || !inventory.hasStandardAttackRange());
+  private boolean allowsItemFallback(Action prior) {
+    return prior == Action.USE_ITEM_ON || prior == Action.INTERACT
+      || prior == Action.INTERACT_AT && protocol >= VER_26_1_1;
   }
 
-  public void useItem(PlayerHand hand, PlayerInventory inventory) {
-    if (allowsItemFallback()) {
+  private boolean maySkipEntityInteraction(MetadataBundle meta) {
+    if (protocol < VER_1_21_11 || useHand != null) {
+      return false;
+    }
+    // The pick predates the hotbar keys and can use a different camera or weapon range.
+    if (heldItemChanged || meta.abilities().hasViewEntity || !meta.inventory().playerInventory().hasStandardAttackRange()) {
+      return true;
+    }
+    // ProjectileUtil inflates pick boxes by getPickRadius. startUseItem checks the
+    // actual box instead, so even a standard attack can reach a distant projectile.
+    Entity entity = meta.connection().entityBy(entityId);
+    return entity == null || !entity.clientSynchronized || entity instanceof Entity.Destroyed
+      || !entity.hasTypeData() || !entity.typeData().isLivingEntity();
+  }
+
+  public void useItem(PlayerHand hand, MetadataBundle meta) {
+    if (allowsItemFallback(beforeItemPrediction())) {
       if (useHand != hand) {
-	      reject(Action.USE_ITEM, "item hand changed");
+        reject(Action.USE_ITEM, "item hand changed");
       }
-    } else if (target != null && (target != Target.ENTITY || !maySkipEntityInteraction(inventory))) {
+    } else if (target != null && (target != Target.ENTITY || !maySkipEntityInteraction(meta))) {
       reject(Action.USE_ITEM, "missing matching interaction");
     } else {
       untargetedUse = true;
@@ -637,6 +710,7 @@ public final class ClientTickOrder {
     MOVE(Phase.FOOT_MOVE),
     POSITION_LOOK_OR_REPLY(Phase.REPLY, Phase.FOOT_MOVE),
     LOOK(Phase.FOOT_MOVE, Phase.RIDER_ROTATION),
+    LOOK_OR_REPLY(Phase.REPLY, Phase.FOOT_MOVE, Phase.RIDER_ROTATION),
     LOOK_REPLY(Phase.REPLY),
     FORMER_VEHICLE_REPLY(Phase.REPLY),
     VEHICLE_REPLY(Phase.REPLY),

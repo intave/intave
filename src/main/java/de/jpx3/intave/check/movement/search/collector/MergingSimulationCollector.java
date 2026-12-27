@@ -13,35 +13,23 @@ package de.jpx3.intave.check.movement.search.collector;
 
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulation;
-import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
-import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
 import java.util.stream.Collector;
 
 public final class MergingSimulationCollector {
 	private final User user;
-	private final SimulationEnvironment environment;
-	private final Motion targetOffsetMotion;
 	private final Position lastReportedPosition;
 	private final int maxFlyingSimulations;
 	private Simulation best = Simulation.invalid();
 	private Set<Simulation> possibleFlyingSimulations = null;
 	private int simulationsDone;
 
-	private MergingSimulationCollector(
-		User user,
-		SimulationEnvironment environment,
-		int maxFlyingSimulations,
-		Motion targetOffsetMotion,
-		Position lastReportedPosition
-	) {
+	private MergingSimulationCollector(User user, Position lastReportedPosition, int maxFlyingSimulations) {
 		this.user = user;
-		this.environment = environment;
 		this.maxFlyingSimulations = maxFlyingSimulations;
-		this.targetOffsetMotion = targetOffsetMotion;
 		this.lastReportedPosition = lastReportedPosition;
 	}
 
@@ -66,13 +54,7 @@ public final class MergingSimulationCollector {
 	}
 
 	private MergingSimulationCollector mergedWith(MergingSimulationCollector other) {
-		MergingSimulationCollector merged = new MergingSimulationCollector(
-			user,
-			environment,
-			maxFlyingSimulations,
-			targetOffsetMotion,
-			lastReportedPosition
-		);
+		MergingSimulationCollector merged = new MergingSimulationCollector(user, lastReportedPosition, maxFlyingSimulations);
 		merged.add(best);
 		merged.add(other.best);
 
@@ -141,25 +123,9 @@ public final class MergingSimulationCollector {
 	public static Collector<Simulation, MergingSimulationCollector, MergingSimulationCollector> forEnvironment(
 		User user, SimulationEnvironment environment, int maxFlyingSimulations
 	) {
-		return forEnvironmentWithCustomTargets(
-			user, environment, environment.sentOffsetMotion(), environment.lastPosition(), maxFlyingSimulations
-		);
-	}
-
-	public static Collector<Simulation, MergingSimulationCollector, MergingSimulationCollector> forEnvironmentWithCustomTargets(
-		User user, SimulationEnvironment environment,
-		@NotNull Motion targetOffset,
-		@NotNull Position lastReportedPosition,
-		int maxFlyingSimulations
-	) {
+		Position lastReportedPosition = environment.lastReportedPosition();
 		return Collector.of(
-			() -> new MergingSimulationCollector(
-				user,
-				environment,
-				maxFlyingSimulations,
-				targetOffset,
-				lastReportedPosition
-			),
+			() -> new MergingSimulationCollector(user, lastReportedPosition, maxFlyingSimulations),
 			MergingSimulationCollector::add,
 			MergingSimulationCollector::mergedWith
 		);

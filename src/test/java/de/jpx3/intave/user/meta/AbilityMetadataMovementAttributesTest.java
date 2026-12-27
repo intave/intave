@@ -12,6 +12,7 @@
 package de.jpx3.intave.user.meta;
 
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.item.ItemStack;
@@ -175,6 +176,38 @@ final class AbilityMetadataMovementAttributesTest {
     assertEquals(1.0D, abilities.airDragModifier());
     assertEquals(0.0D, abilities.bounciness());
     assertEquals(1.0D, abilities.frictionModifier());
+  }
+
+  @Test
+  void scaleBoundsApplyAfterModifiersAndPreserveTheWireValue() {
+    AbilityMetadata abilities = abilities(ProtocolVersions.VER_1_20_5);
+    Attribute scale = abilities.findAttribute(AttributeType.SCALE);
+    AttributeModifier growth = AttributeModifier.newBuilder(UUID.randomUUID())
+      .withName("growth").withOperation(AttributeModifier.Operation.ADD_NUMBER).withAmount(0.5D).build();
+    abilities.updateAttribute(scale, 0.0D, List.of(growth));
+    assertEquals(0.5D, abilities.scale());
+    assertEquals(0.0D, abilities.attributeSnapshot().get(scale.attributeKey()).baseValue());
+    abilities.modifyBaseValue(AttributeType.SCALE, 15.75D);
+    assertEquals(16.0D, abilities.scale());
+    abilities.modifyBaseValue(AttributeType.SCALE, Double.NaN);
+    assertEquals(0.0625D, abilities.scale());
+  }
+
+  @Test
+  void scaleFollowsPoseAndKeepsSleepingDimensionsFixed() {
+    User player = user(ProtocolVersions.VER_26_3);
+    var movement = player.meta().movement();
+    player.meta().abilities().modifyBaseValue(AttributeType.SCALE, 0.0D);
+    movement.setPose(Pose.STANDING);
+    assertEquals(0.6F / 16, movement.boundingBox().width());
+    assertEquals(1.8F / 16, movement.boundingBox().height());
+    movement.setPose(Pose.SLEEPING);
+    assertEquals(0.2F, movement.boundingBox().width());
+    assertEquals(0.2F, movement.boundingBox().height());
+    assertEquals(0.2F, movement.eyeHeight());
+    movement.setPose(Pose.SWIMMING);
+    assertEquals(0.6F / 16, movement.boundingBox().height());
+    assertEquals(0.4F / 16, movement.eyeHeight());
   }
 
   @Test

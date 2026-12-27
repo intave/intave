@@ -21,8 +21,7 @@ import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
-import de.jpx3.intave.trustfactor.TrustFactorConfiguration;
-import de.jpx3.intave.trustfactor.TrustFactorService;
+import de.jpx3.intave.trustfactor.TrustFactorTestSupport;
 import org.bukkit.configuration.file.YamlConfiguration;
 import sun.reflect.ReflectionFactory;
 
@@ -38,16 +37,11 @@ public final class MovementDispatcherTestSupport implements AutoCloseable {
   }
 
   public void link(Interaction interaction) throws ReflectiveOperationException {
-    var plugin = (IntavePlugin) ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
+    var plugin = TrustFactorTestSupport.pluginWithBundledSettings();
     var config = new ConfigurationService();
     field(ConfigurationService.class, "configuration").set(config, new YamlConfiguration());
     field(IntavePlugin.class, "configService").set(plugin, config);
     field(IntavePlugin.class, "singletonInstance").set(null, plugin);
-    var trust = new TrustFactorService(plugin);
-    TrustFactorConfiguration settings = (key, factor) -> 100;
-    field(TrustFactorService.class, "trustFactorConfiguration").set(trust, settings);
-    field(IntavePlugin.class, "trustFactorService").set(plugin, trust);
     plugin.settings().set("check.movement.refresh-nearby-blocks-on-detection", false);
     modules.register(new PacketLogging());
     modules.register(new DebugBoxRenderer());

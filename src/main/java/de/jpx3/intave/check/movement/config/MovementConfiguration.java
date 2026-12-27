@@ -139,4 +139,14 @@ public interface MovementConfiguration {
 	default boolean anyKeypress() {
 		return forward() != 0 || strafe() != 0 || isJumping();
 	}
+
+	default boolean allowsKeypress(int forward, int strafe, boolean inventoryOpen) {
+		if (forward < -1 || forward > 1 || strafe < -1 || strafe > 1) {
+			return false;
+		}
+		if (inventoryOpen && (forward != 0 || strafe != 0)) {
+			return false;
+		}
+		return !isSprinting() || forward == 1;
+	}
 }

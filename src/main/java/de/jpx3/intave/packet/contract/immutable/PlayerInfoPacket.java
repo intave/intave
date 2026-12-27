@@ -15,6 +15,7 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.PlayerInfoAction;
 
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
@@ -28,6 +29,8 @@ public interface PlayerInfoPacket extends Packet, PlayerAddressed {
 	Set<PlayerInfoAction> actions();
 
 	void forEachAddedProfile(BiConsumer<UUID, String> consumer);
+
+	OptionalInt updatedGameModeId(UUID player);
 
 	default boolean hasAction(PlayerInfoAction action) {
 		return actions().contains(action);

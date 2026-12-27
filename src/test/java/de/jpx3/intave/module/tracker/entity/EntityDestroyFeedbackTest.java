@@ -72,8 +72,6 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.Location;
-import org.bukkit.World;
-import org.bukkit.entity.EntityType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -106,8 +104,6 @@ final class EntityDestroyFeedbackTest {
   private EntityTracker tracker;
   private Field executorField;
   private Executor previousExecutor;
-  private org.bukkit.entity.Entity serverEntity;
-  private int recoveryLookups;
 
   @BeforeEach
   void setup() throws Exception {
@@ -116,26 +112,7 @@ final class EntityDestroyFeedbackTest {
     executorField.setAccessible(true);
     previousExecutor = (Executor) executorField.get(null);
     executorField.set(null, (Executor) scheduled::add);
-    tracker = new EntityTracker(new EntityTypeResolver() {
-      @Override
-      org.bukkit.entity.Entity findServerEntity(World world, int id) {
-        recoveryLookups++;
-        return serverEntity;
-      }
-
-      @Override
-      public EntityTypeData entityTypeDataOfBukkitEntity(org.bukkit.entity.Entity entity, int protocol) {
-        assertSame(serverEntity, entity);
-        return new EntityTypeData("Player", HitboxSize.playerDefault(), 1, true, 0);
-      }
-
-      @Override
-      public void recoverDimensions(org.bukkit.entity.Entity entity, Entity tracked, int protocol) {
-        // This fixture has no running Bukkit attribute registry. Live recovery is exercised by EntitySizeTests.
-        assertSame(serverEntity, entity);
-      }
-
-    });
+    tracker = new EntityTracker();
     feedback.linker.linkSubscriptionsIn(tracker);
   }
 
@@ -146,129 +123,142 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
-  void missingSpawnRecoversBukkitStateAndReplaysPositionThenMovementInWireOrder() throws Exception {
+  void movementBeforeSpawnIsIgnoredUntilTheEntitySpawns() throws Exception {
     for (int protocol : new int[]{47, 776}) {
       try (Client client = new Client(protocol)) {
-        client.provideServerEntity();
-        int before = recoveryLookups;
         Server type = protocol == 47 ? Server.ENTITY_TELEPORT : Server.ENTITY_POSITION_SYNC;
-        var position = client.position(type, 34, 10);
-        client.write(type, position);
+        client.write(type, client.position(type, 34, 10));
         client.write(Server.REL_ENTITY_MOVE, roundTrip(CLIENTBOUND, Server.REL_ENTITY_MOVE, protocol, out -> {
           VARINT.encode(out, 34);
-          if (protocol == 47) out.writeByte(32).writeZero(2);
-          else out.writeShort(4096).writeZero(4);
+          if (protocol == 47) {
+            out.writeByte(32).writeZero(2);
+          } else {
+            out.writeShort(4096).writeZero(4);
+          }
           out.writeBoolean(false);
         }));
+        assertTrue(scheduled.isEmpty());
         assertNull(client.user.meta().connection().entityBy(34));
-        assertEquals(before, recoveryLookups);
-        assertEquals(1, scheduled.size());
-        scheduled.remove().run();
-        assertNull(client.user.meta().connection().entityBy(34));
-        client.channel.runPendingTasks();
-        Entity recovered = client.user.meta().connection().entityBy(34);
-        assertTrue(recovered.isPlayer);
-        assertEquals(16f, recovered.health);
-        assertEquals("Player", recovered.typeData().name());
-        assertEquals(3, recovered.position.posX);
-        assertEquals(11, recovered.immediateServerPosition.getX());
-        assertEquals(11, recovered.position.newPosX);
-        assertFalse(recovered.clientSynchronized);
-        assertEquals(before + 1, recoveryLookups);
         assertNull(client.channel.readOutbound());
+
+        Entity spawned = client.spawn(34, "Player");
+        client.write(type, client.position(type, 34, 12));
+        assertEquals(12, spawned.immediateServerPosition.getX());
       }
     }
   }
 
   @Test
-  void recoveryReplaysTheMetadataThatWasForwardedWhileWaitingForTheEntity() throws Exception {
+  void updatesForAnUnknownIdDoNotCarryOverToItsSpawn() throws Exception {
     try (Client client = new Client(776)) {
-      client.provideServerEntity();
       client.write(Server.ENTITY_TELEPORT, client.position(Server.ENTITY_TELEPORT, 34, 9));
       var metadata = client.metadata(34);
       metadata.setPose(Pose.SWIMMING);
       client.write(Server.ENTITY_METADATA, metadata);
-      metadata.setPose(Pose.STANDING);
-      scheduled.remove().run();
-      client.channel.runPendingTasks();
-      assertEquals(0.6F, client.user.meta().connection().entityBy(34).typeData().size().height());
-    }
-  }
-
-  @Test
-  void pendingRelativeTeleportsUseTheRecoveredBaseAndSnapshotEachPacket() throws Exception {
-    try (Client client = new Client(776)) {
-      client.provideServerEntity();
-      var offset = (Packet & MutableEntityPositionUpdate) roundTrip(CLIENTBOUND, Server.ENTITY_TELEPORT, 776, out -> {
-        VARINT.encode(out, 34);
-        out.writeDouble(2).writeDouble(64).writeDouble(0).writeZero(24 + 8);
-        out.writeInt(1).writeBoolean(false); // Relative X.
-      });
-      for (int i = 0; i < 2; i++) {
-        assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(client.user, offset)).size());
-      }
-      offset.setPosition(new Position(100, 64, 0));
-      assertEquals(1, scheduled.size());
-      scheduled.remove().run();
-      client.channel.runPendingTasks();
-      assertEquals(7, client.user.meta().connection().entityBy(34).immediateServerPosition.getX());
-    }
-  }
-
-  @Test
-  void staleBukkitRecoveryCannotReplaceASpawnOrSurviveDestroyCleanup() throws Exception {
-    try (Client client = new Client(47)) {
-      client.provideServerEntity();
-      var connection = client.user.meta().connection();
-      var first = client.position(Server.ENTITY_TELEPORT, 34, 10);
-      client.write(Server.ENTITY_TELEPORT, first);
-      Entity spawned = client.spawn(34, "Player");
-      scheduled.remove().run();
-      client.channel.runPendingTasks();
-      assertSame(spawned, connection.entityBy(34));
-      assertEquals(-0.5, spawned.immediateServerPosition.getX());
-
-      var second = client.position(Server.ENTITY_TELEPORT, 35, 20);
-      client.write(Server.ENTITY_TELEPORT, second);
-      Entity.Destroyed marker = new Entity.Destroyed();
-      connection.markForDeletion(35, marker);
-      client.write(Server.ENTITY_TELEPORT, second);
-      connection.removeEntitiesIfMarked(new int[]{35}, marker);
-      client.write(Server.ENTITY_TELEPORT, client.position(Server.ENTITY_TELEPORT, 35, 30));
-      assertEquals(2, scheduled.size());
-      scheduled.remove().run();
-      client.channel.runPendingTasks();
-      assertNull(connection.entityBy(35));
-      scheduled.remove().run();
-      client.channel.runPendingTasks();
-      assertEquals(30, connection.entityBy(35).immediateServerPosition.getX());
-    }
-  }
-
-  @Test
-  void skippedPositionsDoNotStartLookupsAndMissingBukkitEntitiesCanBeRetried() throws Exception {
-    try (Client client = new Client(47)) {
-      var packet = client.position(Server.ENTITY_TELEPORT, 34, 9);
-      var cancelled = new PacketSendEvent(client.user, packet, true);
-      assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
-      client.writeSilently(Server.ENTITY_TELEPORT, packet);
-      client.write(Server.ENTITY_TELEPORT, client.position(Server.ENTITY_TELEPORT, -1, 9));
+      var scale = (MutableEntityAttributesPacket) WirePackets.createPlayPacket(Server.UPDATE_ATTRIBUTES, 776);
+      scale.setEntityId(34);
+      scale.setAttributes(Collections.singletonList(
+        Attribute.newBuilder().withAttributeKey("scale").withBaseValue(2).build()));
+      client.write(Server.UPDATE_ATTRIBUTES, scale);
       assertTrue(scheduled.isEmpty());
-      client.write(Server.ENTITY_TELEPORT, packet);
-      scheduled.remove().run();
-      client.channel.runPendingTasks();
       assertNull(client.user.meta().connection().entityBy(34));
-      client.provideServerEntity();
-      client.write(Server.ENTITY_TELEPORT, packet);
-      Packet respawn = WirePackets.createPlayPacket(Server.RESPAWN, 47);
-      PacketEventBus.dispatch(new PacketSendEvent(client.user, respawn));
+
+      Entity spawned = client.spawn(34, "Player");
+      assertTrue(spawned.metadataSnapshot().isEmpty());
+      assertEquals(1.8F, spawned.typeData().size().height());
+      assertEquals(1.0F, spawned.interactionScale());
+    }
+  }
+
+  @Test
+  void lateTeleportsCannotRecreateADestroyedEntity() throws Exception {
+    try (Client client = new Client(47)) {
+      var connection = client.user.meta().connection();
+      client.spawn(34, "Player");
+      client.destroy(false, 34);
+      Entity marker = connection.entityBy(34);
+      assertInstanceOf(Entity.Destroyed.class, marker);
+      client.write(Server.ENTITY_TELEPORT, client.position(Server.ENTITY_TELEPORT, 34, 10));
+      assertSame(marker, connection.entityBy(34));
       scheduled.remove().run();
-      client.channel.runPendingTasks();
-      assertNull(client.user.meta().connection().entityBy(34));
-      client.write(Server.ENTITY_TELEPORT, packet);
+      client.acknowledge();
       scheduled.remove().run();
-      client.channel.runPendingTasks();
-      assertEquals(9, client.user.meta().connection().entityBy(34).immediateServerPosition.getX());
+      client.acknowledge();
+      assertNull(connection.entityBy(34));
+
+      client.write(Server.ENTITY_TELEPORT, client.position(Server.ENTITY_TELEPORT, 34, 20));
+      assertTrue(scheduled.isEmpty());
+      assertNull(connection.entityBy(34));
+    }
+  }
+
+  @Test
+  void boatCollisionsFollowOnlyTheViewersCurrentSpawn() throws Exception {
+    try (Client viewer = new Client(771); Client other = new Client(771)) {
+      var movement = viewer.user.meta().movement();
+      movement.setVerifiedLastPosition(new Position(0, 64, 0), "Test");
+      other.user.meta().movement().setVerifiedLastPosition(new Position(0, 64, 0), "Test");
+      viewer.write(Server.ENTITY_POSITION_SYNC, viewer.position(Server.ENTITY_POSITION_SYNC, 10, 0));
+      assertFalse(movement.collidedWithEntity());
+      Entity boat = viewer.trackType(10, "oak_boat", false);
+      boat.setPosition(1, 64, 0);
+      assertTrue(movement.collidedWithEntity());
+      assertFalse(other.user.meta().movement().collidedWithEntity());
+      viewer.write(Server.ENTITY_TELEPORT, viewer.position(Server.ENTITY_TELEPORT, 10, 100));
+      assertFalse(movement.collidedWithEntity());
+      viewer.write(Server.ENTITY_TELEPORT, viewer.position(Server.ENTITY_TELEPORT, 10, 0));
+      assertTrue(movement.collidedWithEntity());
+      viewer.trackType(10, "sheep", true);
+      assertFalse(movement.collidedWithEntity());
+      viewer.trackType(10, "bamboo_chest_raft", false).setPosition(0, 64, 0);
+      assertTrue(movement.collidedWithEntity());
+      viewer.destroy(false, 10);
+      assertFalse(movement.collidedWithEntity());
+    }
+  }
+
+  @Test
+  void happyGhastSurfaceUsesTheTrackedHitboxAndAge() throws Exception {
+    try (Client client = new Client(771)) {
+      Entity ghast = client.trackType(10, "happy_ghast", true);
+      ghast.setPosition(8, 90, 8);
+      var movement = client.user.meta().movement();
+      for (double[] offset : new double[][]{
+        {0, 0, 0}, {1.9, 0, 1.9}, {-1.9, 0, -1.9}, {-1.9, 0, 1.9}, {1.9, 0, -1.9}, {0, 1.25, 0}
+      }) {
+        movement.setVerifiedLastPosition(new Position(8 + offset[0], 94 + offset[1], 8 + offset[2]), "Test");
+        assertTrue(movement.collidedWithEntity());
+        assertTrue(movement.immutableCopy().collidedWithEntity());
+      }
+      movement.setVerifiedLastPosition(new Position(8, 93.99, 8), "Test");
+      assertFalse(movement.collidedWithEntity());
+      movement.setVerifiedLastPosition(new Position(12, 94, 8), "Test");
+      assertFalse(movement.collidedWithEntity());
+      movement.setVerifiedLastPosition(new Position(8, 94, 8), "Test");
+      var age = client.metadata(10);
+      age.setBaby(ghast.typeData(), true);
+      client.write(Server.ENTITY_METADATA, age);
+      assertFalse(movement.collidedWithEntity());
+      age.setBaby(ghast.typeData(), false);
+      client.write(Server.ENTITY_METADATA, age);
+      assertTrue(movement.collidedWithEntity());
+      client.destroy(false, 10);
+      assertFalse(movement.collidedWithEntity());
+    }
+  }
+
+  @Test
+  void traceSelectionUsesTheViewersPacketPosition() throws Exception {
+    try (Client client = new Client(776)) {
+      Entity distant = client.trackType(10, "sheep", true);
+      distant.setPosition(0, 64, 0);
+      Entity nearby = client.trackType(11, "sheep", true);
+      nearby.setPosition(100, 64, 0);
+      client.user.meta().movement().setPosition(101, 64, 0);
+      var selector = new PeriodicEntityCoverageSelector(20, 16, 8, 1);
+      selector.selectEntitiesToTraceFor(client.user);
+      assertTrue(nearby.tracingEnabled());
+      assertFalse(distant.tracingEnabled());
     }
   }
 
@@ -737,6 +727,26 @@ final class EntityDestroyFeedbackTest {
       assertEquals(0, target.pendingFeedbackPackets());
       assertTrue(scheduled.isEmpty());
       assertNull(client.channel.readOutbound());
+    }
+  }
+
+  @Test
+  void sheepDimensionsFollowAgeMetadataAcrossProtocols() throws Exception {
+    for (int protocol : EntityMetadataRegistry.supportedProtocolVersions()) {
+      try (Client client = new Client(protocol)) {
+        Entity sheep = client.trackType(10, "sheep", true);
+        String version = "Protocol " + protocol;
+        assertTrue(sheep.typeData().isLivingEntity(), version);
+        assertEquals(0.9F, sheep.typeData().size().width(), 0.01F, version);
+        assertEquals(1.3F, sheep.typeData().size().height(), 0.01F, version);
+        var metadata = client.metadata(10);
+        metadata.setBaby(sheep.typeData(), true);
+        client.write(Server.ENTITY_METADATA, metadata);
+        assertEquals(0.65F, sheep.typeData().size().height(), 0.01F, version);
+        metadata.setBaby(sheep.typeData(), false);
+        client.write(Server.ENTITY_METADATA, metadata);
+        assertEquals(1.3F, sheep.typeData().size().height(), 0.01F, version);
+      }
     }
   }
 
@@ -1488,18 +1498,6 @@ final class EntityDestroyFeedbackTest {
       sinks.setAccessible(true);
       sinks.set(nayoro, UserLocal.withInitial(() -> Collections.singleton(sink)));
       return events;
-    }
-
-    void provideServerEntity() {
-      World world = user.player().getWorld();
-      serverEntity = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
-        case "isValid" -> true;
-        case "getType" -> EntityType.PLAYER;
-        case "getWorld" -> world;
-        case "getLocation" -> new Location(world, 3, 64, 0);
-        case "getHealth" -> 16d;
-        default -> null;
-      });
     }
 
     Packet position(Server type, int id, double x) {

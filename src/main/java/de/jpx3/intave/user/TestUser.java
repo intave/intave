@@ -330,7 +330,7 @@ final class TestUser implements User {
 
   @Override
   public HitboxSize sizeOf(Pose pose) {
-    return poseSizes.get(pose);
+    return poseSizes.get(pose).scaled(pose.scale(this));
   }
 
   @Override

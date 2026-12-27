@@ -40,7 +40,9 @@ public enum AttributeType {
   WATER_MOVEMENT_EFFICIENCY(VER_1_21, 0.0, "generic.water_movement_efficiency"),
   AIR_DRAG_MODIFIER(VER_26_2, 1.0, "generic.air_drag_modifier"),
   BOUNCINESS(VER_26_2, 0.0, "generic.bounciness"),
-  FRICTION_MODIFIER(VER_26_2, 1.0, "generic.friction_modifier");
+  FRICTION_MODIFIER(VER_26_2, 1.0, "generic.friction_modifier"),
+  // Only defined explicitly on flying mounts, never part of the player's default attributes.
+  FLYING_SPEED(Integer.MAX_VALUE, 0.4, "generic.flying_speed", "generic.flyingSpeed");
 
   private static final Map<String, AttributeType> BY_KEY = new HashMap<>();
   private static final Map<String, AttributeType> BY_LEGACY_WIRE_KEY = new HashMap<>();
@@ -52,6 +54,7 @@ public enum AttributeType {
       BY_KEY.put(attribute.legacyKey.substring(attribute.legacyKey.indexOf('.') + 1), attribute);
       BY_LEGACY_WIRE_KEY.put(attribute.legacyKey.toLowerCase(Locale.ROOT), attribute);
     }
+    BY_LEGACY_WIRE_KEY.put("horse.jumpstrength", JUMP_STRENGTH);
     BY_KEY.put("horse.jumpStrength", JUMP_STRENGTH);
     BY_KEY.put("horse.jump_strength", JUMP_STRENGTH);
   }
@@ -98,6 +101,9 @@ public enum AttributeType {
 	    return BY_LEGACY_WIRE_KEY.get(key.toLowerCase(Locale.ROOT));
     }
     String path = vanillaPath(key);
+    if (protocol < VER_1_20_5 && "horse.jump_strength".equals(path)) {
+      return JUMP_STRENGTH;
+    }
     AttributeType type = BY_KEY.get(path);
     return type != null && type.keyFor(protocol).equals(path) ? type : null;
   }

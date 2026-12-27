@@ -15,6 +15,7 @@ import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
@@ -29,6 +30,8 @@ import java.util.Arrays;
 import static de.jpx3.intave.share.Direction.Axis.*;
 
 public final class v21Collider implements Collider {
+  private static final double HORIZONTAL_COLLISION_EPSILON = 1.0E-5F;
+
   @Override
   public SimulationResult collide(
     User user,
@@ -48,14 +51,7 @@ public final class v21Collider implements Collider {
 
     Motion actualMotion = inWeb ? Motion.newEmpty() : offsetMotion.copy();
 
-    // "maybeBackOffFromEdge"
-    boolean edgeSneak = false;
-    if (offsetMotion.motionY <= 0.0D
-      && environment.onGround()
-      && environment.isSneaking()
-      && !environment.flying()) {
-      edgeSneak = calculateBackOffFromEdge(user, environment, environment.stepHeight(), offsetMotion);
-    }
+    boolean edgeSneak = backOffFromEdge(user, environment, offsetMotion);
 
     Motion maybeBackOffFromEdgeResult = Motion.copyFrom(offsetMotion);
 
@@ -65,13 +61,15 @@ public final class v21Collider implements Collider {
     double initialZ = offsetMotion.motionZ;
 
     boolean[] stepped = new boolean[1];
-    offsetMotion.setTo(motionAfterCollision(user, environment, offsetMotion, stepped));
+    boolean boat = environment.simulator() == Simulators.BOAT;
+    offsetMotion.setTo(motionAfterCollision(user, environment, offsetMotion, stepped, boat));
 
     boolean collidedVertically = initialY != offsetMotion.motionY;
-    boolean collidedHorizontally = initialX != offsetMotion.motionX || initialZ != offsetMotion.motionZ;
+    // Entity.move uses Mth.equal for horizontal contacts even when Shapes.collide rounded an axis to zero.
+    boolean moveResetX = boat ? Math.abs(initialX - offsetMotion.motionX) >= HORIZONTAL_COLLISION_EPSILON : initialX != offsetMotion.motionX;
+    boolean moveResetZ = boat ? Math.abs(initialZ - offsetMotion.motionZ) >= HORIZONTAL_COLLISION_EPSILON : initialZ != offsetMotion.motionZ;
+    boolean collidedHorizontally = moveResetX || moveResetZ;
     boolean onGround = initialY != offsetMotion.motionY && initialY < 0.0;
-    boolean moveResetX = initialX != offsetMotion.motionX;
-    boolean moveResetZ = initialZ != offsetMotion.motionZ;
 
     return new SimulationResult(
       Motion.copyFrom(actualMotion),
@@ -87,60 +85,13 @@ public final class v21Collider implements Collider {
     );
   }
 
-  private boolean calculateBackOffFromEdge(User user, SimulationEnvironment environment, double length, Motion context) {
-    BoundingBox boundingBox = environment.boundingBox();
-    double motionX = context.motionX;
-    double motionZ = context.motionZ;
-    boolean edgeSneak = false;
-    while (motionX != 0.0D
-      && Collision.nonePresent(user, environment, boundingBox.offset(motionX, -length, 0.0D))) {
-      if (motionX < 0.05D && motionX >= -0.05D) {
-        motionX = 0.0D;
-      } else if (motionX > 0.0D) {
-        motionX -= 0.05D;
-      } else {
-        motionX += 0.05D;
-      }
-      edgeSneak = true;
-    }
-    while (motionZ != 0.0D
-      && Collision.nonePresent(user, environment, boundingBox.offset(0.0D, -length, motionZ))) {
-      if (motionZ < 0.05D && motionZ >= -0.05D) {
-        motionZ = 0.0D;
-      } else if (motionZ > 0.0D) {
-        motionZ -= 0.05D;
-      } else {
-        motionZ += 0.05D;
-      }
-      edgeSneak = true;
-    }
-    while (motionX != 0.0D
-      && motionZ != 0.0D
-      && Collision.nonePresent(user, environment, boundingBox.offset(motionX, -length, motionZ))) {
-      if (motionX < 0.05D && motionX >= -0.05D) {
-        motionX = 0.0D;
-      } else if (motionX > 0.0D) {
-        motionX -= 0.05D;
-      } else {
-        motionX += 0.05D;
-      }
-      edgeSneak = true;
-      if (motionZ < 0.05D && motionZ >= -0.05D) {
-        motionZ = 0.0D;
-      } else if (motionZ > 0.0D) {
-        motionZ -= 0.05D;
-      } else {
-        motionZ += 0.05D;
-      }
-    }
-    context.motionX = motionX;
-    context.motionZ = motionZ;
-    return edgeSneak;
-  }
-
-  private Motion motionAfterCollision(User user, SimulationEnvironment environment, Motion motion, boolean[] stepped) {
+  private Motion motionAfterCollision(User user, SimulationEnvironment environment, Motion motion, boolean[] stepped, boolean boat) {
     BoundingBox box = environment.boundingBox();
     BlockShape collisionShape = Collision.shape(user, environment, box.expand(motion));
+    // Shapes.collide checks each component only when there is a shape to process.
+    if (boat && !collisionShape.isEmpty()) {
+      motion.clearSmallComponents(1.0E-7);
+    }
     Motion firstCollision = motion.length() == 0.0D ? motion : collideSingleBox(motion, box, collisionShape);
     boolean xChange = motion.motionX != firstCollision.motionX;
     boolean yChange = motion.motionY != firstCollision.motionY;

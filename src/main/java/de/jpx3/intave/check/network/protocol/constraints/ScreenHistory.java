@@ -33,14 +33,26 @@ public final class ScreenHistory {
   private int confirmedEditors;
   private boolean pendingMenu;
   private boolean unknownMenu;
-  private boolean unknownEditor;
+  private int unknownEditors;
+  private long lastUnknownEditor;
+  private long lastRespawn;
 
   public void reset(boolean joined) {
     windows.clear();
     editors.clear();
     confirmedEditors = 0;
     pendingMenu = false;
-    unknownMenu = unknownEditor = !joined;
+    unknownMenu = !joined;
+    unknownEditors = joined ? 0 : 1;
+    lastUnknownEditor = 0;
+    lastRespawn = 0;
+  }
+
+  public void sentRespawn() {
+    // Replacing a screen can itself send the old editor's update. Earlier clicks
+    // and closes may also still be in flight until the respawn is processed.
+    sentClose();
+    lastRespawn = System.nanoTime();
   }
 
   public void sentMenu(WindowOpen packet) {
@@ -71,16 +83,17 @@ public final class ScreenHistory {
     if (position != null) {
       // Repeated opens without a block entity can go unanswered forever.
       if (editors.size() == MAX_TRACKED_SCREENS) {
+        unknownEditors += editors.size();
+        lastUnknownEditor = editors.get(editors.size() - 1).sentAt;
         editors.clear();
         confirmedEditors = 0;
-        unknownEditor = true;
       }
       editors.add(new Editor(position, packet.frontText()));
     }
   }
 
   public boolean awaitingFeedback() {
-    return pendingMenu || confirmedEditors < editors.size();
+    return pendingMenu || confirmedEditors < editors.size() || unknownEditors > 1 || lastRespawn != 0;
   }
 
   public void confirmedThrough(long sentAt) {
@@ -96,25 +109,41 @@ public final class ScreenHistory {
     }
     // An open for a missing block entity is ignored. Feedback only proves
     // that at most one of the processed editors can still send an update.
+    if (lastRespawn != 0 && sentAt - lastRespawn > 0) {
+      editors.removeIf(editor -> lastRespawn - editor.sentAt > 0);
+      confirmedEditors = 0;
+      if (lastUnknownEditor == 0 || lastRespawn - lastUnknownEditor > 0) {
+        unknownEditors = 0;
+      }
+      lastRespawn = 0;
+    }
+    if (unknownEditors > 1 && sentAt - lastUnknownEditor > 0) {
+      unknownEditors = 1;
+    }
     while (confirmedEditors < editors.size() && sentAt - editors.get(confirmedEditors).sentAt > 0) {
       confirmedEditors++;
     }
   }
 
   public boolean updateSign(SignUpdatePacket packet) {
+    // An evicted editor may share the same position as a newer, pending open.
+    // Consume the oldest possibility first so the newer one remains available.
+    if (unknownEditors > 0) {
+      unknownEditors--;
+      editors.subList(0, confirmedEditors).clear();
+      confirmedEditors = 0;
+      return true;
+    }
     BlockPosition position = packet.blockPosition();
     for (int i = 0; i < editors.size(); i++) {
       Editor editor = editors.get(i);
       if (editor.front == packet.frontText() && editor.position.equals(position)) {
         editors.subList(0, Math.max(i + 1, confirmedEditors)).clear();
         confirmedEditors = 0;
-        unknownEditor = false;
         return true;
       }
     }
-    boolean unobserved = unknownEditor;
-    unknownEditor = false;
-    return unobserved;
+    return false;
   }
 
   public boolean possible(Menu menu, Integer id) {
@@ -130,6 +159,10 @@ public final class ScreenHistory {
   }
 
   public void closed(int id, boolean beacon) {
+    if (unknownMenu) {
+      // The close can refer to an evicted window with a reused ID.
+      return;
+    }
     // Later opens, even with a reused ID, can still be in flight.
     for (int i = 0; i < windows.size(); i++) {
       Window window = windows.get(i);
@@ -139,7 +172,6 @@ public final class ScreenHistory {
         break;
       }
     }
-    unknownMenu = false;
   }
 
   private static final class Window {

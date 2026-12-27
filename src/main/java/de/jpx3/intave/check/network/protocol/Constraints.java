@@ -71,6 +71,10 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   private int remainingLoadTicks;
   private int loadReplies;
   private long lastLoad;
+  private boolean awaitingRespawn;
+  private boolean listedSpectator;
+  private boolean cachedSpectator;
+  private long leftSpectatorListAt;
   private final ChunkBatchOrder batches = new ChunkBatchOrder();
   private final ResourcePackOffers packOffers = new ResourcePackOffers();
   private final ScreenHistory screens = new ScreenHistory();
@@ -103,9 +107,10 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
       reset(user, false);
     }
     // A previous load may still reply before the client processes this respawn.
-    loadReplies = remainingLoadTicks != 0 ? loadReplies + 1 : 1;
+    loadReplies = remainingLoadTicks != 0 || awaitingRespawn ? loadReplies + 1 : 1;
     resetPlayer();
-    screens.reset(true);
+    awaitingRespawn = true;
+    screens.sentRespawn();
     beginLoad();
   }
 
@@ -128,6 +133,8 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     session = user;
     protocol = user == null ? 0 : user.protocolVersion();
     loadReplies = 1;
+    awaitingRespawn = false;
+    listedSpectator = false;
     batches.reset(joined);
     packOffers.reset();
     screens.reset(joined);
@@ -139,13 +146,20 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     remainingLoadTicks = 0;
     order.reset(0);
     legacyActions.reset();
-    lastInput = null;
-    lastSprint = null;
-    hasPrediction = false;
+    clearPlayerHistory();
+    cachedSpectator = false;
+    leftSpectatorListAt = 0;
     sentVehicle = null;
     removedVehicle = null;
     vehicleReplies = 0;
     formerVehicleReplies = 0;
+  }
+
+  private void clearPlayerHistory() {
+    lastInput = null;
+    lastSprint = null;
+    hasPrediction = false;
+    order.clearMining();
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
@@ -156,6 +170,10 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     }
     loadReplies--;
     remainingLoadTicks = 0;
+    if (awaitingRespawn && loadReplies == 0) {
+      awaitingRespawn = false;
+      clearPlayerHistory();
+    }
     order.observe(Action.PLAYER_LOADED);
   }
 
@@ -184,6 +202,11 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     }
     tick++;
     order.reset(protocol);
+    // A client tick received after sending a respawn can still belong to the old
+    // LocalPlayer. Only compare across ticks once the new player is confirmed.
+    if (awaitingRespawn) {
+      clearPlayerHistory();
+    }
   }
 
   private boolean supported() {
@@ -231,7 +254,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveSlot(HeldItemSlot packet) {
-    order.observe(Action.SLOT);
+    order.slot(protocol == VER_1_21_2 && session.meta().abilities().mayHaveInfiniteMaterials());
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
@@ -326,6 +349,38 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     }
   }
 
+  // In 1.21.11 startAttack checks Player.isSpectator() for its final swing.
+  // AbstractClientPlayer reads a cached PlayerInfo, independently of the game controller.
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendProfileMode(User user, PlayerInfoPacket packet) {
+    if (protocol != VER_1_21_11) {
+      return;
+    }
+    OptionalInt mode = packet.updatedGameModeId(user.id());
+    if (mode.isPresent()) {
+      if (mode.getAsInt() == GameMode.SPECTATOR.id()) {
+        listedSpectator = true;
+        leftSpectatorListAt = 0;
+      } else if (listedSpectator) {
+        listedSpectator = false;
+        leftSpectatorListAt = System.nanoTime();
+      }
+    }
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void removeProfile(User user, PlayerInfoRemovePacket packet) {
+    if (protocol == VER_1_21_11 && listedSpectator && packet.playerIds().contains(user.id())) {
+      // Removing the map entry does not invalidate LocalPlayer's cached reference.
+      cachedSpectator = true;
+      listedSpectator = false;
+    }
+  }
+
+  private boolean profileMayBeSpectator() {
+    return listedSpectator || cachedSpectator || leftSpectatorListAt != 0;
+  }
+
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveInteraction(EntityInteraction packet) {
     if (!order.active()) {
@@ -336,7 +391,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     if (packet.action() == EntityUseAction.ATTACK) {
       order.targetEntity(Action.ATTACK, packet.entityId(), packet.hand(), secondary);
       // Only 1.21.11 uses ATTACK for spectators without sending a swing.
-      if (protocol != VER_1_21_11 || !session.meta().abilities().inGameModeIncludePending(GameMode.SPECTATOR)) {
+      if (protocol != VER_1_21_11 || !profileMayBeSpectator() && !session.meta().abilities().maySendSpectatorAction()) {
         order.expect(protocol >= VER_26_3 ? Action.PUNCH : Action.SWING);
       }
     } else {
@@ -394,7 +449,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     checkMiningTarget();
     Action action = packet.isDirectItemUseRequest() ? Action.USE_ITEM : Action.USE_ITEM_ON;
     if (action == Action.USE_ITEM) {
-      order.useItem(packet.hand(), session.meta().inventory().playerInventory());
+      order.useItem(packet.hand(), session.meta());
     } else {
       order.useOnBlock(packet.blockPosition(), packet.direction(), packet.hand());
     }
@@ -416,6 +471,9 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
       BlockPosition position = packet.blockPosition();
       checkMiningTarget();
       order.destroy(action, position, packet.direction(), action == Action.START_DESTROY && startsMining(position));
+      if (action != Action.START_DESTROY || !profileMayBeSpectator()) {
+        order.expect(protocol >= VER_26_3 ? Action.PUNCH : Action.SWING);
+      }
       predict(action, packet.sequenceNumber());
       return;
     }
@@ -446,24 +504,25 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
         break;
       case CHANGE_DESTROY_DIRECTION:
         order.destroy(Action.CHANGE_DIRECTION, packet.blockPosition(), packet.direction(), false);
+        order.expect(Action.PUNCH);
         break;
     }
   }
 
   private boolean instantBuildPossible() {
     AbilityMetadata abilities = session.meta().abilities();
-    // Since 1.21.5 startDestroyBlock uses the instabuild ability independently of the game mode.
+    // Creative slot edits and instant breaking both switched from game mode to
+    // the instabuild ability in 1.21.5. Include grants followed by a pending revoke.
     return abilities.ignoringMovementPackets() || abilities.inGameModeIncludePending(GameMode.CREATIVE)
-      || (protocol < VER_1_21_5 ? abilities.inGameMode(GameMode.NOT_SET) : abilities.mayHaveInfiniteMaterials());
+      || abilities.maySendCreativeSlotEdit();
   }
 
   private boolean startsMining(BlockPosition position) {
     if (!order.canEstimateMiningTool() || position == null || instantBuildPossible() || missingBlock(position)) {
 	    return false;
     }
-    // A landing can be visible on the client before its movement reaches the server.
-    float groundProgress = MiningSpeed.damage(session, position, true);
-    return groundProgress >= 0.0F && groundProgress < 1.0F;
+    float progress = MiningSpeed.damageBeforeMovement(session, position);
+    return progress >= 0.0F && progress < 1.0F;
   }
 
   private void checkMiningTarget() {
@@ -717,7 +776,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   }
 
   private void receivedFeedback(KeyGenerator generator, Packet packet) {
-    if (!order.awaitingFeedback() && vehicleReplies == 0 && formerVehicleReplies == 0
+    if (!order.awaitingFeedback() && !awaitingRespawn && leftSpectatorListAt == 0 && vehicleReplies == 0 && formerVehicleReplies == 0
       && !screens.awaitingFeedback() && loadReplies <= 1) {
 	    return;
     }
@@ -730,8 +789,17 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 	    return;
     }
     long sentAt = request.requestedAsNanos();
-    if (loadReplies > 1 && sentAt - lastLoad > 0) {
-      loadReplies = 1;
+    if (leftSpectatorListAt != 0 && sentAt - leftSpectatorListAt > 0) {
+      leftSpectatorListAt = 0;
+    }
+    if (sentAt - lastLoad > 0) {
+      if (loadReplies > 1) {
+        loadReplies = 1;
+      }
+      if (awaitingRespawn) {
+        awaitingRespawn = false;
+        clearPlayerHistory();
+      }
     }
     screens.confirmedThrough(sentAt);
     batches.synchronize();
@@ -741,6 +809,13 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     if (sentAt - lastVehicleCorrection > 0) {
       vehicleReplies = 0;
       formerVehicleReplies = 0;
+    }
+  }
+
+  @OnSend(state = PLAY, stage = AFTER)
+  public void sendRotation(ClientboundPlayerRotationPacket packet) {
+    if (supported()) {
+      order.sentRotation(packet);
     }
   }
 
@@ -867,9 +942,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     boolean possibleReply = packet.hasRotation() && !Boolean.TRUE.equals(packet.onGround())
       && !Boolean.TRUE.equals(packet.horizontalCollision());
     if (packet.hasRotation() && !packet.hasPosition()) {
-      // MovementDispatcher matches the rotation against the server turn and its feedback markers.
-      boolean reply = possibleReply && ignored == MovementMetadata.IgnoredMovement.SERVER_ROTATION;
-      order.observe(reply ? Action.LOOK_REPLY : Action.LOOK);
+      order.look(packet.rotation(), possibleReply, ignored == MovementMetadata.IgnoredMovement.SERVER_ROTATION);
     } else if (possibleReply && protocol < VER_26_3) {
       boolean reply = order.canReceiveCorrection() && formerVehicleReplies > 0;
       if (order.positionLook(reply)) {

@@ -38,7 +38,7 @@ public final class MockFullBlockStaticPlane implements BlockCache {
     return blockMap.get(getKey(posX, posY, posZ));
   }
 
-  private void setStone(int posX, int posY, int posZ) {
+  public void setStone(int posX, int posY, int posZ) {
     if (posY < -256 || posY >= 256 || posX < -256 || posX >= 256 || posZ < -256 || posZ >= 256) {
       throw new IllegalArgumentException("Invalid position: " + posX + ", " + posY + ", " + posZ);
     }

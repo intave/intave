@@ -78,6 +78,10 @@ public final class EntityTypeData {
     return boss;
   }
 
+  public @Nullable RideableEntityType rideableType() {
+    return rideableType;
+  }
+
   public boolean isBoat() {
     return boat;
   }

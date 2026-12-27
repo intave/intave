@@ -1,14 +1,13 @@
 package de.jpx3.intave.module.tracker.entity;
 
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
+import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import org.bukkit.ChatColor;
-import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -50,11 +49,22 @@ public final class PeriodicEntityCoverageSelector {
   }
 
   public void enableTask() {
-    task = Tasks.periodicNamed("PeriodicEntityCoverageSelector.select", () -> {
-      UserRepository.applyOnOnlineUsers(user ->
-        Synchronizer.synchronize(user, () -> selectEntitiesToTraceFor(user.player()))
-      );
-    }, ticks, ticks).startAsync();
+    task = Tasks.periodicNamed("PeriodicEntityCoverageSelector.select",
+      () -> UserRepository.applyOnAll(this::scheduleSelection), ticks, ticks).startAsync();
+  }
+
+  private void scheduleSelection(User user) {
+    Binding binding;
+    try {
+      binding = user.binding();
+    } catch (IllegalStateException | UnsupportedOperationException unavailable) {
+      return;
+    }
+    binding.executeOnEventLoop(() -> {
+      if (binding.isActivePlayConnection()) {
+        selectEntitiesToTraceFor(user);
+      }
+    });
   }
 
   public void disableTask() {
@@ -64,13 +74,9 @@ public final class PeriodicEntityCoverageSelector {
     }
   }
 
-  private void selectEntitiesToTraceFor(Player player) {
-    User user = UserRepository.userOf(player);
-    if (!user.hasPlayer()) {
-      return;
-    }
+  void selectEntitiesToTraceFor(User user) {
     ConnectionMetadata connection = user.meta().connection();
-    Position playerLocation = Position.of(player.getLocation());
+    Position playerLocation = user.meta().movement().interactionPosition();
     List<Entity> validEntities = new ArrayList<>();
     for (Entity entity : connection.entities()) {
       boolean firstSurvive = false;

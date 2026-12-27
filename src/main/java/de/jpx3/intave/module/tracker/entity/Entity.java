@@ -16,6 +16,7 @@ import ac.intave.samples.share.Item;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.entity.type.RideableEntityType;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
@@ -53,7 +54,6 @@ public class Entity {
   private SteppedEntityInterpolation interpolation;
   private float yaw, pitch, targetYaw, targetPitch;
   private PistonPosition pistonPosition = PistonPosition.TRACKED;
-  private HorsePassengerAttachment horseAttachment;
   private LegacyFireballFlight fireballFlight;
   private boolean blockAlignedShulker;
   private EntityDimensions dimensions;
@@ -70,8 +70,16 @@ public class Entity {
   private final int entityId;
   private final UUID entityUuid;
   private final String scoreboardEntry;
+  private @Nullable Boolean recordedTeamAllowsPush;
+
+  public void restoreTeamAllowsPush(boolean allowsPush) {
+    recordedTeamAllowsPush = allowsPush;
+  }
 
   public boolean teamAllowsPush(User observer) {
+    if (recordedTeamAllowsPush != null) {
+      return recordedTeamAllowsPush;
+    }
     return observer.meta().connection().clientScoreboard().permitsEntityPush(observer.name(), scoreboardEntry);
   }
 
@@ -115,7 +123,6 @@ public class Entity {
   private BoundingBox boundingBox;
   private BoundingBox hitboxShape;
   private boolean enabledResponseTracing;
-  private boolean ticked;
   private boolean wasTracedLastCycle;
   // An untraced move applies immediately and supersedes older pending movement callbacks.
   long untracedMovementGeneration;
@@ -127,6 +134,40 @@ public class Entity {
   public double distanceToPlayerCache;
 
   private final PendingCountingFeedbackObserver feedbackTracker;
+
+  public static Entity create(int entityId, EntityTypeData type, boolean player, int protocol) {
+    return create(entityId, type, player, protocol, null, null);
+  }
+
+  static Entity create(int entityId, EntityTypeData type, boolean player, int protocol, @Nullable UUID uuid, @Nullable String playerName) {
+    RideableEntityType rideable = type.rideableType();
+    if (!player && protocol >= ProtocolVersions.VER_1_9 && rideable != null) {
+      if (protocol == ProtocolVersions.VER_26_3) {
+        switch (rideable) {
+          case CAMEL:
+          case CAMEL_HUSK:
+            return new CamelEntity(entityId, type, uuid, protocol);
+          case HAPPY_GHAST:
+            return new HappyGhastEntity(entityId, type, uuid, protocol);
+          case NAUTILUS:
+          case ZOMBIE_NAUTILUS:
+            return new NautilusEntity(entityId, type, uuid, protocol);
+          default:
+            break;
+        }
+      }
+      if (rideable.isHorseFamily()) {
+        return new HorseEntity(entityId, type, uuid, protocol);
+      }
+      if (rideable == RideableEntityType.PIG) {
+        return new PigEntity(entityId, type, uuid, protocol);
+      }
+      if (rideable == RideableEntityType.STRIDER && protocol >= ProtocolVersions.VER_1_16) {
+        return new StriderEntity(entityId, type, uuid, protocol);
+      }
+    }
+    return new Entity(entityId, type, player, uuid, playerName);
+  }
 
   public Entity(
     int entityId,
@@ -211,6 +252,9 @@ public class Entity {
     BoundingBox before = currentBoxIfObserving();
     update.collectMetadata(protocol, typeData, (index, field, value, description) -> {
       dimensions.update(field, value);
+      if (this instanceof Mountable && field != null && "no_gravity".equals(field.key) && value instanceof Boolean) {
+        ((Mountable) this).setNoGravity((Boolean) value);
+      }
       if (metadataFields == null) metadataFields = new TreeMap<>();
       metadataFields.put(index, description);
       metadataSnapshot = null;
@@ -244,8 +288,10 @@ public class Entity {
     return typeData;
   }
 
-  EntityDimensions dimensions(int protocol) {
-    if (dimensions == null) dimensions = new EntityDimensions(spawnTypeData, protocol);
+  private EntityDimensions dimensions(int protocol) {
+    if (dimensions == null) {
+      dimensions = new EntityDimensions(spawnTypeData, protocol);
+    }
     return dimensions;
   }
 
@@ -273,10 +319,6 @@ public class Entity {
     BoundingBox before = currentBoxIfObserving();
     dimensions(protocol).setLegacySleeping(sleeping);
     refreshDimensions(HitboxChange.Cause.LEGACY_SLEEP, before);
-  }
-
-  void refreshDimensions() {
-    refreshDimensions(HitboxChange.Cause.METADATA_DIMENSIONS, currentBoxIfObserving());
   }
 
   private void refreshDimensions(HitboxChange.Cause cause, BoundingBox before) {
@@ -425,7 +467,6 @@ public class Entity {
     if (fireballFlight != null && clientSynchronized) {
       fireballFlight.tick();
     }
-    if (horseAttachment != null) horseAttachment.tick();
     if (dimensions != null) {
       BoundingBox before = currentBoxIfObserving();
       dimensions.tick();
@@ -577,10 +618,7 @@ public class Entity {
     hitboxChangeObserver = null;
     try {
       dimensions(protocol);
-      refreshDimensions();
-      if (protocol >= ProtocolVersions.VER_1_20_5 && "Horse".equalsIgnoreCase(entityName())) {
-        horseAttachment = new HorsePassengerAttachment(protocol);
-      }
+      refreshDimensions(HitboxChange.Cause.METADATA_DIMENSIONS, null);
       blockAlignedShulker = protocol >= ProtocolVersions.VER_26_3 && "Shulker".equals(entityName());
       if (protocol >= ProtocolVersions.VER_26_3 && typeData.isLivingEntity() && !blockAlignedShulker) {
         int updateInterval = isPlayer || "Allay".equals(entityName()) || "Mannequin".equals(entityName()) ? 2 : 3;
@@ -622,14 +660,36 @@ public class Entity {
     }
   }
 
-  public HorsePassengerAttachment horseAttachment() {
-    return horseAttachment;
+  @Nullable MountInterpolation boardingPath() {
+    if (!isInterpolating()) {
+      return null;
+    }
+    Position current = position.toPosition();
+    if (interpolation == null) {
+      return MountInterpolation.straight(current, linearTarget(), position.newPosRotationIncrements);
+    }
+    return interpolation.hasPendingSnap() ? null : interpolation.snapshot(current, current);
   }
 
-  void initializeRecoveredAttachment() {
-    if (horseAttachment == null) return;
-    horseAttachment.updateMetadata(null, dimensions.baby(), null);
-    horseAttachment.setScale(dimensions.scale());
+  private Position linearTarget() {
+    if (position.newPosRotationIncrements == 0) {
+      return position.toPosition();
+    }
+    return new Position(position.newPosX, position.newPosY, position.newPosZ);
+  }
+
+  private boolean repeatsMountTarget(Position end, @Nullable Rotation angles) {
+    if (!(this instanceof MountEntity) || !isInterpolating()) {
+      return false;
+    }
+    int protocol = ((MountEntity) this).protocol;
+    if (protocol < ProtocolVersions.VER_1_21_9 || !MountInterpolation.supported(protocol)) {
+      return false;
+    }
+    if (interpolation != null) {
+      return interpolation.targetOr(end).equals(end) && interpolation.rotation().equals(angles);
+    }
+    return linearTarget().equals(end) && (angles == null || targetYaw == angles.yaw() && targetPitch == angles.pitch());
   }
 
   boolean isInterpolating() {
@@ -696,9 +756,26 @@ public class Entity {
           emitHitboxChange(HitboxChange.Cause.RELATIVE_MOVE, "shulker", before);
         }
       } else {
+        Position destination = end;
+        Rotation angles = rotation;
+        if (this instanceof MountEntity && MountInterpolation.supported(protocol)) {
+          // 1.21.5 through 1.21.8 fill missing fields from the displayed pose.
+          boolean useDisplayed = protocol >= ProtocolVersions.VER_1_21_5 && protocol < ProtocolVersions.VER_1_21_9;
+          if (!hasPosition) {
+            destination = useDisplayed ? position.toPosition() : linearTarget();
+          }
+          if (angles == null && useDisplayed) {
+            angles = rotation();
+          }
+          if (repeatsMountTarget(destination, angles)) {
+            return;
+          }
+        }
         BoundingBox before = currentBoxIfObserving();
-        setRelativeMoveTarget(end.getX(), end.getY(), end.getZ());
-        if (rotation != null) setRotationTarget(rotation);
+        setRelativeMoveTarget(destination.getX(), destination.getY(), destination.getZ());
+        if (angles != null) {
+          setRotationTarget(angles);
+        }
         emitHitboxChange(HitboxChange.Cause.RELATIVE_MOVE, null, before);
       }
     };
@@ -723,6 +800,9 @@ public class Entity {
   }
 
   private void enqueueMovement(Position current, EntityPositionPath path, Rotation rotation) {
+    if (repeatsMountTarget(path.endPosition(), rotation)) {
+      return;
+    }
     interpolation.enqueue(current, path, rotation);
     setMovementEndpoint(path.endPosition());
   }
@@ -751,15 +831,26 @@ public class Entity {
     updateImmediatePosition(sent, protocol, teleport);
     return () -> {
       if (interpolation == null) {
+        Rotation angles = rotation.apply(new Rotation(targetYaw, targetPitch));
         if (blockAlignedShulker) {
-          if (!teleport) setConfirmedBase(sent, protocol);
+          if (!teleport) {
+            setConfirmedBase(sent, protocol);
+          }
           BoundingBox before = currentBoxIfObserving();
           setShulkerPosition(teleport ? update.apply(position.toPosition()) : sent);
           emitHitboxChange(teleport ? HitboxChange.Cause.TELEPORT : HitboxChange.Cause.POSITION_SYNC, "shulker", before);
         } else {
-          confirmPosition(sent, protocol, teleport);
+          boolean useTarget = teleport && this instanceof MountEntity && MountInterpolation.supported(protocol);
+          Position end = useTarget ? update.apply(linearTarget()) : sent;
+          if (repeatsMountTarget(end, angles)) {
+            if (!teleport) {
+              setConfirmedBase(end, protocol);
+            }
+            return;
+          }
+          confirmPosition(end, protocol, teleport);
         }
-        setRotationTarget(rotation.apply(new Rotation(targetYaw, targetPitch)));
+        setRotationTarget(angles);
         return;
       }
       Position current = position.toPosition();
@@ -788,7 +879,9 @@ public class Entity {
     }
     if (protocol < ProtocolVersions.VER_1_21_2) setConfirmedBase(target, protocol);
     double newPosX = target.getX(), newPosY = target.getY(), newPosZ = target.getZ();
-    boolean immediateTeleport = protocol >= ProtocolVersions.VER_1_21_2 && squaredDistanceTo(newPosX, newPosY, newPosZ) > 4096;
+    double distanceSquared = this instanceof MountEntity && MountInterpolation.supported(protocol)
+      ? linearTarget().distanceSquared(target) : squaredDistanceTo(newPosX, newPosY, newPosZ);
+    boolean immediateTeleport = protocol >= ProtocolVersions.VER_1_21_2 && distanceSquared > 4096;
     BoundingBox before = currentBoxIfObserving();
     if (immediateTeleport) {
       position.newPosRotationIncrements = 0;
@@ -1009,14 +1102,6 @@ public class Entity {
 
   public boolean tracingEnabled() {
     return enabledResponseTracing;
-  }
-
-  public boolean isTicked() {
-    return ticked;
-  }
-
-  public void setTicked(boolean ticked) {
-    this.ticked = ticked;
   }
 
   public boolean wasTracedLastCycle() {

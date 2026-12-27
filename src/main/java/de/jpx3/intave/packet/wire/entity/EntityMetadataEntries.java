@@ -27,11 +27,6 @@ public interface EntityMetadataEntries extends Packet, PrimaryEntityAddressed {
     collectMetadata(protocol, type, (index, field, value, description) -> fields.accept(index, description));
   }
 
-  /** Inline spawn metadata is immutable. Standalone mutable updates freeze their entries for deferred recovery. */
-  default EntityMetadataEntries snapshot(int protocol) {
-    return this;
-  }
-
   interface MetadataConsumer {
     void accept(int index, Field field, Object value, Supplier<String> description);
   }

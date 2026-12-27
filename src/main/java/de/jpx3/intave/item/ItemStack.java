@@ -116,47 +116,67 @@ public final class ItemStack implements Itemlike {
 
 	/** An absent component uses the player attribute. A malformed override has no reliable reach. */
 	public @Nullable AttackRange attackRange() {
-		if (!hasAttackRange()) return AttackRange.STANDARD;
+		if (!hasAttackRange()) {
+			return AttackRange.STANDARD;
+		}
 		ItemComponentValue component = components.get(ATTACK_RANGE);
 		return component == null ? AttackRange.SPEAR : AttackRange.fromComponent(component);
 	}
 
 	public static final class AttackRange {
-		public static final AttackRange STANDARD = new AttackRange(0, 0, 0);
+		public static final AttackRange STANDARD = new AttackRange(0, 0, 0, 0, 0);
 		// The wire patch omits unchanged defaults from Item.Properties.spear.
-		private static final AttackRange SPEAR = new AttackRange(4.5, 6.5, 0.125);
+		private static final AttackRange SPEAR = new AttackRange(2, 4.5F, 2, 6.5F, 0.125F);
 
-		private final double maximum;
-		private final double creativeMaximum;
-		private final double margin;
+		private final float minimum;
+		private final float maximum;
+		private final float creativeMinimum;
+		private final float creativeMaximum;
+		private final float margin;
 
-		private AttackRange(double maximum, double creativeMaximum, double margin) {
+		private AttackRange(float minimum, float maximum, float creativeMinimum, float creativeMaximum, float margin) {
+			this.minimum = minimum;
 			this.maximum = maximum;
+			this.creativeMinimum = creativeMinimum;
 			this.creativeMaximum = creativeMaximum;
 			this.margin = margin;
 		}
 
 		private static @Nullable AttackRange fromComponent(ItemComponentValue component) {
 			try {
-				double maximum = field(component, "max_reach");
-				double creative = field(component, "max_creative_reach");
-				double margin = field(component, "hitbox_margin");
-				if (!Double.isFinite(maximum) || !Double.isFinite(creative) || !Double.isFinite(margin)) return null;
-				return new AttackRange(Math.max(0, Math.min(64, maximum)), Math.max(0, Math.min(64, creative)),
-					Math.max(0, Math.min(1, margin)));
-			} catch (ClassCastException malformed) {
+				return new AttackRange(
+					field(component, "min_reach", 64), field(component, "max_reach", 64),
+					field(component, "min_creative_reach", 64), field(component, "max_creative_reach", 64),
+					field(component, "hitbox_margin", 1)
+				);
+			} catch (ClassCastException | IllegalArgumentException malformed) {
 				return null;
 			}
 		}
 
-		private static double field(ItemComponentValue component, String name) {
+		private static float field(ItemComponentValue component, String name, float upperBound) {
 			ItemComponentValue field = component.field(name);
-			return field == null ? Double.NaN : field.number().doubleValue();
+			float value = field == null ? Float.NaN : field.number().floatValue();
+			if (!Float.isFinite(value)) {
+				throw new IllegalArgumentException(name);
+			}
+			return Math.max(0, Math.min(upperBound, value));
+		}
+
+		public float minimum(boolean creative) {
+			return creative ? creativeMinimum : minimum;
+		}
+
+		public float maximum(boolean creative) {
+			return creative ? creativeMaximum : maximum;
 		}
 
 		public double maximumReach(double attributeReach, boolean creative) {
-			if (this == STANDARD) return attributeReach;
-			return (creative ? creativeMaximum : maximum) + margin;
+			return this == STANDARD ? attributeReach : maximum(creative) + margin;
+		}
+
+		public boolean allowsHit(double distance, boolean creative) {
+			return this == STANDARD || (distance >= minimum(creative) - margin && distance <= maximum(creative) + margin);
 		}
 
 		public double hitboxMargin() {

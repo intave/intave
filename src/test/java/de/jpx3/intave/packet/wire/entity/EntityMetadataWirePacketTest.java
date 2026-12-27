@@ -40,6 +40,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class EntityMetadataWirePacketTest {
 	@Test
+	void horseRearingUsesTheStatusFieldAndTheCorrectBitForEachProtocol() {
+		int[][] layouts = {{107, 12, 0x40}, {210, 13, 0x40}, {340, 13, 0x20}, {754, 16, 0x20}, {767, 17, 0x20}, {777, 18, 0x20}};
+		for (int[] layout : layouts) {
+			for (int flag : new int[]{0x20, 0x40}) {
+				MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, layout[0], out -> {
+					VARINT.encode(out, 2);
+					header(out, layout[1], 0); out.writeByte(flag);
+					out.writeByte(255);
+				});
+				assertEquals(flag == layout[2], packet.horseRearing(), "Protocol " + layout[0]);
+			}
+		}
+	}
+
+	@Test
 	void loadsMetadataForEverySupportedProtocol() {
 		assertEquals(PacketTypeRegistries.clientbound().supportedProtocolVersions(), EntityMetadataRegistry.supportedProtocolVersions());
 		for (int protocol : EntityMetadataRegistry.supportedProtocolVersions()) {

@@ -23,19 +23,27 @@ import de.jpx3.intave.math.SinusCache;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.Material;
 
 import javax.annotation.Nullable;
 
 import static de.jpx3.intave.share.ClientMath.ceil;
 import static de.jpx3.intave.share.ClientMath.floor;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_21;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public final class BoatSimulator extends BaseSimulator {
+  private static final double MOVE_THRESHOLD_SQUARED = 1.0E-7;
+
+  @Override
+  protected void simulateMotionClamp(User user, Motion baseMotion, SimulationEnvironment environment) {
+    // Boats never run the small-velocity clamp in LivingEntity.aiStep.
+  }
+
   @Override
   public Motion simulatePreTick(
     User user, Motion baseMotion,
@@ -66,13 +74,16 @@ public final class BoatSimulator extends BaseSimulator {
     if (enteringWater(environment)) {
       waterEntryOffset = enterWater(user, environment, motion);
     } else {
-      updateMotion(environment, motion);
+      updateMotion(user, environment, motion);
     }
-    controlBoat(user.meta().movement().vehicleRotation().yaw(), configuration, motion);
+    controlBoat(user, configuration, motion);
     SimulationResult collision = Colliders.collision(
       user, environment, motion, environment.inWeb(),
       environment.verifiedLastPositionX(), environment.verifiedLastPositionY() + waterEntryOffset, environment.verifiedLastPositionZ()
     );
+    if (skipsPositionUpdate(user, collision)) {
+      collision = collision.withoutDisplacement();
+    }
     if (waterEntryOffset != 0) {
       collision = collision.withVerticalOffset(waterEntryOffset);
     }
@@ -80,6 +91,22 @@ public final class BoatSimulator extends BaseSimulator {
     Timings.CHECK_PHYSICS_SIMULATOR_BOAT.stop();
     Timings.CHECK_PHYSICS_SIMULATOR.stop();
     return Simulation.of(user, configuration, environment, collision);
+  }
+
+  private boolean skipsPositionUpdate(User user, SimulationResult result) {
+    if (user.protocolVersion() < VER_1_14 || !result.isValid()) {
+      return false;
+    }
+    double travelSquared = result.travelOffset().lengthSquared();
+    if (travelSquared == 0 || travelSquared > MOVE_THRESHOLD_SQUARED) {
+      return false;
+    }
+    // Since 1.21.2 Entity.move keeps tiny moves unless a collision removed enough travel.
+    if (user.protocolVersion() < VER_1_21_2) {
+      return true;
+    }
+    Motion attempted = result.intermittentResult();
+    return attempted != null && attempted.lengthSquared() - travelSquared >= MOVE_THRESHOLD_SQUARED;
   }
 
   private Status boatStatus(User user, SimulationEnvironment environment) {
@@ -185,8 +212,9 @@ public final class BoatSimulator extends BaseSimulator {
     return maxY + 1;
   }
 
-  private void updateMotion(SimulationEnvironment environment, Motion motion) {
-    double gravity = -0.04F;
+  private void updateMotion(User user, SimulationEnvironment environment, Motion motion) {
+    double gravity = user.protocolVersion() >= VER_1_20_5 ? 0.04D : 0.04F;
+    double verticalAcceleration = -gravity;
     double buoyancy = 0;
     float momentum = 0.9F;
     switch (environment.boatStatus()) {
@@ -194,7 +222,7 @@ public final class BoatSimulator extends BaseSimulator {
         buoyancy = (environment.boatWaterLevel() - environment.verifiedLastPositionY()) / environment.height();
         break;
       case UNDER_FLOWING_WATER:
-        gravity = -0.0007;
+        verticalAcceleration = -0.0007;
         break;
       case UNDER_WATER:
         buoyancy = 0.01F;
@@ -206,40 +234,49 @@ public final class BoatSimulator extends BaseSimulator {
     }
 
     motion.motionX *= momentum;
-    motion.motionY += gravity;
+    motion.motionY += verticalAcceleration;
     motion.motionZ *= momentum;
     if (buoyancy > 0) {
-      motion.motionY = (motion.motionY + buoyancy * 0.06153846016296973D) * 0.75D;
+      motion.motionY = (motion.motionY + buoyancy * (gravity / 0.65D)) * 0.75D;
     }
   }
 
   private void controlBoat(
-    float boatYaw,
+    User user,
     MovementConfiguration configuration,
     Motion context
   ) {
+    MovementMetadata movement = user.meta().movement();
+    Input paddles = movement.boatInput;
     int forwardInput = configuration.forward();
     int strafeInput = configuration.strafe();
 
-    boolean forwardInputDown = forwardInput == 1;
-    boolean backInputDown = forwardInput == -1;
+    // The branch combines opposing keys into zero. AbstractBoat applies both thrusts.
+    boolean opposingPaddles = user.meta().protocol().sendsInputs() && !movement.legacyVehicleKeyInput && forwardInput == 0
+      && paddles.forwardKey() && paddles.backwardKey();
+    boolean forwardInputDown = opposingPaddles || forwardInput == 1;
+    boolean backInputDown = opposingPaddles || forwardInput == -1;
     boolean rightInputDown = strafeInput == -1;
     boolean leftInputDown = strafeInput == 1;
 
-    float f = 0.0f;
+    float thrust = 0.0F;
     if (rightInputDown != leftInputDown && !forwardInputDown && !backInputDown) {
-      f += 0.005F;
+      thrust += 0.005F;
     }
     if (forwardInputDown) {
-      f += 0.04F;
+      thrust += 0.04F;
     }
     if (backInputDown) {
-      f -= 0.005F;
+      thrust -= 0.005F;
     }
 
-    float heading = boatYaw * (float) (Math.PI / 180.0);
-    context.motionX += SinusCache.sin(-heading, false) * f;
-    context.motionZ += SinusCache.cos(heading, false) * f;
+    float heading = movement.vehicleRotation().yaw() * (float) (Math.PI / 180.0);
+    boolean doubleIndex = user.protocolVersion() >= VER_1_21_11;
+    boolean rounded = user.protocolVersion() >= VER_26_4;
+    float sine = doubleIndex ? SinusCache.modernSin(-heading, rounded) : SinusCache.sin(-heading, false);
+    float cosine = doubleIndex ? SinusCache.modernCos(heading, rounded) : SinusCache.cos(heading, false);
+    context.motionX += sine * thrust;
+    context.motionZ += cosine * thrust;
   }
 
   private float boatGlide(User user, BoundingBox hull) {
@@ -299,7 +336,19 @@ public final class BoatSimulator extends BaseSimulator {
     environment.setBoundingBox(boundingBox);
     Motion next = motion.copy();
     SimulationResult result = environment.simulationResult();
-    if (enteringWater(environment) && result != null && result.actualMotion() != null) {
+    if (result == null || result.actualMotion() == null) {
+      return next;
+    }
+    if (skipsPositionUpdate(user, result)) {
+      // The stationary packet hides the velocity on axes the collision left free.
+      Motion velocity = result.actualMotion();
+      next.setTo(
+        result.resetMotionX() ? 0 : velocity.motionX,
+        result.collidedVertically() ? 0 : velocity.motionY,
+        result.resetMotionZ() ? 0 : velocity.motionZ
+      );
+    }
+    if (enteringWater(environment)) {
       next.motionY = result.actualMotion().motionY;
     }
     return next;

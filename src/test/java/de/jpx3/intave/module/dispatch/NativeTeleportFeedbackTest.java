@@ -47,6 +47,7 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import io.netty.buffer.ByteBuf;
+import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -54,6 +55,8 @@ import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.OptionalInt;
 import java.util.UUID;
@@ -266,11 +269,21 @@ class NativeTeleportFeedbackTest {
 	}
 
 	@Test
-	void movementCorrectionSendsBeforeReturningOnTheConnectionThread() throws Exception {
+	void movementCorrectionFlushesThePipelineBeforeReturningOnTheConnectionThread() throws Exception {
 		try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(777)) {
+			var packetsAtFlush = new ArrayList<Integer>();
+			// The sender flushes each encoded packet from its own context toward the pipeline head.
+			client.channel.pipeline().addFirst(new ChannelOutboundHandlerAdapter() {
+				@Override
+				public void flush(ChannelHandlerContext context) {
+					context.flush();
+					packetsAtFlush.add(client.channel.outboundMessages().size());
+				}
+			});
 			var target = PositionMoveRotation.withoutRotation(new Position(5, 72, 0), new Motion(0, 0.25, 0));
 			client.controller.movementCorrection(client.user, new MovementCorrection(target, true));
 
+			assertEquals(Arrays.asList(1, 2, 3), packetsAtFlush);
 			assertTrue(client.user.meta().movement().inRecovery);
 			assertEquals(Boolean.TRUE, client.pending().simulatedOnGround());
 			client.readFeedback(false);

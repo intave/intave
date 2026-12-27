@@ -43,6 +43,7 @@ final class OpenMyauTest {
       tests.add(reach("Reach / KillAura attack range " + range, c -> c.extendedReach(range)));
     }
     tests.add(reach("KillAura through walls", LegacyReachScenarios::throughSolidBlock));
+    tests.add(reach("KillAura rotations off, in range but outside aim", c -> c.outsideHitbox(0.5, false)));
     // HitBox scales the vanilla player's pick border, not the width of the player.
     for (int step = 11; step <= 50; step++) {
       double multiplier = step / 10.0;
@@ -68,6 +69,17 @@ final class OpenMyauTest {
   }
 
   @TestFactory
+  List<DynamicTest> clickRateControls() {
+    var tests = new ArrayList<DynamicTest>();
+    // Both modules cap the setting at 20. A legal rate alone cannot distinguish automation.
+    for (int rate = 1; rate <= 20; rate++) {
+      int clicks = rate;
+      tests.add(combat("AutoClicker / KillAura " + clicks + " attacks per second", c -> c.withinClickLimit(20, clicks)));
+    }
+    return tests;
+  }
+
+  @TestFactory
   List<DynamicTest> playerActions() {
     return List.of(
       combat("MoreKB LESS_PACKET while already sprinting", c -> c.repeatedAction(START_SPRINTING)),
@@ -85,6 +97,9 @@ final class OpenMyauTest {
       tests.add(combat("KillAura VANILLA attack while blocking with " + sword, c -> c.attackDuringUse(sword)));
       tests.add(item("KillAura SPOOF / HYPIXEL empty slot and back to " + sword, c -> c.switchBackDuringUse(sword, true)));
       tests.add(item("KillAura HYPIXEL occupied slot and back to " + sword, c -> c.switchBackDuringUse(sword, false)));
+      tests.add(item("KillAura SWAP block with a second " + sword, c -> c.useSecondSlot(sword)));
+      tests.add(item("KillAura INTERACT switch off " + sword + " for a tick", c -> c.switchBeforeAttack(sword)));
+      tests.add(item("KillAura BLINK / LEGIT release " + sword + " a tick before attacking", c -> c.releaseBeforeAttack(sword)));
       tests.add(item("NoSlow VANILLA " + sword, c -> c.uninterruptedUse(sword)));
     }
     // Motion and sprint options do not release the active hand.
@@ -163,17 +178,22 @@ final class OpenMyauTest {
   @TestFactory
   List<DynamicTest> miningProgress() {
     var tests = new ArrayList<DynamicTest>();
-    for (int setting = 0; setting <= 4; setting++) {
+    tests.add(mining("SpeedMine delay 4 preserves the five-tick cooldown", LegacyMiningScenarios::normalCooldown));
+    for (int setting = 0; setting < 4; setting++) {
       int delay = setting + 1;
       tests.add(mining("SpeedMine delay " + setting, c -> c.shortenedCooldown(delay)));
+    }
+    // At 0–100% speed the diamond pickaxe reaches the threshold in four to six damage ticks.
+    for (int ticks : List.of(4, 5, 6)) {
+      tests.add(mining("BedNuker SWAP after " + ticks + " ticks", c -> c.finishWithFasterTool(ticks)));
     }
     // Both modules can mine stone. BedNuker selects a surrounding block on an enclosed bed.
     for (var conditions : LegacyMiningScenarios.Conditions.values()) {
       for (int percent = 0; percent <= 100; percent++) {
         float progress = 0.3F * (percent / 100.0F);
         String setting = percent + "% " + conditions;
-        tests.add(mining("SpeedMine initial damage " + setting, c -> c.breakWithProgress(conditions, progress, 1)));
-        tests.add(mining("BedNuker surrounding block " + setting, c -> c.breakWithProgress(conditions, 0, 1 - progress)));
+        tests.add(mining("SpeedMine progress floor " + setting, c -> c.breakWithProgressFloor(conditions, progress)));
+        tests.add(mining("BedNuker surrounding block " + setting, c -> c.breakAtThreshold(conditions, 1 - progress)));
       }
     }
     return tests;
@@ -185,6 +205,15 @@ final class OpenMyauTest {
     for (int step = 46; step <= 60; step++) {
       double range = step / 10.0;
       tests.add(block("AutoBlockIn range " + range, c -> c.placementReach(range)));
+    }
+    return tests;
+  }
+
+  @TestFactory
+  List<DynamicTest> scaffold() {
+    var tests = new ArrayList<DynamicTest>();
+    for (int count : List.of(2, 3, 4)) {
+      tests.add(block("Scaffold multi-place " + count + " different support faces", c -> c.chainedPlacements(count)));
     }
     return tests;
   }

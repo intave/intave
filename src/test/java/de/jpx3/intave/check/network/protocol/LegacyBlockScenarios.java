@@ -14,6 +14,7 @@ package de.jpx3.intave.check.network.protocol;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.check.interaction.Scaffold;
@@ -37,6 +38,7 @@ import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.PositionAndRotation;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.share.Rotation;
+import de.jpx3.intave.trustfactor.TrustFactorTestSupport;
 import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -91,6 +93,7 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
     interaction = support.interaction;
     raytrace = support.raytrace;
     multiActions = support.multiActions;
+    field(Check.class, "plugin").set(interaction, TrustFactorTestSupport.pluginWithBundledSettings());
     field(Interaction.class, "raytraceEnabled").setBoolean(interaction, true);
     linker.linkSubscriptionsIn(new BlockUpdateTracker());
     linker.linkSubscriptionsIn(new Facing(enabledCheck(Scaffold.class)));
@@ -327,28 +330,56 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
     blocks.updateBlocks(Map.of(TARGET, MaterialVariantStore.of(Material.STONE, 0)));
     setHotbarItem(client, 0, "stone");
     standAt(TARGET.getZ() - 4.5);
-    assertEquals(BlockRaytraceCheck.PreprocessResult.OK, raytrace.preprocess(client, stonePlacement()));
+    assertEquals(BlockRaytraceCheck.PreprocessResult.OK, raytrace.preprocess(client, stonePlacement(TARGET)));
     assertClean();
 
     standAt(TARGET.getZ() - distance);
-    var placement = stonePlacement();
-    assertEquals(BlockRaytraceCheck.PreprocessResult.FAILED_CRITICAL, raytrace.preprocess(client, placement));
+    assertDetected(placementPrevented(TARGET), "a block placement at " + distance);
+  }
+
+  void chainedPlacements(int count) {
+    setHotbarItem(client, 0, "stone");
+    standAt(0.5);
+    var movement = client.meta().movement();
+    var first = new BlockPosition(0, 63, count);
+    float pitch = (float) Math.toDegrees(Math.atan2(movement.eyeHeight() + 1 - 0.5625, count - 0.5));
+    movement.setRotation(0, pitch);
+    movement.setLastRotation(0, pitch);
+    blocks.updateBlocks(Map.of(first, MaterialVariantStore.of(Material.STONE, 0)));
+    assertFalse(placementPrevented(first), "first placement faces the support");
+    assertClean();
+
+    // Each new support is closer to the player. No intervening movement changed the aim.
+    for (int z = count - 1; z > 0; z--) {
+      var support = new BlockPosition(0, 63, z);
+      blocks.updateBlocks(Map.of(support, MaterialVariantStore.of(Material.STONE, 0)));
+      if (placementPrevented(support) || reports > 0) {
+        return;
+      }
+    }
+    fail("Allowed " + count + " placements requiring different pitches in one tick");
+  }
+
+  private boolean placementPrevented(BlockPosition target) {
+    var placement = stonePlacement(target);
+    if (raytrace.preprocess(client, placement) == BlockRaytraceCheck.PreprocessResult.OK) {
+      return false;
+    }
     var movement = client.meta().movement();
     var origin = new PositionAndRotation(movement.position(), movement.rotation());
     var decision = raytrace.check(client, placement, origin, origin);
     var hit = placement.raytraceResult();
-    boolean prevented = switch (decision) {
+    return switch (decision) {
       case DISCARD, CANCEL -> true;
-      case CORRECT -> hit == null || !TARGET.equals(hit.getBlockPos()) || hit.sideHit != NORTH;
+      case CORRECT -> hit == null || !target.equals(hit.getBlockPos()) || hit.sideHit != NORTH;
       case ALLOW -> false;
     };
-    assertDetected(prevented, "a block placement at " + distance);
   }
 
-  private BlockInteraction stonePlacement() {
+  private BlockInteraction stonePlacement(BlockPosition target) {
     // Classification of a block item requires Bukkit's live material registry.
     var stack = client.meta().inventory().playerInventory().interactionItem(PlayerHand.MAIN_HAND);
-    var placement = new BlockInteraction(1, null, client.player().getWorld(), client.player(), TARGET,
+    var placement = new BlockInteraction(1, null, client.player().getWorld(), client.player(), target,
       NORTH.getIndex(), InteractionType.PLACE, Material.STONE, stack, PlayerHand.MAIN_HAND, null,
       0.5F, 0.5625F, 0, -1);
     placement.capturePositionUncertainty(client);
@@ -420,7 +451,7 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
     assertTrue(interaction.isBreakingBlock(client));
     assertClean();
 
-    var placement = stonePlacement();
+    var placement = stonePlacement(TARGET);
     var event = new Cancellable() {
       private boolean cancelled;
 

@@ -34,6 +34,20 @@ import static java.lang.Math.abs;
 public final class DefaultSimulationEvaluator implements SimulationEvaluator {
   private static final double LADDER_UPWARDS_MOTION = (0.2 - 0.08) * 0.98005f;
 
+  public static double scoreHorizontalOverspeed(double excess) {
+    return excess * 250;
+  }
+
+  public static double scoreVerticalDeviation(double deviation, boolean allowDeviation) {
+    if (!allowDeviation && deviation > 0.1) {
+      return deviation * 5000;
+    }
+    if (!allowDeviation && deviation > 0.009) {
+      return 50;
+    }
+    return deviation * 100;
+  }
+
   @Override
   public double calculateViolationIncrease(
     User user,
@@ -201,17 +215,9 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
         }
       }
 
-      boolean criticalWeb = motionY > -0.01
-        && movement.ticksPast(IN_WEB) < 10
-        && !movement.inWater()
-        && !movement.inLava()
-        && movement.positionY() % 1 > 0.1
-        && movement.ticksPast(EXTERNAL_VELOCITY) != 0;
-
-      boolean movingUpwardsInWeb = movement.ticks(IN_WEB) > 2 && motionY >= 0 && !movement.onGround() && movement.ticksPast(EXTERNAL_VELOCITY) > 3;
-
       if (movement.inWeb()) {
-        motionYTolerance = Math.max(motionYTolerance, movingUpwardsInWeb ? 0.00001 :/*criticalWeb ? 0.000001 : */0.13);
+        boolean movingUpwards = movement.ticks(IN_WEB) > 2 && motionY >= 0 && !movement.onGround() && movement.ticksPast(EXTERNAL_VELOCITY) > 3;
+        motionYTolerance = Math.max(motionYTolerance, movingUpwards ? 0.00001 : 0.13);
         tags.add(EvaluationTag.WEB);
       }
 
@@ -305,21 +311,6 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
 
       double abuseVertically = Math.max(0, motionYDifference - motionYTolerance);
       boolean allowDeviation = fastMathAffected || movement.inLava() || movement.isInVehicle();
-      double verticalMultiplier;
-
-      if (abuseVertically > 0.1 && !allowDeviation) {
-        verticalMultiplier = 5000;
-      } else if (abuseVertically > 0.009 && !allowDeviation) {
-        abuseVertically = Math.max(abuseVertically, 0.1);
-        verticalMultiplier = 500;
-      } else {
-        verticalMultiplier = 100;
-      }
-
-      // rethink me
-      if (criticalWeb) {
-//      verticalMultiplier *= 40;
-      }
 
       boolean justInPowderSnow = movement.ticksPast(IN_POWDER_SNOW) < 5;
       double maxLadderVel = justInPowderSnow ? LADDER_UPWARDS_MOTION * 1.5 : LADDER_UPWARDS_MOTION;
@@ -337,7 +328,7 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
         }
       }
 
-      verticalViolationIncrease = abuseVertically * verticalMultiplier;
+      verticalViolationIncrease = scoreVerticalDeviation(abuseVertically, allowDeviation);
       Timings.CHECK_PHYSICS_EVAL_VERTICAL.stop();
     }
 
@@ -617,7 +608,7 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
           horizontalViolationIncrease = 1000;
         } else {
           int upperLimit = movement.receivedFlyingPacketIn(10) || !noCollisions ? 15 : 1000;
-          horizontalViolationIncrease = Math.max(upperLimit, abuseHorizontally * 250);
+          horizontalViolationIncrease = Math.max(upperLimit, scoreHorizontalOverspeed(abuseHorizontally));
         }
       } else {
         double multiplier = (abuseHorizontally > 0.1 ? 20.0 : 10.0) *

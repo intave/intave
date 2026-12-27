@@ -76,15 +76,21 @@ public final class AttributeInstance {
   }
 
   public double value(Predicate<? super AttributeModifier> filter) {
+    return value(filter, 0.0D);
+  }
+
+  public double value(Predicate<? super AttributeModifier> filter, double additionalBaseMultiplier) {
     double base = baseAttribute.baseValue();
-    if (modifiers.isEmpty()) return base;
+    if (modifiers.isEmpty()) {
+      return additionalBaseMultiplier == 0.0D ? base : base + base * additionalBaseMultiplier;
+    }
     AttributeModifier[] snapshot = modifiers.toArray(new AttributeModifier[0]);
     for (AttributeModifier modifier : snapshot) {
       if (filter.test(modifier) && modifier.operation() == AttributeModifier.Operation.ADD_NUMBER) {
         base += modifier.amount();
       }
     }
-    double value = base;
+    double value = additionalBaseMultiplier == 0.0D ? base : base + base * additionalBaseMultiplier;
     for (AttributeModifier modifier : snapshot) {
       if (filter.test(modifier) && modifier.operation() == AttributeModifier.Operation.MULTIPLY_PERCENTAGE) {
         value += base * modifier.amount();

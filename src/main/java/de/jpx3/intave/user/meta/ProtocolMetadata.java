@@ -273,6 +273,10 @@ public final class ProtocolMetadata {
     return protocolVersion >= VER_1_20_5;
   }
 
+  public boolean supportsScaleAttribute() {
+    return protocolVersion >= VER_1_20_5;
+  }
+
   public boolean supportsMovementEfficiencyAttribute() {
     return protocolVersion >= VER_1_21;
   }
@@ -335,6 +339,11 @@ public final class ProtocolMetadata {
 
   public boolean sendsClientTickEnd() {
     return protocolVersion >= VER_1_21_2;
+  }
+
+  public boolean supportsMountValidation() {
+    // Horse travel uses the previous tick's keys. Verify input order and saddle tracking before extending the range.
+    return sendsInputs() && sendsClientTickEnd() && protocolVersion <= VER_26_4_1;
   }
 
   public boolean sendsMovementAfterBlockEntities() {

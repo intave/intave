@@ -51,6 +51,7 @@ import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.*;
 import static de.jpx3.intave.check.movement.search.PostTickMotionType.SENT_OFFSET_MOTION;
@@ -77,6 +78,7 @@ public final class Movement extends Check {
 
   @Override
   public void onViolation(User user) {
+    user.meta().violationLevel().denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
     if (settings.closeInventory() && user.meta().inventory().inventoryOpen()) {
       user.closeInventory();
     }
@@ -114,10 +116,8 @@ public final class Movement extends Check {
     SimulationEnvironment simulationEnvironment = simulation.environment();
 
     KeyPressStudy.enterKeyPressFrom(simulation.configuration());
-    boolean reinterpretToMovePacket = !withMovement && simulationEnvironment.tryMoveReinterpretation(
-      simulation, user.meta().protocol().flyingPacketUncertaintyRadius()
-    );
-    if (!withMovement && !reinterpretToMovePacket) {
+    double flyingLimit = user.meta().protocol().flyingPacketUncertaintyRadius();
+    if (!withMovement && !simulationEnvironment.tryMoveReinterpretation(simulation, flyingLimit)) {
       Timings.CHECK_PHYSICS_PROC.stop();
       advancePositionlessTick(user, simulation, previousBaseMotion);
       return;

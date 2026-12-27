@@ -50,10 +50,14 @@ final class LegacyCombatScenarios extends LegacyPacketScenarios {
     assertDetected(cancelled, "attack without a swing in this tick");
   }
 
-  void overClickLimit(int limit, int attacksPerSecond) throws ReflectiveOperationException {
+  void withinClickLimit(int limit, int attacksPerSecond) throws ReflectiveOperationException {
     linker.linkSubscriptionsIn(new ClickSpeedLimiter(enabledCheck(Autoclicker.class), limit));
-    assertFalse(attackForOneSecond(limit), "the configured limit itself is allowed");
+    assertFalse(attackForOneSecond(attacksPerSecond), "attacks within the configured limit are allowed");
     assertClean();
+  }
+
+  void overClickLimit(int limit, int attacksPerSecond) throws ReflectiveOperationException {
+    withinClickLimit(limit, limit);
     assertDetected(attackForOneSecond(attacksPerSecond), attacksPerSecond + " attacks in twenty ticks");
   }
 

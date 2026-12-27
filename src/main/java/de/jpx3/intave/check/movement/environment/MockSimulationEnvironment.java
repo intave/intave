@@ -22,6 +22,7 @@ import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.module.tracker.entity.MountInterpolation;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
@@ -77,6 +78,7 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
   private double fallDistance;
   private boolean inWeb;
   private boolean onGround;
+  private MountInterpolation mountInterpolation;
   private RiptideSpin riptideSpin;
   private Pose pose = Pose.STANDING;
   private boolean autoSpinAttack;
@@ -321,6 +323,16 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
   @Override
   public void setOnGround(boolean onGround) {
     this.onGround = onGround;
+  }
+
+  @Override
+  public MountInterpolation mountInterpolation() {
+    return mountInterpolation;
+  }
+
+  @Override
+  public void setMountInterpolation(MountInterpolation interpolation) {
+    this.mountInterpolation = interpolation;
   }
 
   @Override

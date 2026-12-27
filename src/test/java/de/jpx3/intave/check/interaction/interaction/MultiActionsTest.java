@@ -50,6 +50,9 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.World;
+import org.bukkit.entity.Player;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,7 +60,9 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
@@ -140,6 +145,65 @@ final class MultiActionsTest {
         assertNotEquals(english, violation.messageFor(language), language.name());
       }
     }
+  }
+
+  @Test
+  void movementDenialStopsAttacksAndJabsUntilExpiry() throws Exception {
+    for (int protocol : new int[]{47, 774, 779}) {
+      connect(protocol);
+      assertFalse(receive(attack()).isCancelled());
+      var violations = user.meta().violationLevel();
+      violations.denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      assertTrue(receive(attack()).isCancelled());
+      MutableEntityUsePacket interact = WirePackets.createPlayPacket(USE_ENTITY, protocol);
+      interact.setAction(EntityUseAction.INTERACT_AT);
+      assertFalse(receive(interact).isCancelled());
+      assertFalse(receive(dig(DROP_ITEM)).isCancelled());
+      if (protocol >= 774) {
+        assertTrue(receive(dig(STAB)).isCancelled());
+      }
+
+      violations.denyPlacementAndAttacksUntilNanos = System.nanoTime();
+      assertFalse(receive(attack()).isCancelled());
+      if (protocol >= 774) {
+        assertFalse(receive(dig(STAB)).isCancelled());
+      }
+    }
+    assertEquals(0, reports);
+  }
+
+  @Test
+  void delayedMeleeDamageIsDeniedOnlyForTheFlaggedAttacker() throws Exception {
+    connect(779);
+    var actions = new MultiActions(interaction);
+    var attacker = user.player();
+    UUID targetId = UUID.randomUUID();
+    var target = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+      (proxy, method, args) -> method.getName().equals("getUniqueId") ? targetId : null);
+    user.meta().violationLevel().denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    for (var cause : List.of(DamageCause.ENTITY_ATTACK, DamageCause.ENTITY_SWEEP_ATTACK, DamageCause.THORNS)) {
+      var hit = new EntityDamageByEntityEvent(attacker, target, cause, null, 2.0);
+      actions.preventAttackDamage(hit);
+      assertEquals(cause != DamageCause.THORNS, hit.isCancelled());
+    }
+    var incoming = new EntityDamageByEntityEvent(target, attacker, DamageCause.ENTITY_ATTACK, null, 2.0);
+    actions.preventAttackDamage(incoming);
+    assertFalse(incoming.isCancelled());
+  }
+
+  @Test
+  void disablingInteractionLeavesOnlyMovementDenialActive() throws Exception {
+    field(Check.class, "enabled").setBoolean(interaction, false);
+    connect(779);
+    use("shield", OFF_HAND);
+    assertFalse(receive(attack()).isCancelled());
+    user.meta().violationLevel().denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    assertTrue(receive(attack()).isCancelled());
+    assertTrue(receive(dig(STAB)).isCancelled());
+    assertEquals(0, reports);
+
+    connect(779);
+    assertFalse(receive(attack()).isCancelled());
   }
 
   @Test

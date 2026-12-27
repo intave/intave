@@ -134,6 +134,33 @@ final class LegacyItemScenarios extends LegacyPacketScenarios {
     }
   }
 
+  void useSecondSlot(String item) {
+    startUse(item);
+    setHotbarItem(client, 1, item);
+    var inventory = client.meta().inventory();
+    long firstUse = inventory.activeItemUseSequence();
+    assertFalse(slot(1).isCancelled());
+    assertFalse(inventory.handActive());
+    assertFalse(use(item, AIR_USE, null, RawVector3d.ZERO).isCancelled());
+    assertTrue(inventory.handActive());
+    assertNotEquals(firstUse, inventory.activeItemUseSequence());
+    new ItemUsePrediction(client).assertSlowdownRequired();
+    assertClean();
+  }
+
+  void switchBeforeAttack(String item) throws ReflectiveOperationException {
+    linker.linkSubscriptionsIn(new InteractionTestSupport().multiActions);
+    startUse(item);
+    assertFalse(slot(1).isCancelled());
+    finishUseTick();
+    assertFalse(slot(0).isCancelled());
+    assertFalse(client.meta().inventory().handActive());
+    assertFalse(receive(client, ARM_ANIMATION).isCancelled());
+    assertFalse(attack().isCancelled());
+    tick();
+    assertClean();
+  }
+
   void repeatedUse(String item, int delayTicks) {
     startUse(item);
     for (int tick = 1; tick < delayTicks; tick++) {

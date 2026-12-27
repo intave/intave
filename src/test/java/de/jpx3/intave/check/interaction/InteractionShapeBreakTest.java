@@ -19,6 +19,7 @@ import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck;
 import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck.PreprocessResult;
 import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.check.interaction.interaction.RaytraceEvaluation;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
@@ -53,6 +54,25 @@ final class InteractionShapeBreakTest {
   @AfterEach
   void close() {
     if (user != null) UserRepository.unregisterUser(user.player());
+  }
+
+  @Test
+  void minimumScaleKeepsTheRayAboveTheBottomEdgeOfTheBlock() throws ReflectiveOperationException {
+    var target = new BlockPosition(0, 64, 2);
+    setup(target, Material.STONE, BlockShapes.originCube());
+    var movement = user.meta().movement();
+    for (double base : new double[]{0, 0.05, 0.0625}) {
+      user.meta().abilities().modifyBaseValue(AttributeType.SCALE, base);
+      movement.setPose(Pose.STANDING);
+      assertEquals(1.62F / 16, movement.eyeHeight());
+      assertTrue(evaluate(target, 3.4F, Direction.NORTH).isValid());
+      assertEquals(PreprocessResult.OK, click(target, 0.5, 0.5, 0, 3.4F, InteractionType.PLACE));
+      assertEquals(PreprocessResult.FAILED_CRITICAL, click(target, 0.5, 0.5, 0, 5.0F, InteractionType.PLACE));
+      movement.setPose(Pose.CROUCHING);
+      assertEquals(1.27F / 16, movement.eyeHeight());
+      assertTrue(evaluate(target, 2.7F, Direction.NORTH).isValid());
+      assertEquals(PreprocessResult.OK, click(target, 0.5, 0.5, 0, 2.7F, InteractionType.PLACE));
+    }
   }
 
   @Test
@@ -257,12 +277,16 @@ final class InteractionShapeBreakTest {
   }
 
   private PreprocessResult click(BlockPosition target, double x, double z, float yaw, InteractionType type) {
+    return click(target, x, z, yaw, 0, type);
+  }
+
+  private PreprocessResult click(BlockPosition target, double x, double z, float yaw, float pitch, InteractionType type) {
     var movement = user.meta().movement();
     movement.setPosition(x, 64, z);
     movement.setLastPosition(movement.position());
     movement.setVerifiedLastPosition(movement.position(), "facing north face");
-    movement.setRotation(yaw, 0);
-    movement.setLastRotation(yaw, 0);
+    movement.setRotation(yaw, pitch);
+    movement.setLastRotation(yaw, pitch);
     // Start after placement classification, which requires the live Bukkit material registry.
     var click = new BlockInteraction(1, null, user.player().getWorld(), user.player(), target, Direction.NORTH.getIndex(),
       type, type == InteractionType.PLACE ? Material.STONE : Material.AIR, null, PlayerHand.MAIN_HAND, null,

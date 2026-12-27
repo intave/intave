@@ -27,10 +27,18 @@ import java.util.Map;
 
 public final class PlaybackBlockCacheView implements BlockCache {
 	private final MovementRecording recording;
+	private final Map<BlockPosition, MaterialVariantStore> terrain;
 	private final Map<BlockPosition, MaterialVariantStore> blocks = new HashMap<>();
 
 	public PlaybackBlockCacheView(MovementRecording recording) {
+		this(recording, Map.of());
+	}
+
+	/** Static terrain is available again after a cache refresh, just like blocks in a loaded world. */
+	public PlaybackBlockCacheView(MovementRecording recording, Map<BlockPosition, MaterialVariantStore> terrain) {
 		this.recording = recording;
+		this.terrain = Map.copyOf(terrain);
+		blocks.putAll(this.terrain);
 	}
 
 	public void updateBlocks(
@@ -122,6 +130,7 @@ public final class PlaybackBlockCacheView implements BlockCache {
 	@Override
 	public void invalidateAll() {
 		blocks.clear();
+		blocks.putAll(terrain);
 	}
 
 	@Override

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.test.record;
 
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
@@ -24,6 +25,7 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.module.test.record.action.Action;
 import de.jpx3.intave.module.test.record.action.AttackReduction;
+import de.jpx3.intave.module.test.record.action.MotionChange;
 import de.jpx3.intave.module.test.record.action.ReceiveVelocity;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
@@ -239,8 +241,12 @@ public final class MovementRecording {
 	 * <p>The interval remains open until acknowledged or clipped to the final frame when saving.
 	 */
 	public synchronized VelocityToken beginVelocity(Motion motion) {
+		return beginVelocity(motion, null);
+	}
+
+	public synchronized VelocityToken beginVelocity(Motion motion, @Nullable SetOrAddMotion.Mode vehicleMode) {
 		VelocityToken token = new VelocityToken();
-		velocities.put(token, new VelocityInterval(motion.copy(), ticks()));
+		velocities.put(token, new VelocityInterval(motion.copy(), ticks(), vehicleMode));
 		return token;
 	}
 
@@ -272,7 +278,12 @@ public final class MovementRecording {
 			if (startInclusive >= endExclusive) {
 				continue;
 			}
-			actions.add(new ReceiveVelocity(velocity.motion.copy(), TickRange.betweenExclusive(startInclusive, endExclusive)));
+			TickRange interval = TickRange.betweenExclusive(startInclusive, endExclusive);
+			if (velocity.vehicleMode == null) {
+				actions.add(new ReceiveVelocity(velocity.motion.copy(), interval));
+			} else {
+				actions.add(new MotionChange(velocity.motion.copy(), velocity.vehicleMode, true, interval));
+			}
 		}
 		velocities.clear();
 	}
@@ -572,9 +583,11 @@ public final class MovementRecording {
 	private static final class VelocityInterval {
 		private final Motion motion;
 		private final long startInclusive;
+		private final @Nullable SetOrAddMotion.Mode vehicleMode;
 		private Long endExclusive;
 
-		private VelocityInterval(Motion motion, long startInclusive) {
+		private VelocityInterval(Motion motion, long startInclusive, @Nullable SetOrAddMotion.Mode vehicleMode) {
+			this.vehicleMode = vehicleMode;
 			this.motion = motion;
 			this.startInclusive = startInclusive;
 		}

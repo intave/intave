@@ -21,6 +21,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DEBUG;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VIOLATIONS;
 
 public enum MessageChannel {
@@ -51,6 +52,7 @@ public enum MessageChannel {
 	DEBUG_POSITION(COMMAND_DEBUG),
 	DEBUG_REACH(COMMAND_DEBUG),
 	DEBUG_TELEPORT(COMMAND_DEBUG),
+	DIAGNOSTIC_FLAGS(COMMAND_DIAGNOSTICS_FLAGS),
 	VIOLATION_FINE(COMMAND_VIOLATIONS),
 	VIOLATION_SIMPLE(COMMAND_VIOLATIONS),
 	ALERTS(ALERT_RECEIVE);
@@ -58,6 +60,7 @@ public enum MessageChannel {
 	private final String id = name().toLowerCase(Locale.ROOT);
 	private final String permission;
 	private final Set<Player> receivers = GarbageCollector.watch(new CopyOnWriteArraySet<>());
+	private final Set<Player> receiverView = Collections.unmodifiableSet(receivers);
 
 	MessageChannel(String permission) {
 		this.permission = permission;
@@ -72,11 +75,14 @@ public enum MessageChannel {
 	}
 
 	public Set<Player> receivers() {
-		return Collections.unmodifiableSet(receivers);
+		return receiverView;
 	}
 
 	void setSubscribed(Player player, boolean subscribed) {
-		if (subscribed) receivers.add(player);
-		else receivers.remove(player);
+		if (subscribed) {
+			receivers.add(player);
+		} else {
+			receivers.remove(player);
+		}
 	}
 }

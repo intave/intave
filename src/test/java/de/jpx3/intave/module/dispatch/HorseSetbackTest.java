@@ -113,7 +113,9 @@ class HorseSetbackTest {
 
 	private void mount(Client client) {
 		var movement = client.user.meta().movement();
-		movement.setVehicle(new Entity(10, new EntityTypeData("horse", HitboxSize.of(1.3964844F, 1.6F), 1, true, 11), false));
+		var type = new EntityTypeData("horse", HitboxSize.of(1.3964844F, 1.6F), 1, true, 11);
+		movement.setVehicle(Entity.create(10, type, false, client.user.protocolVersion()));
+		assertSame(movement.vehicle(), movement.mount());
 		movement.setVerifiedLastPosition(START, "riding");
 		movement.setPosition(START.add(0, 0.4, 0.2));
 		movement.recordRiderPosition(HORSE_ROTATION);

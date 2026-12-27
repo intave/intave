@@ -31,6 +31,7 @@ public final class CollisionModifiers {
     setup(CarpetCollisionModifier.class);
     setup(ShulkerCollisionModifier.class);
     setup(PowderSnowCollisionModifier.class);
+    setup(LavaCollisionModifier.class);
     setup(PistonCollisionModifier.class);
     setup(DoorCollisionModifier.class);
   }

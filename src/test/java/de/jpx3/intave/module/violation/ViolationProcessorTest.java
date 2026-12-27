@@ -15,18 +15,102 @@ import de.jpx3.intave.access.check.event.IntaveCommandExecutionEvent;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.user.MessageChannel;
+import de.jpx3.intave.user.MessageChannelSubscriptions;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ViolationMetadata;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ViolationProcessorTest {
   private final ViolationProcessor processor = new ViolationProcessor();
   private final ViolationMetadata data = new ViolationMetadata();
+
+  @Test
+  void flagDiagnosticsIncludeZeroAndBelowThresholdReportsOnlyForTheViewer() {
+    Player target = FakePlayerFactory.createPlayer();
+    try (var viewer = new Viewer(); var staff = new Viewer()) {
+      staff.channels.toggle(MessageChannel.VIOLATION_FINE);
+      viewer.channels.toggle(MessageChannel.DIAGNOSTIC_FLAGS);
+      assertEquals(List.of(viewer.user), processor.verboseReceivers(target, report(0)));
+
+      var detection = report(1);
+      detection.setViolationLevelAfter(1);
+      detection.setPreventionActivation(2);
+      assertEquals(List.of(viewer.user), processor.verboseReceivers(target, detection));
+      viewer.allowedDiagnostics = false;
+      assertTrue(processor.verboseReceivers(target, detection).isEmpty());
+      detection.setPreventionActivation(0);
+      assertEquals(List.of(staff.user), processor.verboseReceivers(target, detection));
+    }
+  }
+
+  @Test
+  void flagDiagnosticsOverrideFiltersWithoutDuplicatesAndRestoreThemOnToggle() {
+    Player target = FakePlayerFactory.createPlayer();
+    var alwaysVisible = ViolationContext.of(Violation.builderFor(Protocol.class).forPlayer(target)
+      .withMessage("test").withVL(0).setFlags(Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES).build());
+    try (var viewer = new Viewer()) {
+      viewer.channels.toggle(MessageChannel.VIOLATION_FINE);
+      viewer.channels.toggle(MessageChannel.DIAGNOSTIC_FLAGS);
+      assertEquals(List.of(viewer.user), processor.verboseReceivers(target, alwaysVisible));
+      viewer.filter = player -> player != target;
+      assertEquals(List.of(viewer.user), processor.verboseReceivers(target, alwaysVisible));
+      viewer.channels.toggle(MessageChannel.DIAGNOSTIC_FLAGS);
+      assertTrue(processor.verboseReceivers(target, alwaysVisible).isEmpty());
+      viewer.filter = null;
+      assertEquals(List.of(viewer.user), processor.verboseReceivers(target, alwaysVisible));
+    }
+  }
+
+  private static final class Viewer implements AutoCloseable {
+    private final UUID id = UUID.randomUUID();
+    private final Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "getUniqueId" -> id;
+        case "getEntityId" -> id.hashCode();
+        case "equals" -> proxy == args[0];
+        default -> throw new AssertionError(method);
+      });
+    private boolean allowedDiagnostics = true;
+    private Predicate<Player> filter;
+    private final User user;
+    private final MessageChannelSubscriptions channels;
+
+    Viewer() {
+      user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+        (proxy, method, args) -> switch (method.getName()) {
+          case "player" -> player;
+          case "receives" -> receives((MessageChannel) args[0]);
+          case "channelPlayerConstraint" -> filter;
+          case "equals" -> proxy == args[0];
+          case "unregister" -> null;
+          default -> throw new AssertionError(method);
+        });
+      channels = new MessageChannelSubscriptions(user);
+      UserRepository.manuallyRegisterUser(player, user);
+    }
+
+    private boolean receives(MessageChannel channel) {
+      return channels.active(channel) && (channel != MessageChannel.DIAGNOSTIC_FLAGS || allowedDiagnostics);
+    }
+
+    @Override
+    public void close() {
+      channels.unregister();
+      UserRepository.unregisterUser(player);
+    }
+  }
 
   @Test
   void reportsAllAcceptedCommandsBeforeDispatchingAKick() throws ReflectiveOperationException {

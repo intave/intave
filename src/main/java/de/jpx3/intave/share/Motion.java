@@ -135,6 +135,18 @@ public final class Motion {
 		this.motionZ = z;
 	}
 
+	public void clearSmallComponents(double threshold) {
+		if (Math.abs(motionX) < threshold) {
+			motionX = 0;
+		}
+		if (Math.abs(motionY) < threshold) {
+			motionY = 0;
+		}
+		if (Math.abs(motionZ) < threshold) {
+			motionZ = 0;
+		}
+	}
+
 	public Motion normalize() {
 		double length = length();
 		if (length != 0.0) {

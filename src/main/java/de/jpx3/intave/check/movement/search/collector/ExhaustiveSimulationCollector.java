@@ -22,7 +22,6 @@ import java.util.stream.Collector;
 
 public final class ExhaustiveSimulationCollector {
 	private final User user;
-	private final SimulationEnvironment environment;
 	private final Position lastReportedPosition;
 	private final int maxFlyingSimulations;
 	private final BestSimulationSet bestSimulations;
@@ -32,14 +31,12 @@ public final class ExhaustiveSimulationCollector {
 
 	private ExhaustiveSimulationCollector(
 		User user,
-		SimulationEnvironment environment,
 		Position lastReportedPosition,
 		int maxFlyingSimulations,
 		BestSimulationSet bestSimulations,
 		ToDoubleFunction<Simulation> distanceFunction
 	) {
 		this.user = user;
-		this.environment = environment;
 		this.lastReportedPosition = lastReportedPosition;
 		this.maxFlyingSimulations = maxFlyingSimulations;
 		this.bestSimulations = bestSimulations;
@@ -100,14 +97,14 @@ public final class ExhaustiveSimulationCollector {
 	public static Collector<Simulation, ExhaustiveSimulationCollector, ExhaustiveSimulationCollector> forEnvironment(
 		User user,
 		SimulationEnvironment environment,
-		Position lastReportedPosition,
 		int maxFlyingSimulations,
 		BestSimulationSet bestSimulations,
 		ToDoubleFunction<Simulation> distanceFunction
 	) {
+		Position lastReportedPosition = environment.lastReportedPosition();
 		return Collector.of(
 			() -> new ExhaustiveSimulationCollector(
-				user, environment, lastReportedPosition, maxFlyingSimulations, bestSimulations, distanceFunction
+				user, lastReportedPosition, maxFlyingSimulations, bestSimulations, distanceFunction
 			),
 			ExhaustiveSimulationCollector::add,
 			ExhaustiveSimulationCollector::mergedWith

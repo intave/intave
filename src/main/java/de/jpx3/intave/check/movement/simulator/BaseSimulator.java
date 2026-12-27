@@ -27,6 +27,8 @@ import de.jpx3.intave.check.movement.environment.RiptideSpin;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.ItemSteeredEntity;
+import de.jpx3.intave.module.tracker.entity.StriderEntity;
 import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.player.collider.Colliders;
@@ -198,7 +200,7 @@ class BaseSimulator extends Simulator {
     }
   }
 
-  private void updateAquatics(
+  protected final void updateAquatics(
     User user, Motion baseMotion,
     SimulationEnvironment environment,
     boolean afterMove
@@ -232,7 +234,7 @@ class BaseSimulator extends Simulator {
       boundingBox = boundingBox.shrink(0.001D);
     }
     environment.setInWater(user.fluidflow().updateWaterState(
-      user, environment, baseMotion, boundingBox, isAffectedByFluids(environment)
+      user, environment, baseMotion, boundingBox, isPushedByFluids(environment)
     ));
   }
 
@@ -247,7 +249,7 @@ class BaseSimulator extends Simulator {
       environment.aquaticUpdateLavaReset();
       user.fluidflow().updateLavaState(
         user, environment, baseMotion, environment.boundingBox(),
-        isAffectedByFluids(environment)
+        isPushedByFluids(environment)
       );
     }
     if (environment.inLava()) {
@@ -255,7 +257,7 @@ class BaseSimulator extends Simulator {
     }
   }
 
-  private void simulateMotionClamp(
+  protected void simulateMotionClamp(
     User user, Motion baseMotion,
     SimulationEnvironment environment
   ) {
@@ -623,14 +625,14 @@ class BaseSimulator extends Simulator {
       environment.resetMotionMultiplier();
     }
 
-    boolean elytraFlying = environment.shouldHaveFallFlyingPose();
+    boolean elytraFlying = environment.mount() == null && environment.shouldHaveFallFlyingPose();
     boolean inWater = environment.inWater();
-    boolean inLava = environment.inLava();
+    boolean inLava = environment.inLava() && !(environment.mount() instanceof StriderEntity);
     double lavaDepthBeforeMove = environment.lavaDepth();
 	  double gravity = environment.gravity();
     double slipperiness;
     boolean movementAttributes = protocol.supportsMovementAttributes();
-    float airDragModifier = movementAttributes ? (float) meta.abilities().airDragModifier() : 1.0F;
+    float airDragModifier = movementAttributes ? (float) environment.body().airDragModifier() : 1.0F;
     float airDrag = movementAttributes ? MovementCharacteristics.computeModifiedFriction(0.91F, airDragModifier) : 0.91F;
 
     if (environment.lastOnGround()) {
@@ -643,7 +645,7 @@ class BaseSimulator extends Simulator {
       if (movementAttributes) {
         blockFriction = MovementCharacteristics.computeModifiedFriction(
           blockFriction,
-          (float) meta.abilities().frictionModifier()
+          (float) environment.body().frictionModifier()
         );
       }
       slipperiness = blockFriction * airDrag;
@@ -689,18 +691,20 @@ class BaseSimulator extends Simulator {
 
     simulateMovementOfCollidedBlocksAfter(user, environment, configuration, motion);
 
-    if (inWater && affectedByFluids) {
-      simulateWaterAfter(user, environment, configuration, motion, gravity);
-    } else if (inLava && affectedByFluids) {
-      simulateLavaAfter(
-        user, environment, configuration, motion, gravity,
-        fallingBeforeMove, lavaDepthBeforeMove
-      );
-    } else if (!elytraFlying) {
-      simulateNormalAfter(
-        user, environment, configuration, motion, gravity,
-        slipperiness, movementAttributes, airDragModifier
-      );
+    if (environment.mount() == null || !environment.mount().applyTravelDrag(motion, inWater, inLava)) {
+      if (inWater && affectedByFluids) {
+        simulateWaterAfter(user, environment, configuration, motion, gravity);
+      } else if (inLava && affectedByFluids) {
+        simulateLavaAfter(
+          user, environment, configuration, motion, gravity,
+          fallingBeforeMove, lavaDepthBeforeMove
+        );
+      } else if (!elytraFlying) {
+        simulateNormalAfter(
+          user, environment, configuration, motion, gravity,
+          slipperiness, movementAttributes, airDragModifier
+        );
+      }
     }
 
     if (user.meta().protocol().newBlockEntityIntersectionLogic()) {
@@ -721,10 +725,14 @@ class BaseSimulator extends Simulator {
       if (spin != null) {
         spin.checkContact(environment, boundingBox, motion);
       }
-      performGlobalEntityPush(user, environment, motion, boundingBox);
+      if (environment.mount() == null) {
+        performGlobalEntityPush(user, environment, motion, boundingBox);
+      } else {
+        environment.setPushedByEntity(false);
+      }
     }
 
-    if (protocol.fireworkBoostTicksAfterPlayer()
+    if (protocol.fireworkBoostTicksAfterPlayer() && environment.mount() == null
       && environment.shouldHaveFallFlyingPose()) {
       applyAttachedFireworkBoosts(
         motion,
@@ -736,10 +744,14 @@ class BaseSimulator extends Simulator {
     return motion;
   }
 
+  private static boolean isPushedByFluids(SimulationEnvironment environment) {
+    return environment.mount() == null ? isAffectedByFluids(environment) : environment.mount().isPushedByFluids();
+  }
+
   private static boolean isAffectedByFluids(SimulationEnvironment environment) {
     // Player.isAffectedByFluids: active ability flight still updates fluid occupancy,
     // but fluid flow and LivingEntity's water/lava travel paths are bypassed.
-    return !environment.flying();
+    return environment.mount() != null || !environment.flying();
   }
 
   private void applyAttachedFireworkBoosts(
@@ -804,7 +816,7 @@ class BaseSimulator extends Simulator {
       && !environment.flying()
       && !environment.shouldHaveFallFlyingPose()) {
       if (clientData.supportsMovementEfficiencyAttribute() || clientData.protocolVersion() < ProtocolVersions.VER_1_16
-        || !environment.blockOnPositionSoulSpeedAffected() || meta.inventory().playerInventory().soulSpeedLevel() <= 0) {
+        || !environment.blockOnPositionSoulSpeedAffected() || environment.mount() != null || meta.inventory().playerInventory().soulSpeedLevel() <= 0) {
         float speedFactor = environment.blockSpeedFactor();
         motion.motionX *= speedFactor;
         motion.motionZ *= speedFactor;
@@ -842,8 +854,8 @@ class BaseSimulator extends Simulator {
       return;
     }
 
-    boolean suppressingBounce = environment.isSneaking();
-    double restitution = suppressingBounce ? 0.0D : user.meta().abilities().bounciness();
+    boolean suppressingBounce = environment.mount() == null && environment.isSneaking();
+    double restitution = suppressingBounce ? 0.0D : environment.body().bounciness();
     // Entity.move collides the displacement (after stuck-speed/edge transforms),
     // but restitution reads getDeltaMovement(), which a stuck-speed multiplier clears.
     Motion currentMovement = storedVelocityCleared ? Motion.newEmpty() : result.actualMotion();
@@ -955,14 +967,15 @@ class BaseSimulator extends Simulator {
     ProtocolMetadata protocol = meta.protocol();
 	  float motionXZMultiplier;
     if (protocol.aquaticUpdate()) {
-      motionXZMultiplier = /*environment.pose() == Pose.SWIMMING || */configuration.isSprinting() ? 0.9f : 0.8f;
+      motionXZMultiplier = environment.mount() == null
+        ? (configuration.isSprinting() ? 0.9F : 0.8F) : environment.mount().waterSlowdown();
     } else {
       motionXZMultiplier = 0.8f;
     }
     motionXZMultiplier = interpolatedWaterFriction(
       user, environment, motionXZMultiplier, 0.54600006F
     );
-    if (protocol.aquaticUpdate() && meta.abilities().potions().has(Effect.DOLPHINS_GRACE)) {
+    if (protocol.aquaticUpdate() && environment.body().potions().has(Effect.DOLPHINS_GRACE)) {
       motionXZMultiplier = 0.96F;
     }
     motion.motionX *= motionXZMultiplier;
@@ -971,7 +984,7 @@ class BaseSimulator extends Simulator {
     if (!protocol.aquaticUpdate()) {
       motion.motionY -= 0.02D;
     }
-    if (protocol.aquaticUpdate() && !configuration.isSprinting()) {
+    if (protocol.aquaticUpdate() && (environment.mount() != null || !configuration.isSprinting())) {
       if (motion.motionY <= 0.0D
         && Math.abs(motion.motionY - 0.005D) >= 0.003D
         && Math.abs(motion.motionY - gravity / 16.0D) < 0.003D
@@ -987,7 +1000,10 @@ class BaseSimulator extends Simulator {
 
   private void jumpOutOfFluid(User user, SimulationEnvironment environment, MovementConfiguration configuration, Motion motion) {
     if (!environment.collidedHorizontally()) return;
-    if (user.meta().protocol().usesCombinedFluidInteraction() && !configuration.isJumping() && !environment.isSwimming()) return;
+    if (user.meta().protocol().usesCombinedFluidInteraction() && environment.mount() == null
+      && !configuration.isJumping() && !environment.isSwimming()) {
+      return;
+    }
 
     double offsetY = user.meta().protocol().aquaticUpdate()
       ? motion.motionY + 0.6F - environment.positionY() + environment.travelStartY()
@@ -997,7 +1013,7 @@ class BaseSimulator extends Simulator {
     }
   }
 
-  private float interpolatedWaterFriction(
+  protected final float interpolatedWaterFriction(
     User user,
     SimulationEnvironment environment,
     float currentValue,
@@ -1005,7 +1021,7 @@ class BaseSimulator extends Simulator {
   ) {
     MetadataBundle meta = user.meta();
     if (meta.protocol().supportsWaterMovementEfficiencyAttribute()) {
-      float efficiency = (float) meta.abilities().waterMovementEfficiency();
+      float efficiency = (float) environment.body().waterMovementEfficiency();
       if (!environment.lastOnGround()) {
         efficiency *= 0.5F;
       }
@@ -1014,6 +1030,9 @@ class BaseSimulator extends Simulator {
         : currentValue;
     }
 
+    if (environment.mount() != null) {
+      return currentValue;
+    }
     float depthStrider = meta.inventory().playerInventory().depthStriderLevel();
     if (depthStrider > 3.0F) {
       depthStrider = 3.0F;
@@ -1047,7 +1066,7 @@ class BaseSimulator extends Simulator {
         motion.motionY *= 0.8F;
         motion.motionZ *= 0.5D;
 
-        if (gravity != 0.0D && !configuration.isSprinting()) {
+        if (gravity != 0.0D && (environment.mount() != null || !configuration.isSprinting())) {
           if (fallingBeforeMove
             && Math.abs(motion.motionY - 0.005D) >= 0.003D
             && Math.abs(motion.motionY - gravity / 16.0D) < 0.003D) {
@@ -1078,12 +1097,8 @@ class BaseSimulator extends Simulator {
     boolean movementAttributes,
     float airDragModifier
   ) {
-    boolean climbable = MovementCharacteristics.onClimbable(
-      user,
-      environment.positionX(),
-      environment.positionY(),
-      environment.positionZ()
-    );
+    boolean climbable = (environment.mount() == null || environment.mount() instanceof ItemSteeredEntity)
+      && MovementCharacteristics.onClimbable(user, environment.positionX(), environment.positionY(), environment.positionZ());
     if (climbable) {
       // calling isJumping will cause a recompute
       if (environment.collidedHorizontally() || configuration.isJumping()) {
@@ -1092,7 +1107,7 @@ class BaseSimulator extends Simulator {
       }
     }
 
-    Effects potions = user.meta().abilities().potions();
+    Effects potions = environment.body().potions();
     if (user.meta().protocol().combatUpdate() && potions.has(Effect.LEVITATION)) {
       int levitationLevel = potions.levitation().level();
       motion.motionY += (0.05D * (double) (levitationLevel) - motion.motionY) * 0.2D;

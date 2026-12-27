@@ -19,6 +19,7 @@ import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.LivingAttributes;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -28,8 +29,8 @@ import static de.jpx3.intave.share.ClientMath.clamp_float;
 import static de.jpx3.intave.share.ClientMath.floor;
 
 public final class MovementCharacteristics {
-  public static double jumpMotionFor(User user, float jumpUpwardsMotion) {
-    return jumpUpwardsMotion + (float) (user.meta().abilities().potions().jumpBoost().level() * 0.1);
+  public static double jumpMotionFor(LivingAttributes body, float jumpUpwardsMotion) {
+    return jumpUpwardsMotion + (float) (body.potions().jumpBoost().level() * 0.1);
   }
 
   public static float resolveFriction(
@@ -37,34 +38,32 @@ public final class MovementCharacteristics {
     boolean sprinting,
     double positionX, double positionY, double positionZ
   ) {
-    World world = user.player().getWorld();
-    float speed;
-    if (environment.lastOnGround()) {
-      float blockFriction = currentBlockFriction(
-        user, environment,
-        world,
-        positionX,
-        positionY - environment.frictionPosSubtraction(),
-        positionZ
-      );
-      float aiMoveSpeed = environment.aiMoveSpeed(sprinting);
-      if (user.meta().protocol().supportsMovementAttributes()) {
-        blockFriction = computeModifiedFriction(
-          blockFriction, (float) user.meta().abilities().frictionModifier()
-        );
-        speed = blockFriction > 0.6F
-          ? aiMoveSpeed * (0.21600002F / (blockFriction * blockFriction * blockFriction))
-          : aiMoveSpeed;
-      } else {
-        float slipperiness = blockFriction * 0.91F;
-        float legacyGroundAcceleration = environment.frictionMultiplier()
-          / (slipperiness * slipperiness * slipperiness);
-        speed = aiMoveSpeed * legacyGroundAcceleration;
-      }
-    } else {
-      speed = environment.jumpMovementFactor(sprinting);
+    return environment.lastOnGround()
+      ? groundAcceleration(user, environment, environment.aiMoveSpeed(sprinting), positionX, positionY, positionZ)
+      : environment.jumpMovementFactor(sprinting);
+  }
+
+  public static float groundAcceleration(
+    User user, SimulationEnvironment environment, float moveSpeed,
+    double positionX, double positionY, double positionZ
+  ) {
+    float blockFriction = currentBlockFriction(
+      user, environment,
+      user.player().getWorld(),
+      positionX,
+      positionY - environment.frictionPosSubtraction(),
+      positionZ
+    );
+    if (user.meta().protocol().supportsMovementAttributes()) {
+      blockFriction = computeModifiedFriction(blockFriction, (float) environment.body().frictionModifier());
+      return blockFriction > 0.6F
+        ? moveSpeed * (0.21600002F / (blockFriction * blockFriction * blockFriction))
+        : moveSpeed;
     }
-    return speed;
+    float slipperiness = blockFriction * 0.91F;
+    float legacyGroundAcceleration = environment.frictionMultiplier()
+      / (slipperiness * slipperiness * slipperiness);
+    return moveSpeed * legacyGroundAcceleration;
   }
 
   public static float currentBlockFriction(

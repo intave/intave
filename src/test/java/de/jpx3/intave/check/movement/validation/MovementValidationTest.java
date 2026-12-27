@@ -11,12 +11,24 @@
 
 package de.jpx3.intave.check.movement.validation;
 
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.tracker.entity.CamelEntity;
+import de.jpx3.intave.module.tracker.entity.HorseEntity;
+import de.jpx3.intave.module.tracker.entity.ItemSteeredEntity;
+import de.jpx3.intave.module.tracker.entity.Mountable;
+import de.jpx3.intave.module.tracker.entity.StriderEntity;
+import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.Movement;
+import de.jpx3.intave.check.movement.branch.MovementSearchBranch;
+import de.jpx3.intave.check.movement.branch.MovementSearchBranchers;
+import de.jpx3.intave.check.movement.branch.MovementSearchInput;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
+import de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator;
 import de.jpx3.intave.check.movement.evaluation.EvaluationTag;
 import de.jpx3.intave.check.movement.search.TickSearch;
 import de.jpx3.intave.check.movement.simulator.Simulation;
@@ -40,6 +52,7 @@ import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
+import de.jpx3.intave.search.Searcher;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Input;
@@ -60,9 +73,12 @@ import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.RepetitionInfo;
 import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
@@ -411,6 +427,94 @@ final class MovementValidationTest {
   }
 
   @Test
+  void onlyWebCorrectionsReplaceTheSelectedTickWithAKeylessTick() throws Exception {
+    enableMovementReports("AGGRESSIVE");
+    validation = new MovementValidation(check, new DefaultSimulationEvaluator());
+    var movement = user.meta().movement();
+    movement.updateMovement(6, 64, 4, 0, 0, true, false);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      modules.captureReports();
+      movement.setInWeb(true);
+      assertTrue(validation.validate(user, search(0.1)));
+      assertEquals(4.0, corrections.getLast().change().position().getX());
+
+      movement.setInWeb(false);
+      assertTrue(validation.validate(user, search(0.1)));
+      assertEquals(4.1, corrections.getLast().change().position().getX());
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void setbackUsesOnlyTheCurrentPacketDirectionsIncludingRelease() {
+    var movement = user.meta().movement();
+    movement.lastKeyForward = -1;
+    movement.lastKeyStrafe = 1;
+    movement.input = new Input(true, false, false, true, true, true, true);
+    var selected = packetConfiguration().withSprinting().withJump().withActiveHand();
+
+    assertEquals(MovementConfiguration.blank().withKeypress(1, -1), predictSetback(selected, true));
+    assertEquals(MovementConfiguration.blank(), predictSetback(selected, false));
+    movement.input = Input.none();
+    assertEquals(MovementConfiguration.blank(), predictSetback(packetConfiguration(), true));
+  }
+
+  @Test
+  void invalidPacketKeysNeverFallBackToPreviousKeys() {
+    var movement = user.meta().movement();
+    movement.lastKeyForward = 1;
+    movement.input = new Input(false, true, true, false, false, false, false);
+
+    var selected = packetConfiguration();
+    assertEquals(MovementConfiguration.blank(), predictSetback(selected.withSprinting(), true));
+    user.meta().inventory().updateInventoryOpenState(true);
+    assertEquals(MovementConfiguration.blank(), predictSetback(selected.withoutSprinting(), true));
+  }
+
+  @Test
+  void setbackValidatesRememberedKeysWhenPacketsAreUnavailable() {
+    user.meta().protocol().setInputPacketsAvailable(false);
+    var movement = user.meta().movement();
+    movement.input = new Input(true, false, false, false, false, false, false);
+    movement.lastKeyStrafe = 1;
+
+    assertEquals(MovementConfiguration.blank().withKeypress(0, 1), predictSetback(MovementConfiguration.blank(), true));
+    assertEquals(MovementConfiguration.blank(), predictSetback(MovementConfiguration.blank().withSprinting(), true));
+    movement.lastKeyStrafe = 2;
+    assertEquals(MovementConfiguration.blank(), predictSetback(MovementConfiguration.blank(), true));
+  }
+
+  @Test
+  void setbackUsesPaddlesAndLegacySteeringForVehicles() {
+    var movement = user.meta().movement();
+    movement.setSimulator(Simulators.BOAT);
+    movement.input = new Input(false, true, false, false, false, false, false);
+    movement.boatInput = new Input(true, false, false, false, false, false, false);
+    assertEquals(MovementConfiguration.blank().withKeypress(1, 0), predictSetback(packetConfiguration(), true));
+
+    user.meta().protocol().setInputPacketsAvailable(false);
+    movement.legacyVehicleKeyInput = true;
+    movement.legacyVehicleStrafeKey = -1;
+    assertEquals(MovementConfiguration.blank().withKeypress(0, -1), predictSetback(packetConfiguration(), true));
+  }
+
+  private MovementConfiguration packetConfiguration() {
+    var movement = user.meta().movement();
+    var input = MovementSearchInput.forTick(user, movement.simulator(), movement, false);
+    var searcher = new Searcher<>(MovementSearchBranchers.tick(), MovementSearchBranch::blank);
+    return searcher.searchConfigurationsFor(input).iterator().next().moveConfig();
+  }
+
+  private MovementConfiguration predictSetback(MovementConfiguration selected, boolean withPressedKeys) {
+    var validator = new MovementValidation(check, new DefaultSimulationEvaluator()).new Validator(user);
+    var result = SimulationResult.untouched(Motion.newEmpty());
+    validator.simulation = Simulation.of(user, selected, user.meta().movement().immutableView(), result).reusableCopy();
+    return validator.simulateSetbackTick(withPressedKeys).configuration();
+  }
+
+  @Test
   void matchingMoveDoesNotInheritVelocityOrTags() {
     validation = new MovementValidation(check, (u, env, px, py, pz, mx, my, mz, ladder, entity, tags) -> {
       tags.add(EvaluationTag.SLIME);
@@ -468,6 +572,285 @@ final class MovementValidationTest {
     assertEquals(1, messages.size());
     assertFalse(messages.getFirst().contains("WEB"));
     assertEquals(1, check.baseStatistics().totalPasses());
+  }
+
+  private HorseEntity rideHorse(int protocol) throws Exception {
+    return assertInstanceOf(HorseEntity.class, ride(protocol, "Horse", HitboxSize.of(1.3964844F, 1.6F)));
+  }
+
+  private Entity ride(int protocol, String name, HitboxSize size) throws Exception {
+    createUser(protocol);
+    enableMovementReports();
+    validation = new MovementValidation(check, new DefaultSimulationEvaluator());
+    var type = new EntityTypeData(name, size, 1, true, 0);
+    var entity = Entity.create(42, type, false, protocol);
+    user.meta().connection().noteMount(user.entityId(), entity.entityId());
+    var movement = user.meta().movement();
+    movement.restoreRecordedVehicle(entity);
+    assertSame(Simulators.MOUNT, movement.simulator());
+    movement.updateMovement(6, 64, 4, 0, 0, true, false);
+    movement.recordRiderPosition(Rotation.zero());
+    return entity;
+  }
+
+  private void settleMount(Mountable mount) {
+    mount.setSaddled(true);
+    int ticks = mount instanceof StriderEntity ? 5 : 3;
+    for (int tick = 0; tick < ticks; tick++) {
+      mount.finishMove(true, true);
+    }
+  }
+
+  @RepeatedTest(ProtocolVersions.VER_26_4_1 - ProtocolVersions.VER_1_21_2 + 1)
+  void confirmedHorseDriverUsesNormalPhysicsValidation(RepetitionInfo repetition) throws Exception {
+    int protocol = ProtocolVersions.VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    HorseEntity horse = rideHorse(protocol);
+    settleMount(horse);
+    assertDriverValidation(protocol);
+  }
+
+  @RepeatedTest(5)
+  void newAnimalDriversRequireConfirmedControlAndUseNormalValidation(RepetitionInfo repetition) throws Exception {
+    int index = repetition.getCurrentRepetition() - 1;
+    String[] names = {"Camel", "camel_husk", "happy_ghast", "Nautilus", "zombie_nautilus"};
+    HitboxSize size = index < 2 ? HitboxSize.of(1.7F, 2.375F)
+      : index == 2 ? HitboxSize.of(4.0F, 4.0F) : HitboxSize.of(0.875F, 0.95F);
+    Mountable mount = assertInstanceOf(Mountable.class, ride(ProtocolVersions.VER_26_3, names[index], size));
+    if (mount instanceof CamelEntity) {
+      ((CamelEntity) mount).setGameTime(1000L);
+    }
+    assertFalse(user.meta().movement().canValidateMount());
+    mount.setSaddled(true);
+    mount.finishMove(true, true);
+    mount.finishMove(true, true);
+    assertFalse(user.meta().movement().canValidateMount());
+    mount.finishMove(true, true);
+    assertDriverValidation(ProtocolVersions.VER_26_3);
+  }
+
+  private void assertDriverValidation(int protocol) throws Exception {
+    assertTrue(user.meta().movement().canValidateMount(), "Protocol " + protocol);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      modules.captureReports();
+      assertFalse(validation.validate(user, search(2.0)));
+      assertEquals(0.0, user.meta().violationLevel().physicsVL);
+      assertTrue(validation.validate(user, search(0.1)));
+      assertTrue(user.meta().violationLevel().physicsVL > 0);
+      // The normal validator overrides SILENT above 1.5 blocks.
+      assertEquals(1, corrections.size());
+      assertEquals(4.1, corrections.getFirst().change().position().getX(), 1.0E-6);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  private ItemSteeredEntity rideWithStick(int protocol, boolean pig) throws Exception {
+    var animal = ride(protocol, pig ? "Pig" : "Strider", HitboxSize.of(0.9F, pig ? 0.9F : 1.7F));
+    var mount = assertInstanceOf(ItemSteeredEntity.class, animal);
+    var key = MinecraftKey.withDefaultNamespace(pig ? "carrot_on_a_stick" : "warped_fungus_on_a_stick");
+    user.meta().inventory().playerInventory().updateHandEquipment(PlayerHand.MAIN_HAND, new ItemStack(key, 1, protocol)).getAsBoolean();
+    settleMount(mount);
+    return mount;
+  }
+
+  @RepeatedTest(2 * (ProtocolVersions.VER_26_4_1 - ProtocolVersions.VER_1_21_2 + 1))
+  void itemSteeringRequiresStableControlBeforeCorrections(RepetitionInfo repetition) throws Exception {
+    int index = repetition.getCurrentRepetition() - 1;
+    int protocol = ProtocolVersions.VER_1_21_2 + index / 2;
+    var mount = rideWithStick(protocol, index % 2 == 0);
+    user.meta().movement().gliding = true;
+    assertFalse(validation.validate(user, search(0.1)));
+    user.meta().movement().gliding = false;
+    mount.beginTeleport();
+    assertFalse(validation.validate(user, search(0.1)));
+    mount.confirmTeleport();
+    assertFalse(validation.validate(user, search(0.1)));
+    settleMount(mount);
+    assertEquals(0.0, user.meta().violationLevel().physicsVL);
+    assertDriverValidation(protocol);
+  }
+
+  @RepeatedTest(2 * (ProtocolVersions.VER_26_4_1 - ProtocolVersions.VER_1_21_2 + 1))
+  void itemSteeringMovesForwardRegardlessOfRiderKeys(RepetitionInfo repetition) throws Exception {
+    int index = repetition.getCurrentRepetition() - 1;
+    int protocol = ProtocolVersions.VER_1_21_2 + index / 2;
+    boolean pig = index % 2 == 0;
+    rideWithStick(protocol, pig);
+    var movement = user.meta().movement();
+    movement.setOnGround(true);
+    movement.setLastOnGround(true);
+    movement.input = Input.none().withKeysSetTo(-1, 1, true, false, false);
+    movement.completeClientTick();
+    double forward = pig ? 0.05625 : 0.040425;
+    movement.updateMovement(4, 64, 4 + forward, 0, 0, true, false);
+    movement.recordRiderPosition(Rotation.zero());
+    assertTrue(movement.canValidateMount());
+    check.receiveMovement(user, true, false);
+    assertEquals(0.0, movement.simulationResult().offsetMotion().distance(new Motion(0, 0, forward)), 1.0E-6);
+    assertEquals(0.0, user.meta().violationLevel().physicsVL);
+    assertTrue(corrections.isEmpty());
+  }
+
+  @Test
+  void striderReplacesOnlyItsOwnColdModifierWithoutChangingOtherBranches() throws Exception {
+    var strider = assertInstanceOf(StriderEntity.class, rideWithStick(ProtocolVersions.VER_26_3, false));
+    var movement = user.meta().movement();
+    var attributes = strider.attributes();
+    for (String name : List.of("suffocating", "custom_slowdown")) {
+      var modifier = AttributeModifier.newBuilder(null).withName(name).withKey(MinecraftKey.withDefaultNamespace(name))
+        .withOperation(AttributeModifier.Operation.MULTIPLY_PERCENTAGE).withAmount(-0.34F).build();
+      attributes.setModifierEnabled(AttributeType.MOVEMENT_SPEED, modifier, true);
+    }
+    var cold = movement.mutableView();
+    cold.setCollideMaterial(Material.STONE);
+    var warm = movement.mutableView();
+    warm.setCollideMaterial(Material.LAVA);
+    double tracked = attributes.movementSpeed();
+    assertEquals(0.175 * 0.32 * 0.35, strider.riddenSpeed(user, cold), 1.0E-7);
+    assertEquals(0.175 * 0.66 * 0.55, strider.riddenSpeed(user, warm), 1.0E-7);
+    assertEquals(0.175 * 0.32 * 0.35, strider.riddenSpeed(user, cold), 1.0E-7);
+    assertEquals(tracked, attributes.movementSpeed());
+    warm.setInLava(true);
+    strider.rememberFluidContact(user, warm);
+    assertEquals(0.175 * 0.66 * 0.55, strider.riddenSpeed(user, cold), 1.0E-7);
+    var state = strider.recordedState();
+    strider.rememberFluidContact(user, cold);
+    assertEquals(0.175 * 0.32 * 0.35, strider.riddenSpeed(user, cold), 1.0E-7);
+    strider.restoreRecordedState(state, false);
+    assertEquals(0.175 * 0.66 * 0.55, strider.riddenSpeed(user, cold), 1.0E-7);
+  }
+
+  @RepeatedTest(ProtocolVersions.VER_26_4_1 - ProtocolVersions.VER_1_21_2 + 1)
+  void interpolatingPigKeepsTravelVelocityAndReportsDestination(RepetitionInfo repetition) throws Exception {
+    int protocol = ProtocolVersions.VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    var mount = rideWithStick(protocol, true);
+    var movement = user.meta().movement();
+    var start = new Position(4, 64, 4);
+    var target = new Position(7, 64, 4);
+    movement.setVerifiedLastPosition(start, "Before teleport");
+    var heading = new Rotation(90, 0);
+    movement.beginMountTeleport(PositionMoveRotation.withoutMotion(target, heading), true);
+    movement.updateMovement(7, 64, 4, 0, 0, true, false);
+    movement.recordRiderPosition(heading);
+    assertTrue(mount.hasStableControl());
+    assertFalse(movement.canValidateMount());
+    check.receiveMovement(user, true, false);
+    assertEquals(Motion.newEmpty(), movement.simulationResult().offsetMotion());
+    // Older clients report the animal's heading. Later ones report the interpolation target.
+    boolean reportsHeading = protocol < ProtocolVersions.VER_1_21_5;
+    double travelX = reportsHeading ? -0.05625 : 0.0;
+    double travelZ = reportsHeading ? 0.0 : 0.05625;
+    assertEquals(travelX, movement.simulationResult().travelOffset().motionX(), 1.0E-6);
+    assertEquals(travelZ, movement.simulationResult().travelOffset().motionZ(), 1.0E-6);
+    check.endMovement(user, true, false);
+    var path = movement.mountInterpolation();
+    assertNotNull(path);
+    assertEquals(5.0 + travelX, path.position().getX(), 1.0E-6);
+    assertEquals(4.0 + travelZ, path.position().getZ(), 1.0E-6);
+    assertEquals(target, movement.verifiedLastPosition());
+    assertEquals(target, movement.position());
+    assertEquals(travelX * 0.546, movement.mutableBaseMotionCopy().motionX(), 1.0E-6);
+    assertEquals(travelZ * 0.546, movement.mutableBaseMotionCopy().motionZ(), 1.0E-6);
+    assertTrue(corrections.isEmpty());
+    assertEquals(0.0, user.meta().violationLevel().physicsVL);
+  }
+
+  @Test
+  void missingStickAndLegacySessionsRemainPredictionOnly() throws Exception {
+    for (boolean pig : List.of(true, false)) {
+      rideWithStick(ProtocolVersions.VER_1_21, pig);
+      assertFalse(validation.validate(user, search(0.1)));
+      rideWithStick(ProtocolVersions.VER_26_3, pig);
+      user.meta().inventory().playerInventory().updateHandEquipment(PlayerHand.MAIN_HAND, null).getAsBoolean();
+      assertFalse(user.meta().movement().canValidateMount());
+      assertFalse(validation.validate(user, search(0.1)));
+      assertEquals(0.0, user.meta().violationLevel().physicsVL);
+      assertEquals(0.0, user.meta().violationLevel().physicsOffset);
+      assertTrue(corrections.isEmpty());
+    }
+  }
+
+  @RepeatedTest(ProtocolVersions.VER_26_4_1 - ProtocolVersions.VER_1_21_2 + 1)
+  void horseUsesPreviousTickDiagonalInputForChargedJump(RepetitionInfo repetition) throws Exception {
+    int protocol = ProtocolVersions.VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    HorseEntity horse = rideHorse(protocol);
+    settleMount(horse);
+    var movement = user.meta().movement();
+    movement.setOnGround(true);
+    movement.setLastOnGround(true);
+    movement.input = Input.none().withKeysSetTo(1, 1, false, false, false);
+    horse.onRiderJump(90, false);
+    horse.finishMove(true, true);
+    movement.completeClientTick();
+    movement.input = Input.none();
+
+    // Before 1.21.5 the horse normalized the diagonal after halving strafe.
+    double forward = protocol < ProtocolVersions.VER_1_21_5 ? 2 / Math.sqrt(5) : 1 / Math.sqrt(2);
+    Motion expected = new Motion(0.225 * forward / 2, 0.7, 0.4 + 0.225 * forward);
+    movement.updateMovement(4 + expected.motionX, 64 + expected.motionY, 4 + expected.motionZ, 0, 0, true, false);
+    movement.recordRiderPosition(Rotation.zero());
+    assertTrue(movement.canValidateMount());
+    check.receiveMovement(user, true, false);
+    assertEquals(0.0, movement.simulationResult().offsetMotion().distance(expected), 1.0E-6, "Protocol " + protocol);
+    assertEquals(0.0, user.meta().violationLevel().physicsVL);
+    assertTrue(corrections.isEmpty());
+  }
+
+  @RepeatedTest(ProtocolVersions.VER_26_4_1 - ProtocolVersions.VER_1_21_2 + 1)
+  void noHorseViolationsWithoutControlOrDuringTransitions(RepetitionInfo repetition) throws Exception {
+    int protocol = ProtocolVersions.VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    HorseEntity horse = rideHorse(protocol);
+    var movement = user.meta().movement();
+    assertFalse(validation.validate(user, search(0.1)));
+    horse.setSaddled(true);
+    assertFalse(validation.validate(user, search(0.1)));
+    settleMount(horse);
+    assertTrue(movement.canValidateMount());
+    horse.beginTeleport();
+    assertFalse(validation.validate(user, search(0.1)));
+    horse.confirmTeleport();
+    assertFalse(validation.validate(user, search(0.1)));
+    settleMount(horse);
+    movement.shulkerXToleranceRemaining = 1;
+    assertFalse(validation.validate(user, search(0.1)));
+    movement.shulkerXToleranceRemaining = 0;
+    var connection = user.meta().connection();
+    connection.unloadClientChunk(0, 0);
+    assertFalse(validation.validate(user, search(0.1)));
+    connection.pendingClientChunkLoad(0, 0).run();
+    movement.recordRiderPosition(null);
+    assertFalse(validation.validate(user, search(0.1)));
+    movement.recordRiderPosition(Rotation.zero());
+    assertTrue(movement.canValidateMount());
+    connection.noteMount(99, 42);
+    connection.noteMount(user.entityId(), 42);
+    assertFalse(movement.controlsMount());
+    assertFalse(validation.validate(user, search(0.1)));
+    assertEquals(0.0, user.meta().violationLevel().physicsVL);
+    assertEquals(0.0, user.meta().violationLevel().physicsOffset);
+    assertTrue(corrections.isEmpty());
+  }
+
+  @Test
+  void horseValidationRequiresKnownTickOrderAndFullKeyInput() throws Exception {
+    for (int protocol : new int[]{ProtocolVersions.VER_1_16_4, ProtocolVersions.VER_1_21, ProtocolVersions.VER_26_4_1 + 1}) {
+      settleMount(rideHorse(protocol));
+      assertFalse(user.meta().movement().canValidateMount(), "Protocol " + protocol);
+      assertFalse(validation.validate(user, search(0.1)));
+      assertEquals(0.0, user.meta().violationLevel().physicsVL);
+    }
+    HorseEntity horse = rideHorse(ProtocolVersions.VER_1_21_2);
+    user.meta().protocol().setInputPacketsAvailable(false);
+    settleMount(horse);
+    assertFalse(user.meta().movement().canValidateMount());
+    assertFalse(validation.validate(user, search(0.1)));
+    assertEquals(0.0, user.meta().violationLevel().physicsVL);
+    user.meta().protocol().setInputPacketsAvailable(true);
+    assertTrue(user.meta().movement().canValidateMount());
+    user.meta().movement().steerMount(0.0F, 0.98F);
+    assertFalse(user.meta().movement().canValidateMount());
+    assertTrue(corrections.isEmpty());
   }
 
   private TickSearch search(double predictedX) {

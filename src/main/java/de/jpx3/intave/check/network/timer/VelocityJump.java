@@ -65,7 +65,7 @@ public final class VelocityJump extends PlayerCheckPart<Timer> {
     if (!user.hasPlayer() || user.protocolVersion() < ClientTickEndPacket.FIRST_PROTOCOL) {
 	    return;
     }
-    Integer entityId = join.getPlayer().getEntityId();
+    Integer entityId = user.entityId();
     user.meta().connection().feedback().observe().source(ENTITY_VELOCITY)
       .filter(event -> event.position() == FeedbackPosition.AFTER && entityId.equals(event.entityId()))
       .subscribe(reply -> velocityThisTick = true);

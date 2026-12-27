@@ -18,6 +18,8 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Deque;
 import java.util.function.Predicate;
 
@@ -146,9 +148,62 @@ final class SteppedEntityInterpolation {
     remainingTicks = interpolationSteps;
   }
 
-  private void append(Position position, Rotation rotation, int duration) {
+  private void append(Position position, Rotation rotation, float duration) {
     steps.addLast(new Step(position, rotation, duration));
     remaining += duration;
+  }
+
+  // Ridden animals take their heading from the rider. Only the unfinished position path carries over.
+  MountInterpolation snapshot(Position position, Position origin) {
+    List<Position> points = new ArrayList<>();
+    List<Float> durations = new ArrayList<>();
+    if (active()) {
+      points.add(previous.position.immutable());
+      for (Step step : steps) {
+        points.add(step.position.immutable());
+        durations.add(step.duration);
+      }
+    }
+    int left = active() ? Math.max(1, (int) Math.ceil(remaining())) : 0;
+    return new MountInterpolation(position, origin, target, left, points, durations, elapsed, remaining, speed, remainingTicks);
+  }
+
+  static SteppedEntityInterpolation resume(MountInterpolation state, boolean weighted) {
+    SteppedEntityInterpolation queue = new SteppedEntityInterpolation(3, 3, weighted);
+    queue.remainingTicks = state.remainingTicks > 0f ? state.remainingTicks : state.steps();
+    if (state.path.isEmpty()) {
+      // The original recordings only carry a straight segment and its remaining ticks.
+      queue.previous = new Step(state.position(), Rotation.zero(), 0f);
+      queue.elapsed = 1f;
+      queue.appendTarget(state.target(), state.steps());
+    } else {
+      queue.previous = new Step(state.path.get(0), Rotation.zero(), 0f);
+      for (int i = 0; i < state.durations.size(); i++) {
+        queue.appendTarget(state.path.get(i + 1), state.durations.get(i));
+      }
+      queue.elapsed = state.elapsed;
+      queue.remaining = state.remaining;
+      queue.speed = state.speed;
+    }
+    return queue;
+  }
+
+  void appendTarget(Position end) {
+    appendTarget(end, interval);
+    remainingTicks = interpolationSteps;
+  }
+
+  private void appendTarget(Position end, float duration) {
+    target = end.immutable();
+    append(target, Rotation.zero(), duration);
+  }
+
+  void shiftPath(Motion motion) {
+    target = target.add(motion);
+    previous.position = previous.position.add(motion);
+    for (Step step : steps) {
+      step.position = step.position.add(motion);
+    }
   }
 
   Position tick(float tickSpeed) {

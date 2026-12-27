@@ -17,6 +17,7 @@ import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
+import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
@@ -43,6 +44,9 @@ import static de.jpx3.intave.check.movement.search.PostTickMotionType.SENT_OFFSE
 import static de.jpx3.intave.check.movement.search.PostTickMotionType.SIMULATED_MOTION;
 import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ThreeTickSimulationSearchTest {
@@ -52,6 +56,73 @@ final class ThreeTickSimulationSearchTest {
   @BeforeEach
   void setUp() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
+  }
+
+  @Test
+  void inferredMovesStayWithinOneReportingRadiusAcrossTicks() {
+    for (int protocol : new int[]{VER_1_8, VER_1_18, VER_1_21_5}) {
+      User user = user(protocol);
+      var movement = user.meta().movement();
+      double radius = user.meta().protocol().flyingPacketUncertaintyRadius();
+      movement.recordTickMovement(true, false);
+      movement.completeClientTick();
+
+      assertTrue(inferMove(user, Motion.of(radius * 0.8, 0, 0), true));
+      Position inferred = movement.position();
+      assertFalse(inferMove(user, Motion.of(0, -radius * 0.8, 0), false));
+      assertEquals(inferred, movement.position());
+      assertTrue(inferMove(user, Motion.of(-radius * 0.5, 0, 0), false));
+    }
+  }
+
+  @Test
+  void positionlessSearchCannotExtendAFallPastTheLastReport() {
+    User user = user(VER_1_8);
+    var movement = user.meta().movement();
+    movement.setSimulator(Simulators.PLAYER);
+    assertTrue(inferMove(user, Motion.of(0, -0.02, 0), true));
+    movement.updateMovement(null, Rotation.zero());
+    var search = new ThreeTickSimulationSearch(false);
+
+    movement.setBaseMotion(0, -0.02, 0);
+    assertSame(Simulation.invalid(), search.positionlessFlyingPacketSearch(user, movement.mutableView(), Simulators.PLAYER));
+    movement.setBaseMotion(0, -0.008, 0);
+    assertNotSame(Simulation.invalid(), search.positionlessFlyingPacketSearch(user, movement.mutableView(), Simulators.PLAYER));
+  }
+
+  @Test
+  void reportedPositionsAndTeleportsRecenterTheReportingRadius() {
+    User user = user(VER_1_8);
+    var movement = user.meta().movement();
+    Motion step = Motion.of(0.02, 0, 0);
+    assertTrue(inferMove(user, step, false));
+    assertFalse(inferMove(user, step, true));
+
+    Position report = POSITION.add(0.04, 0, 0);
+    movement.updateMovement(report, null);
+    movement.setVerifiedLastPosition(report, "position report");
+    movement.recordTickMovement(true, false);
+    movement.completeClientTick();
+    assertTrue(inferMove(user, step, true));
+
+    movement.applyTeleportMovement(PositionMoveRotation.withoutMotion(POSITION, Rotation.zero()), false);
+    assertTrue(inferMove(user, step, false));
+    assertFalse(inferMove(user, step, true));
+  }
+
+  private boolean inferMove(User user, Motion step, boolean rotate) {
+    var movement = user.meta().movement();
+    movement.updateMovement(null, rotate ? Rotation.of(0, 5) : null);
+    var branch = movement.mutableView();
+    var simulation = Simulation.of(user, MovementConfiguration.blank(), branch, SimulationResult.untouched(step));
+    boolean accepted = branch.tryMoveReinterpretation(simulation, user.meta().protocol().flyingPacketUncertaintyRadius());
+    if (accepted) {
+      branch.commitTo(movement);
+      movement.setVerifiedLastPosition(movement.position(), "inferred move");
+    }
+    movement.recordTickMovement(false, rotate);
+    movement.completeClientTick();
+    return accepted;
   }
 
   @Test

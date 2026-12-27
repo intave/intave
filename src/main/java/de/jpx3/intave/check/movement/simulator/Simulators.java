@@ -21,9 +21,10 @@ public final class Simulators {
   public static final Simulator PLAYER = new BaseSimulator();
   public static final Simulator ELYTRA = new ElytraSimulator();
   public static final Simulator HORSE = new HorseSimulator();
+  public static final Simulator MOUNT = new MountSimulator();
   public static final Simulator BOAT = new BoatSimulator();
 
-  private static final List<Simulator> ALL_SIMULATORS = Arrays.asList(PLAYER, ELYTRA, HORSE, BOAT);
+  private static final List<Simulator> ALL_SIMULATORS = Arrays.asList(PLAYER, ELYTRA, HORSE, BOAT, MOUNT);
 
   public static List<Simulator> simulators() {
     return ALL_SIMULATORS;
@@ -32,7 +33,10 @@ public final class Simulators {
   public static Simulator selectFor(SimulationEnvironment environment) {
     if (environment.isInVehicle() && environment.user().meta().protocol().supportsVehicleMovePackets()) {
       Entity vehicle = environment.vehicle();
-      return vehicle.typeData().isBoat() ? BOAT : HORSE;
+      if (vehicle.typeData().isBoat()) {
+        return BOAT;
+      }
+      return environment.mount() != null ? MOUNT : HORSE;
     }
     boolean elytraMovement = environment.shouldHaveFallFlyingPose()
       && !environment.inWater()

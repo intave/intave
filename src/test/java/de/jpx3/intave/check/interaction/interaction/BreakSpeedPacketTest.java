@@ -67,6 +67,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.block.Block;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +78,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.ToIntFunction;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
@@ -899,6 +901,42 @@ final class BreakSpeedPacketTest {
           assertCorrection(protocol, protocol == 47 ? (1 << 4) | 3 : serverStateId);
           inventory.tickComplete();
         }
+      }
+    }
+  }
+
+  @Test
+  void movementDenialCorrectsPlacementsWithoutBlockingOrdinaryItemUse() throws Exception {
+    var checks = new InteractionTestSupport();
+    for (int protocol : new int[]{47, 777}) {
+      User user = miningUser(protocol);
+      UserRepository.manuallyRegisterUser(user.player(), user);
+      try {
+        var placement = placement(user, placementPacket(protocol));
+        var cancellation = new TestCancellable();
+        var violations = user.meta().violationLevel();
+        violations.denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        placement.overrideType(InteractionType.INTERACT);
+        assertFalse(checks.multiActions.cancelInvalidPlacement(user, cancellation, placement));
+        placement.overrideType(InteractionType.EMPTY_INTERACT);
+        assertFalse(checks.multiActions.cancelInvalidPlacement(user, cancellation, placement));
+        assertFalse(cancellation.isCancelled());
+        placement.overrideType(InteractionType.PLACE);
+        assertTrue(checks.multiActions.cancelInvalidPlacement(user, cancellation, placement));
+        assertTrue(cancellation.isCancelled());
+        assertAcknowledgement(protocol, 83);
+        assertPlacementCorrection(protocol);
+
+        var event = new BlockPlaceEvent(null, null, null, null, user.player(), true);
+        checks.multiActions.preventPlacement(event);
+        assertTrue(event.isCancelled());
+        violations.denyPlacementAndAttacksUntilNanos = System.nanoTime();
+        event.setCancelled(false);
+        checks.multiActions.preventPlacement(event);
+        assertFalse(event.isCancelled());
+        assertFalse(checks.multiActions.cancelInvalidPlacement(user, new TestCancellable(), placement));
+      } finally {
+        UserRepository.unregisterUser(user.player());
       }
     }
   }

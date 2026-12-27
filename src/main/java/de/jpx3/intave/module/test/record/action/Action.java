@@ -26,6 +26,8 @@ public abstract class Action {
 	private static final int MAX_ACTION_COUNT = 1_048_576;
 	private static final StreamCodec<ByteBuf, ByteBuf, Action> CURRENT_CODEC = StreamCodec.dispatchBuilder(Action.class, ActionType.STREAM_CODEC)
 		.subtype(ActionType.RECEIVE_VELOCITY, ReceiveVelocity.class, () -> ReceiveVelocity.STREAM_CODEC)
+		.subtype(ActionType.MOTION_CHANGE, MotionChange.class, () -> MotionChange.STREAM_CODEC)
+		.subtype(ActionType.TELEPORT, TeleportAction.class, () -> TeleportAction.STREAM_CODEC)
 		.subtype(ActionType.PISTON_SLIME, PistonSlimeAction.class, () -> PistonSlimeAction.STREAM_CODEC)
 		.subtype(ActionType.PISTON, PistonAction.class, () -> PistonAction.STREAM_CODEC)
 		.subtype(ActionType.SHULKER_BOX, ShulkerBoxAction.class, () -> ShulkerBoxAction.STREAM_CODEC)
@@ -38,6 +40,8 @@ public abstract class Action {
 		.build();
 	private static final StreamCodec<ByteBuf, ByteBuf, Action> LEGACY_CODEC = StreamCodec.dispatchBuilder(Action.class, ActionType.STREAM_CODEC)
 		.subtype(ActionType.RECEIVE_VELOCITY, ReceiveVelocity.class, () -> ReceiveVelocity.STREAM_CODEC)
+		.subtype(ActionType.MOTION_CHANGE, MotionChange.class, () -> MotionChange.STREAM_CODEC)
+		.subtype(ActionType.TELEPORT, TeleportAction.class, () -> TeleportAction.STREAM_CODEC)
 		.subtype(ActionType.PISTON_SLIME, PistonSlimeAction.class, () -> PistonSlimeAction.LEGACY_STREAM_CODEC)
 		.subtype(ActionType.SHULKER_BOX, ShulkerBoxAction.class, () -> ShulkerBoxAction.LEGACY_STREAM_CODEC)
 		.subtype(ActionType.ATTACK_REDUCTION_V2, AttackReduction.class, () -> AttackReduction.STREAM_CODEC)

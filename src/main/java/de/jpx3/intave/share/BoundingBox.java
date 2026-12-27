@@ -159,7 +159,8 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     SimulationEnvironment environment,
     double positionX, double positionY, double positionZ
   ) {
-    double width = environment.isInVehicle() ? environment.width() / 2.0f : environment.widthRounded();
+    boolean preciseWidth = environment.isInVehicle() || user.meta().protocol().supportsScaleAttribute();
+    double width = preciseWidth ? environment.width() / 2.0F : environment.widthRounded();
     float height = environment.height();
 
     double newYMax;

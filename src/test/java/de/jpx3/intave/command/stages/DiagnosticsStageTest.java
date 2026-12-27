@@ -19,6 +19,7 @@ import de.jpx3.intave.cloud.ObjectStore;
 import de.jpx3.intave.cloud.Session;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
 import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -35,17 +36,47 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_MODIFY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class DiagnosticsStageTest {
   private final DiagnosticsStage diagnostics = new DiagnosticsStage(null, null);
+
+  @Test
+  void flagsRequiresAnAuthorizedPlayerAndLeavesVerboseAlone() {
+    assertTrue(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_FLAGS), "").contains("flags"));
+    assertFalse(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_VIEW), "").contains("flags"));
+    assertFalse(diagnostics.tabComplete(sender(ConsoleCommandSender.class, COMMAND_DIAGNOSTICS_FLAGS), "").contains("flags"));
+
+    var channels = EnumSet.of(MessageChannel.VIOLATION_FINE);
+    var messages = new ArrayList<String>();
+    User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "toggleReceive" -> {
+          if (!channels.remove(args[0])) {
+            channels.add((MessageChannel) args[0]);
+          }
+          yield null;
+        }
+        case "receives" -> channels.contains(args[0]);
+        case "sendTranslatedMessage" -> messages.add((String) args[0]);
+        default -> throw new AssertionError(method);
+      });
+
+    diagnostics.flagsCommand(user);
+    assertEquals(Set.of(MessageChannel.VIOLATION_FINE, MessageChannel.DIAGNOSTIC_FLAGS), channels);
+    diagnostics.flagsCommand(user);
+    assertEquals(Set.of(MessageChannel.VIOLATION_FINE), channels);
+    assertEquals(List.of("flags.on", "flags.off"), messages);
+  }
 
   @Test
   void fireballSendsAnUpwardVelocityAfterTheDamageEffect() {

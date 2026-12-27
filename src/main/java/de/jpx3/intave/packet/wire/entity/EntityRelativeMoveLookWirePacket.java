@@ -39,13 +39,18 @@ public final class EntityRelativeMoveLookWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableEntityRelativeMoveLookPacket, Rotated {
+	static abstract class Base extends AbstractMutable implements MutableEntityRelativeMoveLookPacket, Rotated, EntityPositionPath.Grounded {
 		protected int entityId = 0;
 		protected boolean onGround, stepped;
 		protected byte yaw, pitch;
 
 		protected List<EntityRelativeMoveStep> steps =
 			new ArrayList<>(Collections.singletonList(new Step(new RawVector3d(0, 0, 0), 0)));
+
+		@Override
+		public boolean onGround() {
+			return onGround;
+		}
 
 		protected Base() {
 			this(

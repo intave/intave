@@ -20,14 +20,18 @@ import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
 import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.check.movement.environment.Pose;
+import de.jpx3.intave.check.movement.environment.PostTickSimulation;
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.nayoro.PacketEventDispatch;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
+import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -36,10 +40,14 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.HitboxSize;
+import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -66,6 +74,8 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
+import static de.jpx3.intave.check.combat.HitboxTestSupport.equip;
+import static de.jpx3.intave.check.combat.HitboxTestSupport.range;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
@@ -136,6 +146,130 @@ final class AttackRaytracePacketTest {
     } finally {
       UserRepository.unregisterUser(user.player());
     }
+  }
+
+  @Test
+  void aJabDoesNotQueueAClientSelectedTarget() throws ReflectiveOperationException {
+    User user = user(779);
+    setHotbarItem(user, 0, "netherite_spear");
+    MutableBlockDigPacket jab = WirePackets.createPlayPacket(BLOCK_DIG, 779);
+    jab.setAction(PlayerDigAction.STAB);
+    var event = new PacketReceiveEvent(user, jab);
+    PacketEventBus.dispatch(event);
+    assertFalse(event.isCancelled());
+    assertTrue(((Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class)).queuedActions.isEmpty());
+  }
+
+  @Test
+  void aSpearMarginHitIsMeasuredOnTheTargetSurfaceOnlyOnce() throws ReflectiveOperationException {
+    User user = user(779);
+    setHotbarItem(user, 0, "iron_spear");
+    for (GameMode mode : new GameMode[]{GameMode.SURVIVAL, GameMode.CREATIVE}) {
+      user.meta().abilities().setGameMode(mode);
+      double maximum = mode == GameMode.CREATIVE ? 6.625 : 4.625;
+      assertEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, maximum - 0.01));
+      assertNotEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, maximum + 0.01));
+      assertEquals(Hitbox.RaytraceResult.VALID, trace(user, 0.41, 4));
+      assertEquals(Hitbox.RaytraceResult.MISS, trace(user, 0.44, 4));
+      assertEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 1.8));
+      assertNotEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 1.2));
+    }
+  }
+
+  @Test
+  void aMarginOnlyPickIsProjectedBeforeTheHeldItemChecksDistance() throws ReflectiveOperationException {
+    User user = user(774);
+    setHotbarItem(user, 0, "iron_spear");
+    setHotbarItem(user, 1, "diamond_sword");
+    // The projected point is lower than the eye and just outside the held spear's distance limit.
+    assertNotEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 4.623));
+    new PlayerHandTracker().receiveSlotSwitch(user, new HeldItemSlotWirePacket(1));
+    assertEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 4.623));
+    assertNotEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 4.626));
+  }
+
+  @Test
+  void onlyMotionAlongThePickExtendsTheRayAndBlocksBeforeItsStartOccludeIt() throws ReflectiveOperationException {
+    User user = user(779);
+    setHotbarItem(user, 0, "iron_spear");
+    setHotbarItem(user, 1, null);
+    new PlayerHandTracker().receiveSlotSwitch(user, new HeldItemSlotWirePacket(1));
+    var movement = user.meta().movement();
+    movement.setBaseMotion(0.5, 0.4, -0.5);
+    assertNotEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 4.85));
+    assertEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 4.4));
+    Entity target = user.meta().connection().entityBy(42);
+    target.setPosition(0, 70.47, 0);
+    var attack = new Hitbox.Attack(42, 0, movement.pose(), user);
+    movement.setRotation(0, -90);
+    assertEquals(Hitbox.RaytraceResult.VALID, Hitbox.RaytraceResult.of(attack.raytrace(user, 0.04f), attack.maximumReach()));
+    ((MockFullBlockStaticPlane) user.blockCache()).horizontalFill(67);
+    assertTrue(attack.raytrace(user, 0.04f).missed());
+  }
+
+  @Test
+  void aMovingPickCanOutlastTheSpearButCannotExtendAHeldItemsLimit() throws ReflectiveOperationException {
+    User user = user(777);
+    setHotbarItem(user, 0, "iron_spear");
+    setHotbarItem(user, 1, "diamond_sword");
+    var movement = user.meta().movement();
+    movement.setBaseMotion(0, 0, 0.4);
+    assertNotEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 4.85));
+    new PlayerHandTracker().receiveSlotSwitch(user, new HeldItemSlotWirePacket(1));
+    Entity target = user.meta().connection().entityBy(42);
+    target.setPosition(0, 64, 5.15);
+    assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
+    var actions = ((Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class)).queuedActions;
+    var held = (Hitbox.Attack) actions.get(0);
+    movement.setBaseMotion(0, 0, -0.4);
+    movement.setRotation(90, 0);
+    user.meta().inventory().clearPreviousSpearThisTick();
+    assertEquals(Hitbox.RaytraceResult.VALID, Hitbox.RaytraceResult.of(held.raytrace(user, 0.04f), held.maximumReach()));
+    assertEquals(4.85, held.raytrace(user, 0.04f).reach(), 1e-6);
+  }
+
+  @Test
+  void historyUsesTheClicksPossibleMotionWithoutConsumingPendingVelocity() throws ReflectiveOperationException {
+    User user = user(779);
+    setHotbarItem(user, 0, "iron_spear");
+    setHotbarItem(user, 1, "diamond_sword");
+    new PlayerHandTracker().receiveSlotSwitch(user, new HeldItemSlotWirePacket(1));
+    var movement = user.meta().movement();
+    movement.setPostTickMotionCandidates(List.of(new PostTickSimulation(new Motion(0, 0, 0.3), true)));
+    var impulse = SetOrAddMotion.pendingAddition(new Motion(0, 0, 0.3));
+    impulse.activate(movement);
+    Entity target = user.meta().connection().entityBy(42);
+    target.setPosition(0, 64, 5.35);
+    target.setPosition(5, 64, 5.35);
+    var attack = new Hitbox.Attack(42, 0, movement.pose(), user);
+    assertEquals(0, movement.baseMotionZ());
+    assertTrue(impulse.possible(movement));
+    impulse.corrected();
+    movement.clearPostTickMotionCandidates();
+    user.meta().inventory().clearPreviousSpearThisTick();
+    Raytrace miss = attack.raytrace(user, 0.25f);
+    assertTrue(miss.missed());
+    Raytrace retried = attack.traceHistory(user, movement.position(), 0, miss);
+    assertEquals(Hitbox.RaytraceResult.VALID, Hitbox.RaytraceResult.of(retried, attack.maximumReach()));
+    assertEquals(5.045, retried.reach(), 1e-6);
+  }
+
+  @Test
+  void thePreviousSpearAndTheCurrentHandKeepSeparatePickGeometry() throws ReflectiveOperationException {
+    User user = user(779);
+    setHotbarItem(user, 0, "iron_spear");
+    equip(user, 1, "stick", range(7, 7, 0));
+    new PlayerHandTracker().receiveSlotSwitch(user, new HeldItemSlotWirePacket(1));
+    assertEquals(Hitbox.RaytraceResult.VALID, trace(user, 0.41, 4));
+    assertEquals(Hitbox.RaytraceResult.MISS, trace(user, 0.41, 6));
+    assertEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 6));
+  }
+
+  private Hitbox.RaytraceResult trace(User user, double centerX, double frontZ) {
+    Entity target = user.meta().connection().entityBy(42);
+    target.setPosition(centerX, 64, frontZ + 0.3);
+    var attack = new Hitbox.Attack(42, 0, user.meta().movement().pose(), user);
+    return Hitbox.RaytraceResult.of(attack.raytrace(user, 0.04f), attack.maximumReach());
   }
 
   @Test

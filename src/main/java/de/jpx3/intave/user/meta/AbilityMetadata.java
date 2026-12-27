@@ -12,9 +12,6 @@
 package de.jpx3.intave.user.meta;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.player.effect.Effects;
-import de.jpx3.intave.player.attribute.Attribute;
-import de.jpx3.intave.player.attribute.AttributeInstance;
 import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.inventory.PlayerInventory;
@@ -27,7 +24,7 @@ import java.util.function.Predicate;
 
 import static de.jpx3.intave.share.GameMode.NOT_SET;
 
-public final class AbilityMetadata {
+public final class AbilityMetadata extends LivingAttributes {
   private static final UUID SPEED_MODIFIER_SPRINTING_UUID = UUID.fromString("662A6B8D-DA3E-4C1C-8813-96EA6097278D");
   public static final Predicate<AttributeModifier> EXCLUDE_SPRINT_MODIFIER = modifier -> !isSprintModifier(modifier);
 
@@ -48,7 +45,6 @@ public final class AbilityMetadata {
 
 
   private final Player player;
-  private final Effects effects = new Effects();
   private boolean flying;
   private boolean acknowledgedFlying;
   private boolean allowFlying;
@@ -64,14 +60,12 @@ public final class AbilityMetadata {
   private boolean clientMayFly = true;
   private long permissionOrder;
   private long pendingGameModeGrant;
+  private long pendingNonCreativeMode;
   private long pendingMaterialsGrant;
   private long pendingFlightGrant;
   private long pendingSpectatorGrant;
 
   private float flySpeed = 0.05f;
-
-  private volatile Map<AttributeType, AttributeInstance> attributes = Collections.emptyMap();
-  private volatile int clientProtocol;
 
   public volatile float unsynchronizedHealth;
   public int unsynchronizedFoodLevel;
@@ -86,8 +80,8 @@ public final class AbilityMetadata {
   public boolean hasViewEntity;
 
   public AbilityMetadata(Player player, int clientProtocol) {
+    super(clientProtocol);
     this.player = player;
-    this.clientProtocol = clientProtocol;
     boolean hasPlayer = (player != null);
     if (hasPlayer) {
       this.allowFlying = player.getAllowFlight();
@@ -117,10 +111,6 @@ public final class AbilityMetadata {
     this.unsynchronizedSaturation = this.saturation;
   }
 
-  public Effects potions() {
-    return effects;
-  }
-
   public synchronized void synchronizeVitals(
     float health, int foodLevel, float saturation
   ) {
@@ -146,30 +136,8 @@ public final class AbilityMetadata {
     this.pendingGameMode = this.gameMode;
   }
 
-  public void setupAttributes() {
-    replaceAttributeSnapshot(Collections.emptyMap());
-  }
-
-  public synchronized void applyClientProtocol(int protocol) {
-    if (clientProtocol == protocol) {
-      return;
-    }
-    Map<String, Attribute> previous = attributeSnapshot();
-    clientProtocol = protocol;
-    replaceAttributeSnapshot(previous);
-  }
-
-  public double movementSpeed() {
-    return clampMovementSpeed(attributeValue(AttributeType.MOVEMENT_SPEED));
-  }
-
   public double movementSpeedWithoutSprinting() {
     return clampMovementSpeed(attributeValue(AttributeType.MOVEMENT_SPEED, EXCLUDE_SPRINT_MODIFIER));
-  }
-
-  static double clampMovementSpeed(double speed) {
-    // Vanilla bounds the final attribute value. High Slowness can make the product negative.
-    return Double.isNaN(speed) ? 0.0D : Math.max(0.0D, Math.min(1024.0D, speed));
   }
 
   public double maxHealth() {
@@ -200,14 +168,6 @@ public final class AbilityMetadata {
     return attributeValue(AttributeType.ARMOR_TOUGHNESS);
   }
 
-  public double scale() {
-    return attributeValue(AttributeType.SCALE);
-  }
-
-  public double jumpStrength() {
-    return attributeValue(AttributeType.JUMP_STRENGTH);
-  }
-
   public double entityInteractionRange() {
     if (!hasAttribute(AttributeType.ENTITY_INTERACTION_RANGE)) {
       return inGameMode(GameMode.CREATIVE) ? 5.0D : 3.0D;
@@ -226,10 +186,6 @@ public final class AbilityMetadata {
     return Double.isNaN(value) ? 0.0D : Math.max(0.0D, Math.min(64.0D, value));
   }
 
-  public double gravity() {
-    return boundedAttributeValue(AttributeType.GRAVITY, 0.08D, -1.0D, 1.0D);
-  }
-
   public float blockBreakSpeed() {
     return (float) boundedAttributeValue(AttributeType.BLOCK_BREAK_SPEED, 1.0, 0.0, 1024.0);
   }
@@ -240,14 +196,6 @@ public final class AbilityMetadata {
 
   public float submergedMiningSpeed() {
     return (float) boundedAttributeValue(AttributeType.SUBMERGED_MINING_SPEED, 0.2, 0.0, 20.0);
-  }
-
-  public double stepHeight() {
-    return boundedAttributeValue(AttributeType.STEP_HEIGHT, 0.6D, 0.0D, 10.0D);
-  }
-
-  public double movementEfficiency() {
-    return unitIntervalAttributeValue(AttributeType.MOVEMENT_EFFICIENCY);
   }
 
   public double sneakingSpeedAttribute() {
@@ -265,126 +213,6 @@ public final class AbilityMetadata {
     return 0.3F;
   }
 
-  public double waterMovementEfficiency() {
-    return unitIntervalAttributeValue(AttributeType.WATER_MOVEMENT_EFFICIENCY);
-  }
-
-  public boolean hasWaterMovementEfficiency() {
-    return hasAttribute(AttributeType.WATER_MOVEMENT_EFFICIENCY);
-  }
-
-  public double airDragModifier() {
-    return boundedAttributeValue(AttributeType.AIR_DRAG_MODIFIER, 1.0D, 0.0D, 2048.0D);
-  }
-
-  public double bounciness() {
-    return boundedAttributeValue(AttributeType.BOUNCINESS, 0.0D, 0.0D, 1.0D);
-  }
-
-  public double frictionModifier() {
-    return boundedAttributeValue(AttributeType.FRICTION_MODIFIER, 1.0D, 0.0D, 2048.0D);
-  }
-
-  private double unitIntervalAttributeValue(AttributeType type) {
-    return boundedAttributeValue(type, 0.0D, 0.0D, 1.0D);
-  }
-
-  private double boundedAttributeValue(
-    AttributeType type,
-    double defaultValue,
-    double minValue,
-    double maxValue
-  ) {
-    if (!hasAttribute(type)) {
-      return defaultValue;
-    }
-
-    double value = attributeValue(type);
-    return Double.isNaN(value) ? minValue : Math.max(minValue, Math.min(maxValue, value));
-  }
-
-  public double attributeValue(AttributeType type) {
-    AttributeInstance instance = attributes.get(type);
-    return instance == null ? Double.NaN : instance.value();
-  }
-
-  public double attributeValue(AttributeType type, Predicate<? super AttributeModifier> filter) {
-    AttributeInstance instance = attributes.get(type);
-    return instance == null ? Double.NaN : instance.value(filter);
-  }
-
-  public synchronized List<AttributeModifier> modifiersOf(Attribute attribute) {
-    AttributeInstance instance = attributes.get(AttributeType.byKey(attribute.attributeKey()));
-    return instance == null ? null : instance.mutableModifiers();
-  }
-
-  public synchronized void setModifierEnabled(AttributeType type, AttributeModifier modifier, boolean enabled) {
-    AttributeInstance instance = attributes.get(type);
-    if (instance != null) {
-      instance.setModifierEnabled(modifier, enabled);
-    }
-  }
-
-  public Map<String, Attribute> attributeSnapshot() {
-    Map<String, Attribute> snapshot = new HashMap<>();
-    for (AttributeInstance instance : attributes.values()) {
-      Attribute attribute = instance.snapshot();
-      snapshot.put(attribute.attributeKey(), attribute);
-    }
-    return snapshot;
-  }
-
-  public synchronized void replaceAttributeSnapshot(Map<String, Attribute> snapshot) {
-    // Older recordings use the host's attribute names and may omit defaults known to this client.
-    Map<AttributeType, AttributeInstance> restored = new EnumMap<>(AttributeType.class);
-    snapshot.forEach((key, recorded) -> {
-      AttributeType type = AttributeType.byKey(key);
-      if (type != null && type.supportedBy(clientProtocol)) {
-        restored.put(type, AttributeInstance.fromSnapshot(type, clientProtocol, recorded));
-      }
-    });
-    for (AttributeType type : AttributeType.values()) {
-      if (type.supportedBy(clientProtocol) && !restored.containsKey(type)) {
-        restored.put(type, new AttributeInstance(type, clientProtocol));
-      }
-    }
-    attributes = restored;
-  }
-
-  public Attribute findAttribute(AttributeType type) {
-    AttributeInstance instance = attributes.get(type);
-    return instance == null ? null : instance.baseAttribute();
-  }
-
-  public boolean hasAttribute(AttributeType type) {
-    return attributes.containsKey(type);
-  }
-
-  public Attribute findWireAttribute(String key) {
-    return findAttribute(AttributeType.byWireKey(key, clientProtocol));
-  }
-
-  public synchronized void modifyBaseValue(AttributeType type, double baseValue) {
-    AttributeInstance current = attributes.get(type);
-    if (current != null) {
-      replaceAttribute(type, current.withBaseValue(baseValue));
-    }
-  }
-
-  public synchronized void updateAttribute(Attribute tracked, double baseValue, Collection<AttributeModifier> modifiers) {
-    AttributeType type = AttributeType.byKey(tracked.attributeKey());
-    AttributeInstance current = attributes.get(type);
-    if (current != null) {
-      replaceAttribute(type, current.withBaseValueAndModifiers(baseValue, modifiers));
-    }
-  }
-
-  private void replaceAttribute(AttributeType type, AttributeInstance instance) {
-    Map<AttributeType, AttributeInstance> updated = new EnumMap<>(attributes);
-    updated.put(type, instance);
-    attributes = updated;
-  }
-
   public boolean inGameModeIncludePending(GameMode gameMode) {
     return this.gameMode == gameMode || this.pendingGameMode == gameMode;
   }
@@ -395,6 +223,10 @@ public final class AbilityMetadata {
 
   public boolean inGameMode(GameMode gameMode) {
     return this.gameMode == gameMode;
+  }
+
+  public synchronized boolean hasPendingAttackRangeChange() {
+    return gameMode == GameMode.CREATIVE ? pendingNonCreativeMode != 0 : pendingGameModeGrant != 0;
   }
 
   public synchronized boolean canOpenCreativeInventory() {
@@ -444,6 +276,9 @@ public final class AbilityMetadata {
       pendingGameModeGrant = order;
       pendingMaterialsGrant = order;
     }
+    if (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE) {
+      pendingNonCreativeMode = order;
+    }
     if (mode == GameMode.SPECTATOR || mode == NOT_SET) {
       pendingSpectatorGrant = order;
     }
@@ -464,6 +299,9 @@ public final class AbilityMetadata {
         // Receipt of this packet confirms all preceding grants. Later grants may already be visible.
         if (order >= pendingGameModeGrant) {
           pendingGameModeGrant = 0;
+        }
+        if (order >= pendingNonCreativeMode) {
+          pendingNonCreativeMode = 0;
         }
         if (order >= pendingMaterialsGrant) {
           pendingMaterialsGrant = 0;

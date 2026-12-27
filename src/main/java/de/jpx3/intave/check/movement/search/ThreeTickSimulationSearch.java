@@ -69,7 +69,6 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 		User user, SimulationEnvironment environment, Simulator simulator
 	) {
 		Position receivedPosition = environment.position();
-		Position lastPositionB4Flying = environment.lastPosition();
 
 		RateLimiter ratelimiter = user.meta().movement().simulationRateLimiter;
 		int maxFlyingSimulations = ratelimiter.isOverLimit() ? 4 : 36;
@@ -80,7 +79,7 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 		ExhaustiveSimulationCollector firstTickContainer = collectSimulations(
 			user, simulator, environment,
 			ExhaustiveSimulationCollector.forEnvironment(
-				user, environment, lastPositionB4Flying, maxFlyingSimulations,
+				user, environment, maxFlyingSimulations,
 				bestSimulations, Simulation::offsetDifference
 			),
 			sim -> false
@@ -100,7 +99,7 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 			ExhaustiveSimulationCollector secondTickContainer = collectSimulations(
 				user, secondTickSimulator, firstTickEnvironment,
 				ExhaustiveSimulationCollector.forEnvironment(
-					user, firstTickEnvironment, lastPositionB4Flying, maxFlyingSimulations,
+					user, firstTickEnvironment, maxFlyingSimulations,
 					bestSimulations, sim -> sim.positionDifference(receivedPosition)
 				),
 				sim -> false
@@ -120,7 +119,7 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 				ExhaustiveSimulationCollector thirdTickContainer = collectSimulations(
 					user, thirdTickSimulator, secondTickEnvironment,
 					ExhaustiveSimulationCollector.forEnvironment(
-						user, secondTickEnvironment, lastPositionB4Flying, maxFlyingSimulations,
+						user, secondTickEnvironment, maxFlyingSimulations,
 						bestSimulations, sim -> sim.positionDifference(receivedPosition)
 					),
 					sim -> false
@@ -145,7 +144,6 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 		}
 
 		Position receivedPosition = environment.position();
-		Position lastReportedPosition = environment.lastPosition();
 		int maxFlyingSimulations = 36;
 		MergingSimulationCollector firstTickContainer = collectSimulations(
 			user, simulator, environment,
@@ -168,10 +166,7 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 			);
 			MergingSimulationCollector secondTickContainer = collectSimulations(
 				user, secondTickSimulator, firstTickEnvironment,
-				MergingSimulationCollector.forEnvironmentWithCustomTargets(
-					user, firstTickEnvironment, firstTickEnvironment.sentOffsetMotion(),
-					lastReportedPosition, maxFlyingSimulations
-				),
+				MergingSimulationCollector.forEnvironment(user, firstTickEnvironment, maxFlyingSimulations),
 				simulation -> false
 			);
 			totalSimulationsDone += secondTickContainer.simulationsDone();
@@ -190,10 +185,7 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 				);
 				MergingSimulationCollector thirdTickContainer = collectSimulations(
 					user, thirdTickSimulator, secondTickEnvironment,
-					MergingSimulationCollector.forEnvironmentWithCustomTargets(
-						user, secondTickEnvironment, secondTickEnvironment.sentOffsetMotion(),
-						lastReportedPosition, maxFlyingSimulations
-					),
+					MergingSimulationCollector.forEnvironment(user, secondTickEnvironment, maxFlyingSimulations),
 					simulation -> false
 				);
 				totalSimulationsDone += thirdTickContainer.simulationsDone();
@@ -218,7 +210,7 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 			MergingSimulationCollector.forEnvironment(user, environment, 36),
 			simulation -> false
 		);
-		Position lastReportedPosition = environment.lastPosition();
+		Position lastReportedPosition = environment.lastReportedPosition();
 		Simulation bestSimulation = simulations.flyingSimulations().stream()
 			.min(Comparator
 				.comparingDouble((Simulation simulation) ->
@@ -266,7 +258,6 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 		Simulator simulator, SimulationSearchOptions options
 	) {
 		Position receivedPosition = movementData.position();
-		Position lastPositionB4Flying = movementData.lastPosition();
 
 		boolean likelyInaccurate = likelyInaccurate(user, movementData);
 		boolean allowFuzziness = options.allowFuzziness();
@@ -339,12 +330,9 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 				receivedPosition, movementData.rotation()
 			);
 
-			Motion secondTickRemainingMotion = firstTickEnvironment.sentOffsetMotion();
 			MergingSimulationCollector secondTickContainer = collectSimulations(
 				user, secondTickSimulator, firstTickEnvironment,
-				MergingSimulationCollector.forEnvironmentWithCustomTargets(
-					user, firstTickEnvironment, secondTickRemainingMotion, lastPositionB4Flying, maxFlyingSimulations
-				),
+				MergingSimulationCollector.forEnvironment(user, firstTickEnvironment, maxFlyingSimulations),
 				sim -> sim.positionDifference(receivedPosition) < requiredAccuracySecondTick,
 				optionalBnSConsumer
 			);
@@ -391,12 +379,9 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 					receivedPosition, movementData.rotation()
 				);
 
-				Motion thirdTickRemainingMotion = secondTickEnvironment.sentOffsetMotion();
 				MergingSimulationCollector thirdTickContainer = collectSimulations(
 					user, thirdTickSimulator, secondTickEnvironment,
-					MergingSimulationCollector.forEnvironmentWithCustomTargets(
-						user, secondTickEnvironment, thirdTickRemainingMotion, lastPositionB4Flying, maxFlyingSimulations
-					),
+					MergingSimulationCollector.forEnvironment(user, secondTickEnvironment, maxFlyingSimulations),
 					sim -> sim.positionDifference(receivedPosition) < requiredAccuracyThirdTick,
 					optionalBnSConsumer
 				);

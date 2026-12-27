@@ -21,6 +21,7 @@ import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.MountInterpolation;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
@@ -51,7 +52,10 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   private double verifiedLastPositionX, verifiedLastPositionY, verifiedLastPositionZ;
   private String verifiedLastPositionReason;
   private boolean lastPositionOverridden;
+  private boolean mountTravel;
+  private boolean mountInterpolationOverridden;
   private boolean riptideSpinOverridden;
+  private MountInterpolation mountInterpolation;
   private RiptideSpin riptideSpin;
   private double lastPositionX, lastPositionY, lastPositionZ;
   private boolean motionOverridden;
@@ -274,6 +278,11 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
     verifiedLastPositionZ = position.getZ();
     verifiedLastPositionReason = reason;
     defer(environment -> environment.setVerifiedLastPosition(position, reason));
+  }
+
+  @Override
+  public Position lastReportedPosition() {
+    return delegate.lastReportedPosition();
   }
 
   @Override
@@ -1226,6 +1235,18 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   }
 
   @Override
+  public MountInterpolation mountInterpolation() {
+    return mountInterpolationOverridden ? mountInterpolation : delegate.mountInterpolation();
+  }
+
+  @Override
+  public void setMountInterpolation(MountInterpolation interpolation) {
+    mountInterpolationOverridden = true;
+    mountInterpolation = interpolation;
+    defer(environment -> environment.setMountInterpolation(interpolation));
+  }
+
+  @Override
   public RiptideSpin riptideSpin() {
     return riptideSpinOverridden ? riptideSpin : delegate.riptideSpin();
   }
@@ -1507,13 +1528,13 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
         deferredMutation.apply(other);
       }
     }
-    if (verifiedLastPositionOverridden) {
+    if (verifiedLastPositionOverridden && !mountTravel) {
       other.setVerifiedLastPosition(
         new Position(verifiedLastPositionX, verifiedLastPositionY, verifiedLastPositionZ),
         verifiedLastPositionReason
       );
     }
-    if (lastPositionOverridden) {
+    if (lastPositionOverridden && !mountTravel) {
       other.setLastPosition(lastPositionX, lastPositionY, lastPositionZ);
     }
     if (lastOnGroundOverridden) {
@@ -1600,6 +1621,21 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
       view.collidedHorizontally = travel.collidedHorizontally();
       view.collidedVertically = travel.collidedVertically();
     }
+    return view;
+  }
+
+  // The actual travel segment is local to physics. Packet history stays in reported coordinates.
+  static MutableSimulationEnvironmentView mountTravel(SimulationEnvironment delegate, Position start, Position end) {
+    MutableSimulationEnvironmentView view = of(delegate);
+    view.mountTravel = true;
+    view.verifiedLastPositionOverridden = true;
+    view.verifiedLastPositionX = start.getX();
+    view.verifiedLastPositionY = start.getY();
+    view.verifiedLastPositionZ = start.getZ();
+    view.setLastPositionOverride(start.getX(), start.getY(), start.getZ());
+    view.setPositionOverride(end.getX(), end.getY(), end.getZ());
+    Motion travel = start.motionTo(end);
+    view.setMotionOverride(travel.motionX, travel.motionY, travel.motionZ);
     return view;
   }
 

@@ -22,6 +22,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class EntityTypeDataRegistryTest {
   @Test
+  void boatsHaveTheirVanillaSizeSinceTheCombatUpdate() {
+    for (String version : new String[]{"1.9.4", "1.10.2", "1.11.2", "1.12.2", "1.13.2"}) {
+      int id = version.equals("1.13.2") ? 1 : 41;
+      EntityTypeData boat = new EntityTypeDataRegistry(new MinecraftVersion(version)).resolveFor(id, false);
+      assertEquals(1.375F, boat.size().width(), version);
+      assertEquals(0.5625F, boat.size().height(), version);
+    }
+  }
+
+  @Test
   void loadsNearestPatchRegistryAndCachesResults() {
     EntityTypeDataRegistry registry = new EntityTypeDataRegistry(new MinecraftVersion("1.8.8"));
 

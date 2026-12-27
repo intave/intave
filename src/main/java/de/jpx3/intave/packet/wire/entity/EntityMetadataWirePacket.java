@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.packet.wire.entity;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
@@ -37,6 +38,11 @@ import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 
 public final class EntityMetadataWirePacket {
 	private EntityMetadataWirePacket() {}
+
+	// In 1.21.2 through 1.21.4 the client sends tick ends but still reads the saddle from horse flags.
+	public interface WithHorseSaddleFlag {
+		@Nullable Boolean horseSaddled();
+	}
 
 	public static Packet playerSkinParts(int protocol, int entityId, byte parts) {
 		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
@@ -267,14 +273,6 @@ public final class EntityMetadataWirePacket {
 			}
 		}
 
-		@Override
-		public EntityMetadataEntries snapshot(int protocol) {
-			Base copy = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
-			copy.entries.addAll(entries);
-			copy.entityId = entityId;
-			return copy;
-		}
-
 		private void setDisplayTeleportDuration(int ticks) {
 			set("display", "pos_rot_interpolation_duration", out -> VARINT.encode(out, ticks));
 		}
@@ -317,10 +315,22 @@ public final class EntityMetadataWirePacket {
 			return (Byte) value(layout.shulkerPeekIndex(), ValueType.BYTE);
 		}
 
+		private Byte horseFlags() {
+			return (Byte) value(layout.fields().indexOf("horse", "flags"), ValueType.BYTE);
+		}
+
+		public Boolean horseSaddled() {
+			Byte flags = horseFlags();
+			return flags == null ? null : (flags & 0x04) != 0;
+		}
+
 		@Override
 		public Boolean horseRearing() {
-			Byte flags = (Byte) value(layout.fields().indexOf("horse", "flags"), ValueType.BYTE);
-			return flags == null ? null : (flags & 0x20) != 0;
+			int flagsIndex = layout.fields().indexOf("horse", "flags");
+			int index = flagsIndex < 0 ? layout.fields().indexOf("horse", "status") : flagsIndex;
+			Byte flags = (Byte) value(index, ValueType.BYTE);
+			// Until 1.11 the 0x20 bit describes eating.
+			return flags == null ? null : (flags & (layout.protocol() < 315 ? 0x40 : 0x20)) != 0;
 		}
 
 		@Override
@@ -786,7 +796,7 @@ public final class EntityMetadataWirePacket {
 		}
 	}
 
-	static final class Protocol768 extends Base {
+	static final class Protocol768 extends Base implements WithHorseSaddleFlag {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC = codec(Protocol768::new);
 
 		Protocol768() {
@@ -794,7 +804,7 @@ public final class EntityMetadataWirePacket {
 		}
 	}
 
-	static final class Protocol769 extends Base {
+	static final class Protocol769 extends Base implements WithHorseSaddleFlag {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol769> STREAM_CODEC = codec(Protocol769::new);
 
 		Protocol769() {

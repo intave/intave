@@ -49,10 +49,15 @@ public final class EntityLookWirePacket {
 		return Collections.unmodifiableList(Arrays.asList(Protocol5.class, Protocol47.class, Protocol777.class));
 	}
 
-	static abstract class Base extends AbstractMutable implements EntityLookPacket, MutableSingleEntityAddressed, Rotated {
+	static abstract class Base extends AbstractMutable implements EntityLookPacket, MutableSingleEntityAddressed, Rotated, EntityPositionPath.Grounded {
 		private int entityId;
 		byte yaw, pitch;
 		boolean onGround;
+
+		@Override
+		public boolean onGround() {
+			return onGround;
+		}
 
 		Base(int entityId, byte yaw, byte pitch, boolean onGround) {
 			this.entityId = entityId;

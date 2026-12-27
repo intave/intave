@@ -37,6 +37,7 @@ import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.connection.JoinGameFixture;
 import de.jpx3.intave.packet.wire.entity.AddEntityMotionWirePacket;
 import de.jpx3.intave.packet.wire.world.GameStateChangeWirePacket;
 import de.jpx3.intave.player.ItemProperties;
@@ -274,7 +275,7 @@ final class MovementDispatcherPacketTest {
   @Test
   void mountedSimulatorFollowsTheClientVehicleProtocol() {
     Entity boat = new Entity(10, new EntityTypeData("Boat", HitboxSize.of(1.375F, 0.5625F), 1, false, 0), false);
-    Entity horse = new Entity(11, new EntityTypeData("Horse", HitboxSize.of(1.4F, 1.6F), 1, true, 0), false);
+    EntityTypeData horse = new EntityTypeData("Horse", HitboxSize.of(1.4F, 1.6F), 1, true, 0);
     for (MinecraftVersion server : List.of(MinecraftVersions.VER1_8_0, MinecraftVersions.VER26_3)) {
       MinecraftVersion.setCurrent(server);
       for (int protocol : new int[]{47, 107, 777}) {
@@ -282,8 +283,8 @@ final class MovementDispatcherPacketTest {
         movement.setVehicle(boat);
         assertSame(protocol == 47 ? Simulators.PLAYER : Simulators.BOAT, Simulators.selectFor(movement),
           () -> "boat, client " + protocol + ", server " + server);
-        movement.setVehicle(horse);
-        assertSame(protocol == 47 ? Simulators.PLAYER : Simulators.HORSE, Simulators.selectFor(movement),
+        movement.setVehicle(Entity.create(11, horse, false, protocol));
+        assertSame(protocol == 47 ? Simulators.PLAYER : Simulators.MOUNT, Simulators.selectFor(movement),
           () -> "horse, client " + protocol + ", server " + server);
       }
     }
@@ -448,6 +449,33 @@ final class MovementDispatcherPacketTest {
     assertTrue(ItemProperties.wetForRiptide(user));
     acknowledge(user, weather(user, BEGIN_RAIN, 1F).get(1));
     assertFalse(ItemProperties.wetForRiptide(user));
+  }
+
+  @Test
+  void entityCollisionsAreScopedToTheClientLevel() throws Exception {
+    withQueuedSynchronization(scheduled -> {
+      User user = client(777);
+      send(user, LOGIN, out -> JoinGameFixture.write(out, user.protocolVersion(), SELF));
+      var connection = user.meta().connection();
+      var movement = user.meta().movement();
+      movement.setVerifiedLastPosition(new Position(0, 64, 0), "Test");
+      Entity boat = new Entity(42, new EntityTypeData("Boat", HitboxSize.of(1.375F, 0.5625F), 0, false, 0), false);
+      boat.setPosition(0, 64, 0);
+      connection.enterEntity(boat);
+      assertTrue(movement.collidedWithEntity());
+      var respawn = WirePackets.<MutableRespawnPacket>createPlayPacket(RESPAWN, user.protocolVersion());
+      respawn.setWorldKey(MinecraftKey.parse("custom:world"));
+      acknowledge(user, PacketEventBus.dispatch(new PacketSendEvent(user, respawn)).get(1));
+      assertTrue(movement.collidedWithEntity());
+      respawn.setWorldKey(MinecraftKey.withDefaultNamespace("other_world"));
+      var change = PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
+      assertFalse(movement.collidedWithEntity());
+      connection.enterEntity(boat);
+      acknowledge(user, change.get(1));
+      assertTrue(movement.collidedWithEntity());
+      receive(user, Client.CONFIGURATION_ACK, b -> {});
+      assertFalse(movement.collidedWithEntity());
+    });
   }
 
   @Test

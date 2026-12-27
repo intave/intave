@@ -11,11 +11,12 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
+import de.jpx3.intave.item.ItemRegistry;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -25,6 +26,7 @@ import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.PickItemFromBlockPacket;
 import de.jpx3.intave.packet.contract.immutable.PickItemFromEntityPacket;
 import de.jpx3.intave.packet.contract.immutable.SpectatorActionPacket;
@@ -48,6 +50,9 @@ import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.player.attribute.AttributeType;
+import de.jpx3.intave.player.effect.Effect;
+import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -57,8 +62,11 @@ import org.bukkit.configuration.MemoryConfiguration;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -70,6 +78,7 @@ import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotb
 import static de.jpx3.intave.share.PlayerHand.MAIN_HAND;
 import static de.jpx3.intave.share.PlayerHand.OFF_HAND;
 import static de.jpx3.intave.version.MinecraftVersions.VER1_8_0;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ConstraintsTest extends ProtocolPacketTestBase {
@@ -164,6 +173,73 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       }
       linker.removeSubscriptionsOf(constraints);
     }
+  }
+
+  @Test
+  void aTurnSentBeforeTheFirstBoundaryCanStillBeAwaitingItsReply() {
+    for (int protocol = FIRST_PROTOCOL; protocol <= LAST_PROTOCOL; protocol++) {
+      var user = user(protocol);
+      var constraints = new Constraints(user, check);
+      linker.linkSubscriptionsIn(constraints);
+      PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(PacketType.Server.PLAYER_ROTATION, protocol)));
+      receive(user, CLIENT_TICK_END);
+      MutablePlayerLookPacket turn = packet(user, LOOK);
+      user.meta().movement().ignoreMovement(turn, MovementMetadata.IgnoredMovement.CANCEL);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, turn));
+      attack(user);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      linker.removeSubscriptionsOf(constraints);
+    }
+  }
+
+  @Test
+  void aMatchingAirborneRiderLookMayPrecedeTheServerTurn() throws Exception {
+    forEachFeedbackProfile(user -> {
+      PacketEventBus.dispatch(new PacketSendEvent(user,
+        WirePackets.createPlayPacket(PacketType.Server.PLAYER_ROTATION, user.protocolVersion())));
+      receive(user, LOOK);
+      receive(user, VEHICLE_MOVE);
+      receive(user, CLIENT_TICK_END);
+      MutablePlayerLookPacket turn = packet(user, LOOK);
+      user.meta().movement().ignoreMovement(turn, MovementMetadata.IgnoredMovement.FORWARD);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, turn));
+      attack(user);
+      animate(user);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+      sendPing(user, 43);
+      pong(user, 43);
+      receive(user, LOOK);
+      attack(user);
+      endWithConflict(user, "after=LOOK unexpected=ATTACK");
+    });
+  }
+
+  @Test
+  void aTurnReplyCanArriveWhileMovementIsIgnored() {
+    forEachProfile(user -> {
+      for (var reason : List.of(MovementMetadata.IgnoredMovement.CANCEL, MovementMetadata.IgnoredMovement.FORWARD)) {
+        PacketEventBus.dispatch(new PacketSendEvent(user,
+          WirePackets.createPlayPacket(PacketType.Server.PLAYER_ROTATION, user.protocolVersion())));
+        MutablePlayerLookPacket turn = packet(user, LOOK);
+        user.meta().movement().ignoreMovement(turn, reason);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, turn));
+        attack(user);
+        animate(user);
+        receive(user, POSITION);
+        receive(user, CLIENT_TICK_END);
+        assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+        MutablePlayerLookPacket regular = packet(user, LOOK);
+        user.meta().movement().ignoreMovement(regular, reason);
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, regular));
+        attack(user);
+        endWithConflict(user, "after=LOOK unexpected=ATTACK");
+      }
+    });
   }
 
   @Test
@@ -285,6 +361,65 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
     MutableEntityTeleportPacket teleport = WirePackets.createPlayPacket(PacketType.Server.ENTITY_TELEPORT, user.protocolVersion());
     teleport.setEntityId(entityId);
     PacketEventBus.dispatch(new PacketSendEvent(user, teleport));
+  }
+
+  @Test
+  void keybindLoopsComposeWithFootAndPassengerMovementOnEveryLayout() {
+    forEachProfile(user -> {
+      int sequence = 0;
+      boolean jumping = false;
+      boolean sprinting = false;
+      // Vary the six key loops independently. Carry input, sprint and prediction
+      // history through every tick, including transitions between movement paths.
+      for (int keys = 0; keys < 64; keys++) {
+        for (int movement = 0; movement < 3; movement++) {
+          if ((keys & 1) != 0) {
+            receive(user, HELD_ITEM_SLOT_IN);
+          }
+          if ((keys & 2) != 0) {
+            dig(user, PlayerDigAction.SWAP_HELD_ITEMS);
+          }
+          if ((keys & 4) != 0) {
+            dig(user, PlayerDigAction.DROP_ITEM);
+            if (user.protocolVersion() < VER_26_3) {
+              animate(user);
+            }
+          }
+          if ((keys & 8) != 0) {
+            attack(user);
+            animate(user);
+          }
+          if ((keys & 16) != 0) {
+            interact(user, MAIN_HAND);
+            use(user, USE_ITEM, ++sequence);
+            interact(user, OFF_HAND);
+            use(user, USE_ITEM, ++sequence, OFF_HAND);
+          }
+          if ((keys & 32) != 0 && user.protocolVersion() >= 769) {
+            receive(user, PICK_ITEM_FROM_ENTITY);
+          }
+
+          jumping = !jumping;
+          input(user, jumping);
+          if (movement != 0) {
+            receive(user, LOOK);
+            if (movement == 2) {
+              receive(user, VEHICLE_MOVE);
+            }
+          }
+          if (movement != 1) {
+            sprinting = !sprinting;
+            command(user, sprinting ? PlayerAction.START_SPRINTING : PlayerAction.STOP_SPRINTING);
+          }
+          if (movement == 0) {
+            receive(user, POSITION_LOOK);
+          }
+          receive(user, CLIENT_TICK_END);
+          assertTrue(diagnostics.isEmpty(), "client " + user.protocolVersion() + " keys " + keys
+            + " movement " + movement + " " + diagnostics);
+        }
+      }
+    });
   }
 
   @Test
@@ -472,6 +607,32 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   }
 
   @Test
+  void everyBundledTickEndReleaseHasAnAuditedClient() {
+    var audited = List.of(
+      Set.of("1.21.2", "1.21.3"), Set.of("1.21.4"), Set.of("1.21.5"), Set.of("1.21.6"),
+      Set.of("1.21.7", "1.21.8"), Set.of("1.21.9", "1.21.10"), Set.of("1.21.11"),
+      Set.of("26.1", "26.1.1", "26.1.2"), Set.of("26.2"), Set.of("26.3"), Set.of("26.4"), Set.of("26.4.1")
+    );
+    assertEquals(ClientTickEndPacket.FIRST_PROTOCOL, FIRST_PROTOCOL);
+    assertEquals(LAST_PROTOCOL - FIRST_PROTOCOL + 1, audited.size());
+    int next = FIRST_PROTOCOL;
+    for (String line : Resources.resourceFromJarOrBuild("protocolversions").readLines()) {
+      if (!line.startsWith("release ")) {
+        continue;
+      }
+      String[] parts = line.substring("release ".length()).split(" is ", 2);
+      int protocol = Integer.parseInt(parts[0]);
+      if (protocol >= FIRST_PROTOCOL) {
+        assertTrue(protocol <= LAST_PROTOCOL, "Review the new vanilla packet order for " + line);
+        assertEquals(next++, protocol);
+        assertEquals(audited.get(protocol - FIRST_PROTOCOL), Set.of(parts[1].split(",")),
+          "Check the vanilla send sites for every patch release on " + protocol);
+      }
+    }
+    assertEquals(LAST_PROTOCOL + 1, next);
+  }
+
+  @Test
   void constraintsSkipUnverifiedProtocolsEvenIfGivenATickMarker() {
     var supported = user(FIRST_PROTOCOL);
     for (int protocol : new int[]{FIRST_PROTOCOL - 1, LAST_PROTOCOL + 1}) {
@@ -588,6 +749,36 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
     command(user, PlayerAction.STOP_SPRINTING);
     receive(user, CLIENT_TICK_END);
     assertTrue(diagnostics.isEmpty());
+  }
+
+  @Test
+  void inFlightInputAndPredictionsBelongToTheOldPlayerUntilRespawnIsProcessed() throws Exception {
+    forEachFeedbackProfile(user -> {
+      int protocol = user.protocolVersion();
+      var respawn = WirePackets.createPlayPacket(PacketType.Server.RESPAWN, protocol);
+      PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
+      if (protocol >= 769) {
+        PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
+        receive(user, PLAYER_LOADED);
+      }
+      receive(user, CLIENT_TICK_END);
+      use(user, USE_ITEM, 55);
+      input(user, true);
+      command(user, PlayerAction.START_SPRINTING);
+      receive(user, CLIENT_TICK_END);
+      sendPing(user, 17);
+      pong(user, 17);
+      if (protocol >= 769) {
+        receive(user, PLAYER_LOADED);
+      }
+      use(user, USE_ITEM, 1);
+      input(user, true);
+      command(user, PlayerAction.START_SPRINTING);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      input(user, true);
+      endWithConflict(user, "repeated input");
+    });
   }
 
   @Test
@@ -1403,9 +1594,175 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   }
 
   @Test
+  void queuedExperienceBottleThrowsCanSwingAfterEachUseInEitherHand() {
+    forEachProfile(user -> {
+      int protocol = user.protocolVersion();
+      int sequence = 1;
+      for (PlayerHand hand : List.of(MAIN_HAND, OFF_HAND)) {
+        var bottles = new ItemStack(MinecraftKey.withDefaultNamespace("experience_bottle"), 6, protocol);
+        Map<Integer, ItemStack> hands = new HashMap<>();
+        hands.put(36, hand == MAIN_HAND ? bottles : null);
+        hands.put(45, hand == OFF_HAND ? bottles : null);
+        user.meta().inventory().playerInventory().update(protocol, 0, false, hands, false, null).run();
+
+        // A miss skips an empty main hand. A block or entity is always tried with it first.
+        for (int click = 0; click < 2; click++) {
+          throwExperienceBottle(user, hand, sequence++);
+        }
+        receive(user, CLIENT_TICK_END);
+        for (int click = 0; click < 2; click++) {
+          use(user, USE_ITEM_ON, sequence++);
+          if (hand == OFF_HAND) {
+            use(user, USE_ITEM_ON, sequence++, OFF_HAND);
+          }
+          throwExperienceBottle(user, hand, sequence++);
+        }
+        receive(user, CLIENT_TICK_END);
+        for (int click = 0; click < 2; click++) {
+          interact(user, MAIN_HAND);
+          if (hand == OFF_HAND) {
+            interact(user, OFF_HAND);
+          }
+          throwExperienceBottle(user, hand, sequence++);
+        }
+        receive(user, CLIENT_TICK_END);
+        assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      }
+    });
+  }
+
+  private void throwExperienceBottle(User user, PlayerHand hand, int sequence) {
+    use(user, USE_ITEM, sequence, hand);
+    // ExperienceBottleItem returns SUCCESS. From 26.3 the swing is local.
+    if (user.protocolVersion() < VER_26_3) {
+      MutableArmAnimationPacket swing = packet(user, ARM_ANIMATION);
+      swing.setHand(hand);
+      receive(user, ARM_ANIMATION, swing);
+    }
+  }
+
+  @Test
+  void fillingBottlesWithAFullInventoryCanSwingTwicePerClick() {
+    var user = monitor(774);
+    Map<Integer, ItemStack> contents = new HashMap<>();
+    for (int slot = 9; slot <= 44; slot++) {
+      contents.put(slot, new ItemStack(MinecraftKey.withDefaultNamespace("stone"), 64, 774));
+    }
+    contents.put(36, new ItemStack(MinecraftKey.withDefaultNamespace("glass_bottle"), 8, 774));
+    user.meta().inventory().playerInventory().update(774, 0, true, contents, true, null).run();
+
+    int sequence = 1;
+    for (int click = 0; click < 2; click++) {
+      use(user, USE_ITEM_ON, sequence++);
+      receive(user, ARM_ANIMATION); // ItemUtils.createFilledResult drops the water bottle during prediction.
+      use(user, USE_ITEM, sequence++);
+      receive(user, ARM_ANIMATION); // Successful use.
+    }
+    receive(user, CLIENT_TICK_END);
+    assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+  }
+
+  @Test
+  void itemFallbackDoesNotDependOnTheLastKnownStack() {
+    forEachProfile(user -> {
+      int protocol = user.protocolVersion();
+      int sequence = 1;
+      for (MinecraftKey item : ItemRegistry.forProtocol(protocol).itemIds().keySet()) {
+        setHotbarItem(user, 0, item.path().equals("air") ? null : item.path());
+        use(user, USE_ITEM_ON, sequence++);
+        if (protocol < VER_26_3) {
+          receive(user, ARM_ANIMATION);
+        }
+        use(user, USE_ITEM, sequence++);
+        receive(user, CLIENT_TICK_END);
+        assertTrue(diagnostics.isEmpty(), () -> "client " + protocol + " item " + item + " " + diagnostics);
+      }
+    });
+  }
+
+  @Test
+  void predictedDropsSwingTheMainHandEvenForOffhandUses() {
+    forEachProfile(user -> {
+      if (user.protocolVersion() >= VER_26_3) {
+        return;
+      }
+      use(user, USE_ITEM_ON, 1);
+      use(user, USE_ITEM, 2);
+      use(user, USE_ITEM_ON, 3, OFF_HAND);
+      receive(user, ARM_ANIMATION);
+      use(user, USE_ITEM, 4, OFF_HAND);
+      receive(user, CLIENT_TICK_END);
+
+      interact(user, MAIN_HAND);
+      use(user, USE_ITEM, 5);
+      interact(user, OFF_HAND);
+      receive(user, ARM_ANIMATION);
+      use(user, USE_ITEM, 6, OFF_HAND);
+      receive(user, CLIENT_TICK_END);
+
+      // Binding a stacked offhand compass to a lodestone can drop it inside useItemOn.
+      use(user, USE_ITEM_ON, 7);
+      use(user, USE_ITEM, 8);
+      receive(user, ARM_ANIMATION);
+      use(user, USE_ITEM_ON, 9, OFF_HAND);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void aDropSwingCannotReplaceOrReuseAnInteraction() {
+    forEachProfile(user -> {
+      if (user.protocolVersion() >= VER_26_3) {
+        use(user, USE_ITEM_ON, 1);
+        receive(user, PUNCH);
+        use(user, USE_ITEM, 2);
+        endWithConflict(user, "missing matching interaction");
+        return;
+      }
+      use(user, USE_ITEM_ON, 1);
+      receive(user, ARM_ANIMATION);
+      use(user, USE_ITEM, 2, OFF_HAND);
+      endWithConflict(user, "item hand changed");
+
+      use(user, USE_ITEM_ON, 3);
+      MutableArmAnimationPacket offhand = packet(user, ARM_ANIMATION);
+      offhand.setHand(OFF_HAND);
+      receive(user, ARM_ANIMATION, offhand);
+      use(user, USE_ITEM, 4);
+      endWithConflict(user, "missing matching interaction");
+
+      use(user, USE_ITEM_ON, 5);
+      receive(user, ARM_ANIMATION);
+      receive(user, ARM_ANIMATION);
+      use(user, USE_ITEM, 6);
+      endWithConflict(user, "missing matching interaction");
+
+      interact(user, MAIN_HAND);
+      receive(user, ARM_ANIMATION);
+      use(user, USE_ITEM, 7);
+      receive(user, ARM_ANIMATION);
+      use(user, USE_ITEM, 8);
+      endWithConflict(user, "missing matching interaction");
+
+      use(user, USE_ITEM_ON, 9);
+      receive(user, ARM_ANIMATION);
+      receive(user, SETTINGS);
+      use(user, USE_ITEM, 10);
+      endWithConflict(user, "missing matching interaction");
+
+      interact(user, MAIN_HAND);
+      receive(user, ARM_ANIMATION);
+      interact(user, OFF_HAND);
+      endWithConflict(user, "missing main hand interaction");
+    });
+  }
+
+  @Test
   void attackRequiresInteractionBeforeItemUseUnlessEntityRangeIsUncertain() {
     forEachProfile(user -> {
       setHotbarItem(user, 0, "stone");
+      var type = new EntityTypeData("player", HitboxSize.of(0.6f, 1.8f), 0, true, 0);
+      user.meta().connection().enterEntity(new Entity(0, type, false));
       attack(user);
       animate(user);
       use(user, USE_ITEM, 1);
@@ -1437,6 +1794,39 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       } else {
         endWithConflict(user, "missing matching interaction");
       }
+    });
+  }
+
+  @Test
+  void pickingAnInflatedProjectileBoxDoesNotGuaranteeInteractionRange() {
+    forEachProfile(user -> {
+      setHotbarItem(user, 0, "stone");
+      var projectile = new EntityTypeData("fireball", HitboxSize.of(1f, 1f), 0, false, 0);
+      var target = new Entity(0, projectile, false);
+      for (int click = 1; click <= 4; click++) {
+        if (click == 2) {
+          user.meta().connection().enterEntity(target);
+        } else if (click == 3) {
+          target.setTypeData(new EntityTypeData("player", HitboxSize.of(0.6f, 1.8f), 0, true, 0));
+          target.clientSynchronized = false;
+        } else if (click == 4) {
+          target.clientSynchronized = true;
+          user.meta().abilities().hasViewEntity = true;
+        }
+        attack(user);
+        animate(user);
+        use(user, USE_ITEM, click);
+        if (user.protocolVersion() >= 774) {
+          receive(user, CLIENT_TICK_END);
+        } else {
+          endWithConflict(user, "missing matching interaction");
+        }
+      }
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      interact(user, MAIN_HAND);
+      use(user, USE_ITEM, 5);
+      use(user, USE_ITEM, 6);
+      endWithConflict(user, "missing matching interaction");
     });
   }
 
@@ -1512,6 +1902,146 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
     abilities.setGameMode(GameMode.SURVIVAL);
     attack(user);
     endWithConflict(user, "missing SWING");
+  }
+
+  @Test
+  void the12111SwingDecisionAlsoUsesTheLocalPlayerListEntry() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(Modules.feedback());
+      var user = monitor(774);
+      user.meta().abilities().recordGameMode(GameMode.SURVIVAL).run();
+      profileMode(user, UUID.randomUUID(), GameMode.SPECTATOR);
+      attack(user);
+      endWithConflict(user, "missing SWING");
+
+      profileMode(user, user.player().getUniqueId(), GameMode.SPECTATOR);
+      attack(user);
+      receive(user, CLIENT_TICK_END);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 1);
+      receive(user, CLIENT_TICK_END);
+      profileMode(user, user.player().getUniqueId(), GameMode.SURVIVAL);
+      attack(user);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      sendPing(user, 42);
+      pong(user, 42);
+      attack(user);
+      endWithConflict(user, "missing SWING");
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 2);
+      endWithConflict(user, "missing SWING");
+    }
+  }
+
+  private void profileMode(User user, UUID player, GameMode mode) {
+    Packet info = roundTrip(CLIENTBOUND, PacketType.Server.PLAYER_INFO, user.protocolVersion(), out -> {
+      out.writeByte(5); // ADD_PLAYER and UPDATE_GAME_MODE
+      VARINT.encode(out, 1);
+      ByteBufStreamCodecs.UUID.encode(out, player);
+      ByteBufStreamCodecs.VARINT_STRING.encode(out, "viewer");
+      VARINT.encode(out, 0);
+      VARINT.encode(out, mode.id());
+    });
+    PacketEventBus.dispatch(new PacketSendEvent(user, info));
+  }
+
+  @Test
+  void aRemovedSpectatorProfileCanStayCachedOnTheLocalPlayer() {
+    var user = monitor(774);
+    UUID self = user.player().getUniqueId();
+    profileMode(user, self, GameMode.SPECTATOR);
+    Packet removal = roundTrip(CLIENTBOUND, PacketType.Server.PLAYER_INFO_REMOVE, 774, out -> {
+      VARINT.encode(out, 1);
+      ByteBufStreamCodecs.UUID.encode(out, self);
+    });
+    PacketEventBus.dispatch(new PacketSendEvent(user, removal));
+    profileMode(user, self, GameMode.SURVIVAL);
+    attack(user);
+    receive(user, CLIENT_TICK_END);
+    assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+    PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(PacketType.Server.RESPAWN, 774)));
+    receive(user, PLAYER_LOADED);
+    receive(user, CLIENT_TICK_END);
+    attack(user);
+    endWithConflict(user, "missing SWING");
+  }
+
+  @Test
+  void aSpectatorGrantCanBeAppliedBeforeTheQueuedReturnToSurvival() {
+    var user = monitor(774);
+    var abilities = user.meta().abilities();
+    abilities.recordGameMode(GameMode.SURVIVAL).run();
+    var grant = abilities.recordGameMode(GameMode.SPECTATOR);
+    var revoke = abilities.recordGameMode(GameMode.SURVIVAL);
+    attack(user);
+    receive(user, CLIENT_TICK_END);
+    assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+    grant.run();
+    revoke.run();
+    attack(user);
+    endWithConflict(user, "missing SWING");
+  }
+
+  @Test
+  void aCreativeGrantCanBeAppliedBeforeTheQueuedReturnToSurvival() throws Exception {
+    forEachMiningProfile(user -> {
+      var grant = user.meta().abilities().recordGameMode(GameMode.CREATIVE);
+      var revoke = user.meta().abilities().recordGameMode(GameMode.SURVIVAL);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 1);
+      animate(user);
+      use(user, USE_ITEM_ON, 2);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      grant.run();
+      revoke.run();
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 3);
+      animate(user);
+      use(user, USE_ITEM_ON, 4);
+      endWithConflict(user, "item use while mining");
+    });
+  }
+
+  @Test
+  void miningFatigueMayExpireBeforeTheNextBreak() throws Exception {
+    forEachMiningProfile(user -> {
+      var fatigue = MinecraftKey.withDefaultNamespace("mining_fatigue");
+      user.meta().abilities().potions().put(fatigue, new Effect(0, 1, false, 0));
+      user.meta().abilities().modifyBaseValue(AttributeType.BLOCK_BREAK_SPEED, 160);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 1);
+      animate(user);
+      use(user, USE_ITEM_ON, 2);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void enteringWaterCanIncreaseTheBreakSpeedBeforeMovement() throws Exception {
+    forEachMiningProfile(user -> {
+      user.meta().movement().setEyesInWater(false);
+      user.meta().abilities().modifyBaseValue(AttributeType.BLOCK_BREAK_SPEED, 10);
+      user.meta().abilities().modifyBaseValue(AttributeType.SUBMERGED_MINING_SPEED, 16);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 1);
+      animate(user);
+      use(user, USE_ITEM_ON, 2);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void theClientCanLeaveWaterBeforeStartingAnInstantBreak() throws Exception {
+    forEachMiningProfile(user -> {
+      user.meta().movement().setEyesInWater(true);
+      user.meta().abilities().modifyBaseValue(AttributeType.BLOCK_BREAK_SPEED, 160);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 1);
+      animate(user);
+      use(user, USE_ITEM_ON, 2);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+      user.meta().abilities().modifyBaseValue(AttributeType.BLOCK_BREAK_SPEED, 1);
+      mine(user, PlayerDigAction.START_DESTROY_BLOCK, Direction.DOWN, 3);
+      animate(user);
+      use(user, USE_ITEM_ON, 4);
+      endWithConflict(user, "item use while mining");
+    });
   }
 
   @Test
@@ -1726,8 +2256,53 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   }
 
   @Test
+  void instabuildWithoutCreativeModeCanPickAnEntityWithoutEditingASlotOn768() {
+    var user = monitor(768);
+    var abilities = user.meta().abilities();
+    abilities.recordGameMode(GameMode.SURVIVAL).run();
+    abilities.recordAbilities(true, false).run();
+    attack(user);
+    animate(user);
+    receive(user, HELD_ITEM_SLOT_IN);
+    interact(user, MAIN_HAND);
+    receive(user, CLIENT_TICK_END);
+    assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+    abilities.recordAbilities(false, false).run();
+    attack(user);
+    animate(user);
+    receive(user, HELD_ITEM_SLOT_IN);
+    endWithConflict(user, "slot already synchronized");
+  }
+
+  @Test
+  void aCreativeEntityPickCanChangeTheSlotBetweenAttackAndHeldUseOn768() {
+    forEachProfile(user -> {
+      user.meta().abilities().setGameMode(GameMode.CREATIVE);
+      attack(user);
+      animate(user);
+      receive(user, SET_CREATIVE_SLOT);
+      receive(user, HELD_ITEM_SLOT_IN);
+      if (user.protocolVersion() == 768) {
+        interact(user, MAIN_HAND);
+        receive(user, CLIENT_TICK_END);
+        assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+        attack(user);
+        animate(user);
+        receive(user, SET_CREATIVE_SLOT);
+        receive(user, HELD_ITEM_SLOT_IN);
+        interact(user, MAIN_HAND);
+        interact(user, MAIN_HAND);
+        endWithConflict(user, "repeated held use");
+      } else {
+        endWithConflict(user, "slot already synchronized");
+      }
+    });
+  }
+
+  @Test
   void slotSynchronizationFollowsTheClientCallSites() {
     forEachProfile(user -> {
+      user.meta().abilities().recordGameMode(GameMode.SURVIVAL).run();
       receive(user, HELD_ITEM_SLOT_IN); // gameMode.tick
       command(user, PlayerAction.OPEN_INVENTORY);
       receive(user, HELD_ITEM_SLOT_IN); // Number key synchronized by attack

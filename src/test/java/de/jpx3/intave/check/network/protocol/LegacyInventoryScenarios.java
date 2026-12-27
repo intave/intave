@@ -167,21 +167,22 @@ final class LegacyInventoryScenarios extends LegacyPacketScenarios {
     deferredClick(type, 0);
   }
 
+  private void openAndWait(int waitingTicks) {
+    open();
+    for (int tick = 0; tick < waitingTicks; tick++) {
+      tick();
+    }
+  }
+
   void deferredClick(WindowClickType type, int waitingTicks) throws ReflectiveOperationException {
     try (var feedback = new NativeFeedbackTestSupport()) {
       linkInventory();
-      open();
-      for (int tick = 0; tick < waitingTicks; tick++) {
-        tick();
-      }
+      openAndWait(waitingTicks);
       assertFalse(click(36, type), "replaying a click while stationary");
       tick();
       assertFalse(close(0));
       tick();
-      open();
-      for (int tick = 0; tick < waitingTicks; tick++) {
-        tick();
-      }
+      openAndWait(waitingTicks);
       confirmWalking(1, 0, false);
       assertFalse(move(POSITION, client.meta().movement().position(), true).isCancelled());
       assertClean();

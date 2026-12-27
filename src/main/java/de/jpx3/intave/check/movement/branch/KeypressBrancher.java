@@ -11,12 +11,12 @@
 
 package de.jpx3.intave.check.movement.branch;
 
+import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 
@@ -47,6 +47,12 @@ final class KeypressBrancher extends MovementSearchBrancher {
       return;
     }
 
+    if (input.simulator() == Simulators.MOUNT) {
+      Input keys = movement.mountInput();
+      outputBranches.add(inputBranch.withKeypress(keys.forward(), keys.strafe()));
+      return;
+    }
+
     // For 1.9-1.20 vehicles send their keys
     if (movement.legacyVehicleKeyInput) {
       outputBranches.add(inputBranch.withKeypress(
@@ -56,6 +62,8 @@ final class KeypressBrancher extends MovementSearchBrancher {
       return;
     }
 
+    MovementConfiguration config = inputBranch.moveConfig();
+    boolean inventoryOpen = user.meta().inventory().inventoryOpen();
     if (protocol.sendsInputs()) {
       if (input.simulator() == Simulators.BOAT) {
         Input paddles = movement.boatInput;
@@ -65,12 +73,12 @@ final class KeypressBrancher extends MovementSearchBrancher {
       Input sentInput = movement.input;
       int forward = sentInput.forward();
       int strafe = sentInput.strafe();
-      if (isValidPress(user, inputBranch, forward, strafe)) {
+      if (config.allowsKeypress(forward, strafe, inventoryOpen)) {
         outputBranches.add(inputBranch.withKeypress(forward, strafe));
       } else {
         outputBranches.add(inputBranch.withKeypress(0, 0));
       }
-	    return;
+      return;
     }
 
     int resultStart = outputBranches.size();
@@ -80,7 +88,7 @@ final class KeypressBrancher extends MovementSearchBrancher {
     if (predictedDirection >= 0) {
       int predictedForward = forwardKeyFrom(predictedDirection);
       int predictedStrafe = strafeKeyFrom(predictedDirection);
-      if (isValidPress(user, inputBranch, predictedForward, predictedStrafe)) {
+      if (config.allowsKeypress(predictedForward, predictedStrafe, inventoryOpen)) {
         outputBranches.add(inputBranch.withPredictedKeypress(predictedForward, predictedStrafe));
       }
     }
@@ -88,7 +96,7 @@ final class KeypressBrancher extends MovementSearchBrancher {
     // try the last keys
     int lastKeyForward = movement.lastKeyForward;
     int lastKeyStrafe = movement.lastKeyStrafe;
-    if (isValidPress(user, inputBranch, lastKeyForward, lastKeyStrafe)) {
+    if (config.allowsKeypress(lastKeyForward, lastKeyStrafe, inventoryOpen)) {
       outputBranches.add(inputBranch.withPredictedKeypress(lastKeyForward, lastKeyStrafe));
     }
 
@@ -96,7 +104,7 @@ final class KeypressBrancher extends MovementSearchBrancher {
     for (int[] keyPair : KEYS_USAGE_ORDERED) {
       int keyForward = keyPair[0];
       int keyStrafe = keyPair[1];
-      if (isValidPress(user, inputBranch, keyForward, keyStrafe)) {
+      if (config.allowsKeypress(keyForward, keyStrafe, inventoryOpen)) {
         outputBranches.add(inputBranch.withKeypress(keyForward, keyStrafe));
       }
     }
@@ -120,20 +128,6 @@ final class KeypressBrancher extends MovementSearchBrancher {
     double differenceX = environment.offsetMotionX() - lastMotionX;
     double differenceZ = environment.offsetMotionZ() - lastMotionZ;
     return directionFrom(differenceX, differenceZ, environment.rotationYaw());
-  }
-
-  private boolean isValidPress(
-    User user, MovementSearchBranch parentConfig,
-    int forward, int strafe
-  ) {
-    InventoryMetadata inventoryData = user.meta().inventory();
-    if (inventoryData.inventoryOpen() && Math.abs(forward) + Math.abs(strafe) > 0) {
-      return false;
-    }
-    if (parentConfig.moveConfig().isSprinting() && forward != 1) {
-      return false;
-    }
-    return true;
   }
 
   private static int directionFrom(double differenceX, double differenceZ, float yaw) {

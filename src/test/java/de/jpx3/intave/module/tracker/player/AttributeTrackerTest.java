@@ -141,8 +141,12 @@ final class AttributeTrackerTest {
       });
       var sent = dispatch(user, scale, false);
       assertEquals(1.0, abilities.scale());
+      assertEquals(0.6F, movement.boundingBox().width());
       PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
       assertEquals(1.5, abilities.scale());
+      assertEquals(0.6F * 1.5F, movement.boundingBox().width());
+      assertEquals(1.8F * 1.5F, movement.height());
+      assertEquals(1.62F * 1.5F, movement.eyeHeight());
     }
   }
 

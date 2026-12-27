@@ -38,6 +38,16 @@ public final class MiningSpeed {
   }
 
   public static float damage(User user, BlockPosition position, boolean onGround) {
+    return damage(user, position, onGround, false);
+  }
+
+  // Keybinds run before the client reports movement. Allow landing, either side of
+  // the water surface, and expiration of mining fatigue before inferring a slow break.
+  public static float damageBeforeMovement(User user, BlockPosition position) {
+    return damage(user, position, true, true);
+  }
+
+  private static float damage(User user, BlockPosition position, boolean onGround, boolean beforeMovement) {
     if (position == null) {
 	    return Float.NaN;
     }
@@ -94,15 +104,18 @@ public final class MiningSpeed {
 	    haste = Math.max(haste, abilities.potions().get(CONDUIT).level());
     }
     float water = 1f;
-    if (user.meta().movement().areEyesInWater()) {
+    if (beforeMovement && protocol >= VER_1_21) {
+      water = Math.max(1f, abilities.submergedMiningSpeed());
+    } else if (!beforeMovement && user.meta().movement().areEyesInWater()) {
       if (protocol >= VER_1_21) {
 	      water = abilities.submergedMiningSpeed();
       } else if (!inventory.mayHaveAquaAffinity()) {
 	      water = 0.2f;
       }
     }
+    int fatigue = beforeMovement ? 0 : abilities.potions().get(FATIGUE).level();
     return damage(protocol, block.hardness, !block.requiresTool || tool.correct, tool.speed, efficiency, haste,
-      abilities.potions().get(FATIGUE).level(), protocol >= VER_1_20_5 ? abilities.blockBreakSpeed() : 1f, water, onGround);
+      fatigue, protocol >= VER_1_20_5 ? abilities.blockBreakSpeed() : 1f, water, onGround);
   }
 
   static float damage(int protocol, float hardness, boolean harvest, float speed, float efficiency, int haste,

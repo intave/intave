@@ -234,9 +234,24 @@ public final class PlayerInventory {
 
 	/** Keep the last acknowledged count while the item and its components are certain. */
 	public synchronized @Nullable ItemStack interactionItem(PlayerHand hand) {
-		if (hand == PlayerHand.MAIN_HAND && pendingMainHandEquipment != 0) return null;
+		return copy(certainHandItem(hand));
+	}
+
+	public synchronized boolean holdsConfirmedItem(MinecraftKey type) {
+		ItemStack mainHand = certainHandItem(PlayerHand.MAIN_HAND);
+		if (mainHand != null && type.equals(mainHand.type())) {
+			return true;
+		}
+		ItemStack offHand = certainHandItem(PlayerHand.OFF_HAND);
+		return offHand != null && type.equals(offHand.type());
+	}
+
+	private @Nullable ItemStack certainHandItem(PlayerHand hand) {
+		if (hand == PlayerHand.MAIN_HAND && pendingMainHandEquipment != 0) {
+			return null;
+		}
 		Slot slot = equipmentSlot(hand.equipmentSlot());
-		return slot.hasCertainItem() ? copyItem(slot) : null;
+		return slot.hasCertainItem() ? slot.item() : null;
 	}
 
 	/** Null while the hand is unknown or changing. A known empty hand has no enchantments. */
@@ -259,7 +274,7 @@ public final class PlayerInventory {
 
 	public synchronized @Nullable AttackRange mainHandSpearRange() {
 		ItemStack hand = equipmentSlot(EquipmentSlot.MAIN_HAND).item();
-		return hand != null && hand.vanillaSpear() ? mainHandAttackRange() : null;
+		return hand != null && hand.vanillaSpear() && hand.hasAttackRange() ? mainHandAttackRange() : null;
 	}
 
 	public synchronized float minimumStabCharge() {

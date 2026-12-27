@@ -49,7 +49,7 @@ public final class SulfurGeyserPhysics {
 		return applyAfterPlayerTick(
 			user, environment,
 			BoundingBox.fromPosition(user, environment, position), motion,
-			environment.flying(), environment.isInVehicle()
+			environment.flying() && environment.mount() == null, environment.isInVehicle() && environment.mount() == null
 		);
 	}
 

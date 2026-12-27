@@ -24,6 +24,7 @@ public final class ViolationMetadata {
   public double physicsInvalidMovementsInRow;
 
   public long lastMovementDebugRequest;
+  public volatile long denyPlacementAndAttacksUntilNanos;
 
   public double backtrackVL;
   public long lastBacktrackVLChange;

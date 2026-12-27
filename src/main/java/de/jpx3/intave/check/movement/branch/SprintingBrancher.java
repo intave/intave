@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.movement.branch;
 
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 
@@ -31,7 +32,7 @@ final class SprintingBrancher extends MovementSearchBrancher {
     Collection<MovementSearchBranch> outputBranches
   ) {
     User user = input.user();
-    if (!input.sprintingBranchNecessary()) {
+    if (input.simulator() == Simulators.MOUNT || !input.sprintingBranchNecessary()) {
       outputBranches.add(inputBranch);
       return;
     }

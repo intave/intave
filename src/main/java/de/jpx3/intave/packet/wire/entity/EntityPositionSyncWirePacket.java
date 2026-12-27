@@ -37,7 +37,7 @@ public final class EntityPositionSyncWirePacket {
 		));
 	}
 
-	static final class Protocol768 extends EntityPositionWirePacket.Base implements MutableEntityPositionSyncPacket {
+	static final class Protocol768 extends EntityPositionWirePacket.Base implements MutableEntityPositionSyncPacket, EntityPositionPath.Grounded {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, EntityPositionWirePacket.Base::entityId,
@@ -77,7 +77,7 @@ public final class EntityPositionSyncWirePacket {
 		}
 	}
 
-	static abstract class PathSync extends AbstractMutable implements MutableEntityPositionSyncPacket, EntityPositionPath.AbsoluteMovement {
+	static abstract class PathSync extends AbstractMutable implements MutableEntityPositionSyncPacket, EntityPositionPath.AbsoluteMovement, EntityPositionPath.Grounded {
 		private int entityId;
 		private EntityPositionPath path;
 		private Rotation rotation;

@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -62,6 +63,24 @@ final class MovementInventoryTest {
     field(IntavePlugin.class, "singletonInstance").set(null, previousPlugin);
     connection.close();
     feedback.close();
+  }
+
+  @Test
+  void eachMovementFlagRestartsTheHalfSecondDenialEvenWithInventoryClosingDisabled() {
+    settings.set("check.movement.on-detection.close-inventory", false);
+    var movement = new Movement();
+    var violations = user.meta().violationLevel();
+    long duration = TimeUnit.MILLISECONDS.toNanos(500);
+    assertEquals(0, violations.denyPlacementAndAttacksUntilNanos);
+    for (int flag = 0; flag < 2; flag++) {
+      long before = System.nanoTime();
+      movement.onViolation(user);
+      long after = System.nanoTime();
+      long deadline = violations.denyPlacementAndAttacksUntilNanos;
+      assertTrue(deadline - before >= duration);
+      assertTrue(deadline - after <= duration);
+      violations.denyPlacementAndAttacksUntilNanos -= TimeUnit.MILLISECONDS.toNanos(250);
+    }
   }
 
   @Test

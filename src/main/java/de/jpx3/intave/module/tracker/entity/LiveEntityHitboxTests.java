@@ -18,6 +18,7 @@ import de.jpx3.intave.packet.PacketDirection;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataEntries;
+import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.reflect.access.ReflectiveHandleAccess;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.BoundingBox;
@@ -39,6 +40,7 @@ import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Interaction;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Phantom;
 import org.bukkit.entity.PufferFish;
 import org.bukkit.entity.Sheep;
@@ -51,6 +53,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_11;
 
 public final class LiveEntityHitboxTests extends IntegrationTests {
   private static final List<String> ENTITY_TYPES = Arrays.asList(
@@ -59,7 +62,6 @@ public final class LiveEntityHitboxTests extends IntegrationTests {
     "ARMADILLO", "HAPPY_GHAST", "SHULKER", "POLAR_BEAR", "CAT", "FOX", "SALMON", "DOLPHIN", "AXOLOTL",
     "HOGLIN", "STRIDER", "NAUTILUS", "SULFUR_CUBE"
   );
-  private final EntityTypeResolver resolver = new EntityTypeResolver();
 
   public LiveEntityHitboxTests() {
     super("EHB");
@@ -74,9 +76,12 @@ public final class LiveEntityHitboxTests extends IntegrationTests {
       if (!shouldTest(type, world)) continue;
       org.bukkit.entity.Entity server = world.spawnEntity(location, type);
       try {
-        EntityTypeData data = resolver.entityTypeDataOfBukkitEntity(server, protocol);
+        EntityTypeData data = EntitySpawnWirePacket.typeByName(protocol, type.name(), server instanceof LivingEntity);
+        if (data == null && protocol < VER_1_11 && type.getName() != null) {
+          data = EntitySpawnWirePacket.typeByName(protocol, type.getName(), server instanceof LivingEntity);
+        }
         if (data == null) fail("Missing Intave entity type for " + type + " on protocol " + protocol);
-        Entity tracked = new Entity(server.getEntityId(), data, false);
+        Entity tracked = Entity.create(server.getEntityId(), data, false, protocol);
         tracked.spawnAt(Position.of(location), protocol);
         compareStates(server, tracked, protocol);
       } finally {

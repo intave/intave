@@ -25,6 +25,7 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityPositionPath;
+import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.HitboxSize;
@@ -120,6 +121,26 @@ final class EntityTrackerMovementTest {
     User modern = client(776);
     spawn(modern);
     assertNull(sampledSpawn(modern).playerName());
+  }
+
+  @Test
+  void horseSpawnPreservesTheTrackedIdentityAndTeamCollisionRule() {
+    User user = client(776);
+    UUID uuid = UUID.randomUUID();
+    var type = EntitySpawnWirePacket.typeByName(776, "horse", true);
+    send(user, SPAWN_ENTITY, roundTrip(CLIENTBOUND, SPAWN_ENTITY, 776, out -> {
+      VARINT.encode(out, ID);
+      out.writeLong(uuid.getMostSignificantBits()).writeLong(uuid.getLeastSignificantBits());
+      VARINT.encode(out, type.typeId());
+      out.writeDouble(1).writeDouble(64).writeDouble(3).writeZero(5);
+    }), false);
+    var connection = user.meta().connection();
+    var horse = assertInstanceOf(HorseEntity.class, connection.entityBy(ID));
+    assertEquals(uuid, horse.entityUuid());
+    assertNotNull(horse.horseAttachment());
+    assertTrue(horse.teamAllowsPush(user));
+    connection.clientScoreboard().createTeam("mounts", "", "", "reset", TeamCollisionRule.NEVER, List.of(uuid.toString()));
+    assertFalse(horse.teamAllowsPush(user));
   }
 
   @Test

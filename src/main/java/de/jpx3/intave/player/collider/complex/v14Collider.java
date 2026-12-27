@@ -14,12 +14,13 @@ package de.jpx3.intave.player.collider.complex;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
 
 import static de.jpx3.intave.share.Direction.Axis.*;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_16_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_18;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_5;
 
 public final class v14Collider implements Collider {
@@ -42,13 +43,7 @@ public final class v14Collider implements Collider {
 
     Motion actualMotion = inWeb ? Motion.newEmpty() : offsetMotion.copy();
 
-    // "maybeBackOffFromEdge"
-    boolean edgeSneak = false;
-    boolean flyingEdgeBackoffDisabled = user.protocolVersion() >= VER_1_16_4
-      && environment.flying();
-    if (environment.onGround() && environment.isSneaking() && !flyingEdgeBackoffDisabled) {
-      edgeSneak = calculateBackOffFromEdge(user, environment, environment.stepHeight(), offsetMotion);
-    }
+    boolean edgeSneak = backOffFromEdge(user, environment, offsetMotion);
 
     // "collide"
     double afterBOFEMotionX = offsetMotion.motionX;
@@ -56,13 +51,18 @@ public final class v14Collider implements Collider {
     double afterBOFEMotionZ = offsetMotion.motionZ;
 
     boolean[] stepped = new boolean[1];
-    offsetMotion.setTo(motionAfterCollision(user, environment, offsetMotion, stepped));
+    boolean boat = environment.simulator() == Simulators.BOAT;
+    offsetMotion.setTo(motionAfterCollision(user, environment, offsetMotion, stepped, boat));
 
     boolean collidedVertically = afterBOFEMotionY != offsetMotion.motionY;
-    boolean collidedHorizontally = !epsilonEquals(afterBOFEMotionX, offsetMotion.motionX) || !epsilonEquals(afterBOFEMotionZ, offsetMotion.motionZ);
+    boolean collidedX = !epsilonEquals(afterBOFEMotionX, offsetMotion.motionX);
+    boolean collidedZ = !epsilonEquals(afterBOFEMotionZ, offsetMotion.motionZ);
+    boolean collidedHorizontally = collidedX || collidedZ;
     boolean onGround = afterBOFEMotionY != offsetMotion.motionY && afterBOFEMotionY < 0.0;
-    boolean moveResetX = afterBOFEMotionX != offsetMotion.motionX;
-    boolean moveResetZ = afterBOFEMotionZ != offsetMotion.motionZ;
+    // From 1.18 Entity.move reuses the horizontal contact flags when clearing velocity.
+    boolean resetOnContact = boat && user.protocolVersion() >= VER_1_18;
+    boolean moveResetX = resetOnContact ? collidedX : afterBOFEMotionX != offsetMotion.motionX;
+    boolean moveResetZ = resetOnContact ? collidedZ : afterBOFEMotionZ != offsetMotion.motionZ;
 //    if (moveResetX) {
 //      actualMotion.motionX = 0.0D;
 //    }
@@ -84,66 +84,20 @@ public final class v14Collider implements Collider {
     );
   }
 
-  private boolean calculateBackOffFromEdge(User user, SimulationEnvironment environment, double length, Motion context) {
-    BoundingBox boundingBox = environment.boundingBox();
-    double motionX = context.motionX;
-    double motionZ = context.motionZ;
-    boolean edgeSneak = false;
-    while (motionX != 0.0D
-      && Collision.nonePresent(user, environment, boundingBox.offset(motionX, -length, 0.0D))) {
-      if (motionX < 0.05D && motionX >= -0.05D) {
-        motionX = 0.0D;
-      } else if (motionX > 0.0D) {
-        motionX -= 0.05D;
-      } else {
-        motionX += 0.05D;
-      }
-      edgeSneak = true;
-    }
-    while (motionZ != 0.0D
-      && Collision.nonePresent(user, environment, boundingBox.offset(0.0D, -length, motionZ))) {
-      if (motionZ < 0.05D && motionZ >= -0.05D) {
-        motionZ = 0.0D;
-      } else if (motionZ > 0.0D) {
-        motionZ -= 0.05D;
-      } else {
-        motionZ += 0.05D;
-      }
-      edgeSneak = true;
-    }
-    while (motionX != 0.0D
-      && motionZ != 0.0D
-      && Collision.nonePresent(user, environment, boundingBox.offset(motionX, -length, motionZ))) {
-      if (motionX < 0.05D && motionX >= -0.05D) {
-        motionX = 0.0D;
-      } else if (motionX > 0.0D) {
-        motionX -= 0.05D;
-      } else {
-        motionX += 0.05D;
-      }
-      edgeSneak = true;
-      if (motionZ < 0.05D && motionZ >= -0.05D) {
-        motionZ = 0.0D;
-      } else if (motionZ > 0.0D) {
-        motionZ -= 0.05D;
-      } else {
-        motionZ += 0.05D;
-      }
-    }
-    context.motionX = motionX;
-    context.motionZ = motionZ;
-    return edgeSneak;
-  }
-
-  private Motion motionAfterCollision(User user, SimulationEnvironment environment, Motion motion, boolean[] stepped) {
+  private Motion motionAfterCollision(User user, SimulationEnvironment environment, Motion motion, boolean[] stepped, boolean boat) {
     BoundingBox aabb = environment.boundingBox();
     BlockShape collisionShape = Collision.shape(user, environment, aabb.expand(motion));
+    if (boat && !collisionShape.isEmpty()) {
+      motion.clearSmallComponents(1.0E-7);
+    }
     Motion firstCollision = motion.length() == 0.0D ? motion : collideSingleBox(motion, aabb, collisionShape);
     boolean xChange = motion.motionX != firstCollision.motionX;
     boolean yChange = motion.motionY != firstCollision.motionY;
     boolean zChange = motion.motionZ != firstCollision.motionZ;
     boolean onGroundOrFalling = environment.onGround() || yChange && motion.motionY < 0.0D;
     if (environment.stepHeight() > 0.0F && onGroundOrFalling && (xChange || zChange)) {
+      // The initial sweep can end below a ceiling that intersects the raised body.
+      collisionShape = Collision.shape(user, environment, aabb.expand(motion).expand(0.0D, environment.stepHeight(), 0.0D));
       Motion firstStep = collideSingleBox(new Motion(motion.motionX, environment.stepHeight(), motion.motionZ), aabb, collisionShape);
       Motion secondStep = collideSingleBox(new Motion(0.0D, environment.stepHeight(), 0.0D), aabb.expand(motion.motionX, 0.0D, motion.motionZ), collisionShape);
 

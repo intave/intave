@@ -114,19 +114,45 @@ final class LegacyMiningScenarios extends LegacyPacketScenarios {
     }
   }
 
-  void breakWithProgress(Conditions conditions, float initialProgress, float requiredProgress) {
+  void breakWithProgressFloor(Conditions conditions, float minimumProgress) {
     applyConditions(conditions);
     normalBreak(conditions.normalTicks);
-    // Legacy damage accumulates as floats. A changed progress value can still
-    // produce the same stop tick as vanilla, especially on fast blocks.
     float damage = MiningSpeed.damage(client, TARGET);
-    float progress = initialProgress;
-    for (int tick = 1; tick < conditions.normalTicks; tick++) {
+    // The controller already applied one damage tick before the first progress adjustment.
+    float progress = Math.max(damage, minimumProgress);
+    for (int tick = 2; tick <= conditions.normalTicks; tick++) {
       progress += damage;
-      if (progress >= requiredProgress) {
-        assertEarlyBreakRejected(tick, conditions.normalTicks);
+      if (progress >= 1) {
+        assertBreakTiming(tick, conditions.normalTicks);
         return;
       }
+    }
+    fail("Progress did not reach the vanilla threshold");
+  }
+
+  void breakAtThreshold(Conditions conditions, float threshold) {
+    applyConditions(conditions);
+    normalBreak(conditions.normalTicks);
+    float damage = MiningSpeed.damage(client, TARGET);
+    float progress = 0;
+    for (int tick = 1; tick <= conditions.normalTicks; tick++) {
+      progress += damage;
+      if (progress >= threshold || tick * damage >= threshold) {
+        // START occupied its own tick before the first damage update.
+        assertBreakTiming(tick + 1, conditions.normalTicks);
+        return;
+      }
+    }
+    fail("Progress did not reach the configured threshold");
+  }
+
+  private void assertBreakTiming(int damageTicks, int expectedTicks) {
+    if (damageTicks < expectedTicks) {
+      assertEarlyBreakRejected(damageTicks, expectedTicks);
+    } else {
+      advance(6);
+      assertFalse(mine(TARGET, damageTicks), "a stop at or after the vanilla completion tick");
+      assertClean();
     }
   }
 
@@ -149,9 +175,7 @@ final class LegacyMiningScenarios extends LegacyPacketScenarios {
 
   void shortenedCooldown(int delay) {
     normalBreak(6);
-    if (delay == 5) {
-      return;
-    }
+    assertTrue(delay >= 0 && delay < 5);
     // Keep every individual break legal. Only the interval between breaks changes.
     for (int round = 0; round < 24; round++) {
       advance(1 + delay);
@@ -160,6 +184,30 @@ final class LegacyMiningScenarios extends LegacyPacketScenarios {
       }
     }
     fail("Repeated mining accepted with a " + delay + "-tick restart delay");
+  }
+
+  void normalCooldown() {
+    normalBreak(6);
+  }
+
+  void finishWithFasterTool(int ticks) {
+    equip("diamond_pickaxe");
+    normalBreak(6);
+    float pickaxeDamage = MiningSpeed.damage(client, TARGET);
+    for (int round = 0; round < 8; round++) {
+      advance(6);
+      assertFalse(slot(1).isCancelled());
+      assertTrue(MiningSpeed.damage(client, TARGET) * ticks + pickaxeDamage < 1);
+      assertFalse(dig(START_DESTROY_BLOCK, TARGET, Direction.UP).isCancelled());
+      advance(ticks);
+      assertFalse(slot(0).isCancelled());
+      assertEquals(pickaxeDamage, MiningSpeed.damage(client, TARGET));
+      assertClean();
+      if (dig(STOP_DESTROY_BLOCK, TARGET, Direction.UP).isCancelled() || reports > 0) {
+        return;
+      }
+    }
+    fail("A last-tick tool change credited the pickaxe for the whole break");
   }
 
   void miningAcrossRespawn() {

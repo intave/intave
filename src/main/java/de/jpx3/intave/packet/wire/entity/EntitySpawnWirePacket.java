@@ -84,7 +84,6 @@ public final class EntitySpawnWirePacket {
     return packet;
   }
 
-  /** Resolve missed spawns against the same registry used to decode this viewer's spawn packets. */
   public static EntityTypeData typeByName(int protocol, String name, boolean living) {
     Base packet = WirePackets.createPlayPacket(Server.SPAWN_ENTITY, protocol);
     return SpawnEntityTypes.forVersion(packet.typeTable).byName(name, living);
@@ -109,7 +108,7 @@ public final class EntitySpawnWirePacket {
     private final StreamCodec<ByteBuf, ByteBuf, Position> positionCodec;
     private static final UUID ZERO_UUID = new UUID(0, 0);
     private final boolean hasUuid;
-    private final int firstProtocol;
+    final int firstProtocol;
     private int entityId;
     private UUID uuid = ZERO_UUID;
     private int typeId;
@@ -143,7 +142,6 @@ public final class EntitySpawnWirePacket {
 
     void readSpawnTail(ByteBuf tail) {
       if (type() == Server.SPAWN_ENTITY) {
-        if (firstProtocol >= 773) RawVector3d.LOW_PRECISION_STREAM_CODEC.decode(tail);
         pitch = tail.readByte();
         yaw = tail.readByte();
       } else {
@@ -429,92 +427,122 @@ public final class EntitySpawnWirePacket {
     @Override public boolean appliesTo(int protocol) { return protocol >= 766 && protocol < 768; }
   }
 
-  static final class Protocol768 extends Base implements EntitySpawnPacket {
+  public interface WithSpawnMotion extends EntitySpawnData {
+    RawVector3d spawnMotion();
+  }
+
+  abstract static class Modern extends Base implements EntitySpawnPacket, WithSpawnMotion {
+    private RawVector3d motion = RawVector3d.ZERO;
+
+    Modern(String typeTable, int firstProtocol) {
+      super(typeTable, VARINT, firstProtocol);
+    }
+
+    @Override
+    void readSpawnTail(ByteBuf tail) {
+      if (firstProtocol >= 773) {
+        motion = RawVector3d.LOW_PRECISION_STREAM_CODEC.decode(tail);
+      }
+      super.readSpawnTail(tail);
+      if (firstProtocol < 773) {
+        tail.skipBytes(1); // Head rotation
+        VARINT.decode(tail); // Entity data
+        motion = new RawVector3d(tail.readShort() / 8000.0, tail.readShort() / 8000.0, tail.readShort() / 8000.0);
+      }
+    }
+
+    @Override
+    public RawVector3d spawnMotion() {
+      return motion;
+    }
+  }
+
+  static final class Protocol768 extends Modern {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol768> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol768::new);
 
-    Protocol768() { super("1.21.3", VARINT, 768); }
+    Protocol768() { super("1.21.3", 768); }
     private Protocol768(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 768 && protocol < 769; }
   }
 
-  static final class Protocol769 extends Base implements EntitySpawnPacket {
+  static final class Protocol769 extends Modern {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol769> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol769::new);
 
-    Protocol769() { super("1.21.4", VARINT, 769); }
+    Protocol769() { super("1.21.4", 769); }
     private Protocol769(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 769 && protocol < 770; }
   }
 
-  static final class Protocol770 extends Base implements EntitySpawnPacket {
+  static final class Protocol770 extends Modern {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol770> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol770::new);
 
-    Protocol770() { super("1.21.5", VARINT, 770); }
+    Protocol770() { super("1.21.5", 770); }
     private Protocol770(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 770 && protocol < 771; }
   }
 
-  static final class Protocol771 extends Base implements EntitySpawnPacket {
+  static final class Protocol771 extends Modern {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol771> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol771::new);
 
-    Protocol771() { super("1.21.6", VARINT, 771); }
+    Protocol771() { super("1.21.6", 771); }
     private Protocol771(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 771 && protocol < 773; }
   }
 
-  static final class Protocol773 extends Base implements EntitySpawnPacket {
+  static final class Protocol773 extends Modern {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol773> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol773::new);
 
-    Protocol773() { super("1.21.10", VARINT, 773); }
+    Protocol773() { super("1.21.10", 773); }
     private Protocol773(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 773 && protocol < 774; }
   }
 
-  static final class Protocol774 extends Base implements EntitySpawnPacket {
+  static final class Protocol774 extends Modern {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol774> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol774::new);
 
-    Protocol774() { super("1.21.11", VARINT, 774); }
+    Protocol774() { super("1.21.11", 774); }
     private Protocol774(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 774 && protocol < 775; }
   }
 
-  static final class Protocol775 extends Base implements EntitySpawnPacket {
+  static final class Protocol775 extends Modern {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol775> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol775::new);
 
-    Protocol775() { super("26.1.2", VARINT, 775); }
+    Protocol775() { super("26.1.2", 775); }
     private Protocol775(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol == 775; }
   }
 
-  static final class Protocol776 extends Base implements EntitySpawnPacket {
+  static final class Protocol776 extends Modern {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol776> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol776::new);
 
-    Protocol776() { super("26.2", VARINT, 776); }
+    Protocol776() { super("26.2", 776); }
     private Protocol776(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol == 776; }
   }
 
-  static final class Protocol777 extends Base implements EntitySpawnPacket {
+  static final class Protocol777 extends Modern {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol777::new);
 
-    Protocol777() { super("26.3", VARINT, 777); }
+    Protocol777() { super("26.3", 777); }
     private Protocol777(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol == 777; }
   }
 
-  static final class Protocol778 extends Base implements EntitySpawnPacket {
+  static final class Protocol778 extends Modern {
     static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC =
       StreamCodec.of((out, packet) -> packet.write(out), Protocol778::new);
 
-    Protocol778() { super("26.4", VARINT, 778); }
+    Protocol778() { super("26.4", 778); }
     private Protocol778(ByteBuf input) { this(); read(input); }
     @Override public boolean appliesTo(int protocol) { return protocol >= 778; }
   }

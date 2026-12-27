@@ -29,6 +29,7 @@ import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.check.interaction.interaction.BlockTrustChain;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.*;
+import de.jpx3.intave.check.movement.evaluation.LegacyWebContact;
 import de.jpx3.intave.check.movement.evaluation.MaskedMotionTolerance;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator;
 import de.jpx3.intave.check.movement.simulator.Simulation;
@@ -41,7 +42,10 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.tracker.entity.CamelEntity;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.MountInterpolation;
+import de.jpx3.intave.module.tracker.entity.Mountable;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.packet.contract.immutable.ClientboundPlayerRotationPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
@@ -77,10 +81,12 @@ import static de.jpx3.intave.player.attribute.AttributeModifier.Operation.ADD_PE
 import static de.jpx3.intave.share.ClientMath.*;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_6;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
 import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
 public final class MovementMetadata implements SimulationEnvironment {
+  private static final double ENTITY_COLLISION_DISTANCE = 1.8;
   public static final AttributeModifier SPRINTING_MODIFIER = AttributeModifier.newBuilder(
     UUID.fromString("662A6B8D-DA3E-4C1C-8813-96EA6097278D")
   ).withAmount(0.3F).withOperation(ADD_PERCENTAGE).withName("Sprint Boost").build();
@@ -97,7 +103,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public volatile boolean autoSpinAttack;
   public volatile boolean raining;
   public volatile boolean sentRaining;
-  public volatile @Nullable String sentWeatherDimension;
+  public volatile @Nullable String sentDimension;
   private @Nullable Boolean simulatedFlying;
   private @Nullable Boolean simulatedFlyingDisablePending;
   private volatile boolean legacyItemUseSlotSwitchPending;
@@ -115,6 +121,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public double verifiedLastPositionX, verifiedLastPositionY, verifiedLastPositionZ;
   public String verifiedPositionOrigin;
   public double lastPositionX, lastPositionY, lastPositionZ;
+  private Position lastReportedPosition;
   public double positionX, positionY, positionZ;
   private Position riderPosition, lastRiderPosition;
   public boolean sprinting, lastSprinting, hasSprintSpeed, sneaking, lastSneaking;
@@ -136,6 +143,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public boolean inRespawnScreen;
   public boolean inWater;
   public boolean inWeb;
+  public @Nullable LegacyWebContact reportedWebContact;
   public boolean checkWebStateAgainNextTick = false;
   public int reduceTicks = 0;
   public boolean onLadderLast;
@@ -156,6 +164,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   private Map<BlockPosition, ShulkerBox> shulkerBoxes = Collections.emptyMap();
   public double endMotionXOverride = Double.NaN, endMotionYOverride = Double.NaN, endMotionZOverride = Double.NaN;
   public int highestLocalRiptideLevel = 0;
+  private MountInterpolation mountInterpolation;
   private RiptideSpin riptideSpin;
   public boolean physicsResetMotionX, physicsResetMotionZ;
   public int keyForward, keyStrafe;
@@ -177,8 +186,6 @@ public final class MovementMetadata implements SimulationEnvironment {
   public boolean currentlyInBlock;
   // Entity collision
   public boolean enforceBoatStep;
-  public volatile Position nearestBoatPosition = null;
-  public volatile BoundingBox nearestEntitySurface = null;
   public float boatGlide;
   public double waterLevel;
   public BoatSimulator.Status boatStatus = BoatSimulator.Status.ON_LAND,
@@ -258,6 +265,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   private Entity vehicle;
   private final Rotation vehicleRotation = Rotation.zero();
   private @Nullable Position expectedBoatTeleportEcho;
+  private @Nullable Position expectedMountTeleportEcho;
   private boolean vehicleCanBeRidden;
   private double attachMoveDistance;
   // Flight disallow protection
@@ -271,6 +279,10 @@ public final class MovementMetadata implements SimulationEnvironment {
   public volatile Input input = Input.none();
   public volatile Input lastInput = Input.none();
   public Input boatInput = Input.none();
+  private Input mountInput = Input.none();
+  private boolean receivedMountMove;
+  private float steeringStrength;
+  private float mountKeyStrength = 0.98F;
   private @NotNull WorldBorder worldBorder = WorldBorder.createDefault();
   public final MaskedMotionTolerance maskedMotionTolerance = new MaskedMotionTolerance();
 
@@ -278,6 +290,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   // must always be a client position packet
   // must not be implied flying or client_tick_end
   private long currentTick = 0;
+  private long gameTimeOffset = Long.MIN_VALUE;
   private long currentSequence = 0;
   private long activeSequence = 0;
 
@@ -343,6 +356,7 @@ public final class MovementMetadata implements SimulationEnvironment {
       artificialFallDistance = player.getFallDistance();
     }
     verifiedPosition = Position.of(location);
+    lastReportedPosition = verifiedPosition;
     positionX = location.getX();
     positionY = location.getY();
     positionZ = location.getZ();
@@ -378,7 +392,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     if (!boundingBoxSetup) {
       setupDefaults();
     }
-    jumpMotion = MovementCharacteristics.jumpMotionFor(user, jumpUpwardsMotion());
+    jumpMotion = MovementCharacteristics.jumpMotionFor(body(), jumpUpwardsMotion());
     lastPositionX = positionX;
     lastPositionY = positionY;
     lastPositionZ = positionZ;
@@ -401,11 +415,14 @@ public final class MovementMetadata implements SimulationEnvironment {
       motionY = positionY - verifiedLastPositionY;
       motionZ = positionZ - verifiedLastPositionZ;
       double baseGravity = user.meta().protocol().supportsGravityAttribute()
-        ? user.meta().abilities().gravity()
+        ? body().gravity()
         : 0.08D;
+      if (mount() != null && mount().noGravity()) {
+        baseGravity = 0.0D;
+      }
       boolean falling = offsetMotionY() <= 0.0D;
       boolean slowFalling = falling && user.meta().protocol().aquaticUpdate()
-        && user.meta().abilities().potions().has(Effect.SLOW_FALLING);
+        && body().potions().has(Effect.SLOW_FALLING);
       if (slowFalling) {
         artificialFallDistance = 0f;
       }
@@ -495,6 +512,10 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public void setPose(Pose pose) {
     this.pose = pose;
+    refreshDimensions();
+  }
+
+  public void refreshDimensions() {
     updateSize();
     if (boundingBoxSetup) {
       boundingBox = BoundingBox.fromPosition(user, this, position());
@@ -502,7 +523,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   private float jumpUpwardsMotion() {
-	  float jumpStrength = (float) user.meta().abilities().jumpStrength();
+    float jumpStrength = (float) body().jumpStrength();
     if (Float.isNaN(jumpStrength) || jumpStrength < 0 || jumpStrength > 32) {
       jumpStrength = 0.42f;
     }
@@ -539,40 +560,41 @@ public final class MovementMetadata implements SimulationEnvironment {
     this.lastMovementConfiguration = configuration;
   }
 
+  @Override
   public boolean collidedWithEntity() {
-    Position boatPosition = nearestBoatPosition;
-    BoundingBox surface = nearestEntitySurface;
-    return (boatPosition != null && distanceToVerifiedPosition(boatPosition) < 2)
-      || (surface != null && distanceToEntitySurface(surface) < 2);
-  }
-
-  public double distanceToEntitySurface(BoundingBox surface) {
-    if (verifiedLastPositionY < surface.maxY - 1.0E-7) {
-      return Double.POSITIVE_INFINITY;
+    for (Entity entity : user.meta().connection().movementColliders()) {
+      if (entity.typeData().isBoat()) {
+        if (entity.distance(verifiedLastPositionX, verifiedLastPositionY, verifiedLastPositionZ) < ENTITY_COLLISION_DISTANCE) {
+          return true;
+        }
+      } else if (user.protocolVersion() >= VER_1_21_6 && !entity.isBaby() && nearTopSurface(entity.boundingBox())) {
+        return true;
+      }
     }
-    return surface.nearestDistanceTo(new RawVector3d(
-      verifiedLastPositionX, verifiedLastPositionY, verifiedLastPositionZ
-    ));
+    return false;
   }
 
-  public double distanceToVerifiedPosition(Position position) {
-    double xDiff = Math.abs(verifiedLastPositionX - position.getX());
-    double yDiff = Math.abs(verifiedLastPositionY - position.getY());
-    double zDiff = Math.abs(verifiedLastPositionZ - position.getZ());
-    return Math.sqrt(xDiff * xDiff + yDiff * yDiff + zDiff * zDiff);
+  private boolean nearTopSurface(BoundingBox box) {
+    double dy = verifiedLastPositionY - box.maxY;
+    if (dy < -1.0E-7 || dy >= ENTITY_COLLISION_DISTANCE) {
+      return false;
+    }
+    double dx = verifiedLastPositionX - clamp_double(verifiedLastPositionX, box.minX, box.maxX);
+    double dz = verifiedLastPositionZ - clamp_double(verifiedLastPositionZ, box.minZ, box.maxZ);
+    return dx * dx + dy * dy + dz * dz < ENTITY_COLLISION_DISTANCE * ENTITY_COLLISION_DISTANCE;
   }
 
   /** Pair each vehicle position with the seat and mount rotation from that movement packet. */
   public void recordRiderPosition(@Nullable Rotation vehicleRotation) {
     lastRiderPosition = riderPosition;
     riderPosition = null;
+    receivedMountMove = vehicleRotation != null && mount() != null;
     if (vehicleRotation == null || vehicle == null) {
 	    return;
     }
     setVehicleRotation(vehicleRotation);
-    if (vehicle.horseAttachment() != null) {
-      riderPosition = vehicle.horseAttachment().riderPosition(position(), vehicleRotation.yaw(), pose(),
-        (float) playerScale());
+    if (mount() != null) {
+      riderPosition = mount().riderPosition(position(), vehicleRotation.yaw(), pose(), pose().scale(user));
     }
   }
 
@@ -582,11 +604,6 @@ public final class MovementMetadata implements SimulationEnvironment {
 
   public Position lastInteractionPosition() {
     return lastRiderPosition == null ? lastPosition() : lastRiderPosition;
-  }
-
-  private double playerScale() {
-    double scale = user.meta().abilities().scale();
-    return Double.isNaN(scale) ? 1.0 : scale;
   }
 
   public float eyeHeight() {
@@ -617,7 +634,7 @@ public final class MovementMetadata implements SimulationEnvironment {
         }
         break;
     }
-    return (float) (output * playerScale());
+    return output * pose.scale(user);
   }
 
   private void updateMovementMetaData() {
@@ -1225,6 +1242,10 @@ public final class MovementMetadata implements SimulationEnvironment {
     return vehicle != null && vehicle.hasTypeData() && vehicle.typeData().isBoat();
   }
 
+  public float vehicleYaw() {
+    return vehicleRotation.yaw();
+  }
+
   public Rotation vehicleRotation() {
     return vehicleRotation.copy();
   }
@@ -1554,6 +1575,16 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   @Override
+  public MountInterpolation mountInterpolation() {
+    return mountInterpolation;
+  }
+
+  @Override
+  public void setMountInterpolation(MountInterpolation interpolation) {
+    this.mountInterpolation = interpolation;
+  }
+
+  @Override
   public RiptideSpin riptideSpin() {
     return riptideSpin;
   }
@@ -1780,6 +1811,11 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   @Override
+  public Position lastReportedPosition() {
+    return lastReportedPosition;
+  }
+
+  @Override
   public double lastPositionX() {
     return lastPositionX;
   }
@@ -1935,6 +1971,7 @@ public final class MovementMetadata implements SimulationEnvironment {
 
   public void syncBoatPassengerPosition(Position position) {
     setPosition(position.getX(), position.getY(), position.getZ());
+    resetPositionReport();
     setVerifiedLastPosition(position, "Boat passenger");
     setVerifiedPosition(position);
     setBaseMotion(0, 0, 0);
@@ -1942,10 +1979,13 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void applyTeleportMovement(PositionMoveRotation target, @Nullable Boolean onGround) {
+    mountInterpolation = null;
+    expectedMountTeleportEcho = null;
     double distance = MathHelper.resolveHorizontalDistance(
       verifiedLastPositionX, verifiedLastPositionZ, target.position().getX(), target.position().getZ()
     );
     target.applyPositionAndMotionTo(this);
+    resetPositionReport();
     activeTick(TELEPORT);
     if (distance > 20) {
       activeTick(LONG_TELEPORT);
@@ -1953,6 +1993,21 @@ public final class MovementMetadata implements SimulationEnvironment {
     if (onGround != null) {
       this.onGround = onGround;
       setLastOnGround(onGround);
+    }
+  }
+
+  public void beginMountTeleport(PositionMoveRotation target, boolean onGround) {
+    Position reported = verifiedLastPosition();
+    MountInterpolation path = mountInterpolation;
+    boolean sameRotation = vehicleRotation.equals(target.rotation());
+    applyTeleportMovement(target, onGround);
+    setVehicleRotation(target.rotation());
+    setVerifiedPosition(target.position());
+    if (reported.distanceSquared(target.position()) > 4096.0D) {
+      expectedMountTeleportEcho = target.position();
+    } else {
+      mountInterpolation = path == null ? MountInterpolation.start(reported, target.position())
+        : path.redirect(target.position(), sameRotation, user.protocolVersion());
     }
   }
 
@@ -1966,6 +2021,12 @@ public final class MovementMetadata implements SimulationEnvironment {
 
   public void endBoatTeleport() {
     expectedBoatTeleportEcho = null;
+  }
+
+  public boolean consumeMountTeleportEcho(Position position) {
+    Position expected = expectedMountTeleportEcho;
+    expectedMountTeleportEcho = null;
+    return expected != null && expected.equals(position);
   }
 
   // A snap can echo its destination once, before the next driving tick.
@@ -1993,6 +2054,14 @@ public final class MovementMetadata implements SimulationEnvironment {
         }
         finishScheduledCorrection(recoveryGeneration);
         if (this.vehicle == null || vehicle == null || this.vehicle.entityId() != vehicle.entityId()) {
+          resetPositionReport();
+          mountInterpolation = null;
+          expectedMountTeleportEcho = null;
+          if (mount() != null) {
+            mount().resetControl();
+          }
+          receivedMountMove = false;
+          steeringStrength = 0.0F;
           boatInput = Input.none();
           legacyVehicleKeyInput = false;
           legacyVehicleForwardKey = 0;
@@ -2013,6 +2082,35 @@ public final class MovementMetadata implements SimulationEnvironment {
     riderPosition = lastRiderPosition = null;
   }
 
+  public void synchronizeGameTime(long gameTime) {
+    gameTimeOffset = gameTime - currentTick;
+    if (vehicle instanceof CamelEntity) {
+      ((CamelEntity) vehicle).setGameTime(gameTime);
+    }
+  }
+
+  public void updateMountDriver(boolean firstPassenger) {
+    Mountable mount = mount();
+    if (mount == null || !MountInterpolation.supported(user.protocolVersion())) {
+      return;
+    }
+    mount.resetControl();
+    mountInterpolation = null;
+    expectedMountTeleportEcho = null;
+    if (firstPassenger && controlsMount()) {
+      if (mount instanceof CamelEntity && gameTimeOffset != Long.MIN_VALUE) {
+        ((CamelEntity) mount).setGameTime(currentTick + gameTimeOffset);
+      }
+      MountInterpolation path = mount.boardingInterpolation();
+      if (path != null) {
+        mountInterpolation = path;
+        new PositionMoveRotation(path.target(), mount.boardingMotion(), vehicle.rotation()).applyPositionAndMotionTo(this);
+        onGround = lastOnGround = mount.boardingOnGround();
+        setVehicleRotation(vehicle.rotation());
+      }
+    }
+  }
+
   public void setVehicle(Entity ridingEntity) {
     activeTick(VEHICLE_ATTACHMENT);
     this.invalidVehiclePositionTicks = 0;
@@ -2021,7 +2119,8 @@ public final class MovementMetadata implements SimulationEnvironment {
 
     String entityName = ridingEntity.entityName();
     List<String> rideableVehicleNames = Arrays.asList("Boat", "Minecart", "Pig", "Horse", "Camel", "Llama");
-    this.vehicleCanBeRidden = rideableVehicleNames.stream().anyMatch(s -> entityName.toLowerCase().contains(s.toLowerCase()));
+    this.vehicleCanBeRidden = ridingEntity instanceof Mountable
+      || rideableVehicleNames.stream().anyMatch(s -> entityName.toLowerCase().contains(s.toLowerCase()));
 
     if (IntaveControl.DEBUG_MOUNTING) {
       user.sendMessage(ChatColor.RED + "Mounting " + ridingEntity.entityName() + " " + MathHelper.formatDouble(attachMoveDistance, 4) + " blocks away");
@@ -2039,7 +2138,7 @@ public final class MovementMetadata implements SimulationEnvironment {
       return;
     }
     String entityName = ridingEntity.entityName().toLowerCase(Locale.ROOT);
-    this.vehicleCanBeRidden = Arrays.asList(
+    this.vehicleCanBeRidden = ridingEntity instanceof Mountable || Arrays.asList(
       "boat", "minecart", "pig", "horse", "camel", "llama"
     ).stream().anyMatch(entityName::contains);
   }
@@ -2185,16 +2284,76 @@ public final class MovementMetadata implements SimulationEnvironment {
     return itemUseFacing == null ? rotation() : itemUseFacing;
   }
 
+  public void resetPositionReport() {
+    lastReportedPosition = position();
+    reportedWebContact = null;
+  }
+
   public void recordTickMovement(boolean position, boolean rotation) {
     if (position) {
+      lastReportedPosition = position();
       // The reported displacement has resolved any optional attack slowdown preceding this move.
       tickAmbiguousUpdates.removeIf(update -> update instanceof Reduce && update.canBeSkipped());
+    }
+    if (!inWeb || !user.meta().protocol().flyingPacketsCausePositionUncertainty()) {
+      reportedWebContact = null;
+    } else if (position) {
+      reportedWebContact = new LegacyWebContact(this);
+    } else if (reportedWebContact != null) {
+      reportedWebContact.omitPosition();
     }
     tickHadPosition |= position;
     tickHadRotation |= rotation;
   }
 
+  public boolean controlsMount() {
+    Mountable mount = mount();
+    return mount != null && user.meta().connection().isFirstPassenger(vehicle.entityId(), user.entityId())
+      && mount.canSteer(user.meta().inventory().playerInventory());
+  }
+
+  public boolean canValidateMount() {
+    return user.meta().protocol().supportsMountValidation() && !legacyVehicleKeyInput
+      && receivedMountMove && controlsMount() && mount().hasStableControl() && mountInterpolation == null
+      && !inRecovery && pendingTeleports.get().isEmpty()
+      && ticksPast(TELEPORT) > 3 && !gliding && ticksPast(ELYTRA_FLYING) > 3
+      && pistonTick == PistonTick.EMPTY && shulkerBoxes.isEmpty()
+      && shulkerXToleranceRemaining == 0 && shulkerYToleranceRemaining == 0 && shulkerZToleranceRemaining == 0;
+  }
+
+  public Input mountInput() {
+    return mountInput;
+  }
+
+  public float mountKeyStrength() {
+    return mountKeyStrength;
+  }
+
+  public void steerMount(float strafe, float forward) {
+    legacyVehicleKeyInput = true;
+    legacyVehicleForwardKey = (int) Math.signum(forward);
+    legacyVehicleStrafeKey = (int) Math.signum(strafe);
+    steeringStrength = Math.min(0.98F, Math.max(Math.abs(forward), Math.abs(strafe)));
+  }
+
   public void completeClientTick() {
+    if (mount() != null && user.meta().protocol().sendsClientTickEnd()) {
+      expectedMountTeleportEcho = null;
+      if (!receivedMountMove || !controlsMount()) {
+        mountInterpolation = null;
+        mount().resetControl();
+      }
+      receivedMountMove = false;
+    }
+    // AbstractHorse travels before LocalPlayer reads the next input. On legacy clients LOOK ends the previous tick.
+    if (mount() != null && legacyVehicleKeyInput) {
+      mountInput = Input.none().withKeysSetTo(legacyVehicleForwardKey, legacyVehicleStrafeKey, false, false, false);
+      mountKeyStrength = steeringStrength > 0.0F ? steeringStrength : 0.98F;
+    } else {
+      mountInput = input;
+      mountKeyStrength = 0.98F;
+    }
+    steeringStrength = 0.0F;
     // The client ticks the boat before LocalPlayer.rideTick supplies the next paddle input.
     if (simulator == Simulators.BOAT) {
       boatInput = tickHadPosition ? input : Input.none();

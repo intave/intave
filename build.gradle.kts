@@ -225,6 +225,20 @@ registerBenchmarkTask(
 )
 
 registerBenchmarkTask(
+  "evaluateNoWeb",
+  "Records movement predictions and corrections for offline cobweb scenarios.",
+  "de.jpx3.intave.benchmark.movement.NoWebEvaluation",
+)
+
+tasks.named<JavaExec>("evaluateNoWeb") {
+  val reportDirectory = layout.buildDirectory.dir("reports/noweb")
+  systemProperty("intave.noweb.reports", reportDirectory.get().asFile.absolutePath)
+  doFirst {
+    reportDirectory.get().asFile.mkdirs()
+  }
+}
+
+registerBenchmarkTask(
   "benchmarkReplacementCache",
   "Compares replacement cache implementations under sustained concurrent load in isolated JVMs.",
   "de.jpx3.intave.block.cache.BlockReplacementCacheBenchmark",
@@ -297,6 +311,7 @@ bukkit {
     node("command.cloud.status", "View cloud connection and player transmission status.")
     node("command.cloud.command", "Send commands to the connected cloud.")
     node("command.diagnostics.view", "Read environment, performance and timing information.")
+    node("command.diagnostics.flags", "View all live check flags, including those that add no VL.")
     node("command.diagnostics.stats", "Read check and packet resynchronization statistics.")
     node("command.diagnostics.record", "Record physics, samples and player traces.")
     node("command.diagnostics.logs", "Capture packet logs and server thread dumps.")
@@ -310,7 +325,8 @@ bukkit {
       "command.violations", "command.info", "command.debug")
     node("command.check", "Manage check state.", "command.check.enable", "command.check.disable")
     node("command.cloud", "Use cloud status and operations.", "command.cloud.status", "command.cloud.command")
-    node("command.diagnostics", "Use diagnostic tools.", "command.diagnostics.performance", "command.diagnostics.statistics")
+    node("command.diagnostics", "Use diagnostic tools.", "command.diagnostics.performance", "command.diagnostics.statistics",
+      "command.diagnostics.flags")
     node("command.diagnostics.performance", "Use performance, recording and live experiment tools.",
       "command.diagnostics.view", "command.diagnostics.record", "command.diagnostics.modify")
     node("command.diagnostics.statistics", "Inspect statistics and capture logs.",

@@ -177,6 +177,59 @@ final class ClientResponsesTest extends ProtocolPacketTestBase {
   }
 
   @Test
+  void aRespawnCanCloseAnEditorBeforeTheNewPlayerIsConfirmed() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(Modules.feedback());
+      profiles(user -> {
+        if (user.protocolVersion() != 768) {
+          return;
+        }
+        send(user, editor(user, 3, true));
+        send(user, WirePackets.createPlayPacket(Server.RESPAWN, 768));
+        end(user);
+        sign(user, 3, true);
+        end(user);
+        confirm(user);
+        sign(user, 3, true);
+        conflict(user, "no matching sign editor");
+
+        open(user, 134, 9);
+        send(user, WirePackets.createPlayPacket(Server.RESPAWN, 768));
+        end(user);
+        receive(user, BEACON);
+        close(user, 134);
+        end(user);
+        confirm(user);
+        receive(user, BEACON);
+        conflict(user, "no beacon menu");
+      });
+    }
+  }
+
+  @Test
+  void editorHistoryOverflowAllowsMultipleOutstandingRepliesUntilFeedback() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(Modules.feedback());
+      profiles(user -> {
+        for (int i = 0; i < 65; i++) {
+          send(user, editor(user, i, true));
+        }
+        for (int i = 0; i < 65; i++) {
+          sign(user, i, true);
+        }
+        end(user);
+        confirm(user);
+        send(user, editor(user, 81, true));
+        confirm(user);
+        sign(user, 81, true);
+        end(user);
+        sign(user, 81, true);
+        conflict(user, "no matching sign editor");
+      });
+    }
+  }
+
+  @Test
   void signUpdatesConsumeOnlyMatchingEditorOpens() {
     profiles(user -> {
       var front = editor(user, 3, true);

@@ -93,6 +93,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_LOGS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_LOOTCHEST;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_MODIFY;
@@ -137,6 +138,12 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   @SubCommand(selectors = "environment", usage = "", description = "help.environment", permission = COMMAND_DIAGNOSTICS_VIEW)
   public void environment(MessageRecipient sender) {
     BaseStage.singletonInstance().dump(sender);
+  }
+
+  @SubCommand(selectors = "flags", usage = "", description = "help.flags", permission = COMMAND_DIAGNOSTICS_FLAGS)
+  public void flagsCommand(User user) {
+    user.toggleReceive(MessageChannel.DIAGNOSTIC_FLAGS);
+    user.sendTranslatedMessage(user.receives(MessageChannel.DIAGNOSTIC_FLAGS) ? "flags.on" : "flags.off");
   }
 
   @SubCommand(
@@ -217,7 +224,6 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
 
     ConnectionMetadata connection = user.meta().connection();
     int totalEntities = connection.entities().size();
-    //    int tickedEntities = connection.tickedEntities().size();
     int tracedEntities = connection.tracedEntities().size();
     user.sendTranslatedMessage("entities.summary", totalEntities, tracedEntities);
     user.sendMessage(IntavePlugin.prefix() + connection.tracedEntities().stream().map(entity -> entity.entityName() + "/" + entity.entityId()).collect(Collectors.toList()));

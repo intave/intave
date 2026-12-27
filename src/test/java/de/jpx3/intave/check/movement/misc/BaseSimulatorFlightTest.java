@@ -18,6 +18,7 @@ import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulators;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.Motion;
@@ -204,6 +205,43 @@ final class BaseSimulatorFlightTest {
     );
 
     assertEquals(0.18D, stored.motionY, EPSILON);
+  }
+
+  @Test
+  void airborneSneakingUsesOnlyTheRemainingStepHeightToFindSupport() {
+    for (int protocol : new int[]{VER_1_20_5, VER_1_21, VER_1_21_5, VER_26_3}) {
+      TestContext context = context(protocol, false, false);
+      context.user.meta().abilities().modifyBaseValue(AttributeType.SCALE, 0.0);
+      var movement = context.environment;
+      movement.setSneaking(true);
+      movement.setPose(Pose.CROUCHING);
+      // The plane ends at x=256. One 0.05 reduction keeps the scaled player above it.
+      movement.setPosition(255.94, 50.25, 0.5);
+      movement.addFallDistance(0.25);
+      assertEquals(0.05, moveOverEdge(context, -0.1), EPSILON);
+      assertEquals(0.1, moveOverEdge(context, 0.01), EPSILON);
+      movement.addFallDistance(0.15);
+      assertEquals(0.1, moveOverEdge(context, -0.1), EPSILON);
+    }
+  }
+
+  @Test
+  void sneakSupportUsesTheSmallerVerticalToleranceFrom1215() {
+    for (int protocol : new int[]{VER_1_21_4, VER_1_21_5}) {
+      TestContext context = context(protocol, false, false);
+      var movement = context.environment;
+      movement.setSneaking(true);
+      movement.setStepHeight(0.5F);
+      movement.setPosition(256.24, 50.500005, 0.5);
+      double expected = protocol == VER_1_21_4 ? 0.05 : 0.1;
+      assertEquals(expected, moveOverEdge(context, -0.1), EPSILON);
+    }
+  }
+
+  private static double moveOverEdge(TestContext context, double motionY) {
+    var movement = context.environment;
+    return Colliders.collision(context.user, movement.mutableView(), new Motion(0.1, motionY, 0),
+      false, movement.positionX(), movement.positionY(), movement.positionZ()).offsetMotion().motionX;
   }
 
   @Test

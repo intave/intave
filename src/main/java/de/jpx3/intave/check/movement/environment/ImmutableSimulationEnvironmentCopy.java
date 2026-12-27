@@ -21,6 +21,7 @@ import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.MountInterpolation;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
@@ -41,6 +42,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	private final double positionX, positionY, positionZ;
 	private final double verifiedLastPositionX, verifiedLastPositionY, verifiedLastPositionZ;
 	private final double lastPositionX, lastPositionY, lastPositionZ;
+	private final Position lastReportedPosition;
 	private final float lastRotationYaw, lastRotationPitch;
 	private final BoundingBox boundingBox;
 	private final double motionX, motionY, motionZ;
@@ -108,6 +110,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	private final float itemUseSpeedMultiplier;
 	private final int highestLocalRiptideLevel;
 	private final boolean onGroundWithRiptide;
+	private final MountInterpolation mountInterpolation;
 	private final RiptideSpin riptideSpin;
 	private final double baseMoveSpeed;
 	private final boolean areEyesInWater;
@@ -132,6 +135,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 		this.lastPositionX = source.lastPositionX();
 		this.lastPositionY = source.lastPositionY();
 		this.lastPositionZ = source.lastPositionZ();
+		this.lastReportedPosition = source.lastReportedPosition().immutable();
 		this.lastRotationYaw = source.lastRotationYaw();
 		this.lastRotationPitch = source.lastRotationPitch();
 		this.boundingBox = copyBoundingBox(source.boundingBox());
@@ -232,6 +236,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 		this.currentlyInBlock = source.currentlyInBlock();
 		this.highestLocalRiptideLevel = source.highestLocalRiptideLevel();
 		this.onGroundWithRiptide = source.onGroundWithRiptide();
+		this.mountInterpolation = source.mountInterpolation();
 		this.riptideSpin = source.riptideSpin();
 		this.baseMoveSpeed = source.baseMoveSpeed();
 		this.clientElytraFlying = source.shouldHaveFallFlyingPose();
@@ -334,6 +339,11 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	@Override
 	public void setVerifiedLastPosition(Position position, String reason) {
 		throw immutableCopyException();
+	}
+
+	@Override
+	public Position lastReportedPosition() {
+		return lastReportedPosition;
 	}
 
 	@Override
@@ -1136,6 +1146,16 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	}
 
 	@Override
+	public MountInterpolation mountInterpolation() {
+		return mountInterpolation;
+	}
+
+	@Override
+	public void setMountInterpolation(MountInterpolation interpolation) {
+		throw immutableCopyException();
+	}
+
+	@Override
 	public RiptideSpin riptideSpin() {
 		return riptideSpin;
 	}
@@ -1281,6 +1301,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 		other.setInWeb(inWeb);
 		other.setLastOnGround(lastOnGround);
 		other.setOnGround(onGround);
+		other.setMountInterpolation(mountInterpolation);
 		other.setRiptideSpin(riptideSpin);
 		applyFallDistanceTo(other);
 		other.setPushedByEntity(pushedByEntity);

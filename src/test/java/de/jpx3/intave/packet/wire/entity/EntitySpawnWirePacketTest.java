@@ -61,6 +61,23 @@ final class EntitySpawnWirePacketTest {
   }
 
   @Test
+  void readsMountVelocityOnBothSidesOfTheSpawnLayoutChange() {
+    for (int protocol = 768; protocol <= 779; protocol++) {
+      var packet = spawn(protocol, SPAWN_ENTITY, 1, false);
+      var motion = assertInstanceOf(EntitySpawnWirePacket.WithSpawnMotion.class, packet).spawnMotion();
+      if (protocol < 773) {
+        assertEquals(-9 / 8000.0, motion.x());
+        assertEquals(7 / 8000.0, motion.y());
+        assertEquals(3 / 8000.0, motion.z());
+      } else {
+        assertEquals(5.0, motion.x(), 0.001);
+        assertEquals(0.0, motion.y(), 0.001);
+        assertEquals(-1.0, motion.z(), 0.001);
+      }
+    }
+  }
+
+  @Test
   void readsInlinePlayerMetadataAfterRotationAndTheLegacyHeldItem() {
     for (int protocol : new int[]{47, 107, 477}) {
       EntitySpawnData packet = roundTrip(CLIENTBOUND, NAMED_ENTITY_SPAWN, protocol, out -> {

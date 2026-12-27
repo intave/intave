@@ -42,7 +42,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Consumer;
 
 public final class ConnectionMetadata {
   private final Player player;
@@ -54,8 +53,7 @@ public final class ConnectionMetadata {
   public final ReentrantLock feedbackAndTeleportLock = new ReentrantLock();
   private final Map<Long, Queue<FeedbackRequest<?>>> transactionOptionalAppendMap = Maps.newConcurrentMap();
   private final Map<Integer, Entity> entitiesById = Maps.newConcurrentMap();
-  // The connection's event loop queues movement here while Bukkit resolves a missed spawn.
-  private final Map<Integer, Queue<Consumer<Entity>>> pendingEntityMoves = new HashMap<>();
+  private final List<Entity> movementColliders = new CopyOnWriteArrayList<>();
   public final EntityPistonTracker entityPistons = new EntityPistonTracker();
   private final Map<Integer, Integer> entityVehicles = Maps.newConcurrentMap();
   private final Map<Integer, Set<Integer>> entityMounts = Maps.newConcurrentMap();
@@ -73,14 +71,8 @@ public final class ConnectionMetadata {
   private final Set<Integer> entityIds = ConcurrentHashMap.newKeySet();
   private final List<Entity> synchronizedEntities = Lists.newCopyOnWriteArrayList();
   public PendingCountingFeedbackObserver pendingBlockUpdates;
-  private List<Entity> tickedEntities = new CopyOnWriteArrayList<>();
   private final Map<Long, Deque<Long>> remainingPingPacketTimestamps = new ConcurrentHashMap<>();
   private final List<Long> latencyDifferenceBalance = Lists.newCopyOnWriteArrayList();
-
-  // not used
-  private final Map<Integer, Integer> localEntityIdsToGlobalIds = Maps.newConcurrentMap();
-  private final Map<Integer, Integer> globalEntityIdsToLocalIds = Maps.newConcurrentMap();
-  private final Set<Integer> globalEntityIdsForRemoval = new HashSet<>();
 
   public final Queue<Runnable> nextFeedbackSubscribers = new LinkedList<>();
 
@@ -111,7 +103,6 @@ public final class ConnectionMetadata {
     UNKNOWN, DETECTED, SUPPORTED, UNSUPPORTED, DISABLED, KICKED
   }
 
-  private int localEntityIdCounter = 1;
   public long lastCCCInfoMessageSent = 0;
   public boolean reportedViaVersionProxy;
   public MarlowCrystalStatus marlowCrystalStatus = MarlowCrystalStatus.UNKNOWN;
@@ -165,21 +156,13 @@ public final class ConnectionMetadata {
     this.player = player;
     feedbackStream = new FeedbackStream(feedbackQueue, () -> attack != null && attack.recentlyAttacked(1000));
     feedbackStream.onReply(result -> {
-      if (result.position() == FeedbackPosition.PRE_BUNDLE) return;
+      if (result.position() == FeedbackPosition.PRE_BUNDLE) {
+	      return;
+      }
       long millis = TimeUnit.NANOSECONDS.toMillis(result.rttNanos());
       receivedTransactionAfter(millis);
       LatencyStudy.receivedTransactionAfter(millis);
     });
-
-    this.globalEntityIdsToLocalIds.put(-1, -1);
-    this.localEntityIdsToGlobalIds.put(-1, -1);
-    this.globalEntityIdsToLocalIds.put(0, 0);
-    this.localEntityIdsToGlobalIds.put(0, 0);
-    if (player != null) {
-      int entityId = player.getEntityId();
-      this.globalEntityIdsToLocalIds.put(entityId, entityId);
-      this.localEntityIdsToGlobalIds.put(entityId, entityId);
-    }
   }
 
   @DispatchTarget
@@ -257,7 +240,9 @@ public final class ConnectionMetadata {
   }
 
   public double feedbackDelayDeviationMillis() {
-    if (feedbackWeight == 0) return 0;
+    if (feedbackWeight == 0) {
+	    return 0;
+    }
     double mean = feedbackSum / feedbackWeight;
     return Math.sqrt(Math.max(0, feedbackSquareSum / feedbackWeight - mean * mean));
   }
@@ -346,63 +331,6 @@ public final class ConnectionMetadata {
     return (int) (chunkKey >> 32);
   }
 
-  public Integer globalEntityIdFromLocal(Integer localEntityId) {
-    return localEntityIdsToGlobalIds.getOrDefault(localEntityId, -1);
-  }
-
-  public Integer localEntityIdFromGlobal(Integer globalEntityId) {
-    return globalEntityIdsToLocalIds.getOrDefault(globalEntityId, -1);
-  }
-
-  public Map<Integer, Integer> globalEntityIdsToLocalIds() {
-    return new HashMap<>(globalEntityIdsToLocalIds);
-  }
-
-  public void insertIdTranslations(Map<Integer, Integer> globalToLocal) {
-    int highestLocalId = 0;
-    for (Map.Entry<Integer, Integer> entry : globalToLocal.entrySet()) {
-      globalEntityIdsToLocalIds.put(entry.getKey(), entry.getValue());
-      localEntityIdsToGlobalIds.put(entry.getValue(), entry.getKey());
-      if (entry.getValue() > highestLocalId) {
-        highestLocalId = entry.getValue();
-      }
-    }
-    localEntityIdCounter = highestLocalId + 1;
-  }
-
-  public synchronized Integer newLocalIdFor(int globalEntityId) {
-    int localEntityId = localEntityIdCounter++;
-    int attempt = 0;
-    while (localEntityIdsToGlobalIds.containsKey(localEntityId)) {
-      localEntityId = localEntityIdCounter += 7;
-      if (attempt++ > 50) {
-        localEntityId = localEntityIdCounter += 100;
-      }
-    }
-    globalEntityIdsForRemoval.remove(globalEntityId);
-    localEntityIdsToGlobalIds.put(localEntityId, globalEntityId);
-    globalEntityIdsToLocalIds.put(globalEntityId, localEntityId);
-    return localEntityId;
-  }
-
-  public synchronized void markIdAsDeprecated(int globalEntityId) {
-    globalEntityIdsForRemoval.add(globalEntityId);
-  }
-
-  public synchronized void removeId(int globalEntityId) {
-    if (globalEntityId == -1 || globalEntityId == 0 || player == null || globalEntityId == player.getEntityId()) {
-      return;
-    }
-    if (!globalEntityIdsForRemoval.remove(globalEntityId)) {
-      return;
-    }
-    Integer localEntityId = globalEntityIdsToLocalIds.remove(globalEntityId);
-    if (localEntityId != null) {
-      localEntityIdsToGlobalIds.remove(localEntityId);
-//      localEntityIdCounter = Math.min(localEntityIdCounter, localEntityId);
-    }
-  }
-
   public void noteMount(int entityId, int vehicleId) {
     Integer previousVehicle = entityVehicles.get(entityId);
     if (previousVehicle != null && previousVehicle != vehicleId) {
@@ -413,6 +341,11 @@ public final class ConnectionMetadata {
     Set<Integer> passengers = entityMounts.computeIfAbsent(vehicleId, k -> new LinkedHashSet<>());
     passengers.remove(entityId);
     passengers.add(entityId);
+  }
+
+  public boolean isFirstPassenger(int vehicleId, int entityId) {
+    Set<Integer> passengers = entityMounts.get(vehicleId);
+    return passengers != null && !passengers.isEmpty() && passengers.iterator().next() == entityId;
   }
 
   public boolean isSecondaryPassenger(int vehicleId, int entityId) {
@@ -455,28 +388,38 @@ public final class ConnectionMetadata {
     return relativeEntityTickSpeed;
   }
 
-  public Collection<Entity> entitiesForClientTick() {
+  public Collection<Entity> entitiesForClientTick(int viewerId) {
     if (frozenTicksToRun > 0) {
       frozenTicksToRun--;
       return entitiesById.values();
     }
-    if (!entityTicksFrozen) return entitiesById.values();
+    if (!entityTicksFrozen) {
+	    return entitiesById.values();
+    }
 
     // Frozen worlds still tick players, their root vehicles and the passengers of those vehicles.
     Deque<Integer> pending = new ArrayDeque<>();
-    pending.add(player.getEntityId());
+    pending.add(viewerId);
     for (Entity entity : entitiesById.values()) {
-      if (entity.isPlayer) pending.add(entity.entityId());
+      if (entity.isPlayer) {
+	      pending.add(entity.entityId());
+      }
     }
     Set<Integer> visited = new HashSet<>();
     List<Entity> ticking = new ArrayList<>();
     while (!pending.isEmpty()) {
       int id = pending.remove();
-      if (!visited.add(id)) continue;
+      if (!visited.add(id)) {
+	      continue;
+      }
       Entity entity = entityBy(id);
-      if (entity != null) ticking.add(entity);
+      if (entity != null) {
+	      ticking.add(entity);
+      }
       Integer vehicle = vehicleOf(id);
-      if (vehicle != null) pending.add(vehicle);
+      if (vehicle != null) {
+	      pending.add(vehicle);
+      }
       pending.addAll(entityMounts.getOrDefault(id, Collections.emptySet()));
     }
     return ticking;
@@ -497,16 +440,23 @@ public final class ConnectionMetadata {
     return entitiesById.get(identifier);
   }
 
-  public Map<Integer, Queue<Consumer<Entity>>> pendingEntityMoves() {
-    return pendingEntityMoves;
+  public void enterEntity(Entity entity) {
+    Entity previous = entitiesById.put(entity.entityId(), entity);
+    if (previous != null) {
+      movementColliders.remove(previous);
+    }
+    if (entity.hasTypeData() && (entity.typeData().isBoat() || "HappyGhast".equals(entity.entityName()))) {
+      movementColliders.add(entity);
+    }
+    entityIds.add(entity.entityId());
   }
 
-  public void enterEntity(Entity entity) {
-    pendingEntityMoves.remove(entity.entityId());
-    entitiesById.put(entity.entityId(), entity);
-    entityIds.add(entity.entityId());
-//    entities.add(entity);
-//    tickedEntities.add(entity);
+  Iterable<Entity> movementColliders() {
+    return movementColliders;
+  }
+
+  public void clearMovementColliders() {
+    movementColliders.clear();
   }
 
   public Entity markForDeletion(int entityId) {
@@ -514,8 +464,10 @@ public final class ConnectionMetadata {
   }
 
   public Entity markForDeletion(int entityId, Entity.Destroyed marker) {
-    pendingEntityMoves.remove(entityId);
     Entity old = entitiesById.put(entityId, marker);
+    if (old != null) {
+      movementColliders.remove(old);
+    }
     entityIds.remove(entityId);
     return old;
   }
@@ -542,14 +494,6 @@ public final class ConnectionMetadata {
 
   public List<Entity> tracedEntities() {
     return synchronizedEntities;
-  }
-
-  public List<Entity> tickedEntities() {
-    return tickedEntities;
-  }
-
-  public void setTickedEntities(List<Entity> ticked) {
-    this.tickedEntities = ticked;
   }
 
   public void addPendingKeepAlive(long identifier, long sentAt) {

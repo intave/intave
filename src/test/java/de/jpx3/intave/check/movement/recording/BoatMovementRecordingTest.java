@@ -13,7 +13,9 @@ package de.jpx3.intave.check.movement.recording;
 
 import de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -24,6 +26,62 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class BoatMovementRecordingTest {
+  @TestFactory
+  List<DynamicTest> boatTravelMatchesEveryRecordedMove() {
+    return List.of(
+      boatTravel("all_keys_land", 114),
+      boatTravel("all_keys_water", 114),
+      boatTravel("blue_ice", 109),
+      boatTravel("canal_flow", 114),
+      boatTravel("fall_stone", 79),
+      boatTravel("fall_water_high", 134),
+      boatTravel("honey_slide", 124),
+      boatTravel("land", 140),
+      boatTravel("long_turn", 164),
+      boatTravel("look_aside", 84),
+      boatTravel("look_aside_water", 94),
+      boatTravel("shallow_flow", 144),
+      boatTravel("wall", 144),
+      boatTravel("waterfall", 134)
+    );
+  }
+
+  @TestFactory
+  List<DynamicTest> waterCurrentsOnTranslated1_16_5() {
+    return List.of(
+      boatTravel("canal_flow_1_16_5", 114, 1.0E-8),
+      boatTravel("sponge_1_16_5", 48, 1.0E-8),
+      boatTravel("steps_down_1_16_5", 124, 1.0E-8)
+    );
+  }
+
+  @Test
+  void translated1_12_2KeepsHorizontalDriftAfterTheSpongeDrainsTheWater() throws IOException {
+    List<Integer> checked = new ArrayList<>();
+    MovementRecordingPhysicsTests.processRecordingResource("physics_test_runs/vehicle/boat_sponge_1_12_2.ptr", (tick, simulation, actual) -> {
+      assertEquals(0, simulation.offsetMotion().horizontalDistance(actual), 1.0E-10, "Drift at frame " + tick);
+      assertEquals(actual.motionY(), simulation.offsetMotion().motionY(), 1.0E-4, "Buoyancy at frame " + tick);
+      checked.add(tick);
+    });
+    assertEquals(48, checked.size());
+  }
+
+  private DynamicTest boatTravel(String scene, int expectedMoves) {
+    return boatTravel(scene, expectedMoves, 1.0E-10);
+  }
+
+  private DynamicTest boatTravel(String scene, int expectedMoves, double tolerance) {
+    return DynamicTest.dynamicTest(scene, () -> {
+      String path = "physics_test_runs/vehicle/boat_" + scene + ".ptr";
+      int[] moves = {0};
+      MovementRecordingPhysicsTests.processRecordingResource(path, (tick, simulation, actual) -> {
+        assertEquals(0.0, simulation.offsetMotion().distance(actual), tolerance, "Displacement at frame " + tick);
+        moves[0]++;
+      });
+      assertEquals(expectedMoves, moves[0], path);
+    });
+  }
+
   @Test
   void floatingBelowZeroUsesTheLocalWaterSurface() throws IOException {
     List<Integer> floating = new ArrayList<>();
@@ -44,13 +102,13 @@ final class BoatMovementRecordingTest {
     List<Integer> landings = new ArrayList<>();
     MovementRecordingPhysicsTests.processRecordingResource("physics_test_runs/vehicle/boat_successive_water_drops.ptr", (tick, simulation, actual) -> {
       var environment = simulation.environment();
+      assertEquals(actual.motionY(), simulation.offsetMotion().motionY(), 1.0E-6, "Vertical motion at frame " + tick);
       if (environment.previousBoatStatus() != BoatSimulator.Status.IN_AIR || environment.boatStatus() != BoatSimulator.Status.IN_WATER) {
         return;
       }
       landings.add(tick);
       double surface = 37 - 3 * landings.size();
       assertEquals(surface - 0.5625 + 0.101, environment.verifiedLastPositionY() + actual.motionY(), 1.0E-6);
-      assertEquals(actual.motionY(), simulation.offsetMotion().motionY(), 1.0E-6);
       assertEquals(0, simulation.actualMotion().motionY(), 1.0E-6);
     });
     assertEquals(8, landings.size());
@@ -61,7 +119,7 @@ final class BoatMovementRecordingTest {
     var evaluator = new DefaultSimulationEvaluator();
     List<Integer> checked = new ArrayList<>();
     MovementRecordingPhysicsTests.processRecordingResource("physics_test_runs/vehicle/boat_packed_ice_to_water.ptr", (tick, simulation, actual) -> {
-      if (tick != 56 && tick != 57) {
+      if (tick < 56 || tick > 59) {
         return;
       }
       var environment = simulation.environment();
@@ -80,7 +138,7 @@ final class BoatMovementRecordingTest {
       }
       checked.add(tick);
     });
-    assertEquals(List.of(56, 57), checked);
+    assertEquals(List.of(56, 57, 58, 59), checked);
   }
 
   @Test
@@ -105,6 +163,13 @@ final class BoatMovementRecordingTest {
     List<BoatSimulator.Status> contacts = new ArrayList<>();
     MovementRecordingPhysicsTests.processRecordingResource("physics_test_runs/vehicle/boat_packed_ice_ledge.ptr", (tick, simulation, actual) -> {
       var environment = simulation.environment();
+      assertEquals(actual.motionZ(), simulation.offsetMotion().motionZ(), 1.0E-6, "Coasting at frame " + tick);
+      if (tick == 88 || tick == 89) {
+        assertTrue(simulation.result().onGround());
+        assertTrue(simulation.offsetMotion().isZero());
+        assertEquals(tick == 88 ? 0.000217926 : 0.000130756, simulation.actualMotion().motionZ(), 1.0E-9);
+        assertEquals(-0.04, simulation.actualMotion().motionY(), 1.0E-6);
+      }
       var status = environment.boatStatus();
       if (!contacts.isEmpty() && contacts.getLast() == status) {
         return;
@@ -118,7 +183,6 @@ final class BoatMovementRecordingTest {
       if (status == BoatSimulator.Status.IN_AIR) {
         assertEquals(49, tick);
         assertEquals(-0.04, actual.motionY(), 1.0E-6);
-        assertEquals(actual.motionZ(), predicted.motionZ(), 1.0E-6);
       }
     });
     assertEquals(List.of(BoatSimulator.Status.ON_LAND, BoatSimulator.Status.IN_AIR, BoatSimulator.Status.ON_LAND), contacts);

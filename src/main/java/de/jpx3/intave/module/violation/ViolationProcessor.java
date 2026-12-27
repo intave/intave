@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.violation;
 
 import ac.intave.cloud.protocol.packets.ServerboundViolation;
+import com.google.common.collect.Sets;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.access.check.event.IntaveCommandExecutionEvent;
 import de.jpx3.intave.access.check.event.IntaveViolationEvent;
@@ -23,7 +24,6 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.metric.ServerHealth;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
-import de.jpx3.intave.module.violation.placeholder.PlaceholderContext;
 import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext;
 import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext.DetailScope;
 import de.jpx3.intave.user.MessageChannel;
@@ -53,7 +53,7 @@ import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_I
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DONT_PROCESS_VIOSTAT;
 
 public final class ViolationProcessor extends Module {
-  private ViolationVerboseMode verboseMode;
+  private ViolationVerboseMode verboseMode = ViolationVerboseMode.MITIGATED;
   private CommandMap commandMap;
 
   @Override
@@ -212,24 +212,7 @@ public final class ViolationProcessor extends Module {
     Player player = violation.findPlayer().orElseThrow(IllegalStateException::new);
     User user = UserRepository.userOf(player);
     String checkName = violation.check().name();
-    // default verbose
-
-//    boolean doVerbose = false;
-
-//    switch (verboseMode) {
-//      case ALL:
-//        doVerbose = true;
-//        break;
-//      case MITIGATED:
-//        doVerbose = violationContext.violationLevelPassedPreventionActivation();
-//        break;
-//      case SELECTED:
-//        doVerbose = violationContext.violationLevelPassedPreventionActivation() && SELECTED_CHECKS.contains(checkName);
-//        break;
-//    }
-    if (verboseMode.doVerbose(violationContext) || violation.flagSet(DISPLAY_IN_ALL_VERBOSE_MODES)) {
-      broadcastVerbose(player, violationContext);
-    }
+    broadcastVerbose(player, violationContext);
     // console output
     String trustFactor = user.trustFactor().name().toLowerCase().replace("_", "");
     String vlAdded = formatDouble((violationContext.violationLevelAfter() - violationContext.violationLevelBefore()), 2);
@@ -378,34 +361,45 @@ public final class ViolationProcessor extends Module {
       : commandMap.getCommand(label) instanceof PluginIdentifiableCommand;
   }
 
-  private static final List<MessageChannel> VERBOSE_MESSAGE_CHANNELS =
-    Arrays.asList(MessageChannel.VIOLATION_FINE/*, MessageChannel.VIOLATION_SIMPLE*/);
-
   public void broadcastVerbose(Player target, ViolationContext violationContext) {
-    for (MessageChannel verboseMessageChannel : VERBOSE_MESSAGE_CHANNELS) {
-      Collection<Player> receivers = verboseMessageChannel.receivers();
-      if (receivers.isEmpty()) {
-        return;
-      }
-      PlaceholderContext violationPlaceholder = violationContext.violation().placeholder();
-      Map<String, String> granular = violationContext.violation().granular();
-      ViolationOutputMode mode = verboseMessageChannel == MessageChannel.VIOLATION_SIMPLE ? ViolationOutputMode.SIMPLE : ViolationOutputMode.FINE;
-      Map<Language, String> messages = new EnumMap<>(Language.class);
-      for (Player receiver : receivers) {
-        User receiverUser = UserRepository.userOf(receiver);
-        if (!receiverUser.receives(verboseMessageChannel)) {
-          continue;
-        }
-        Predicate<Player> constraint = receiverUser.channelPlayerConstraint(verboseMessageChannel);
+    List<User> receivers = verboseReceivers(target, violationContext);
+    if (receivers.isEmpty()) {
+      return;
+    }
+    Violation violation = violationContext.violation();
+    Map<Language, String> messages = new EnumMap<>(Language.class);
+    for (User receiver : receivers) {
+      String message = messages.computeIfAbsent(receiver.language(), language -> {
+        ViolationPlaceholderContext context = violationContext.placeholder(DetailScope.FULL, language);
+        return MessageFormatter.resolveVerboseMessage(target, violation.placeholder().merge(context), ViolationOutputMode.FINE, language);
+      });
+      receiver.sendRichMessage(verboseComponent(message, violation.granular()));
+    }
+  }
+
+  List<User> verboseReceivers(Player target, ViolationContext context) {
+    boolean normalVerbose = verboseMode.doVerbose(context) || context.violation().flagSet(DISPLAY_IN_ALL_VERBOSE_MODES);
+    Set<Player> candidates = MessageChannel.DIAGNOSTIC_FLAGS.receivers();
+    if (normalVerbose) {
+      Set<Player> subscribers = MessageChannel.VIOLATION_FINE.receivers();
+      candidates = candidates.isEmpty() ? subscribers : Sets.union(candidates, subscribers);
+    }
+    if (candidates.isEmpty()) {
+      return Collections.emptyList();
+    }
+    List<User> receivers = new ArrayList<>();
+    for (Player player : candidates) {
+      User receiver = UserRepository.userOf(player);
+      if (receiver.receives(MessageChannel.DIAGNOSTIC_FLAGS)) {
+        receivers.add(receiver);
+      } else if (normalVerbose && receiver.receives(MessageChannel.VIOLATION_FINE)) {
+        Predicate<Player> constraint = receiver.channelPlayerConstraint(MessageChannel.VIOLATION_FINE);
         if (constraint == null || constraint.test(target)) {
-          String message = messages.computeIfAbsent(receiverUser.language(), language -> {
-            ViolationPlaceholderContext context = violationContext.placeholder(DetailScope.FULL, language);
-            return MessageFormatter.resolveVerboseMessage(target, violationPlaceholder.merge(context), mode, language);
-          });
-          receiverUser.sendRichMessage(verboseComponent(message, granular));
+          receivers.add(receiver);
         }
       }
     }
+    return receivers;
   }
 
   private TextComponent verboseComponent(String message, Map<String, String> granularInfos) {

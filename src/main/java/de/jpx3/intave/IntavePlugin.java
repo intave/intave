@@ -37,7 +37,6 @@ import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.connect.IntaveDomains;
 import de.jpx3.intave.connect.customclient.CustomClientSupportService;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
-import de.jpx3.intave.entity.EntityLookup;
 import de.jpx3.intave.entity.type.EntityTypeDataAccessor;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.Synchronizer;
@@ -243,7 +242,6 @@ public final class IntavePlugin extends JavaPlugin {
       ItemProperties.setup();
       BlockShapePatcher.setup();
       BlockInteractionPatches.setup();
-      EntityLookup.setup();
 
       versions = new IntaveVersionList();
       try {

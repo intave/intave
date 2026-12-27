@@ -14,6 +14,7 @@ package de.jpx3.intave.check.movement.recording;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
+import de.jpx3.intave.block.collision.modifier.CollisionModifiers;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.block.shape.BlockShapes;
@@ -152,6 +153,24 @@ final class MovementRecordingPhysicsTests {
 			}
 		});
 		assertEquals(List.of(24, 25), checked);
+	}
+
+	@Test
+	void minimumScaleStairs() throws IOException {
+		List<Integer> checked = new ArrayList<>();
+		processRecordingResource("physics_test_runs/attributes/minimum_scale_stairs_26.3.ptr", (tick, simulation, actual) -> {
+			if (tick == 32 || tick == 34 || tick == 170) {
+				var environment = simulation.environment();
+				assertEquals(0.6F / 16, environment.width());
+				assertEquals(actual.motionY(), simulation.offsetMotion().motionY(), 1.0E-6);
+				if (tick == 170) {
+					assertTrue(simulation.result().edgeSneak());
+					assertEquals(actual.motionX(), simulation.offsetMotion().motionX(), 1.0E-6);
+				}
+				checked.add(tick);
+			}
+		});
+		assertEquals(List.of(32, 34, 170), checked);
 	}
 
 	@Test
@@ -913,7 +932,11 @@ final class MovementRecordingPhysicsTests {
 		if (initialFrameState != null) {
 			replayPlayerState.applyInitial(user, initialFrameState);
 		}
+		Map<Long, List<TeleportAction>> teleports = new HashMap<>();
 		for (Action action : actions) {
+			if (action instanceof TeleportAction teleport) {
+				teleports.computeIfAbsent(teleport.frameIndex(), ignored -> new ArrayList<>()).add(teleport);
+			}
 			if (action instanceof RainChangeAction rain && rain.frameIndex <= firstPositionFrame) {
 				metadata.raining = rain.raining;
 			}
@@ -954,6 +977,7 @@ final class MovementRecordingPhysicsTests {
 			Input input = frame.input();
 
 			var previousVehicle = previousRide == null ? null : metadata.vehicle();
+			var lastBoatStatus = metadata.boatStatus();
 			if (previousVehicle != null) {
 				var connection = user.meta().connection();
 				for (int passenger : connection.sittingOn(previousVehicle.entityId())) connection.noteDismount(passenger);
@@ -993,6 +1017,11 @@ final class MovementRecordingPhysicsTests {
 				boolean newMount = previousVehicle == null || previousVehicle.entityId() != metadata.vehicle().entityId();
 				if (newMount) metadata.activeTick(VEHICLE_ATTACHMENT);
 				boolean takeControl = newMount || !previousRide.driving();
+				// During continuous driving, floatBoat needs the status computed on the preceding tick.
+				if (metadata.isInBoat() && !takeControl && ride.driving()
+					&& ride.start().position().equals(metadata.verifiedLastPosition())) {
+					metadata.setBoatStatus(lastBoatStatus);
+				}
 				prepareMountedFrame(user, frame, takeControl, replayPlayerState.explicitTickEnds);
 				if (!ride.driving()) continue;
 			} else if (previousRide != null) {
@@ -1001,6 +1030,12 @@ final class MovementRecordingPhysicsTests {
 				metadata.setBaseMotion(Motion.newEmpty());
 				metadata.clearPostTickMotionCandidates();
 				metadata.legacyVehicleKeyInput = false;
+			}
+			// A driving frame carries its own origin. A confirmed teleport on foot has no movement frame.
+			if (ride == null && !teleports.isEmpty()) {
+				for (TeleportAction teleport : teleports.getOrDefault((long) tick, List.of())) {
+					metadata.applyTeleportMovement(teleport.target(), teleport.onGround());
+				}
 			}
 			metadata.updateMovement(
 				location.getX(), location.getY(), location.getZ(),
@@ -1430,6 +1465,7 @@ final class MovementRecordingPhysicsTests {
 		MinecraftVersion serverVersion = recording.serverVersion();
 		MinecraftVersion.setCurrent(serverVersion);
 		ItemProperties.setup();
+		CollisionModifiers.setup();
 		DrillResolver.manualInit(DenyShapeResolverPipeline.create());
 		Fluids.overrideFluids(recording.fluids());
 		BlockVariantRegister.overrideVariants(recording.blockVariants());
@@ -1635,7 +1671,10 @@ final class MovementRecordingPhysicsTests {
 			// Before CLIENT_TICK_END, LOOK completes the tick before steering and VEHICLE_MOVE.
 			if (!explicitTickEnds) user.meta().completeClientTick();
 		}
-		if (!user.meta().protocol().sendsInputs()) {
+		if (movement.mount() != null && ride.forward() != null) {
+			movement.steerMount(ride.strafe(), ride.forward());
+			movement.clientPressedJump = frame.input().jumpKey();
+		} else if (!user.meta().protocol().sendsInputs()) {
 			movement.legacyVehicleKeyInput = ride.forward() != null || ride.driving();
 			movement.legacyVehicleForwardKey = ride.forward() == null ? frame.input().forward() : (int) (ride.forward() / 0.98F);
 			movement.legacyVehicleStrafeKey = ride.strafe() == null ? frame.input().strafe() : (int) (ride.strafe() / 0.98F);
@@ -1924,7 +1963,16 @@ final class MovementRecordingPhysicsTests {
 		MovementMetadata metadata = user.meta().movement();
 		int recordedAttackReductions = 0;
 		for (Action action : actions) {
-			if (action instanceof ReceiveVelocity velocity) {
+			if (action instanceof MotionChange change && change.tickRange().start() == tick) {
+				if (change.ofVehicle() && metadata.vehicle() == null) {
+					continue;
+				}
+				SetOrAddMotion update = change.ofVehicle()
+					? SetOrAddMotion.pendingForVehicle(change.motion(), change.mode(), metadata.vehicle().entityId())
+					: SetOrAddMotion.pendingForPlayer(change.motion(), change.mode());
+				update.activate(metadata);
+				update.setRunNotAfter(metadata.currentTick() + change.tickRange().end() - change.tickRange().start() - 1);
+			} else if (action instanceof ReceiveVelocity velocity) {
 				if (velocity.tickRange().start() == tick) {
 					Motion motion = velocity.motion();
 					long duration = velocity.tickRange().end() - velocity.tickRange().start();

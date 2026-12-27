@@ -51,6 +51,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.ProtocolVersions;
+import de.jpx3.intave.world.raytrace.ItemAttackRay;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.ChatColor;
@@ -154,7 +155,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       if (allowImmediately && !attack.pistonExempt()) {
         // Make a first attempt at ray-tracing to enhance player experience
         preliminary = attack.raytrace(user, computeExpansionFor(user, entity, true));
-        allowImmediately = preliminary.reach() <= attack.maximumReach();
+        allowImmediately = preliminary.withinReach(attack.maximumReach());
       }
       if (debugReach) {
         String firstTrace = "";
@@ -212,9 +213,22 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       return;
     }
 
-    Attack attack = new Attack(-1, 0, user.meta().movement().pose(), user);
+    PlayerInventory items = user.meta().inventory().playerInventory();
+    String hand;
+    AttackRange range;
+    synchronized (items) {
+      hand = Attack.describeHand(items);
+      range = items.mainHandAttackRange();
+    }
+    String ray = "Range unknown";
+    if (range != null) {
+      boolean creative = user.meta().abilities().inGameMode(GameMode.CREATIVE);
+      double end = range == AttackRange.STANDARD ? Raytracing.reachDistanceOf(user) : range.maximum(creative);
+      ray = "Base ray " + formatDouble(range.minimum(creative), 4) + " to " + formatDouble(end, 4)
+        + " plus forward movement  Margin " + formatDouble(range.hitboxMargin(), 4);
+    }
     user.sendMessage(REACH_PREFIX + ChatColor.AQUA + "Spear jab" + ChatColor.GRAY
-      + "  Server selects targets" + reachSnapshotDetails(user, attack));
+      + "  Server selects targets  " + ChatColor.WHITE + hand + ChatColor.GRAY + "  " + ray);
   }
 
   private String reachTarget(int entityId) {
@@ -225,7 +239,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     double base = Raytracing.reachDistanceOf(user);
     String limit = attack.reachKnown() ? formatDouble(attack.maximumReach(), 4) : "unknown";
     return ChatColor.WHITE + "  " + attack.handDescription
-      + ChatColor.GRAY + "  Limit " + ChatColor.WHITE + limit
+      + ChatColor.GRAY + attack.limitLabel() + ChatColor.WHITE + limit
       + (!attack.reachKnown() || base != attack.maximumReach() ? ChatColor.GRAY + "  Base " + ChatColor.WHITE + formatDouble(base, 4) : "")
       + (attack.hitboxMargin() > 0 ? ChatColor.GRAY + "  Margin " + ChatColor.WHITE + formatDouble(attack.hitboxMargin(), 4) : "")
       + (attack.usedPreviousSpearReach() ? ChatColor.GOLD + "  Previous spear this tick" : "");
@@ -518,11 +532,11 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
    */
   private void processAttackRaytraceBruteforceFor(User user, Entity entity, Attack attack) {
     Raytrace lowestRaytrace = attack.raytrace(user, 0.25f);
-    if (lowestRaytrace.reach() > attack.maximumReach()) {
+    if (!lowestRaytrace.withinReach(attack.maximumReach())) {
       int maxEntriesBack = trustFactorSetting("pending-allowance", user.player())
         + (int) MathHelper.minmax(0, LatencyStudy.cachedAverage(), 20);
       lowestRaytrace = attack.traceHistory(user, attack.origin, maxEntriesBack, lowestRaytrace);
-      if (lowestRaytrace.reach() > attack.maximumReach()) {
+      if (!lowestRaytrace.withinReach(attack.maximumReach())) {
         lowestRaytrace = attack.traceHistory(user, user.meta().movement().position(), maxEntriesBack, lowestRaytrace);
       }
     }
@@ -564,7 +578,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     Player player = user.player();
     MetadataBundle meta = user.meta();
     String entityName = attacked.entityName();
-    double maximumReach = attack.maximumReach();
+    double maximumReach = attack.maximumReachAtPitch(meta.movement().rotationPitch);
     meta.attack().setLastReach(raytrace.reach());
     RaytraceResult result = RaytraceResult.of(raytrace, maximumReach);
     if (user.receives(MessageChannel.DEBUG_REACH)) {
@@ -574,7 +588,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         Modules.debugBoxes().recordReach(user, raytrace.reach());
       }
       user.sendMessage(REACH_PREFIX + result.debugLabel + measured + reachTarget(attack.entityId())
-        + ChatColor.GRAY + "  Limit " + ChatColor.WHITE + formatDouble(maximumReach, 4)
+        + ChatColor.GRAY + attack.limitLabel() + ChatColor.WHITE + formatDouble(maximumReach, 4)
         + ChatColor.GRAY + "  Expansion " + ChatColor.WHITE + formatDouble(expansion, 4)
         + ChatColor.GRAY + "  Delay " + ChatColor.WHITE + attack.delay() + " ms"
         + (estimated ? ChatColor.GOLD + "  Estimated" : ""));
@@ -771,9 +785,8 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     private final long pendingFeedbackPackets;
     private final Pose playerPose;
     private final double maximumReach;
-    private final double hitboxMargin;
+    private final @Nullable ItemAttackRay itemRay;
     private final boolean reachKnown;
-    private final boolean usedPreviousSpearReach;
     private final String handDescription;
     private final long timestamp = System.currentTimeMillis();
 
@@ -807,15 +820,10 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         this.handDescription = debugReach ? describeHand(items) : "";
       }
       AttackRange previous = supportsItemReach ? inventory.previousSpearThisTick() : null;
-      double base = Raytracing.reachDistanceOf(user);
-      boolean creative = user.meta().abilities().inGameMode(GameMode.CREATIVE);
-      double currentLimit = current == null ? 0 : current.maximumReach(base, creative);
-      double previousLimit = previous == null ? 0 : previous.maximumReach(base, creative);
-      this.usedPreviousSpearReach = previous != null && (current == null || previousLimit > currentLimit);
-      AttackRange reach = usedPreviousSpearReach ? previous : current;
-      this.reachKnown = reach != null;
-      this.maximumReach = usedPreviousSpearReach ? previousLimit : currentLimit;
-      this.hitboxMargin = reachKnown ? reach.hitboxMargin() : 0.0D;
+      this.reachKnown = current != null;
+      double baseReach = Raytracing.reachDistanceOf(user);
+      this.itemRay = ItemAttackRay.capture(user, current, previous, baseReach);
+      this.maximumReach = itemRay == null ? baseReach : itemRay.maximumReach(user.meta().movement().rotationPitch);
       this.pistonExempt = reachKnown && target != null && target.pistonPositionUncertain()
         && withinPistonReach(user.meta().movement().eyeHeight(playerPose));
     }
@@ -848,19 +856,26 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         for (int step = 0; step <= snapshot.newPosRotationIncrements; step++) {
           BoundingBox box = target.historicalHitbox(snapshot, step, useAlternativeY);
           Raytrace result = raytrace(user, from, box, 0.13f);
-          if (result.reach() <= maximumReach) return result;
-          if (result.reach() < best.reach()) best = result;
+          if (result.withinReach(maximumReach)) {
+            return result;
+          }
+          if (result.reach() < best.reach()) {
+            best = result;
+          }
         }
       }
       return best;
     }
 
     private Raytrace raytrace(User user, Position from, BoundingBox hitbox, float expansion) {
+      if (itemRay != null) {
+        return itemRay.trace(user, hitbox, from, eyes, expansion);
+      }
       MovementMetadata movement = user.meta().movement();
       return Raytracing.doubleMDFBlockConstraintEntityRaytrace(
         user, hitbox, from.getX(), from.getY(), from.getZ(),
         movement.lastRotationYaw % 360f, movement.rotationYaw % 360f, movement.rotationPitch,
-        Math.max(expansion, hitboxMargin), user.protocolVersion() < 314, maximumReach, eyes
+        expansion, user.protocolVersion() < 314, maximumReach, eyes
       );
     }
 
@@ -876,12 +891,20 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       return maximumReach;
     }
 
+    private double maximumReachAtPitch(float pitch) {
+      return itemRay == null ? maximumReach : itemRay.maximumReach(pitch);
+    }
+
+    private String limitLabel() {
+      return usedPreviousSpearReach() ? "  Pick estimate " : "  Limit ";
+    }
+
     double hitboxMargin() {
-      return hitboxMargin;
+      return itemRay == null ? 0 : itemRay.hitboxMargin();
     }
 
     boolean usedPreviousSpearReach() {
-      return usedPreviousSpearReach;
+      return itemRay != null && itemRay.usesPreviousSpearReach();
     }
 
     private static String describeHand(PlayerInventory items) {
@@ -952,10 +975,9 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
      * @since 14.5.8
      */
     public static RaytraceResult of(Raytrace raytrace, double limit) {
-      double reach = raytrace.reach();
       if (raytrace.missed()) {
         return MISS;
-      } else if (reach > limit) {
+      } else if (!raytrace.withinReach(limit)) {
         return REACH;
       } else {
         return VALID;

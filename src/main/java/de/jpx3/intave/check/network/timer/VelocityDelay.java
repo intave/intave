@@ -55,7 +55,7 @@ public final class VelocityDelay extends PlayerCheckPart<Timer> {
     if (!user.hasPlayer() || user.protocolVersion() < VER_1_19_4) {
       return;
     }
-    Integer entityId = join.getPlayer().getEntityId();
+    Integer entityId = user.entityId();
     user.meta().connection().feedback().observe().source(ENTITY_VELOCITY)
       .filter(event -> entityId.equals(event.entityId()))
       .subscribe(this::onReply);

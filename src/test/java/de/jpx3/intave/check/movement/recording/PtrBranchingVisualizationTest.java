@@ -229,7 +229,7 @@ final class PtrBranchingVisualizationTest {
 		int selectedDepth = Math.max(0, Math.min(2, selected.searchDepth()));
 		Position startPosition = rootEnvironment.verifiedLastPosition();
 		Position targetPosition = rootEnvironment.position();
-		Position lastReportedPosition = rootEnvironment.lastPosition();
+		Position lastReportedPosition = rootEnvironment.lastReportedPosition();
 		double flyingLimit = user.meta().protocol().flyingPacketUncertaintyRadius();
 		List<MultiTickLayerTrace> layers = new ArrayList<>();
 		List<MultiTickStepTrace> selectedPath = List.of();

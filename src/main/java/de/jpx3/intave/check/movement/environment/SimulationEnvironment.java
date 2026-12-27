@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.movement.environment;
 
+import de.jpx3.intave.module.tracker.entity.Mountable;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
@@ -28,12 +29,13 @@ import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.MountInterpolation;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
+import de.jpx3.intave.user.meta.LivingAttributes;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.world.border.WorldBorder;
@@ -71,6 +73,11 @@ public interface SimulationEnvironment {
   double lastPositionX();
   double lastPositionY();
   double lastPositionZ();
+
+  // Inferred ticks advance lastPosition(), but the client's reporting radius stays fixed.
+  default Position lastReportedPosition() {
+    return lastPosition();
+  }
 
   default Rotation lastRotation() {
     return new Rotation(lastRotationYaw(), lastRotationPitch());
@@ -291,7 +298,7 @@ public interface SimulationEnvironment {
   // Entity.getBlockSpeedFactor @ 1.19
   default float blockSpeedFactor() {
     User user = user();
-    AbilityMetadata abilities = user.meta().abilities();
+    LivingAttributes abilities = body();
     ProtocolMetadata protocol = user.meta().protocol();
     float speedFactor;
     if (protocol.trailsAndTailsUpdate()) {
@@ -493,6 +500,16 @@ public interface SimulationEnvironment {
   double fallDistance();
   void resetFallDistance();
   void addFallDistance(double fallDistance);
+
+  default @Nullable Mountable mount() {
+    Entity vehicle = vehicle();
+    return vehicle instanceof Mountable ? (Mountable) vehicle : null;
+  }
+
+  default LivingAttributes body() {
+    Mountable mount = mount();
+    return mount == null ? user().meta().abilities() : mount.attributes();
+  }
 
   boolean isInVehicle();
 
@@ -740,6 +757,9 @@ public interface SimulationEnvironment {
     return false;
   }
 
+  @Nullable MountInterpolation mountInterpolation();
+  void setMountInterpolation(@Nullable MountInterpolation interpolation);
+
   RiptideSpin riptideSpin();
   void setRiptideSpin(RiptideSpin spin);
 
@@ -790,20 +810,19 @@ public interface SimulationEnvironment {
     if (!simulation.resultsInFlyingPacket(this, flyingLimit)) {
       return false;
     }
-    reinterpretMovePacket(simulation);
-    return true;
-  }
-
-  default void reinterpretMovePacket(Simulation simulation) {
+    Position inferredPosition = simulation.postTickPosition();
+    if (!lastReportedPosition().isWithin(inferredPosition, flyingLimit)) {
+      return false;
+    }
     Position verifiedLastPosition = verifiedLastPosition();
     Rotation lastRotation = lastRotation();
-    Position subversivePosition = verifiedLastPosition.add(simulation.offsetMotion());
 
-    updateMovement(subversivePosition, null);
+    updateMovement(inferredPosition, null);
     setLastPosition(verifiedLastPosition);
     setLastRotation(lastRotation);
     activeTick(MoveMetric.FLYING_PACKET_ACCURATE);
     setTreatThisFlyPacketAsMovePacket(true);
+    return true;
   }
 
   default boolean shouldBeInSleepingPose() {
@@ -957,6 +976,10 @@ public interface SimulationEnvironment {
 
   default SimulationEnvironment mutableView() {
     return MutableSimulationEnvironmentView.of(this);
+  }
+
+  default SimulationEnvironment mountTravelView(Position start, Position end) {
+    return MutableSimulationEnvironmentView.mountTravel(this, start, end);
   }
 
   default SimulationEnvironment mutableViewBeforePush(Position position, SimulationResult travel, PistonTick pistons) {

@@ -102,6 +102,16 @@ public final class SimulationResult {
 		return travelOffset;
 	}
 
+	public SimulationResult withoutDisplacement() {
+		return withReportedOffset(Motion.newEmpty());
+	}
+
+	public SimulationResult withReportedOffset(Motion reported) {
+		return new SimulationResult(actualMotion, reported, intermittentResult,
+			onGround, collidedHorizontally, collidedVertically, resetMotionX, resetMotionZ,
+			step, edgeSneak, yStepHeight, travelOffset, pistonPush);
+	}
+
 	// A position change before travel affects the packet displacement but not the travel velocity.
 	public SimulationResult withVerticalOffset(double offset) {
 		return new SimulationResult(actualMotion, offsetMotion.copy().add(0, offset, 0), intermittentResult,

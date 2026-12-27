@@ -63,37 +63,6 @@ final class EntityDimensions {
     return scale;
   }
 
-  void setBaby(boolean baby) {
-    this.baby = baby;
-    dirty = true;
-  }
-
-  void setVariant(int variant) {
-    this.variant = variant;
-    dirty = true;
-  }
-
-  void setRadius(float radius) {
-    this.radius = radius;
-    dirty = true;
-  }
-
-  void setInteractionSize(float width, float height) {
-    interactionWidth = width;
-    interactionHeight = height;
-    dirty = true;
-  }
-
-  void setSize(int size) {
-    this.size = size;
-    dirty = true;
-  }
-
-  void setArmorStandFlags(boolean small, boolean marker) {
-    this.marker = marker;
-    setBaby(small);
-  }
-
   void setScale(double value) {
     if (protocol < VER_1_20_5 || !spawn.isLivingEntity()) return;
     float limit = kind.equals("shulker") ? 3 : kind.equals("happyghast") ? 1 : 16;
@@ -114,14 +83,21 @@ final class EntityDimensions {
     if (value == null) return;
     switch (field.key) {
       case "baby":
-        if (value instanceof Boolean) baby = (boolean) value;
-        else if (value instanceof Byte) {
+        if (value instanceof Boolean) {
+          baby = (boolean) value;
+        } else if (field.name.equals("age") && value instanceof Number) {
+          baby = ((Number) value).intValue() < 0;
+        } else if (value instanceof Byte) {
           byte flags = (byte) value;
           if (spawn.isArmorStand()) {
             marker = (flags & 16) != 0;
             baby = (flags & 1) != 0;
-          } else baby = field.name.equals("age") ? flags < 0 : flags != 0;
-        } else return;
+          } else {
+            baby = flags != 0;
+          }
+        } else {
+          return;
+        }
         break;
       case "pose":
         if (!(value instanceof Integer) || !spawn.isLivingEntity()) return;

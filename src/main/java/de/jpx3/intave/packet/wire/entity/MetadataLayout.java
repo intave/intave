@@ -290,7 +290,7 @@ enum MetadataLayout {
 			case STRING:
 				String string = VARINT_STRING.decode(in);
 				return string.length() <= 16 ? string : null;
-			case VAR_LONG: VARLONG.decode(in); break;
+			case VAR_LONG: return VARLONG.decode(in);
 			case ITEM: ItemStack.codecFor(protocol).decode(in); break;
 			case LEGACY_POSITION:
 			case ROTATIONS:

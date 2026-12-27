@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.test;
 
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.test.record.MovementFrameState;
@@ -207,8 +208,12 @@ public final class PhysicsTestRecorder extends Module {
 	}
 
 	public @Nullable VelocityCapture beginVelocity(User user, Motion motion) {
+		return beginVelocity(user, motion, null);
+	}
+
+	public @Nullable VelocityCapture beginVelocity(User user, Motion motion, @Nullable SetOrAddMotion.Mode vehicleMode) {
 		MovementRecording movementRecording = recordingSessionOf(user);
-		return movementRecording == null ? null : new VelocityCapture(movementRecording, movementRecording.beginVelocity(motion));
+		return movementRecording == null ? null : new VelocityCapture(movementRecording, movementRecording.beginVelocity(motion, vehicleMode));
 	}
 
 	public void completeVelocity(@Nullable VelocityCapture capture) {

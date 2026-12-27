@@ -26,7 +26,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.Supplier;
 
 final class FoliaTaskScheduler extends TaskScheduler<ScheduledTask> {
   private static final AsyncScheduler ASYNC_SCHEDULER;
@@ -70,16 +69,6 @@ final class FoliaTaskScheduler extends TaskScheduler<ScheduledTask> {
     } catch (ReflectiveOperationException exception) {
       throw new IllegalStateException("Failed to start teleport for entity " + entity.getUniqueId(), exception);
     }
-  }
-
-  static <T> CompletableFuture<T> readOnEntityRegion(Entity entity, Supplier<T> read) {
-    EntityScheduler scheduler = ENTITY_SCHEDULER.apply(entity);
-    if (scheduler == null) return CompletableFuture.completedFuture(null);
-    CompletableFuture<Boolean> available = new CompletableFuture<>();
-    CompletableFuture<T> result = available.thenApply(present -> present ? read.get() : null);
-    if (scheduler.run(IntavePlugin.singletonInstance(), task -> available.complete(true),
-      () -> available.complete(false)) == null) available.complete(false);
-    return result;
   }
 
   @Override

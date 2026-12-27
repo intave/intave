@@ -199,6 +199,20 @@ final class FilterSubscriptionTest {
   }
 
   @Test
+  void preservesMountableEntityHealthEvenWithoutARider() {
+    MinecraftVersion.setCurrent(VER26_3);
+    protocol = 777;
+    linkFilter();
+    int entityId = 2;
+    for (String name : List.of("Horse", "Pig", "Strider")) {
+      EntityTypeData type = new EntityTypeData(name, null, 0, true, 0);
+      user.meta().connection().enterEntity(Entity.create(entityId, type, false, protocol));
+      assertEquals(40F, sendHealth(entityId, 40F), name);
+      entityId++;
+    }
+  }
+
+  @Test
   void masksOnlyOtherTrackedLivingEntitiesAcrossClientVersions() {
     MinecraftVersion.setCurrent(VER26_3);
     ConnectionMetadata connection = user.meta().connection();

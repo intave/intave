@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.movement.branch;
 
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
@@ -31,7 +32,7 @@ final class JumpBrancher extends MovementSearchBrancher {
 
 	@Override
   public void branch(MovementSearchInput input, MovementSearchBranch inputBranch, Collection<MovementSearchBranch> outputBranches) {
-    if (!input.jumpingBranchNecessary()) {
+    if (input.simulator() == Simulators.MOUNT || !input.jumpingBranchNecessary()) {
       outputBranches.add(inputBranch);
       return;
     }

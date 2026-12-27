@@ -14,6 +14,7 @@ package de.jpx3.intave.block.fluid;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.physics.MaterialMagic;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
@@ -27,6 +28,9 @@ import java.lang.reflect.Method;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.WATERFLOW_PUSH;
 import static de.jpx3.intave.share.ClientMath.ceil;
 import static de.jpx3.intave.share.ClientMath.floor;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_14;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
 
 final class v13Fluidflow implements FluidFlow {
   private static final Method IS_ULTRA_WARM = ultraWarmMethod();
@@ -59,14 +63,17 @@ final class v13Fluidflow implements FluidFlow {
     int countedWaterCollisions = 0;
     boolean doublePrecision = user.meta().protocol().fluidHeightUsesDoublePrecision();
     boolean combined = user.meta().protocol().usesCombinedFluidInteraction();
-    double depthBaseY = combined ? boundingBox.minY : wrappedBoundingBox.minY;
+    boolean drivenVehicle = environment.simulator() == Simulators.BOAT || environment.simulator() == Simulators.MOUNT;
+    boolean useFluidInteraction = combined || (drivenVehicle && doublePrecision);
+    boolean checkAbove = combined || (drivenVehicle && user.protocolVersion() >= VER_1_14);
+    double depthBaseY = useFluidInteraction ? boundingBox.minY : wrappedBoundingBox.minY;
 
     for (int x = minX; x < maxX; ++x) {
       for (int y = minY; y < maxY; ++y) {
         for (int z = minZ; z < maxZ; ++z) {
           Fluid fluid = VolatileBlockAccess.fluidAccess(user, x, y, z);
           if (fluid.isOfWater()) {
-            float height = combined ? fluid.heightAt(user, x, y, z) : fluid.height();
+            float height = checkAbove ? fluid.heightAt(user, x, y, z) : fluid.height();
             double fluidSurfaceY = fluidSurfaceY(y, height, doublePrecision);
             if (fluidSurfaceY >= wrappedBoundingBox.minY) {
               inWater = true;
@@ -86,11 +93,27 @@ final class v13Fluidflow implements FluidFlow {
       }
     }
 
-    if (applyFlow && waterFlowTotal != null && (combined
+    if (applyFlow && waterFlowTotal != null && (useFluidInteraction
       ? waterFlowTotal.lengthSquared() >= (double) 1.0E-5F : waterFlowTotal.length() > 0.0D)) {
-      waterFlowTotal.multiply(1.0D / countedWaterCollisions);
+      // Before EntityFluidInteraction, Entity averaged the current before normalizing it.
+      if (!drivenVehicle || !useFluidInteraction) {
+        waterFlowTotal.multiply(1.0D / countedWaterCollisions);
+      }
+      if (drivenVehicle) {
+        double length = waterFlowTotal.length();
+        if (user.protocolVersion() < VER_1_17) {
+          length = (float) length;
+        }
+        double minimum = user.protocolVersion() >= VER_1_21_2 ? 1.0E-5F : 1.0E-4D;
+        if (length < minimum) {
+          return inWater;
+        }
+        waterFlowTotal.motionX /= length;
+        waterFlowTotal.motionY /= length;
+        waterFlowTotal.motionZ /= length;
+      }
       waterFlowTotal.multiply(0.014D);
-      if (!combined && Math.abs(baseMotion.motionX) < 0.003D &&
+      if (!drivenVehicle && !combined && Math.abs(baseMotion.motionX) < 0.003D &&
         Math.abs(baseMotion.motionZ) < 0.003D &&
         waterFlowTotal.length() < 0.0045000000000000005D
       ) {
@@ -174,7 +197,11 @@ final class v13Fluidflow implements FluidFlow {
         ? lavaFlowTotal.lengthSquared() >= (double) 1.0E-5F
         : lavaFlowTotal.length() > 0.0D;
       if (currentPresent) {
-        lavaFlowTotal.multiply(1.0D / (double) countedLavaCollisions);
+        if (environment.simulator() == Simulators.MOUNT) {
+          lavaFlowTotal.normalize();
+        } else {
+          lavaFlowTotal.multiply(1.0D / (double) countedLavaCollisions);
+        }
         lavaFlowTotal.multiply(lavaFlowScale(user.player().getWorld()));
         if (!user.meta().protocol().usesCombinedFluidInteraction() && Math.abs(baseMotion.motionX) < 0.003D
           && Math.abs(baseMotion.motionZ) < 0.003D

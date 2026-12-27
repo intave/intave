@@ -199,6 +199,25 @@ final class PlayerHandTrackerPacketPerfectTest {
 	}
 
 	@Test
+	void droppingASpearLeavesThePickAvailableUntilTickEnd() {
+		feedback.linker.linkSubscriptionsIn(new InventoryTracker());
+		User user = user(777);
+		var inventory = user.meta().inventory();
+		for (PlayerDigAction action : new PlayerDigAction[]{PlayerDigAction.DROP_ITEM, PlayerDigAction.DROP_ALL_ITEMS}) {
+			setHotbarItem(user, 0, "iron_spear");
+			MutableBlockDigPacket drop = WirePackets.createPlayPacket(BLOCK_DIG, 777);
+			drop.setAction(action);
+			receive(user, BLOCK_DIG, drop, true);
+			assertNull(inventory.previousSpearThisTick());
+			receive(user, BLOCK_DIG, drop, false);
+			assertEquals(4.625, inventory.previousSpearThisTick().maximumReach(3, false));
+			assertTrue(inventory.playerInventory().hasStandardAttackRange());
+			receive(user, CLIENT_TICK_END, roundTrip(SERVERBOUND, CLIENT_TICK_END, 777, out -> {}), false);
+			assertNull(inventory.previousSpearThisTick());
+		}
+	}
+
+	@Test
 	void pendingDurabilityChangeKeepsReachButRangeRemovalWaitsForAcknowledgement() {
 		feedback.linker.linkSubscriptionsIn(new InventoryTracker());
 		User user = user(777);

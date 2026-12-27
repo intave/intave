@@ -11,8 +11,15 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
+import de.jpx3.intave.check.movement.simulator.Simulators;
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.packet.contract.immutable.EntityEquipmentPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
+import de.jpx3.intave.packet.wire.WirePacketTestSupport;
+import de.jpx3.intave.packet.wire.payload.EntityEquipmentWirePacket;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.physics.BlockPhysics;
+import de.jpx3.intave.entity.type.EntityMetadataRegistry;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
@@ -22,9 +29,15 @@ import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
 import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
 import de.jpx3.intave.share.HitboxSize;
+import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.Relative;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -32,17 +45,23 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
+import io.netty.buffer.Unpooled;
 import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.RepetitionInfo;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Queue;
 import java.util.UUID;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARLONG;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.version.ProtocolVersions.*;
@@ -96,6 +115,282 @@ class EntityMountTrackerTest {
     vehicle = entity(10);
   }
 
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void saddleFeedbackAndFirstSeatDetermineHorseControl(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    vehicle.spawnAt(RIDER_POSITION, protocol);
+    mountLocalPlayer();
+    var movement = user.meta().movement();
+    assertSame(Simulators.MOUNT, movement.simulator());
+    var mount = assertInstanceOf(Mountable.class, vehicle);
+    assertSame(mount, movement.mount());
+    assertTrue(movement.controlsMount());
+
+    sendSaddle(protocol, true);
+    driveMount();
+    assertFalse(mount.hasStableControl());
+    acknowledge();
+    assertFalse(mount.hasStableControl());
+    driveMount();
+    assertTrue(mount.hasStableControl(), "Protocol " + protocol);
+    // A look tick alone does not establish that the rider is steering.
+    movement.completeClientTick();
+    assertFalse(mount.hasStableControl());
+    driveMount();
+    sendSaddle(protocol, false);
+    assertTrue(mount.hasStableControl());
+    acknowledge();
+    driveMount();
+    assertFalse(mount.hasStableControl(), "Protocol " + protocol);
+  }
+
+  @RepeatedTest(2 * (VER_26_4_1 - VER_1_21_2 + 1))
+  void itemSteeringRequiresAcknowledgedSaddleAndCorrectHandItem(RepetitionInfo repetition) {
+    int index = repetition.getCurrentRepetition() - 1;
+    int protocol = VER_1_21_2 + index / 2;
+    boolean pig = index % 2 == 0;
+    connect(protocol);
+    vehicle = entity(11, pig ? "Pig" : "Strider");
+    vehicle.spawnAt(RIDER_POSITION, protocol);
+    mountLocalPlayer();
+    var movement = user.meta().movement();
+    var mount = assertInstanceOf(ItemSteeredEntity.class, vehicle);
+    assertSame(mount, movement.mount());
+    var inventory = user.meta().inventory().playerInventory();
+    var carrot = new ItemStack(MinecraftKey.withDefaultNamespace("carrot_on_a_stick"), 1, protocol);
+    var fungus = new ItemStack(MinecraftKey.withDefaultNamespace("warped_fungus_on_a_stick"), 1, protocol);
+    inventory.updateHandEquipment(PlayerHand.MAIN_HAND, pig ? fungus : carrot).getAsBoolean();
+    assertFalse(movement.controlsMount());
+    var equip = inventory.updateHandEquipment(PlayerHand.OFF_HAND, pig ? carrot : fungus);
+    assertFalse(movement.controlsMount());
+    equip.getAsBoolean();
+    assertTrue(movement.controlsMount());
+
+    sendSaddle(protocol, true);
+    driveMount();
+    assertFalse(mount.hasStableControl());
+    acknowledge();
+    driveMount();
+    assertTrue(mount.hasStableControl());
+    int boostIndex = protocol >= VER_26_1_1 || pig && protocol < VER_1_21_5 ? 18 : 17;
+    sendWithFeedback(Server.ENTITY_METADATA, roundTrip(CLIENTBOUND, Server.ENTITY_METADATA, protocol, buffer -> {
+      VARINT.encode(buffer, vehicle.entityId());
+      buffer.writeByte(boostIndex).writeByte(1);
+      VARINT.encode(buffer, 180);
+      buffer.writeByte(0xFF);
+    }));
+    assertEquals(1.0F, mount.boostFactor());
+    assertFalse(mount.hasStableControl());
+    acknowledge();
+    assertTrue(mount.boostFactor() > 1.0F);
+    assertFalse(mount.hasStableControl());
+    driveMount();
+    assertTrue(mount.hasStableControl());
+
+    var unequip = inventory.updateHandEquipment(PlayerHand.OFF_HAND, null);
+    assertFalse(movement.controlsMount());
+    driveMount();
+    assertFalse(mount.hasStableControl());
+    unequip.getAsBoolean();
+    var switchHand = inventory.updateHandEquipment(PlayerHand.MAIN_HAND, pig ? carrot : fungus);
+    assertFalse(movement.controlsMount());
+    switchHand.getAsBoolean();
+    assertTrue(movement.controlsMount());
+    assertFalse(mount.hasStableControl());
+    driveMount();
+    assertTrue(mount.hasStableControl());
+    sendSaddle(protocol, false);
+    acknowledge();
+    driveMount();
+    assertFalse(mount.hasStableControl());
+  }
+
+  @Test
+  void newAnimalPredictionIsLimitedTo263() {
+    for (String name : new String[]{"Camel", "camel_husk", "happy_ghast", "Nautilus", "ZombieNautilus"}) {
+      EntityTypeData type = new EntityTypeData(name, HitboxSize.of(1.0F, 1.0F), 1, true, 0);
+      assertFalse(Entity.create(1, type, false, VER_26_2) instanceof Mountable);
+      assertTrue(Entity.create(1, type, false, VER_26_3) instanceof Mountable);
+      assertFalse(Entity.create(1, type, false, VER_26_4) instanceof Mountable);
+    }
+  }
+
+  @Test
+  void camelRequiresConfirmedTimeAndWaitsForPoseTransitions() {
+    connect(VER_26_3);
+    vehicle = entity(11, "Camel");
+    vehicle.spawnAt(RIDER_POSITION, VER_26_3);
+    CamelEntity camel = assertInstanceOf(CamelEntity.class, vehicle);
+    mountLocalPlayer();
+    sendSaddle(VER_26_3, true);
+    acknowledge();
+    driveMount();
+    assertFalse(camel.hasStableControl());
+    sendWithFeedback(Server.UPDATE_TIME, roundTrip(CLIENTBOUND, Server.UPDATE_TIME, VER_26_3,
+      out -> out.writeLong(1000L).writeByte(0)));
+    assertFalse(camel.hasStableControl());
+    acknowledge();
+    assertTrue(camel.hasStableControl());
+    sendWithFeedback(Server.ENTITY_METADATA, roundTrip(CLIENTBOUND, Server.ENTITY_METADATA, VER_26_3, out -> {
+      VARINT.encode(out, vehicle.entityId());
+      out.writeByte(20);
+      VARINT.encode(out, EntityMetadataRegistry.forProtocol(VER_26_3).serializerId(EntityMetadataRegistry.ValueType.VAR_LONG));
+      VARLONG.encode(out, -1000L);
+      out.writeByte(255);
+    }));
+    assertFalse(camel.refusesSteering());
+    acknowledge();
+    assertTrue(camel.refusesSteering());
+    for (int tick = 0; tick < 40; tick++) {
+      camel.updatePoseAfterInput(true, false);
+      camel.finishMove(true, true);
+    }
+    assertFalse(camel.hasStableControl());
+    camel.updatePoseAfterInput(true, false);
+    for (int tick = 0; tick < 52; tick++) {
+      assertTrue(camel.refusesSteering());
+      camel.finishMove(true, true);
+    }
+    assertFalse(camel.refusesSteering());
+    camel.onRiderJump(90, false);
+    camel.finishMove(false, false);
+    assertEquals(0.0F, camel.jumpCharge(true));
+    camel.onRiderJump(90, false);
+    camel.finishMove(true, true);
+    assertEquals(1.0F, camel.jumpCharge(true));
+    camel.finishMove(true, false);
+    assertEquals(54.0D, camel.recordedState().get(2).doubleValue());
+  }
+
+  @Test
+  void nautilusDashIsConsumedOnceAndSurvivesARecordedCooldown() {
+    connect(VER_26_3);
+    vehicle = entity(11, "zombie_nautilus");
+    vehicle.spawnAt(RIDER_POSITION, VER_26_3);
+    NautilusEntity nautilus = assertInstanceOf(NautilusEntity.class, vehicle);
+    mountLocalPlayer();
+    sendSaddle(VER_26_3, true);
+    driveMount();
+    assertFalse(nautilus.hasStableControl());
+    acknowledge();
+    driveMount();
+    assertTrue(nautilus.hasStableControl());
+    nautilus.onRiderJump(90, true);
+    nautilus.finishMove(false, false);
+    assertEquals(0.0F, nautilus.jumpCharge(false));
+    nautilus.onRiderJump(90, false);
+    nautilus.finishMove(false, false);
+    assertEquals(1.0F, nautilus.jumpCharge(false));
+    nautilus.finishMove(false, false);
+    assertEquals(0.0F, nautilus.jumpCharge(false));
+    NautilusEntity restored = (NautilusEntity) entity(12, "zombie_nautilus");
+    restored.restoreRecordedState(nautilus.recordedState(), false);
+    for (int tick = 0; tick < 38; tick++) {
+      restored.onRiderJump(90, false);
+      restored.finishMove(false, false);
+      assertEquals(0.0F, restored.jumpCharge(false));
+    }
+    restored.onRiderJump(90, false);
+    restored.finishMove(false, false);
+    assertEquals(1.0F, restored.jumpCharge(false));
+    vehicle.onUpdate();
+    sendAnimalFlag(20, true);
+    acknowledge();
+    assertEquals(39.0D, nautilus.recordedState().get(2).doubleValue());
+  }
+
+  @Test
+  void happyGhastRequiresBodyEquipmentAndStopsWhenHeldStill() {
+    connect(VER_26_3);
+    vehicle = entity(11, "happy_ghast");
+    vehicle.spawnAt(RIDER_POSITION, VER_26_3);
+    HappyGhastEntity ghast = assertInstanceOf(HappyGhastEntity.class, vehicle);
+    mountLocalPlayer();
+    ItemStack harness = new ItemStack(MinecraftKey.withDefaultNamespace("red_harness"), 1, VER_26_3);
+    Packet equipment = EntityEquipmentWirePacket.singleSlot(VER_26_3, vehicle.entityId(), EntityEquipmentPacket.Slot.BODY, harness);
+    sendWithFeedback(Server.ENTITY_EQUIPMENT, roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, VER_26_3,
+      out -> WirePacketTestSupport.encodePayload(equipment, out)));
+    driveMount();
+    assertFalse(ghast.hasStableControl());
+    acknowledge();
+    driveMount();
+    assertTrue(ghast.hasStableControl());
+    sendAnimalFlag(19, true);
+    assertTrue(user.meta().movement().controlsMount());
+    acknowledge();
+    assertFalse(user.meta().movement().controlsMount());
+    assertFalse(ghast.hasStableControl());
+    sendAnimalFlag(19, false);
+    acknowledge();
+    assertFalse(ghast.hasStableControl());
+    driveMount();
+    assertTrue(ghast.hasStableControl());
+  }
+
+  private void sendAnimalFlag(int index, boolean value) {
+    sendWithFeedback(Server.ENTITY_METADATA, roundTrip(CLIENTBOUND, Server.ENTITY_METADATA, VER_26_3, out -> {
+      VARINT.encode(out, vehicle.entityId());
+      out.writeByte(index);
+      VARINT.encode(out, EntityMetadataRegistry.forProtocol(VER_26_3).serializerId(EntityMetadataRegistry.ValueType.BOOLEAN));
+      out.writeBoolean(value).writeByte(255);
+    }));
+  }
+
+  private void driveMount() {
+    var movement = user.meta().movement();
+    int ticks = vehicle instanceof StriderEntity ? 5 : 3;
+    for (int tick = 0; tick < ticks; tick++) {
+      movement.recordRiderPosition(Rotation.zero());
+      movement.mount().finishMove(true, true);
+      movement.completeClientTick();
+    }
+  }
+
+  private void sendSaddle(int protocol, boolean equipped) {
+    if (protocol < VER_1_21_5) {
+      if (vehicle instanceof ItemSteeredEntity) {
+        sendWithFeedback(Server.ENTITY_METADATA, roundTrip(CLIENTBOUND, Server.ENTITY_METADATA, protocol, buffer -> {
+          VARINT.encode(buffer, vehicle.entityId());
+          buffer.writeByte(vehicle instanceof PigEntity ? 17 : 19).writeByte(8).writeBoolean(equipped).writeByte(0xFF);
+        }));
+      } else {
+        sendHorseFlags(protocol, equipped ? 0x06 : 0x02);
+      }
+      return;
+    }
+    var saddle = equipped ? new ItemStack(MinecraftKey.withDefaultNamespace("saddle"), 1, protocol) : null;
+    var equipment = EntityEquipmentWirePacket.singleSlot(protocol, vehicle.entityId(), EntityEquipmentPacket.Slot.SADDLE, saddle);
+    Packet decoded = roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, protocol,
+      buffer -> WirePacketTestSupport.encodePayload(equipment, buffer));
+    sendWithFeedback(Server.ENTITY_EQUIPMENT, decoded);
+  }
+
+  private void sendHorseFlags(int protocol, int flags) {
+    sendWithFeedback(Server.ENTITY_METADATA, roundTrip(CLIENTBOUND, Server.ENTITY_METADATA, protocol, buffer -> {
+      VARINT.encode(buffer, vehicle.entityId());
+      buffer.writeByte(17).writeByte(0).writeByte(flags).writeByte(0xFF);
+    }));
+  }
+
+  @Test
+  void horseFlagsCannotOverrideTheSaddleEquipmentSlot() {
+    connect(VER_1_21_5);
+    vehicle.spawnAt(RIDER_POSITION, VER_1_21_5);
+    mountLocalPlayer();
+    var mount = assertInstanceOf(Mountable.class, vehicle);
+    sendHorseFlags(VER_1_21_5, 0x06);
+    acknowledge();
+    driveMount();
+    assertFalse(mount.hasStableControl());
+    sendSaddle(VER_1_21_5, true);
+    acknowledge();
+    driveMount();
+    sendHorseFlags(VER_1_21_5, 0x02);
+    acknowledge();
+    assertTrue(mount.hasStableControl());
+  }
+
   @Test
   void mountingWaitsForAcknowledgementAndIncludesTheUntrackedLocalPlayer() {
     connect(VER_26_3);
@@ -105,6 +400,294 @@ class EntityMountTrackerTest {
     acknowledge();
     assertSame(vehicle, user.meta().movement().vehicle());
     assertEquals(List.of(PLAYER), user.meta().connection().sittingOn(vehicle.entityId()));
+  }
+
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void boardingInheritsOnlyTheRemainingPathAndSearchDoesNotAdvanceTheTracker(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    vehicle.spawnAt(RIDER_POSITION, protocol);
+    vehicle.setPositionAndRotationEntityLiving(3, 64, 0, 3);
+    vehicle.onUpdate(1f);
+    var movement = user.meta().movement();
+    passengers(vehicle.entityId(), PLAYER);
+    assertNull(movement.mountInterpolation());
+    acknowledge();
+    var path = movement.mountInterpolation();
+    assertNotNull(path);
+    assertEquals(1, path.position().getX(), 1.0E-6);
+    assertEquals(new Position(3, 64, 0), movement.verifiedLastPosition());
+    var first = path.step(user, movement);
+    assertEquals(2, first.position().getX(), 1.0E-6);
+    assertEquals(first, path.step(user, movement));
+    assertSame(path, movement.mountInterpolation());
+    assertEquals(1, vehicle.position.posX, 1.0E-6);
+    var last = first.afterTravel(first.position()).step(user, movement);
+    assertFalse(last.active());
+    assertEquals(3, last.position().getX(), 1.0E-6);
+    assertNull(last.afterTravel(last.position()));
+    passengers(vehicle.entityId());
+    acknowledge();
+    assertNull(movement.mountInterpolation());
+  }
+
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void takingOverTheFirstSeatInheritsMotionOnceAndLosingItDropsThePath(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    vehicle.spawnAt(RIDER_POSITION, protocol);
+    vehicle.setPositionAndRotationEntityLiving(3, 64, 0, 3);
+    var other = entity(20);
+    var movement = user.meta().movement();
+    passengers(vehicle.entityId(), other.entityId(), PLAYER);
+    acknowledge();
+    assertNull(movement.mountInterpolation());
+    passengers(vehicle.entityId(), PLAYER, other.entityId());
+    acknowledge();
+    var path = movement.mountInterpolation();
+    assertNotNull(path);
+    passengers(vehicle.entityId(), PLAYER, other.entityId());
+    acknowledge();
+    assertSame(path, movement.mountInterpolation());
+    passengers(vehicle.entityId(), other.entityId(), PLAYER);
+    acknowledge();
+    assertNull(movement.mountInterpolation());
+    assertFalse(movement.canValidateMount());
+  }
+
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void movingAnimalKeepsConfirmedMotionAndPathOnBoarding(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    vehicle.spawnAt(RIDER_POSITION, protocol);
+    EntityVelocityPacket velocity = roundTrip(CLIENTBOUND, Server.ENTITY_VELOCITY, protocol, output -> {
+      VARINT.encode(output, vehicle.entityId());
+      if (protocol < VER_1_21_9) {
+        output.writeShort(1000).writeShort(0).writeShort(0);
+      } else {
+        Motion.LOW_PRECISION_STREAM_CODEC.encode(output, new Motion(0.125, 0, 0));
+      }
+    });
+    sendWithFeedback(Server.ENTITY_VELOCITY, velocity);
+    var mount = (Mountable) vehicle;
+    assertEquals(Motion.newEmpty(), mount.boardingMotion());
+    acknowledge();
+    var packet = roundTrip(CLIENTBOUND, Server.REL_ENTITY_MOVE, protocol, output -> {
+      VARINT.encode(output, vehicle.entityId());
+      if (protocol < VER_26_3) {
+        output.writeShort(12288).writeShort(0).writeShort(0).writeBoolean(true);
+      } else {
+        VARINT.encode(output, 5); // on ground, two steps
+        if (protocol >= VER_26_4) {
+          output.writeBoolean(false);
+        }
+        VARINT.encode(output, 2);
+        output.writeShort(8192).writeShort(0).writeShort(0);
+        VARINT.encode(output, 1);
+        output.writeShort(0).writeShort(0).writeShort(4096);
+      }
+    });
+    sendTrackedMove(Server.REL_ENTITY_MOVE, packet);
+    mountLocalPlayer();
+    var movement = user.meta().movement();
+    assertTrue(movement.lastOnGround());
+    assertEquals(velocity.motionSnapshot(), movement.mutableBaseMotionCopy());
+    MountInterpolation path = movement.mountInterpolation();
+    assertEquals(protocol < VER_26_3 ? new Position(3, 64, 0) : new Position(2, 64, 1), path.target());
+    assertEquals(new Position(1, 64, 0), path.step(user, movement).position());
+    var buffer = Unpooled.buffer();
+    try {
+      MountInterpolation.STREAM_CODEC.encode(buffer, path);
+      MountInterpolation restored = MountInterpolation.STREAM_CODEC.decode(buffer);
+      assertEquals(path, restored);
+      assertEquals(path.step(user, movement), restored.step(user, movement));
+      assertFalse(buffer.isReadable());
+    } finally {
+      buffer.release();
+    }
+    var branch = movement.mutableView();
+    branch.setMountInterpolation(path.step(user, branch));
+    assertSame(path, movement.mountInterpolation());
+    assertSame(path, movement.immutableCopy().mountInterpolation());
+    branch.commitTo(movement);
+    assertEquals(new Position(1, 64, 0), movement.mountInterpolation().position());
+  }
+
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void lastIdleStepDampsVelocityOnlyWhenInterpolationPrecedesTheBaseTick(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    var mount = (MountEntity) vehicle;
+    mount.spawnAt(RIDER_POSITION, protocol);
+    mount.setIdleMotion(new Motion(0.125, 0, 0));
+    mount.setPositionAndRotationEntityLiving(3, 64, 0, 3);
+    for (int tick = 0; tick < 3; tick++) {
+      boolean wasInterpolating = mount.isInterpolating();
+      mount.onUpdate();
+      mount.tickIdleMotion(wasInterpolating);
+    }
+    assertFalse(mount.isInterpolating());
+    assertEquals(protocol < VER_26_3 ? 0.125 : 0.125 * 0.98, mount.boardingMotion().motionX, 1.0E-9);
+  }
+
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void lookOnlyBeforeBoardingUsesTheClientsPositionAndRemainingTicks(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    vehicle.spawnAt(RIDER_POSITION, protocol);
+    vehicle.setPositionAndRotationEntityLiving(3, 64, 0, 3);
+    vehicle.onUpdate();
+    var look = roundTrip(CLIENTBOUND, Server.ENTITY_LOOK, protocol, output -> {
+      VARINT.encode(output, vehicle.entityId());
+      if (protocol >= VER_26_3) {
+        output.writeBoolean(true).writeByte(0).writeByte(0);
+      } else {
+        output.writeByte(0).writeByte(0).writeBoolean(true);
+      }
+    });
+    sendTrackedMove(Server.ENTITY_LOOK, look);
+    mountLocalPlayer();
+    var path = user.meta().movement().mountInterpolation();
+    boolean usesCurrent = protocol >= VER_1_21_5 && protocol < VER_1_21_9;
+    assertEquals(usesCurrent ? 1 : 3, path.target().getX(), 1.0E-6);
+    assertEquals(protocol < VER_1_21_9 ? 3 : 2, path.steps());
+  }
+
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void relativeTeleportBeforeBoardingMeasuresTheSnapBoundaryFromThePendingTarget(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    vehicle.spawnAt(RIDER_POSITION, protocol);
+    vehicle.setPositionAndRotationEntityLiving(3, 64, 0, 3);
+    vehicle.onUpdate();
+    Packet packet = roundTrip(CLIENTBOUND, Server.ENTITY_TELEPORT, protocol, output -> {
+      VARINT.encode(output, vehicle.entityId());
+      Position.STREAM_CODEC.encode(output, new Position(64, 64, 0));
+      Motion.STREAM_CODEC.encode(output, Motion.newEmpty());
+      Rotation.STREAM_CODEC.encode(output, Rotation.zero());
+      Relative.FLAGS_STREAM_CODEC.encode(output, EnumSet.of(Relative.X));
+      output.writeBoolean(true);
+    });
+    sendTrackedMove(Server.ENTITY_TELEPORT, packet);
+    mountLocalPlayer();
+    var path = user.meta().movement().mountInterpolation();
+    assertNotNull(path);
+    assertEquals(1.0, path.position().getX(), 1.0E-6);
+    assertEquals(67.0, path.target().getX(), 1.0E-6);
+  }
+
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void relativeMountTeleportStartsAtTheLastMoveBeforeFeedback(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    vehicle.spawnAt(RIDER_POSITION, protocol);
+    mountLocalPlayer();
+    var movement = user.meta().movement();
+    var mount = movement.mount();
+    mount.setSaddled(true);
+    driveMount();
+    assertTrue(mount.hasStableControl());
+    Packet packet = roundTrip(CLIENTBOUND, Server.ENTITY_TELEPORT, protocol, output -> {
+      VARINT.encode(output, vehicle.entityId());
+      Position.STREAM_CODEC.encode(output, new Position(8, 70, -2));
+      Motion.STREAM_CODEC.encode(output, new Motion(0.125, 0, 0));
+      Rotation.STREAM_CODEC.encode(output, new Rotation(15, 0));
+      Relative.FLAGS_STREAM_CODEC.encode(output, EnumSet.of(Relative.X, Relative.Z, Relative.DELTA_X, Relative.Y_ROT));
+      output.writeBoolean(true);
+    });
+    sendWithFeedback(Server.ENTITY_TELEPORT, packet);
+    assertFalse(mount.hasStableControl());
+    assertNull(movement.mountInterpolation());
+    Position start = new Position(1, 64, 1);
+    movement.setVerifiedLastPosition(start, "Pending movement");
+    movement.setBaseMotion(0.25, 0.2, 0.1);
+    movement.setRotation(30, 20);
+    movement.recordRiderPosition(new Rotation(45, -10));
+    acknowledge();
+    assertFalse(mount.hasStableControl());
+    assertEquals(start, movement.mountInterpolation().position());
+    assertEquals(new Position(9, 70, -1), movement.verifiedLastPosition());
+    assertEquals(movement.verifiedLastPosition(), movement.mountInterpolation().target());
+    assertEquals(new Motion(0.375, 0, 0), movement.mutableBaseMotionCopy());
+    assertEquals(new Rotation(60, 0), movement.vehicleRotation());
+    assertEquals(new Rotation(30, 20), movement.rotation());
+    assertFalse(movement.consumeMountTeleportEcho(movement.verifiedLastPosition()));
+  }
+
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void repeatedTargetsAndRedirectsFollowClientInterpolationRules(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    var movement = user.meta().movement();
+    var target = new Position(3, 64, 0);
+    var first = MountInterpolation.start(RIDER_POSITION, target).step(user, movement);
+    MountInterpolation path = first.afterTravel(first.position());
+    var repeated = path.redirect(target, true, protocol);
+    if (protocol < VER_1_21_9) {
+      assertEquals(3, repeated.steps());
+    } else {
+      assertSame(path, repeated);
+    }
+    var redirect = path.redirect(new Position(3, 64, 3), true, protocol);
+    var next = redirect.step(user, movement);
+    if (protocol < VER_26_3) {
+      assertEquals(5.0 / 3.0, next.position().getX(), 1.0E-6);
+      assertEquals(1.0, next.position().getZ(), 1.0E-6);
+    } else {
+      assertEquals(protocol == VER_26_3 ? 2.0 : 8.0 / 3.0, next.position().getX(), 1.0E-6);
+      assertEquals(0.0, next.position().getZ(), 1.0E-6);
+    }
+    assertEquals(new Position(3, 64, 3), next.target());
+  }
+
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void interpolationAccountsForTravelAndBlockedDestinations(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    var movement = user.meta().movement();
+    var first = MountInterpolation.start(RIDER_POSITION, new Position(3, 64, 0)).step(user, movement);
+    var driven = first.afterTravel(first.position().add(0.125, 0, 0)).step(user, movement);
+    assertEquals(protocol < VER_1_21_5 ? 3.0 : 3.125, driven.target().getX(), 1.0E-6);
+    assertEquals(protocol < VER_1_21_5 ? 2.0625 : 2.125, driven.position().getX(), 1.0E-6);
+    var tiny = first.afterTravel(first.position().add(0.001, 0, 0)).step(user, movement);
+    assertEquals(protocol >= VER_1_21_5 && protocol < VER_26_3 ? 3.001 : 3.0, tiny.target().getX(), 1.0E-6);
+    var blocked = first.afterTravel(first.position().add(0, -0.5, 0)).step(user, movement);
+    assertEquals(protocol == VER_1_21_5 ? 63.5 : 64.0, blocked.target().getY(), 1.0E-6);
+  }
+
+  @RepeatedTest(VER_26_4_1 - VER_1_21_2 + 1)
+  void onlyTeleportsBeyondSixtyFourBlocksSnapAndEchoOnce(RepetitionInfo repetition) {
+    int protocol = VER_1_21_2 + repetition.getCurrentRepetition() - 1;
+    connect(protocol);
+    vehicle.spawnAt(RIDER_POSITION, protocol);
+    mountLocalPlayer();
+    var movement = user.meta().movement();
+    movement.setVerifiedLastPosition(RIDER_POSITION, "Boarded");
+    var edge = new Position(64, 64, 0);
+    sendWithFeedback(Server.ENTITY_TELEPORT, EntityPositionWirePacket.teleport(protocol, vehicle.entityId(), edge));
+    acknowledge();
+    assertNotNull(movement.mountInterpolation());
+    assertFalse(movement.consumeMountTeleportEcho(edge));
+    var far = new Position(128.001, 64, 0);
+    sendWithFeedback(Server.ENTITY_TELEPORT, EntityPositionWirePacket.teleport(protocol, vehicle.entityId(), far));
+    acknowledge();
+    assertNull(movement.mountInterpolation());
+    assertTrue(movement.consumeMountTeleportEcho(far));
+    assertFalse(movement.consumeMountTeleportEcho(far));
+  }
+
+  @Test
+  void clientsBeforeTickEndKeepExistingMountBehavior() {
+    int protocol = VER_1_21;
+    connect(protocol);
+    vehicle.spawnAt(RIDER_POSITION, protocol);
+    vehicle.setPositionAndRotationEntityLiving(3, 64, 0, 3);
+    mountLocalPlayer();
+    var movement = user.meta().movement();
+    assertNull(movement.mountInterpolation());
+    sendWithFeedback(Server.ENTITY_TELEPORT, EntityPositionWirePacket.teleport(protocol, vehicle.entityId(), VEHICLE_TARGET));
+    acknowledge();
+    assertNull(movement.mountInterpolation());
   }
 
   @Test
@@ -307,10 +890,39 @@ class EntityMountTrackerTest {
 
   private List<Packet> send(Server type, Packet packet, boolean cancelled) {
     assertSame(type, packet.type());
+    if (type == Server.ENTITY_TELEPORT && !cancelled) {
+      return sendTeleport(packet);
+    }
     var event = new PacketSendEvent(user, packet, cancelled);
     var sent = PacketEventBus.dispatch(event);
     assertFalse(event.dirty());
     return sent;
+  }
+
+  private List<Packet> sendTeleport(Packet packet) {
+    var before = Unpooled.buffer();
+    var after = Unpooled.buffer();
+    try {
+      WirePacketTestSupport.encodePayload(packet, before);
+      var event = new PacketSendEvent(user, packet);
+      var sent = PacketEventBus.dispatch(event);
+      assertFalse(event.isCancelled());
+      WirePacketTestSupport.encodePayload(packet, after);
+      assertEquals(before, after);
+      return sent;
+    } finally {
+      before.release();
+      after.release();
+    }
+  }
+
+  private void sendTrackedMove(Server type, Packet packet) {
+    var sent = send(type, packet, false);
+    assertSame(packet, sent.get(0));
+    if (sent.size() == 2) {
+      requests.add(sent.get(1));
+      acknowledge();
+    }
   }
 
   private void sendWithFeedback(Server type, Packet packet) {
@@ -333,7 +945,12 @@ class EntityMountTrackerTest {
   }
 
   private Entity entity(int id) {
-    Entity entity = new Entity(id, new EntityTypeData("Horse", HitboxSize.of(1.4F, 1.6F), 1, true, 0), false);
+    return entity(id, "Horse");
+  }
+
+  private Entity entity(int id, String name) {
+    EntityTypeData type = new EntityTypeData(name, HitboxSize.of(1.4F, 1.6F), 1, true, 0);
+    Entity entity = Entity.create(id, type, false, user.protocolVersion());
     entity.setPosition(0, 64, 0);
     user.meta().connection().enterEntity(entity);
     return entity;

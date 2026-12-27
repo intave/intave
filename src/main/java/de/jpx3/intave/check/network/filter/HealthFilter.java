@@ -16,6 +16,7 @@ import de.jpx3.intave.check.network.Filter;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.Mountable;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.user.User;
 
@@ -32,7 +33,7 @@ public final class HealthFilter extends CheckPart<Filter> {
       return;
     }
     Entity entity = user.meta().connection().entityBy(packet.entityId());
-    if (entity == null || !entity.hasTypeData()) {
+    if (entity == null || entity instanceof Mountable || !entity.hasTypeData()) {
       return;
     }
     EntityTypeData type = entity.typeData();

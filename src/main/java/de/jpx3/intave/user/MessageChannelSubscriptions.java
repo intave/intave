@@ -9,9 +9,11 @@ import java.util.Set;
 
 public final class MessageChannelSubscriptions {
   private static final long NOT_LOADED = -1;
+  private static final Set<MessageChannel> SESSION_ONLY = EnumSet.of(MessageChannel.DIAGNOSTIC_FLAGS);
 
   private final User user;
   private final Set<MessageChannel> pending = EnumSet.noneOf(MessageChannel.class);
+  private volatile EnumSet<MessageChannel> sessionChannels = EnumSet.noneOf(MessageChannel.class);
   private volatile Set<String> active = Collections.emptySet();
   private long playerId = NOT_LOADED;
   private boolean closed;
@@ -22,12 +24,22 @@ public final class MessageChannelSubscriptions {
   }
 
   public boolean active(MessageChannel channel) {
-    return active.contains(channel.id());
+    return SESSION_ONLY.contains(channel) ? sessionChannels.contains(channel) : active.contains(channel.id());
   }
 
   public synchronized void toggle(MessageChannel channel) {
     if (closed) {
 	    return;
+    }
+
+    if (SESSION_ONLY.contains(channel)) {
+      EnumSet<MessageChannel> updated = sessionChannels.clone();
+      if (!updated.remove(channel)) {
+        updated.add(channel);
+      }
+      sessionChannels = updated;
+      channel.setSubscribed(user.player(), updated.contains(channel));
+      return;
     }
 
     Set<String> updated = new HashSet<>(active);
@@ -69,6 +81,9 @@ public final class MessageChannelSubscriptions {
   // A login snapshot may arrive after the player has already toggled a channel.
   private Set<String> mergePending(Set<String> saved) {
     Set<String> merged = new HashSet<>(saved);
+    for (MessageChannel channel : SESSION_ONLY) {
+      merged.remove(channel.id());
+    }
     for (MessageChannel channel : pending) {
       if (active(channel)) {
 	      merged.add(channel.id());
@@ -81,6 +96,9 @@ public final class MessageChannelSubscriptions {
 
   private void replaceActive(Set<String> updated) {
     for (MessageChannel channel : MessageChannel.values()) {
+      if (SESSION_ONLY.contains(channel)) {
+        continue;
+      }
       boolean enabled = updated.contains(channel.id());
       if (enabled != active(channel)) {
 	      channel.setSubscribed(user.player(), enabled);
@@ -96,6 +114,10 @@ public final class MessageChannelSubscriptions {
 
   public synchronized void unregister() {
     closed = true;
+    for (MessageChannel channel : sessionChannels) {
+      channel.setSubscribed(user.player(), false);
+    }
+    sessionChannels = EnumSet.noneOf(MessageChannel.class);
     replaceActive(Collections.emptySet());
   }
 }

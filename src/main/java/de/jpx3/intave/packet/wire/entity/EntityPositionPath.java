@@ -28,6 +28,10 @@ import java.util.function.UnaryOperator;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.count;
 
 public final class EntityPositionPath {
+	public interface Grounded {
+		boolean onGround();
+	}
+
 	public interface TimedDeltas extends EntityRelativeMovement {
 		boolean stepped();
 		int tickOffset(int index);

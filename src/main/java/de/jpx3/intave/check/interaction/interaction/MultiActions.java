@@ -15,6 +15,7 @@ import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
@@ -27,6 +28,11 @@ import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 
 import java.util.Locale;
 
@@ -36,6 +42,17 @@ import static de.jpx3.intave.share.PlayerDigAction.*;
 public final class MultiActions extends CheckPart<Interaction> {
   public MultiActions(Interaction parentCheck) {
     super(parentCheck);
+  }
+
+  @Override
+  public boolean enabled() {
+    // Movement restrictions still apply when interaction conflict checks are disabled.
+    return true;
+  }
+
+  private boolean movementDeniesPlacementAndAttacks(User user) {
+    long deadline = user.meta().violationLevel().denyPlacementAndAttacksUntilNanos;
+    return deadline != 0 && System.nanoTime() - deadline < 0;
   }
 
   // Vanilla processes attacks before starting item use. Check the hand at the
@@ -75,6 +92,10 @@ public final class MultiActions extends CheckPart<Interaction> {
   }
 
   private void checkAttack(User user, Cancellable cancellable) {
+    if (movementDeniesPlacementAndAttacks(user)) {
+      cancellable.setCancelled(true);
+      return;
+    }
     if (!usingItem(user)) {
       return;
     }
@@ -84,8 +105,27 @@ public final class MultiActions extends CheckPart<Interaction> {
     user.refreshInventory();
   }
 
+  // An attack held for a reach check can reach the server after the movement flag.
+  @BukkitEventSubscription(priority = EventPriority.LOWEST, ignoreCancelled = true)
+  public void preventAttackDamage(EntityDamageByEntityEvent event) {
+    DamageCause cause = event.getCause();
+    if (cause != DamageCause.ENTITY_ATTACK && !cause.name().equals("ENTITY_SWEEP_ATTACK")) {
+      return;
+    }
+    if (event.getDamager() instanceof Player && movementDeniesPlacementAndAttacks(userOf((Player) event.getDamager()))) {
+      event.setCancelled(true);
+    }
+  }
+
   public boolean cancelInvalidPlacement(User user, Cancellable cancellable, BlockInteraction interaction) {
-    if (interaction.type() != InteractionType.PLACE || !enabled() || exempt(user)
+    if (interaction.type() != InteractionType.PLACE) {
+      return false;
+    }
+    if (movementDeniesPlacementAndAttacks(user)) {
+      parentCheck().cancelPlacement(user, cancellable, interaction);
+      return true;
+    }
+    if (exempt(user)
       || user.meta().abilities().inGameModeIncludePending(GameMode.CREATIVE)
       || !parentCheck().isBreakingBlock(user)) {
       return false;
@@ -93,6 +133,14 @@ public final class MultiActions extends CheckPart<Interaction> {
     parentCheck().cancelPlacement(user, cancellable, interaction);
     Conflict.PLACING_WHILE_BREAKING.report(user, interaction.itemTypeInHand() + " in " + interaction.hand());
     return true;
+  }
+
+  // Sneaking against a clickable block can look like ordinary item use on the wire.
+  @BukkitEventSubscription(priority = EventPriority.LOWEST, ignoreCancelled = true)
+  public void preventPlacement(BlockPlaceEvent event) {
+    if (movementDeniesPlacementAndAttacks(userOf(event.getPlayer()))) {
+      event.setCancelled(true);
+    }
   }
 
   private boolean usingItem(User user) {
@@ -106,8 +154,8 @@ public final class MultiActions extends CheckPart<Interaction> {
   }
 
   private boolean exempt(User user) {
-    return user.trustFactor() == TrustFactor.BYPASS || user.meta().abilities().ignoringMovementPackets()
-      || user.isDead() || user.isDeadOnServer();
+    return !parentCheck().enabled() || user.trustFactor() == TrustFactor.BYPASS
+      || user.meta().abilities().ignoringMovementPackets() || user.isDead() || user.isDeadOnServer();
   }
 
   enum Conflict {

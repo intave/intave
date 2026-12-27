@@ -46,6 +46,9 @@ import de.jpx3.intave.module.test.record.action.PistonAction;
 import de.jpx3.intave.module.test.record.action.PistonSlimeAction;
 import de.jpx3.intave.module.test.record.action.ShulkerBoxAction;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.CamelEntity;
+import de.jpx3.intave.module.tracker.entity.Mountable;
+import de.jpx3.intave.module.tracker.entity.StriderEntity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.*;
@@ -193,16 +196,29 @@ public final class MovementDispatcher extends Module {
   }
 
   @OnSend(stage = AFTER, priority = LATER)
+  public void sentJoinGame(User user, JoinGamePacket packet) {
+    user.meta().movement().sentDimension = dimensionOf(packet);
+    user.meta().connection().clearMovementColliders();
+  }
+
+  private String dimensionOf(DimensionChange packet) {
+    return packet.isWorldKeyAvailable() ? packet.worldKey().fullKey() : Integer.toString(packet.legacyDimensionId());
+  }
+
+  @OnSend(stage = AFTER, priority = LATER)
   public void sentRespawn(User user, RespawnPacket packet, PacketSendEvent event) {
-    if (event.isCancelled()) return;
+    if (event.isCancelled()) {
+      return;
+    }
     MetadataBundle meta = user.meta();
     MovementMetadata movement = meta.movement();
-    // The client keeps its level on a same-dimension respawn. Join Game doesn't expose the initial key.
-    String dimension = packet.isWorldKeyAvailable()
-      ? packet.worldKey().fullKey() : Integer.toString(packet.legacyDimensionId());
-    boolean newLevel = !dimension.equals(movement.sentWeatherDimension);
-    movement.sentWeatherDimension = dimension;
-    if (newLevel) movement.sentRaining = false;
+    String dimension = dimensionOf(packet);
+    boolean newLevel = !dimension.equals(movement.sentDimension);
+    movement.sentDimension = dimension;
+    if (newLevel) {
+      movement.sentRaining = false;
+      meta.connection().clearMovementColliders();
+    }
     boolean keepEntityData = !packet.isKeepMaskAvailable() || (packet.keepMask() & 2) != 0;
     movement.replaceRecoveryWithExternalTeleport();
     movement.discardPendingVelocity();
@@ -227,6 +243,7 @@ public final class MovementDispatcher extends Module {
         movement.dismountRidingEntity("Respawn", false);
       }
       movement.lastPositionUpdate = 0;
+      movement.resetPositionReport();
       movement.sneaking = false;
       movement.sleepingBedPosition = null;
       movement.setRiptideSpin(null);
@@ -324,7 +341,7 @@ public final class MovementDispatcher extends Module {
       return;
     }
 
-    if (packet.isVehicleMove() && movement.consumeBoatTeleportEcho(position)
+    if (packet.isVehicleMove() && (movement.consumeBoatTeleportEcho(position) || movement.consumeMountTeleportEcho(position))
       && teleportController.forwardMovementPackets(user)) {
       movement.ignoreMovement(packet, IgnoredMovement.FORWARD);
       return;
@@ -632,7 +649,16 @@ public final class MovementDispatcher extends Module {
     if (movement.isRiderLook(packet)) {
       movement.setVerifiedLastPosition(movement.position(), "Vehicle rotation only, blind copy from current");
     } else if (canCommitMovement(movement, movement.movementWithheldForTeleport)) {
+      if (packet.isVehicleMove() && movement.vehicle() instanceof StriderEntity) {
+        ((StriderEntity) movement.vehicle()).rememberFluidContact(user, movement);
+      }
       physicsCheck.endMovement(user, hasMovement, hasRotation);
+      if (packet.isVehicleMove() && movement.mount() != null) {
+        if (movement.vehicle() instanceof CamelEntity) {
+          ((CamelEntity) movement.vehicle()).updatePoseAfterInput(movement.mountInput().forward() > 0, movement.inWater());
+        }
+        movement.mount().finishMove(movement.lastOnGround, movement.onGround);
+      }
       movement.lastOnGround = movement.onGround;
       movement.setVerifiedLastPosition(movement.position(), "Verification push");
     }
@@ -681,9 +707,13 @@ public final class MovementDispatcher extends Module {
         user.kick("Invalid key input");
         return;
       }
-      movement.legacyVehicleKeyInput = true;
-      movement.legacyVehicleStrafeKey = strafeKey;
-      movement.legacyVehicleForwardKey = forwardKey;
+      if (movement.mount() != null) {
+        movement.steerMount(packet.strafe(), packet.forward());
+      } else {
+        movement.legacyVehicleKeyInput = true;
+        movement.legacyVehicleStrafeKey = strafeKey;
+        movement.legacyVehicleForwardKey = forwardKey;
+      }
       movement.clientPressedJump = packet.jumping();
       return;
     }
@@ -720,7 +750,8 @@ public final class MovementDispatcher extends Module {
   @OnReceive
   public void leavePlay(User user, ConfigurationAckPacket packet) {
     MovementMetadata movement = user.meta().movement();
-    movement.sentWeatherDimension = null;
+    movement.sentDimension = null;
+    user.meta().connection().clearMovementColliders();
     movement.sentRaining = false;
     applyRain(user, false);
   }
@@ -760,6 +791,7 @@ public final class MovementDispatcher extends Module {
       BedWakeupPositionSearch.findStandUpPosition(user, bed, 0).ifPresent(position -> {
         movement.setPosition(position);
         movement.setVerifiedLastPosition(position, "Bed wakeup");
+        movement.resetPositionReport();
       });
       movement.sleepingBedPosition = null;
     });
@@ -834,7 +866,30 @@ public final class MovementDispatcher extends Module {
       }
 
       movementData.activeTick(RECEIVED_VELOCITY_PACKET);
+    } else {
+      Entity vehicle = user.meta().movement().vehicle();
+      if (vehicle instanceof Mountable && vehicle.entityId() == packet.entityId()) {
+        trackMountMotion(user, event, vehicle, packet.motionSnapshot(), SetOrAddMotion.Mode.REPLACE);
+      }
     }
+  }
+
+  private void trackMountMotion(User user, PacketSendEvent event, Entity vehicle, Motion motion, SetOrAddMotion.Mode mode) {
+    MovementMetadata movement = user.meta().movement();
+    SetOrAddMotion update = SetOrAddMotion.pendingForVehicle(motion, mode, vehicle.entityId());
+    AtomicReference<PhysicsTestRecorder.VelocityCapture> capture = new AtomicReference<>();
+    Modules.feedback().doubleSynchronize(user, event,
+      () -> {
+        if (movement.vehicle() == vehicle) {
+          update.activate(movement);
+          capture.set(Modules.physicsTestRecorder().beginVelocity(user, motion, mode));
+        }
+      },
+      () -> {
+        update.canNotRunAfterThisTick(movement);
+        Modules.physicsTestRecorder().completeVelocity(capture.get());
+      }
+    );
   }
 
   @OnSend(priority = LAST)
@@ -845,8 +900,17 @@ public final class MovementDispatcher extends Module {
 
   @OnSend(priority = LAST)
   public void sentAddEntityMotion(User user, AddEntityMotionPacket packet, PacketSendEvent event) {
-    if (user == null || event.isCancelled() || packet.entityId() != user.entityId()) return;
-    trackAdditiveMotion(user, event, packet.motion());
+    if (user == null || event.isCancelled()) {
+      return;
+    }
+    if (packet.entityId() == user.entityId()) {
+      trackAdditiveMotion(user, event, packet.motion());
+    } else {
+      Entity vehicle = user.meta().movement().vehicle();
+      if (vehicle instanceof Mountable && vehicle.entityId() == packet.entityId() && packet.motion() != null) {
+        trackMountMotion(user, event, vehicle, packet.motion().copy(), SetOrAddMotion.Mode.ADD);
+      }
+    }
   }
 
   private void trackAdditiveMotion(User user, PacketSendEvent event, @Nullable Motion knockback) {
@@ -1139,8 +1203,10 @@ public final class MovementDispatcher extends Module {
         stopSneak(user);
         break;
       case START_RIDING_JUMP:
-        Entity mount = movementData.vehicle();
-        if (mount != null && mount.horseAttachment() != null) mount.horseAttachment().onRiderJump();
+        Mountable mount = movementData.mount();
+        if (mount != null) {
+          mount.onRiderJump(packet.jumpCharge(), cancellable.isCancelled());
+        }
         break;
       case START_FALL_FLYING:
         if (protocol.predictsFallFlyingStart() && meta.inventory().hasUsableGlider()) {

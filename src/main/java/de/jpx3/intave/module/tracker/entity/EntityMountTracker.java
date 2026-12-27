@@ -34,6 +34,7 @@ final class EntityMountTracker {
     // ClientPacketListener also ignores passenger updates for unknown vehicles.
     if (!present(vehicle)) return;
 
+    boolean wasDriver = connection.isFirstPassenger(vehicleId, observer.entityId());
     Set<Integer> desired = new LinkedHashSet<>();
     for (int passengerId : passengers) {
       if (passengerId == observer.entityId() || present(connection.entityBy(passengerId))) {
@@ -45,7 +46,15 @@ final class EntityMountTracker {
       if (!desired.contains(passengerId)) detach(observer, passengerId);
     }
     vehicle.clearPassengers();
-    for (int passengerId : desired) attach(observer, vehicle, passengerId);
+    for (int passengerId : desired) {
+      attach(observer, vehicle, passengerId);
+    }
+    // noteMount rebuilds the order one seat at a time. Only the complete list identifies the driver.
+    boolean driver = connection.isFirstPassenger(vehicleId, observer.entityId());
+    MovementMetadata movement = observer.meta().movement();
+    if (wasDriver != driver && movement.vehicle() == vehicle) {
+      movement.updateMountDriver(driver);
+    }
   }
 
   void removeEntity(ConnectionMetadata connection, int entityId, Entity removed) {

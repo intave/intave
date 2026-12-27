@@ -246,15 +246,12 @@ public final class Raytracing {
     RawVector3d lastHitVec = null;
     RawVector3d lastEyeVector = null;
 
-    for (int i = 0; i < 2; i++) {
-      if (i == 1 && (eyes.crouching == eyes.primary || lastReach < attackReachDistance)) break;
-      double height = i == 0 ? eyes.primary : eyes.crouching;
+    eyeHeights:
+    for (int i = 0; i < eyes.count(); i++) {
+      double height = eyes.at(i);
       RawVector3d eyeVector = new RawVector3d(prevPosX, prevPosY + height, prevPosZ);
 
       for (boolean fastMath : PESSIMISTIC_BOOLEAN_ORDER) {
-        if (lastReach < attackReachDistance)
-          break;
-
         if (lastEyeVector == null) {
           lastEyeVector = eyeVector;
         }
@@ -294,6 +291,9 @@ public final class Raytracing {
             lastHitVec = movingObjectPosition.hitVec;
           }
         }
+        if (lastReach < attackReachDistance) {
+          break eyeHeights;
+        }
       }
     }
 
@@ -317,6 +317,14 @@ public final class Raytracing {
       primary = movement.eyeHeight(pose);
       boolean delayedSneak = pose == Pose.STANDING && user.meta().protocol().delayedSneak() && movement.ticksPast(SNEAKING) <= 2;
       crouching = delayedSneak ? movement.eyeHeight(Pose.CROUCHING) : primary;
+    }
+
+    int count() {
+      return primary == crouching ? 1 : 2;
+    }
+
+    float at(int index) {
+      return index == 0 ? primary : crouching;
     }
   }
 

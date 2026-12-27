@@ -21,6 +21,7 @@ import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.MountInterpolation;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
@@ -140,6 +141,11 @@ final class ImmutableSimulationEnvironmentView implements SimulationEnvironment 
 	@Override
 	public Position lastPosition() {
 		return delegate.lastPosition();
+	}
+
+	@Override
+	public Position lastReportedPosition() {
+		return delegate.lastReportedPosition();
 	}
 
 	@Override
@@ -950,6 +956,16 @@ final class ImmutableSimulationEnvironmentView implements SimulationEnvironment 
 	@Override
 	public boolean onGroundWithRiptide() {
 		return delegate.onGroundWithRiptide();
+	}
+
+	@Override
+	public MountInterpolation mountInterpolation() {
+		return delegate.mountInterpolation();
+	}
+
+	@Override
+	public void setMountInterpolation(MountInterpolation interpolation) {
+		throw new UnsupportedOperationException("Cannot modify unmodifiable view");
 	}
 
 	@Override

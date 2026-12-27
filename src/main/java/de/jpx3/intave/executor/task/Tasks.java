@@ -12,14 +12,12 @@
 package de.jpx3.intave.executor.task;
 
 import de.jpx3.intave.executor.ShutdownTasks;
-import de.jpx3.intave.executor.Synchronizer;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Supplier;
 
 public final class Tasks {
   private static final boolean FOLIA_SERVER = detectFoliaServer();
@@ -83,14 +81,6 @@ public final class Tasks {
       return FoliaTaskScheduler.teleport(entity, target);
     }
     return CompletableFuture.completedFuture(entity.teleport(target));
-  }
-
-  /** Called on a server thread. A retired entity has no snapshot. */
-  public static <T> CompletableFuture<T> readOnEntityRegion(Entity entity, Supplier<T> read) {
-    if (!FOLIA_SERVER || Synchronizer.isOwnedByCurrentRegion(entity)) {
-      return CompletableFuture.completedFuture(read.get());
-    }
-    return FoliaTaskScheduler.readOnEntityRegion(entity, read);
   }
 
   private static boolean detectFoliaServer() {

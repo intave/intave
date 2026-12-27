@@ -27,17 +27,18 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
+import io.netty.buffer.Unpooled;
 import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 
-import java.util.Map;
-
+import static de.jpx3.intave.check.combat.HitboxTestSupport.RANGE;
+import static de.jpx3.intave.check.combat.HitboxTestSupport.equip;
+import static de.jpx3.intave.check.combat.HitboxTestSupport.range;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
+import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setOffhandItem;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AttackReachSnapshotTest {
-  private static final MinecraftKey RANGE = MinecraftKey.withDefaultNamespace("attack_range");
-
   @Test
   void keepsPacketTimeReachWhenProcessingIsDelayed() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
@@ -63,15 +64,106 @@ class AttackReachSnapshotTest {
     setHotbarItem(older, 0, "iron_spear");
     assertEquals(3.0, attack(older).maximumReach());
 
-    for (int protocol : new int[]{774, 777, 778}) {
+    for (int protocol = ProtocolVersions.VER_1_21_11; protocol <= ProtocolVersions.VER_26_4_1; protocol++) {
       User user = player(protocol);
-      setHotbarItem(user, 0, "iron_spear");
-      var survival = attack(user);
-      user.meta().abilities().setGameMode(GameMode.CREATIVE);
-      assertEquals(6.625, attack(user).maximumReach());
-      assertEquals(4.625, survival.maximumReach());
-      assertEquals(0.125, survival.hitboxMargin());
+      user.meta().abilities().modifyBaseValue(AttributeType.ENTITY_INTERACTION_RANGE, 9);
+      for (String material : new String[]{"wooden", "stone", "copper", "iron", "golden", "diamond", "netherite"}) {
+        setHotbarItem(user, 0, material + "_spear");
+        user.meta().abilities().setGameMode(GameMode.SURVIVAL);
+        var survival = attack(user);
+        user.meta().abilities().setGameMode(GameMode.ADVENTURE);
+        assertEquals(4.625, attack(user).maximumReach());
+        user.meta().abilities().setGameMode(GameMode.CREATIVE);
+        assertEquals(6.625, attack(user).maximumReach());
+        assertEquals(4.625, survival.maximumReach());
+        assertEquals(0.125, survival.hitboxMargin());
+      }
     }
+  }
+
+  @Test
+  void wireRangeKeepsModeSpecificMinimaAndFloatArithmetic() {
+    for (int protocol = ProtocolVersions.VER_1_21_11; protocol <= ProtocolVersions.VER_26_4_1; protocol++) {
+      var stack = new ItemStack(MinecraftKey.withDefaultNamespace("iron_spear"), 1, protocol);
+      stack.setComponents(range(1.5F, 4.1F, 2.5F, 6.1F, 0.1F));
+      var codec = ItemStack.codecFor(protocol);
+      var buffer = Unpooled.buffer();
+      try {
+        codec.encode(buffer, stack);
+        var decoded = codec.decode(buffer).attackRange();
+        assertEquals(0, buffer.readableBytes());
+        assertEquals(1.5, decoded.minimum(false));
+        assertEquals(2.5, decoded.minimum(true));
+        assertTrue(decoded.allowsHit(1.5F - 0.1F, false));
+        assertFalse(decoded.allowsHit(1.5, true));
+        assertEquals(4.1F + 0.1F, decoded.maximumReach(3, false));
+        assertEquals(6.1F + 0.1F, decoded.maximumReach(3, true));
+        assertFalse(decoded.allowsHit(Math.nextUp((double) (6.1F + 0.1F)), true));
+      } finally {
+        buffer.release();
+      }
+    }
+  }
+
+  @Test
+  void neitherAnOffhandSpearNorARemovedRangeExtendsReach() {
+    User user = player(779);
+    setHotbarItem(user, 0, "stone");
+    setOffhandItem(user, "iron_spear");
+    assertEquals(3, attack(user).maximumReach());
+    equip(user, 0, "iron_spear", ItemComponentPatch.EMPTY.without(RANGE));
+    setHotbarItem(user, 1, "diamond_sword");
+    new PlayerHandTracker().receiveSlotSwitch(user, new HeldItemSlotWirePacket(1));
+    assertFalse(attack(user).usedPreviousSpearReach());
+    assertEquals(3, attack(user).maximumReach());
+  }
+
+  @Test
+  void considersBothGameModesUntilTheChangeIsAcknowledged() {
+    User user = player(779);
+    setHotbarItem(user, 0, "iron_spear");
+    var creative = user.meta().abilities().recordGameMode(GameMode.CREATIVE);
+    var pending = attack(user);
+    assertEquals(6.625, pending.maximumReach());
+    creative.run();
+    var survival = user.meta().abilities().recordGameMode(GameMode.SURVIVAL);
+    assertEquals(6.625, attack(user).maximumReach());
+    survival.run();
+    assertEquals(4.625, attack(user).maximumReach());
+    assertEquals(6.625, pending.maximumReach());
+  }
+
+  @Test
+  void bothRangeProfilesRemainPossibleAcrossMultipleUnacknowledgedChanges() {
+    User user = player(779);
+    equip(user, 0, "iron_spear", range(6, 3, 0.125F));
+    var abilities = user.meta().abilities();
+    abilities.recordGameMode(GameMode.CREATIVE).run();
+    assertEquals(3.125, attack(user).maximumReach());
+    var adventure = abilities.recordGameMode(GameMode.ADVENTURE);
+    var creative = abilities.recordGameMode(GameMode.CREATIVE);
+    assertEquals(6.125, attack(user).maximumReach());
+    adventure.run();
+    assertEquals(6.125, attack(user).maximumReach());
+    creative.run();
+    assertEquals(3.125, attack(user).maximumReach());
+  }
+
+  @Test
+  void anUnknownNewSlotCannotBeBoundedByTheOldSpear() {
+    User user = player(779);
+    setHotbarItem(user, 0, "iron_spear");
+    new PlayerHandTracker().receiveSlotSwitch(user, new HeldItemSlotWirePacket(1));
+    assertFalse(attack(user).reachKnown());
+  }
+
+  @Test
+  void theNewItemsRangeStillAppliesToATargetPickedWithASpear() {
+    User user = player(779);
+    setHotbarItem(user, 0, "iron_spear");
+    equip(user, 1, "stick", range(2, 3, 0.25F));
+    new PlayerHandTracker().receiveSlotSwitch(user, new HeldItemSlotWirePacket(1));
+    assertEquals(2.25, attack(user).maximumReach());
   }
 
   @Test
@@ -93,7 +185,7 @@ class AttackReachSnapshotTest {
   void invalidRangesStayUnknownAndValidFieldsAreBounded() {
     User user = player(777);
     for (ItemComponentPatch invalid : new ItemComponentPatch[]{
-      range(Float.NaN, 5, 0), range(3, 5, Float.POSITIVE_INFINITY),
+      range(Float.NaN, 5, 0), range(3, 5, Float.POSITIVE_INFINITY), range(0, 3, Float.NaN, 5, 0),
       ItemComponentPatch.EMPTY.with(RANGE, ItemComponentValue.EMPTY),
       ItemComponentPatch.EMPTY.with(RANGE, ItemComponentValue.of(1))
     }) {
@@ -156,20 +248,5 @@ class AttackReachSnapshotTest {
 
   private static Hitbox.Attack attack(User user) {
     return new Hitbox.Attack(1, 0, Pose.STANDING, user);
-  }
-
-  private static void equip(User user, int slot, String type, ItemComponentPatch patch) {
-    int protocol = user.protocolVersion();
-    ItemStack stack = new ItemStack(MinecraftKey.withDefaultNamespace(type), 1, protocol);
-    stack.setComponents(patch);
-    user.meta().inventory().playerInventory().update(protocol, 0, false, Map.of(36 + slot, stack), false, null).run();
-  }
-
-  private static ItemComponentPatch range(float maximum, float creative, float margin) {
-    return ItemComponentPatch.EMPTY.with(RANGE, ItemComponentValue.fields(Map.of(
-      "min_reach", ItemComponentValue.of(0F), "max_reach", ItemComponentValue.of(maximum),
-      "min_creative_reach", ItemComponentValue.of(0F), "max_creative_reach", ItemComponentValue.of(creative),
-      "hitbox_margin", ItemComponentValue.of(margin), "mob_factor", ItemComponentValue.of(1F)
-    )));
   }
 }

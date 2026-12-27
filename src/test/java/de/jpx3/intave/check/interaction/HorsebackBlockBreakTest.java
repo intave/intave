@@ -19,7 +19,6 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
-import de.jpx3.intave.packet.contract.immutable.PlayerActionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -159,16 +158,16 @@ final class HorsebackBlockBreakTest {
   }
 
   @Test
-  void chargedJumpStartsRearingAfterTheHorseTickAndThenDecays() {
+  void chargedJumpStartsRearingAfterTheHorseTickAndThenDecays() throws Exception {
     var movement = user.meta().movement();
     var horse = movement.vehicle();
     Rotation east = new Rotation(90, 0);
-    PlayerActionPacket jump = (PlayerActionPacket) roundTrip(SERVERBOUND, ENTITY_ACTION_IN, 777, out -> {
+    var jump = roundTrip(SERVERBOUND, ENTITY_ACTION_IN, 777, out -> {
       VARINT.encode(out, user.entityId());
       out.writeByte(3).writeByte(100);
     });
-    var dispatcher = new MovementDispatcher();
-    dispatcher.receiveEntityActionPacket(user, jump, null);
+    modules.linker.linkSubscriptionsIn(new MovementDispatcher());
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, jump));
     horse.onUpdate();
     movement.recordRiderPosition(east);
     assertEquals(0.5, movement.interactionPosition().getX(), 1e-6);
@@ -180,7 +179,7 @@ final class HorsebackBlockBreakTest {
     assertEquals(0.5, movement.interactionPosition().getX(), 1e-6);
 
     sendHorseFlags(15, 1); // NoAI horses do not start a local rear on jump.
-    dispatcher.receiveEntityActionPacket(user, jump, null);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, jump));
     horse.onUpdate();
     horse.onUpdate();
     movement.recordRiderPosition(east);

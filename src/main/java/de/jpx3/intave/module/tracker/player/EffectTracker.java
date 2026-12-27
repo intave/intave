@@ -14,6 +14,7 @@ package de.jpx3.intave.module.tracker.player;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
+import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.packet.contract.immutable.EntityEffectPacket;
 import de.jpx3.intave.packet.contract.immutable.RemoveEntityEffectPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -22,41 +23,39 @@ import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.player.effect.Effects;
 
+import java.util.function.Consumer;
+
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 
 public final class EffectTracker extends Module {
   @OnSend(priority = LATER)
   public void sentEffect(User user, EntityEffectPacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || packet.entityId() != user.entityId()) {
+    if (event.isCancelled()) {
       return;
     }
     MinecraftKey effectType = packet.effectType();
     int amplifier = packet.effectAmplifier();
     int duration = packet.effectDuration();
     boolean ambient = packet.ambient(user.protocolVersion());
-    Modules.feedback().synchronize(
-      user, event, () -> receiveEffect(user, effectType, amplifier, duration, ambient)
-    );
+    updateEffects(user, event, packet.entityId(), effects -> effects.put(effectType, new Effect(
+      amplifier, duration, ambient, user.meta().movement().currentTick()
+    )));
   }
 
   @OnSend(priority = LATER)
   public void sentRemoveEffect(User user, RemoveEntityEffectPacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || packet.entityId() != user.entityId()) {
+    if (event.isCancelled()) {
       return;
     }
     MinecraftKey effectType = packet.effectType();
-    Modules.feedback().synchronize(
-      user, event, () -> {
-        Effects potions = user.meta().abilities().potions();
-        potions.remove(effectType);
-      }
-    );
+    updateEffects(user, event, packet.entityId(), effects -> effects.remove(effectType));
   }
 
-  private void receiveEffect(User user, MinecraftKey effectType, int effectAmplifier, int effectDuration, boolean ambient) {
-    Effects potions = user.meta().abilities().potions();
-    potions.put(effectType, new Effect(
-      effectAmplifier, effectDuration, ambient, user.meta().movement().currentTick()
-    ));
+  private void updateEffects(User user, PacketSendEvent event, int entityId, Consumer<Effects> update) {
+    if (entityId == user.entityId()) {
+      Modules.feedback().synchronize(user, event, () -> update.accept(user.meta().abilities().potions()));
+    } else {
+      EntityTracker.updateMount(user, event, entityId, mount -> update.accept(mount.attributes().potions()));
+    }
   }
 }

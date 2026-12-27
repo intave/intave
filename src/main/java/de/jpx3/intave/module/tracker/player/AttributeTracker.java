@@ -50,7 +50,11 @@ public final class AttributeTracker extends Module {
         if (tracked == abilities.findAttribute(AttributeType.MOVEMENT_SPEED)) {
           user.meta().movement().hasSprintSpeed = AbilityMetadata.hasSprintModifier(update.modifiers());
         }
+        boolean updatesScale = tracked == abilities.findAttribute(AttributeType.SCALE);
         abilities.updateAttribute(tracked, update.baseValue(), update.modifiers());
+        if (updatesScale) {
+          user.meta().movement().refreshDimensions();
+        }
       }
     }, speedUpdates, 0);
   }

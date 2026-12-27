@@ -196,9 +196,8 @@ public final class EntityPositionWirePacket {
 		}
 	}
 
-	public interface TeleportChange {
+	public interface TeleportChange extends EntityPositionPath.Grounded {
 		UnaryOperator<PositionMoveRotation> snapshotChange();
-		boolean onGround();
 	}
 
 	static final class Protocol768 extends Base implements MutableEntityTeleportPacket, TeleportChange {

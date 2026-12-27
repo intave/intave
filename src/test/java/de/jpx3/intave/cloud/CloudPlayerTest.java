@@ -947,6 +947,44 @@ final class CloudPlayerTest {
   }
 
   @Test
+  void flagDiagnosticsStayLocalAcrossChannelUpdatesAndEndAtLogout() {
+    var flags = MessageChannel.DIAGNOSTIC_FLAGS;
+    user.toggleReceive(flags);
+    channel.writeInbound(new ClientboundMessageChannels(PLAYER_ID, Set.of("violation_fine")));
+    assertTrue(channels.active(flags));
+    assertTrue(flags.receivers().contains(player));
+    assertNull(channel.readOutbound());
+
+    user.toggleReceive(MessageChannel.ALERTS);
+    var update = assertInstanceOf(ServerboundSetMessageChannels.class, channel.readOutbound());
+    assertEquals(Set.of("alerts", "violation_fine"), update.active());
+    channel.writeInbound(new ClientboundMessageChannels(PLAYER_ID, update.active()));
+    assertTrue(channels.active(flags));
+    user.toggleReceive(flags);
+    assertFalse(flags.receivers().contains(player));
+    user.toggleReceive(flags);
+    assertNull(channel.readOutbound());
+
+    channels.unregister();
+    assertFalse(channels.active(flags));
+    assertFalse(flags.receivers().contains(player));
+    channels = new MessageChannelSubscriptions(user);
+    channel.writeInbound(new ClientboundMessageChannels(PLAYER_ID, update.active()));
+    assertTrue(channels.active(MessageChannel.VIOLATION_FINE));
+    assertFalse(channels.active(flags));
+  }
+
+  @Test
+  void savedChannelsCannotEnableOrResaveFlagDiagnostics() {
+    var flags = MessageChannel.DIAGNOSTIC_FLAGS;
+    channel.writeInbound(new ClientboundMessageChannels(PLAYER_ID, Set.of(flags.id(), "violation_fine", "other")));
+    assertFalse(channels.active(flags));
+    assertFalse(flags.receivers().contains(player));
+    var update = assertInstanceOf(ServerboundSetMessageChannels.class, channel.readOutbound());
+    assertEquals(Set.of("violation_fine", "other"), update.active());
+  }
+
+  @Test
   void lateSnapshotsCannotResubscribeAPlayerAfterLogout() {
     var snapshot = new ClientboundMessageChannels(PLAYER_ID, Set.of("debug_ping"));
     channel.writeInbound(snapshot);

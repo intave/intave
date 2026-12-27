@@ -72,6 +72,7 @@ public final class MetadataTracker extends Module {
 					Position newPosition = positionFromBedPosition(sleepingBedPosition, bed, user.protocolVersion());
 					movement.setPosition(newPosition);
 					movement.setVerifiedLastPosition(newPosition, "Bed sleep");
+					movement.resetPositionReport();
 				}
 			}
 			if (newGliding != null) {

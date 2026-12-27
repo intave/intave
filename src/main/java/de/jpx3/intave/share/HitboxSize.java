@@ -59,6 +59,9 @@ public final class HitboxSize {
   }
 
   public HitboxSize scaled(double scale) {
+    if (scale == 1.0D) {
+      return this;
+    }
     return new HitboxSize(width * (float) scale, height * (float) scale);
   }
 }

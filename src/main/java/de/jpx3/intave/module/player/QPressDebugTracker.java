@@ -128,7 +128,7 @@ public final class QPressDebugTracker extends Module {
 		packet.setDefaultEffects(protocol);
 		PacketSender.send(user, packet);
 		if (protocol >= 778 && motion != null) {
-			PacketSender.send(user, new AddEntityMotionWirePacket(player.getEntityId(), motion));
+			PacketSender.send(user, new AddEntityMotionWirePacket(user.entityId(), motion));
 		}
 	}
 }

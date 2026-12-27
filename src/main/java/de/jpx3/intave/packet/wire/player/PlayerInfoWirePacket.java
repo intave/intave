@@ -163,6 +163,20 @@ public final class PlayerInfoWirePacket {
 		}
 
 		@Override
+		public OptionalInt updatedGameModeId(UUID player) {
+			if (actions.contains(UPDATE_GAME_MODE)) {
+				// The client applies repeated entries for the same UUID in wire order.
+				for (int i = entries.size() - 1; i >= 0; i--) {
+					Entry entry = entries.get(i);
+					if (entry.id.equals(player)) {
+						return OptionalInt.of(entry.gameMode);
+					}
+				}
+			}
+			return OptionalInt.empty();
+		}
+
+		@Override
 		public void appendPlayer(PlayerProfile profile, int latency, int gameModeId, boolean listed, ChatComponent displayName) {
 			Entry entry = new Entry(profile.id);
 			entry.addedProfile = profile;

@@ -52,6 +52,8 @@ final class PlayerInfoWirePacketTest {
 				VARINT.encode(out, 53);
 			});
 			packet.appendPlayer(new PlayerProfile(second, "bot", List.of()), 182, 0, true, ChatComponent.legacy("bot"));
+			assertTrue(packet.updatedGameModeId(first).isEmpty());
+			assertTrue(packet.updatedGameModeId(second).isEmpty());
 			assertTrue(packet.couldHaveBeenMutated());
 			ByteBuf actual = Unpooled.buffer();
 			try {
@@ -127,6 +129,10 @@ final class PlayerInfoWirePacketTest {
 			assertEquals(protocol >= 768, packet.hasAction(UPDATE_LIST_ORDER));
 			assertEquals(protocol >= 769, packet.hasAction(UPDATE_HAT));
 			assertEquals(List.of(first, dropped, first, second), packet.playerIds());
+			if (protocol >= 761) {
+				assertEquals(3, packet.updatedGameModeId(first).orElseThrow());
+				assertEquals(0, packet.updatedGameModeId(second).orElseThrow());
+			}
 			Map<UUID, String> names = new HashMap<>();
 			packet.forEachAddedProfile(names::put);
 			assertEquals(Map.of(first, "name3", dropped, "name2", second, "name4"), names);

@@ -25,6 +25,9 @@ import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.item.ItemRegistry;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.MountInterpolation;
+import de.jpx3.intave.module.tracker.entity.Mountable;
+import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.HitboxSize;
@@ -72,6 +75,7 @@ public final class MovementFrameState {
 			.field("previousBoatStatus", ByteBufStreamCodecs.STRING, () -> BoatSimulator.Status.ON_LAND.name())
 			.field("boatGlide", ByteBufStreamCodecs.FLOAT, () -> 0.0F)
 			.field("boatWaterLevel", ByteBufStreamCodecs.DOUBLE, () -> 0.0D)
+			.field("vehicleInterpolation", MountInterpolation.STREAM_CODEC.nullable(ByteBufStreamCodecs.BOOLEAN), () -> null)
 			.field("reduceTicks", ByteBufStreamCodecs.INTEGER, () -> 0)
 			.field("attackReduceTicksPast", ByteBufStreamCodecs.INTEGER, () -> 100)
 			.field("entityUseTicksPast", ByteBufStreamCodecs.INTEGER, () -> 100)
@@ -96,6 +100,7 @@ public final class MovementFrameState {
 	private final String previousBoatStatus;
 	private final float boatGlide;
 	private final double boatWaterLevel;
+	private final @Nullable MountInterpolation vehicleInterpolation;
 	private final int reduceTicks;
 	private final int attackReduceTicksPast;
 	private final int entityUseTicksPast;
@@ -118,6 +123,19 @@ public final class MovementFrameState {
 		int entityUseTicksPast,
 		boolean autoSpinAttack
 	) {
+		this(abilities, effects, inventory, fireworkRocketsPower, activeFireworkRockets, vehicle, tracedEntities,
+			boatStatus, previousBoatStatus, boatGlide, boatWaterLevel, null, reduceTicks, attackReduceTicksPast,
+			entityUseTicksPast, autoSpinAttack);
+	}
+
+	private MovementFrameState(
+		AbilityState abilities, EffectState effects, InventoryState inventory,
+		int fireworkRocketsPower, int activeFireworkRockets, @Nullable EntityState vehicle,
+		List<EntityState> tracedEntities, String boatStatus, String previousBoatStatus, float boatGlide,
+		double boatWaterLevel, @Nullable MountInterpolation vehicleInterpolation, int reduceTicks,
+		int attackReduceTicksPast, int entityUseTicksPast, boolean autoSpinAttack
+	) {
+		this.vehicleInterpolation = vehicleInterpolation;
 		this.abilities = Objects.requireNonNull(abilities, "abilities");
 		this.effects = Objects.requireNonNull(effects, "effects");
 		this.inventory = Objects.requireNonNull(inventory, "inventory");
@@ -143,7 +161,7 @@ public final class MovementFrameState {
 		}
 		return new MovementFrameState(
 			AbilityState.capture(user),
-			EffectState.capture(user),
+			EffectState.capture(user.meta().abilities().potions(), movement.currentTick()),
 			InventoryState.capture(user),
 			movement.fireworkRocketsPower(),
 			movement.activeFireworkRockets(),
@@ -153,6 +171,7 @@ public final class MovementFrameState {
 			movement.previousBoatStatus().name(),
 			movement.boatGlide(),
 			movement.boatWaterLevel(),
+			movement.mountInterpolation(),
 			movement.reduceTicks(),
 			movement.ticksPast(MoveMetric.ATTACK_REDUCE),
 			movement.ticksPast(MoveMetric.ENTITY_USE),
@@ -189,6 +208,12 @@ public final class MovementFrameState {
 		movement.autoSpinAttack = autoSpinAttack;
 		movement.restoreRecordedFireworkState(fireworkRocketsPower, activeFireworkRockets);
 		movement.restoreRecordedVehicle(vehicle == null ? null : vehicle.toEntity());
+		if (movement.mount() != null && MountInterpolation.supported(user.protocolVersion())) {
+			// Start at a new server target. Between packets the simulation must advance its own path.
+			if (vehicleInterpolation == null || vehicleInterpolation.startsPathAfter(movement.mountInterpolation())) {
+				movement.setMountInterpolation(vehicleInterpolation);
+			}
+		}
 		movement.setBoatStatus(statusOf(boatStatus));
 		movement.setPreviousBoatStatus(statusOf(previousBoatStatus));
 		movement.setBoatGlide(boatGlide);
@@ -257,6 +282,7 @@ public final class MovementFrameState {
 			&& effects.equals(other.effects)
 			&& inventory.equals(other.inventory)
 			&& Objects.equals(vehicle, other.vehicle)
+			&& Objects.equals(vehicleInterpolation, other.vehicleInterpolation)
 			&& tracedEntities.equals(other.tracedEntities)
 			&& boatStatus.equals(other.boatStatus)
 			&& previousBoatStatus.equals(other.previousBoatStatus);
@@ -266,7 +292,7 @@ public final class MovementFrameState {
 	public int hashCode() {
 		return Objects.hash(
 			abilities, effects, inventory, fireworkRocketsPower, activeFireworkRockets,
-			vehicle, tracedEntities, boatStatus, previousBoatStatus, boatGlide, boatWaterLevel,
+			vehicle, tracedEntities, boatStatus, previousBoatStatus, boatGlide, boatWaterLevel, vehicleInterpolation,
 			reduceTicks, attackReduceTicksPast, entityUseTicksPast, autoSpinAttack
 		);
 	}
@@ -404,9 +430,7 @@ public final class MovementFrameState {
 			this.activeEffects = new ArrayList<>(Objects.requireNonNull(activeEffects, "activeEffects"));
 		}
 
-		static EffectState capture(User user) {
-			Effects effects = user.meta().abilities().potions();
-			long tick = user.meta().movement().currentTick();
+		static EffectState capture(Effects effects, long tick) {
 			List<EffectInstance> activeEffects = new ArrayList<>();
 			effects.forEach((type, effect) -> activeEffects.add(
 				new EffectInstance(type.fullKey(), effect.durationAt(tick), effect.amplifier(), effect.ambient())
@@ -901,6 +925,64 @@ public final class MovementFrameState {
 		}
 	}
 
+	public static final class MountState {
+		public static final StreamCodec<ByteBuf, ByteBuf, MountState> STREAM_CODEC =
+			ByteBufStreamCodecs.smartReflectionCodecBuilder(MountState.class)
+				.field("protocol", ByteBufStreamCodecs.INTEGER)
+				.field("rears", ByteBufStreamCodecs.BOOLEAN)
+				.field("attributes", ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.STRING, Attribute.STREAM_CODEC))
+				.field("effects", EffectState.STREAM_CODEC)
+				.field("state", ByteBufStreamCodecs.listCodecOf(ByteBufStreamCodecs.DOUBLE))
+				.build();
+
+		private final int protocol;
+		private final boolean rears;
+		private final Map<String, Attribute> attributes;
+		private final EffectState effects;
+		private final List<Double> state;
+
+		public MountState(int protocol, boolean rears, Map<String, Attribute> attributes, EffectState effects, List<Double> state) {
+			this.protocol = protocol;
+			this.rears = rears;
+			this.attributes = attributes;
+			this.effects = effects;
+			this.state = state;
+		}
+
+		static @Nullable MountState capture(@Nullable Mountable mount, User rider) {
+			return mount == null ? null : new MountState(
+				rider.protocolVersion(), mount.refusesSteering(), mount.attributes().attributeSnapshot(),
+				EffectState.capture(mount.attributes().potions(), rider.meta().movement().currentTick()), mount.recordedState()
+			);
+		}
+
+		void applyTo(Mountable mount, boolean noGravity) {
+			mount.setNoGravity(noGravity);
+			attributes.values().forEach(attribute ->
+				mount.attributes().updateAttribute(attribute, attribute.baseValue(), attribute.modifiers()));
+			effects.applyTo(mount.attributes().potions(), 0);
+			mount.restoreRecordedState(state, rears);
+		}
+
+		@Override
+		public boolean equals(Object obj) {
+			if (this == obj) {
+				return true;
+			}
+			if (!(obj instanceof MountState)) {
+				return false;
+			}
+			MountState other = (MountState) obj;
+			return protocol == other.protocol && rears == other.rears && attributes.equals(other.attributes)
+				&& effects.equals(other.effects) && state.equals(other.state);
+		}
+
+		@Override
+		public int hashCode() {
+			return Objects.hash(protocol, rears, attributes, effects, state);
+		}
+	}
+
 	public static final class EntityState {
 		public static final StreamCodec<ByteBuf, ByteBuf, EntityState> STREAM_CODEC =
 			ByteBufStreamCodecs.smartReflectionCodecBuilder(EntityState.class)
@@ -918,6 +1000,8 @@ public final class MovementFrameState {
 				.field("y", ByteBufStreamCodecs.DOUBLE, () -> 0.0D)
 				.field("z", ByteBufStreamCodecs.DOUBLE, () -> 0.0D)
 				.field("teamAllowsPush", ByteBufStreamCodecs.BOOLEAN, () -> true)
+				.field("noGravity", ByteBufStreamCodecs.BOOLEAN, () -> false)
+				.field("mount", ByteBufStreamCodecs.optionalCodecOf(MountState.STREAM_CODEC), () -> null)
 				.build();
 
 		private final int entityId;
@@ -931,6 +1015,8 @@ public final class MovementFrameState {
 		private final boolean player;
 		private final boolean tracingEnabled;
 		private final boolean teamAllowsPush;
+		private final boolean noGravity;
+		private final @Nullable MountState mount;
 		private final double x;
 		private final double y;
 		private final double z;
@@ -948,6 +1034,16 @@ public final class MovementFrameState {
 			boolean living, int creationId, float width, float height,
 			boolean player, boolean tracingEnabled, double x, double y, double z, boolean teamAllowsPush
 		) {
+			this(entityId, hasTypeData, typeName, typeId, living, creationId, width, height, player, tracingEnabled,
+				x, y, z, teamAllowsPush, false, null);
+		}
+
+		public EntityState(
+			int entityId, boolean hasTypeData, String typeName, int typeId,
+			boolean living, int creationId, float width, float height,
+			boolean player, boolean tracingEnabled, double x, double y, double z, boolean teamAllowsPush,
+			boolean noGravity, @Nullable MountState mount
+		) {
 			this.entityId = entityId;
 			this.hasTypeData = hasTypeData;
 			this.typeName = Objects.requireNonNull(typeName, "typeName");
@@ -959,12 +1055,15 @@ public final class MovementFrameState {
 			this.player = player;
 			this.tracingEnabled = tracingEnabled;
 			this.teamAllowsPush = teamAllowsPush;
+			this.noGravity = noGravity;
+			this.mount = mount;
 			this.x = x;
 			this.y = y;
 			this.z = z;
 		}
 
 		static EntityState capture(Entity entity, User observer) {
+			Mountable mount = entity instanceof Mountable ? (Mountable) entity : null;
 			EntityTypeData type = entity.hasTypeData() ? entity.typeData() : null;
 			return new EntityState(
 				entity.entityId(), type != null,
@@ -975,7 +1074,8 @@ public final class MovementFrameState {
 				type == null ? 0.0F : type.size().width(),
 				type == null ? 0.0F : type.size().height(),
 				entity.isPlayer, entity.tracingEnabled(),
-				entity.position.posX, entity.position.posY, entity.position.posZ, entity.teamAllowsPush(observer)
+				entity.position.posX, entity.position.posY, entity.position.posZ, entity.teamAllowsPush(observer),
+				mount != null && mount.noGravity(), MountState.capture(mount, observer)
 			);
 		}
 
@@ -983,14 +1083,19 @@ public final class MovementFrameState {
 			EntityTypeData type = new EntityTypeData(
 				typeName, HitboxSize.of(width, height), typeId, living, creationId
 			);
-			Entity entity = new Entity(entityId, type, player) {
-				@Override public boolean teamAllowsPush(User observer) { return teamAllowsPush; }
-			};
+			// Legacy frames without mount state use the original vehicle simulation.
+			Entity entity = mount == null
+				? new Entity(entityId, type, player)
+				: Entity.create(entityId, type, player, mount.protocol);
+			entity.restoreTeamAllowsPush(teamAllowsPush);
 			if (!hasTypeData) {
 				entity.setTypeData(null);
 			}
 			entity.setPosition(x, y, z);
 			entity.setResponseTracingEnabled(tracingEnabled);
+			if (mount != null && entity instanceof Mountable) {
+				mount.applyTo((Mountable) entity, noGravity);
+			}
 			return entity;
 		}
 
@@ -1003,6 +1108,7 @@ public final class MovementFrameState {
 				&& typeId == other.typeId && living == other.living && creationId == other.creationId
 				&& Float.compare(width, other.width) == 0 && Float.compare(height, other.height) == 0
 				&& player == other.player && tracingEnabled == other.tracingEnabled && teamAllowsPush == other.teamAllowsPush
+				&& noGravity == other.noGravity && Objects.equals(mount, other.mount)
 				&& Double.compare(x, other.x) == 0 && Double.compare(y, other.y) == 0
 				&& Double.compare(z, other.z) == 0 && typeName.equals(other.typeName);
 		}
@@ -1011,7 +1117,7 @@ public final class MovementFrameState {
 		public int hashCode() {
 			return Objects.hash(
 				entityId, hasTypeData, typeName, typeId, living, creationId,
-				width, height, player, tracingEnabled, x, y, z, teamAllowsPush
+				width, height, player, tracingEnabled, x, y, z, teamAllowsPush, noGravity, mount
 			);
 		}
 	}

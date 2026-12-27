@@ -43,6 +43,7 @@ import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.ListenerPriority.*;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.user.meta.InventoryMetadata.DEBUG_SEPARATOR;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
 import static org.bukkit.ChatColor.*;
 
 public final class InventoryTracker extends Module {
@@ -182,6 +183,10 @@ public final class InventoryTracker extends Module {
     if (action == PlayerDigAction.DROP_ALL_ITEMS || action == PlayerDigAction.DROP_ITEM) {
       InventoryMetadata inventory = user.meta().inventory();
       int slot = inventory.handSlot();
+      // The client picks before processing both drop and attack keybindings.
+      if (user.protocolVersion() >= VER_1_21_11 && inventory.previousSpearThisTick() == null) {
+        inventory.recordPreviousHeldItemForReach();
+      }
       track(user, () -> inventory.playerInventory().drop(action == PlayerDigAction.DROP_ALL_ITEMS),
         changes -> (action == PlayerDigAction.DROP_ALL_ITEMS ? "Drop stack" : "Drop item") + DEBUG_SEPARATOR + "hotbar #" + slot);
     }
@@ -195,6 +200,7 @@ public final class InventoryTracker extends Module {
     Runnable reset = user.meta().inventory().playerInventory().respawn();
     Modules.feedback().synchronize(user, event, () -> {
       user.meta().inventory().updateInventoryOpenState(false);
+      user.meta().inventory().clearPreviousSpearThisTick();
       track(user, reset, changes -> GREEN + "Respawn confirmed" + DEBUG_SEPARATOR + "window closed");
     });
   }
