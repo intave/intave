@@ -11,11 +11,8 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.physics.BlockPhysics;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
@@ -26,12 +23,15 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

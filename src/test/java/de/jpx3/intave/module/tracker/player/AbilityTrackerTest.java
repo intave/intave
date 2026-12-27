@@ -125,7 +125,7 @@ final class AbilityTrackerTest {
   void cameraFollowsTheAcknowledgedTarget() {
     Harness h = client(VER_1_21_4);
     CameraPacket other = roundTrip(CLIENTBOUND, CAMERA, h.user.protocolVersion(), b -> b.writeByte(0xac).writeByte(0x02));
-    CameraPacket self = roundTrip(CLIENTBOUND, CAMERA, h.user.protocolVersion(), b -> b.writeByte(h.user.player().getEntityId()));
+    CameraPacket self = roundTrip(CLIENTBOUND, CAMERA, h.user.protocolVersion(), b -> b.writeByte(h.user.entityId()));
     var data = h.user.meta().abilities();
     h.send(CAMERA, other, true);
     assertFalse(data.hasViewEntity);

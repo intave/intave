@@ -28,7 +28,7 @@ public final class HealthFilter extends CheckPart<Filter> {
 
   @OnSend(cancellationPolicy = RECEIVE_CANCELLED)
   public void depriveHealth(User user, MutableEntityMetadataPacket packet) {
-    if (user.player().getEntityId() == packet.entityId()) {
+    if (user.entityId() == packet.entityId()) {
       return;
     }
     Entity entity = user.meta().connection().entityBy(packet.entityId());

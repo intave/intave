@@ -39,7 +39,7 @@ public final class MetadataTracker extends Module {
 		User user, EntityMetadataPacket packet,
 		PacketSendEvent event
 	) {
-		if (event.isCancelled() || packet.entityId() != user.player().getEntityId()) {
+		if (event.isCancelled() || packet.entityId() != user.entityId()) {
 			return;
 		}
 		@Nullable Optional<BlockPosition> bedUpdate = packet.bedPosition();

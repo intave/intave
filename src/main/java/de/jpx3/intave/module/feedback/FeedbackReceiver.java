@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.module.feedback;
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
@@ -30,6 +29,7 @@ import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.player.FaultKicks;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
@@ -70,7 +70,7 @@ public final class FeedbackReceiver extends Module {
       connection.eligibleForTransactionTimeout &&
       FaultKicks.IGNORING_FEEDBACK
     ) {
-      IntaveLogger.logger().error(user.player().getName() + " is not responding to any feedback packets");
+      IntaveLogger.logger().error(user.name() + " is not responding to any feedback packets");
       user.kick("Not responding to feedback packets");
       if (IntaveControl.NETTY_DUMP_ON_TIMEOUT) {
         dumpNettyThreads();

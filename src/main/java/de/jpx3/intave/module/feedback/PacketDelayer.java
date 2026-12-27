@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.module.feedback;
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.diagnostic.LatencyStudy;
 import de.jpx3.intave.module.Module;
@@ -22,11 +21,11 @@ import de.jpx3.intave.packet.contract.immutable.PrimaryEntityAddressed;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.access.player.trust.TrustFactor.RED;
 import static de.jpx3.intave.packet.CancellationPolicy.AUTOMATIC;
@@ -92,7 +91,6 @@ public final class PacketDelayer extends Module {
     if (buffer.isReplay(event.packet())) {
       return;
     }
-    Player player = user.player();
     switch (event.packetType()) {
       case ANIMATION:
       case ENTITY_STATUS:
@@ -103,7 +101,7 @@ public final class PacketDelayer extends Module {
       case ENTITY_TELEPORT:
       case ENTITY_VELOCITY:
       case ADD_ENTITY_MOTION:
-        if (((PrimaryEntityAddressed) event.packet()).entityId() == player.getEntityId()) {
+        if (((PrimaryEntityAddressed) event.packet()).entityId() == user.entityId()) {
           return;
         }
         break;

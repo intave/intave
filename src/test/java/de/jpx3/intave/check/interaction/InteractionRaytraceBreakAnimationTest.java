@@ -109,6 +109,7 @@ final class InteractionRaytraceBreakAnimationTest {
       user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
         (proxy, method, args) -> switch (method.getName()) {
           case "player" -> player;
+          case "entityId" -> entityId;
           case "hasPlayer" -> true;
           case "meta" -> metadata;
           case "checkMetadata" -> interaction;

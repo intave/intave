@@ -131,7 +131,7 @@ public final class Collision {
           IntaveLogger.logger().warn(
             String.format(
               "User %s has exceeded the collision limit of %d.",
-              user.player().getName(), collisionLimitAdjusted
+              user.name(), collisionLimitAdjusted
             )
           );
         }
@@ -159,7 +159,7 @@ public final class Collision {
                   IntaveLogger.logger().warn(
                     String.format(
                       "User %s has exceeded the collision limit of %d.",
-                      user.player().getName(), collisionLimitAdjusted
+                      user.name(), collisionLimitAdjusted
                     )
                   );
                 }
@@ -184,7 +184,7 @@ public final class Collision {
                   IntaveLogger.logger().warn(
                     String.format(
                       "User %s has exceeded the collision limit of %d.",
-                      user.player().getName(), collisionLimitAdjusted
+                      user.name(), collisionLimitAdjusted
                     )
                   );
                 }
@@ -217,7 +217,7 @@ public final class Collision {
                 IntaveLogger.logger().warn(
                   String.format(
                     "User %s has exceeded the collision limit of %d.",
-                    user.player().getName(), collisionLimitAdjusted
+                    user.name(), collisionLimitAdjusted
                   )
                 );
               }

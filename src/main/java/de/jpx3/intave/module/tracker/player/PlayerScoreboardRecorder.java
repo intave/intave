@@ -116,7 +116,7 @@ public final class PlayerScoreboardRecorder extends Module {
   }
 
   private Snapshot snapshot(User user) {
-    return user.meta().connection().clientScoreboard().recordingSnapshot(user.player().getName());
+    return user.meta().connection().clientScoreboard().recordingSnapshot(user.name());
   }
 
   @OnSend(priority = LAST)

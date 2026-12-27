@@ -16,7 +16,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.math.SinusCache;
 import de.jpx3.intave.share.BoundingBox;

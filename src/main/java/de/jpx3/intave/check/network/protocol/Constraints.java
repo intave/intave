@@ -654,7 +654,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     if (protocol < VER_1_21_2 || protocol > VER_26_4_1) {
 	    return;
     }
-    int playerId = user.player().getEntityId();
+    int playerId = user.entityId();
     for (int passenger : packet.copyPassengerIds()) {
       if (passenger == playerId) {
         sentVehicle = packet.entityId();

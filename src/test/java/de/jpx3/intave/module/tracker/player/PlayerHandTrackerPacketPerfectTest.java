@@ -321,7 +321,7 @@ final class PlayerHandTrackerPacketPerfectTest {
 				assertTrue(user.meta().inventory().handActive(), "Cooldown alone leaves existing use active");
 
 				MutableEntityMetadataPacket stop = WirePackets.createPlayPacket(ENTITY_METADATA, protocol);
-				stop.setEntityId(user.player().getEntityId());
+				stop.setEntityId(user.entityId());
 				stop.setLivingFlags((byte) 0);
 				acknowledge(user, send(user, ENTITY_METADATA, stop, false));
 				assertFalse(user.meta().inventory().handActive());
@@ -446,7 +446,7 @@ final class PlayerHandTrackerPacketPerfectTest {
 	void selfEquipmentUpdatesReachBothHandsAtAcknowledgement() {
 		for (int protocol : new int[]{47, 107, 578, 735, 766, 769, 777}) {
 			User user = user(protocol);
-			int self = user.player().getEntityId();
+			int self = user.entityId();
 			var inventory = user.meta().inventory();
 			var hand = protocol == 47 ? PlayerHand.MAIN_HAND : PlayerHand.OFF_HAND;
 			var item = new ItemStack(MinecraftKey.withDefaultNamespace(protocol == 47 ? "diamond_sword" : "shield"), 1, protocol);
@@ -475,7 +475,7 @@ final class PlayerHandTrackerPacketPerfectTest {
 	void equipmentDeliveryReconcilesAUseStartedInFlight() {
 		int protocol = 107;
 		User user = user(protocol);
-		int self = user.player().getEntityId();
+		int self = user.entityId();
 		var inventory = user.meta().inventory();
 		var shield = new ItemStack(MinecraftKey.withDefaultNamespace("shield"), 1, protocol);
 		setOffhandItem(user, "shield");

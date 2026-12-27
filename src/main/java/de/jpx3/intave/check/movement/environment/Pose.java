@@ -14,9 +14,9 @@ package de.jpx3.intave.check.movement.environment;
 import com.google.common.collect.ImmutableMap;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.user.User;
 
 import java.util.Map;

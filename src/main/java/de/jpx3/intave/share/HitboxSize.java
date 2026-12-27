@@ -9,7 +9,7 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.entity.size;
+package de.jpx3.intave.share;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;

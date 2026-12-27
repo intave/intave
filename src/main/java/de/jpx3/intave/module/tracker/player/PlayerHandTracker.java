@@ -12,10 +12,8 @@
 package de.jpx3.intave.module.tracker.player;
 
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
@@ -24,6 +22,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -33,8 +32,9 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
-import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.user.meta.PunishmentMetadata;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Material;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
@@ -112,7 +112,7 @@ public class PlayerHandTracker extends Module {
   @OnSend(stage = AFTER, priority = LAST)
   public void sentItemUseCompletion(User user, EntityStatusPacket packet, PacketSendEvent event) {
     Byte status = packet.status();
-    if (event.isCancelled() || status == null || status != ITEM_USE_FINISHED || packet.entityId() != user.player().getEntityId()
+    if (event.isCancelled() || status == null || status != ITEM_USE_FINISHED || packet.entityId() != user.entityId()
       || !user.meta().protocol().combatUpdate()) return;
 
     InventoryMetadata inventory = user.meta().inventory();
@@ -240,7 +240,7 @@ public class PlayerHandTracker extends Module {
 
   @OnSend(priority = LAST)
   public void sentHandEquipment(User user, EntityEquipmentPacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || packet.entityId() != user.player().getEntityId()) return;
+    if (event.isCancelled() || packet.entityId() != user.entityId()) return;
     InventoryMetadata inventory = user.meta().inventory();
     long useSequence = inventory.activeItemUseSequence();
     List<Runnable> updates = new ArrayList<>();

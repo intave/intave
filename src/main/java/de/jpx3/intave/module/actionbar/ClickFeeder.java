@@ -327,7 +327,7 @@ public final class ClickFeeder implements PacketEventSubscriber {
       }
 
       // Only immutable text and flags cross from the target's tick to the viewer's task.
-      String prefix = ChatColor.RED + user.player().getName() + " " + ChatColor.GRAY + "| ";
+      String prefix = ChatColor.RED + user.name() + " " + ChatColor.GRAY + "| ";
       boolean showCountLabels = attackTicks == 0 && clickTicks == 0 && (frontVisible / 20) % 2 == 0 && frontVisible <= 60;
       String counts = breakingBlock
         ? attackTicks + "/" + ChatColor.STRIKETHROUGH + clickTicks + ChatColor.GRAY

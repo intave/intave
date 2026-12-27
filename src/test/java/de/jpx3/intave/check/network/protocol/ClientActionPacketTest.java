@@ -14,7 +14,7 @@ package de.jpx3.intave.check.network.protocol;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.check.interaction.interaction.EntityInteractionCheck;
 import de.jpx3.intave.check.interaction.interaction.FastStab;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;

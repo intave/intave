@@ -12,7 +12,7 @@
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.dispatch.NativeTeleportFeedbackTest.Client;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;

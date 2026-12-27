@@ -11,13 +11,11 @@
 
 package de.jpx3.intave.check.movement.recording;
 
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
@@ -33,12 +31,14 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Material;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -147,7 +147,7 @@ final class VehicleRecordingTest {
 	void analogHorseSteeringAndChargedJumpShareTheLookTick() throws IOException {
 		User user = riding(767, "Horse");
 		Packet jump = roundTrip(SERVERBOUND, ENTITY_ACTION_IN, 767, buffer -> {
-			ByteBufStreamCodecs.VARINT.encode(buffer, user.player().getEntityId());
+			ByteBufStreamCodecs.VARINT.encode(buffer, user.entityId());
 			ByteBufStreamCodecs.VARINT.encode(buffer, 5);
 			ByteBufStreamCodecs.VARINT.encode(buffer, 83);
 		});
@@ -188,7 +188,7 @@ final class VehicleRecordingTest {
 		User user = riding(769, "camel");
 		var movement = user.meta().movement();
 		var connection = user.meta().connection();
-		int rider = user.player().getEntityId();
+		int rider = user.entityId();
 		connection.noteMount(99, 42);
 		connection.noteMount(rider, 42);
 		look(user);
@@ -214,7 +214,7 @@ final class VehicleRecordingTest {
 		replay(recording, (tick, simulation, actual) -> {
 			observed.add(tick);
 			var replay = simulation.environment().user();
-			assertEquals(List.of(replay.player().getEntityId()), replay.meta().connection().sittingOn(42));
+			assertEquals(List.of(replay.entityId()), replay.meta().connection().sittingOn(42));
 			assertEquals("camel", replay.meta().movement().vehicle().entityName());
 			assertEquals(0.1, actual.motionZ, 1E-10);
 		});
@@ -244,7 +244,7 @@ final class VehicleRecordingTest {
 		recorder.recordClientTickEnd(user, null);
 		movement.restoreRecordedVehicle(new Entity(77,
 			new EntityTypeData("strider", HitboxSize.of(0.9F, 1.7F), 10, true, 0), false));
-		user.meta().connection().noteMount(user.player().getEntityId(), 77);
+		user.meta().connection().noteMount(user.entityId(), 77);
 		look(user);
 		drive(user, START.add(0.1, -0.04, 0));
 		recorder.recordClientTickEnd(user, null);
@@ -261,7 +261,7 @@ final class VehicleRecordingTest {
 			observed.add(current.isInVehicle() ? current.vehicle().entityName() : "walking");
 			if (tick == 3) {
 				assertSame(Simulators.PLAYER, current.simulator());
-				assertNull(replay.meta().connection().vehicleOf(replay.player().getEntityId()));
+				assertNull(replay.meta().connection().vehicleOf(replay.entityId()));
 				assertEquals(Rotation.zero(), current.vehicleRotation());
 				assertEquals(Motion.newEmpty(), current.mutableBaseMotionCopy());
 			}
@@ -332,7 +332,7 @@ final class VehicleRecordingTest {
 		var entity = new Entity(42, new EntityTypeData(name, HitboxSize.of(1.375F, 0.5625F), 1,
 			!name.endsWith("boat"), 0), false);
 		entity.setPosition(START.getX(), START.getY(), START.getZ());
-		user.meta().connection().noteMount(user.player().getEntityId(), entity.entityId());
+		user.meta().connection().noteMount(user.entityId(), entity.entityId());
 		user.meta().movement().restoreRecordedVehicle(entity);
 		recorder.setRecordingStatus(user, true);
 		return user;

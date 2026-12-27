@@ -120,7 +120,7 @@ public final class CombatMitigator extends Module {
 
   @OnSend
   public void onVelocityPacket(User user, MutableEntityVelocityPacket packet) {
-    int entityId = user.player().getEntityId();
+    int entityId = user.entityId();
     if (packet.entityId() != entityId) {
       return;
     }
@@ -348,7 +348,7 @@ public final class CombatMitigator extends Module {
     }
 
     if (IntaveControl.DEBUG_HEURISTICS) {
-      user.sendMessage(ChatColor.RED + "[CM] Applied " + attackNerfer.name() + " combat nerfer on " + user.player().getName() + " (dmc" + checkId + ") " + durationText);
+      user.sendMessage(ChatColor.RED + "[CM] Applied " + attackNerfer.name() + " combat nerfer on " + user.name() + " (dmc" + checkId + ") " + durationText);
     }
   }
 }

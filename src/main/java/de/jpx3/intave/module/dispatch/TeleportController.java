@@ -16,7 +16,6 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
@@ -50,6 +49,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.channel.ChannelFuture;
 import org.bukkit.ChatColor;
 
@@ -125,7 +125,7 @@ public class TeleportController implements PacketEventSubscriber {
 		Modules.feedback().doubleSynchronize(user, event, () -> {
 			// Mount changes and any in-flight driving packets precede this feedback.
 			if (movement.vehicle() != boat || connection.entityBy(boat.entityId()) != boat
-				|| connection.isSecondaryPassenger(boat.entityId(), user.player().getEntityId())) {
+				|| connection.isSecondaryPassenger(boat.entityId(), user.entityId())) {
 				return;
 			}
 			PositionMoveRotation current = new PositionMoveRotation(
@@ -353,7 +353,7 @@ public class TeleportController implements PacketEventSubscriber {
 	}
 
 	private void sendVehicleCorrection(User user, MovementMetadata movement, PositionMoveRotation snapshot, Boolean onGround) {
-		if (user.meta().connection().isSecondaryPassenger(movement.vehicle().entityId(), user.player().getEntityId())) return;
+		if (user.meta().connection().isSecondaryPassenger(movement.vehicle().entityId(), user.entityId())) return;
 		PositionMoveRotation target = new PositionMoveRotation(snapshot.position(), snapshot.motion(), movement.vehicleRotation());
 		sendTeleport(user, Teleport.vehicleCorrection(movement.teleportSequence++, target, onGround));
 	}
@@ -605,7 +605,7 @@ public class TeleportController implements PacketEventSubscriber {
 				return;
 			case ENTITY_VELOCITY:
 				MutableEntityVelocityPacket velocity = WirePackets.createPlayPacket(Server.ENTITY_VELOCITY, user.protocolVersion());
-				velocity.setEntityId(user.player().getEntityId());
+				velocity.setEntityId(user.entityId());
 				velocity.setMotion(teleport.change().motion().copy());
 				PacketSender.sendSilently(user, velocity);
 				return;

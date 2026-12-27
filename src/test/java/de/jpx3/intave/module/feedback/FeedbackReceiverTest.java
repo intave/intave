@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.module.feedback;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.module.feedback.analysis.*;
@@ -36,6 +34,7 @@ import de.jpx3.intave.packet.wire.connection.PongWirePacket;
 import de.jpx3.intave.packet.wire.connection.ResourcePackStatusWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.packet.wire.window.TransactionAckWirePacket;
+import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -43,6 +42,8 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -253,12 +254,23 @@ final class FeedbackReceiverTest {
   }
 
   @Test
-  void disabledProtocolIgnoresSplitBundles() throws Exception {
+  void disabledProtocolUsesTheFeedbackFaultKickSettingForSplitBundles() throws Exception {
     var reports = captureBundleReports(false);
     var kicks = captureKicks();
-    splitHealthBundle();
-    assertTrue(reports.isEmpty());
-    assertTrue(kicks.isEmpty());
+    boolean previous = FaultKicks.FEEDBACK_FAULTS;
+    try {
+      FaultKicks.FEEDBACK_FAULTS = false;
+      splitHealthBundle();
+      assertTrue(reports.isEmpty());
+      assertTrue(kicks.isEmpty());
+
+      FaultKicks.FEEDBACK_FAULTS = true;
+      splitHealthBundle();
+      assertTrue(reports.isEmpty());
+      assertEquals(List.of("Bundled feedback crossed a client tick boundary"), kicks);
+    } finally {
+      FaultKicks.FEEDBACK_FAULTS = previous;
+    }
   }
 
   private void splitHealthBundle() {

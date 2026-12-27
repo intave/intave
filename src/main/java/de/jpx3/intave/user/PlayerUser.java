@@ -18,7 +18,6 @@ import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
@@ -31,7 +30,6 @@ import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.actionbar.DisplayType;
@@ -55,6 +53,7 @@ import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
 import de.jpx3.intave.reflect.PlayerChannel;
 import de.jpx3.intave.reflect.access.ReflectiveHandleAccess;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.MovementCorrection;
 import de.jpx3.intave.share.PositionMoveRotation;
@@ -70,6 +69,7 @@ import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
+import de.jpx3.intave.version.MinecraftVersions;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -585,7 +585,7 @@ final class PlayerUser implements User {
   @Override
   public void sendVelocity(Motion motion) {
     MutableEntityVelocityPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_VELOCITY, binding().protocolVersion());
-    packet.setEntityId(player().getEntityId());
+    packet.setEntityId(entityId());
     packet.setMotion(motion.copy());
     PacketSender.send(this, packet);
   }

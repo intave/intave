@@ -13,7 +13,7 @@ package de.jpx3.intave.module.nayoro;
 
 import ac.intave.samples.event.*;
 import ac.intave.samples.serial.JsonReader;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;

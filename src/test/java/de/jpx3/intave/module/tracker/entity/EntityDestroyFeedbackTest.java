@@ -21,7 +21,7 @@ import ac.intave.samples.share.Hand;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.movement.environment.Pose;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;

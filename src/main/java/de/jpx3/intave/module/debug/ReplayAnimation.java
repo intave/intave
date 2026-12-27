@@ -356,7 +356,7 @@ final class ReplayAnimation {
     if (stopped) return;
     stopped = true;
     if (restore && cameraRotation != null) {
-      PacketSender.send(user, new CameraWirePacket(user.player().getEntityId()));
+      PacketSender.send(user, new CameraWirePacket(user.entityId()));
       send(MutablePlayerListRemoval.create(protocol, Collections.singletonList(profile.id)));
     }
     finished.accept(restore ? new int[]{actor, camera, label, top, bottom, curtain} : new int[0]);

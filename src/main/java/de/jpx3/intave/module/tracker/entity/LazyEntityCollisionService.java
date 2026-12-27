@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.RideableEntityType;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;

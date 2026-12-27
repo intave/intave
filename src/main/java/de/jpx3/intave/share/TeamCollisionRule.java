@@ -12,7 +12,10 @@
 package de.jpx3.intave.share;
 
 public enum TeamCollisionRule {
-  ALWAYS("always"), NEVER("never"), PUSH_OTHER_TEAMS("pushOtherTeams"), PUSH_OWN_TEAM("pushOwnTeam");
+  ALWAYS("always"),
+  NEVER("never"),
+  PUSH_OTHER_TEAMS("pushOtherTeams"),
+  PUSH_OWN_TEAM("pushOwnTeam");
 
   private final String wireName;
 

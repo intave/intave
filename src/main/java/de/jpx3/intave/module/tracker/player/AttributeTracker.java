@@ -29,7 +29,7 @@ import static de.jpx3.intave.packet.ListenerPriority.LATER;
 public final class AttributeTracker extends Module {
   @OnSend(priority = LATER)
   public void sentAttributes(User user, EntityAttributesPacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || packet.entityId() != user.player().getEntityId()) {
+    if (event.isCancelled() || packet.entityId() != user.entityId()) {
       return;
     }
     List<Attribute> updates = packet.attributes();

@@ -16,7 +16,6 @@ import com.viaversion.nbt.tag.IntTag;
 import com.viaversion.nbt.tag.ListTag;
 import com.viaversion.nbt.tag.StringTag;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.check.network.Filter;
 import de.jpx3.intave.check.network.filter.CommandFilter;
 import de.jpx3.intave.check.network.filter.HealthFilter;
@@ -38,6 +37,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.bukkit.Bukkit;
@@ -60,7 +60,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Logger;
 
-import static de.jpx3.intave.version.MinecraftVersions.*;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.TRUSTED_TAG;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
@@ -71,6 +70,7 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.encodePayload;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.share.PlayerInfoAction.*;
+import static de.jpx3.intave.version.MinecraftVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class FilterSubscriptionTest {
@@ -117,6 +117,7 @@ final class FilterSubscriptionTest {
     user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class[]{User.class}, (proxy, method, args) -> {
       switch (method.getName()) {
         case "player": return viewer;
+        case "entityId": return viewer.getEntityId();
         case "hasPlayer": return true;
         case "protocolVersion": return protocol;
         case "meta": return meta;

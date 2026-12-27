@@ -17,7 +17,7 @@ import ac.intave.samples.event.EntitySpawnEvent;
 import ac.intave.samples.event.Event;
 import ac.intave.samples.event.InventoryActionEvent.Action;
 import ac.intave.samples.share.*;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.tracker.entity.Entity;

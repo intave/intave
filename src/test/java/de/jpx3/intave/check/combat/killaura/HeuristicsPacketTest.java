@@ -19,7 +19,7 @@ import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.accuracy.AccuracyHitboxCornerHeuristic;
 import de.jpx3.intave.check.combat.killaura.accuracy.AccuracyLongTermHeuristic;
 import de.jpx3.intave.check.combat.killaura.rotation.RotationSnapHeuristic;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;

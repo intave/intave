@@ -36,7 +36,7 @@ final class EntityMountTracker {
 
     Set<Integer> desired = new LinkedHashSet<>();
     for (int passengerId : passengers) {
-      if (passengerId == observer.player().getEntityId() || present(connection.entityBy(passengerId))) {
+      if (passengerId == observer.entityId() || present(connection.entityBy(passengerId))) {
         desired.add(passengerId);
       }
     }
@@ -58,7 +58,7 @@ final class EntityMountTracker {
   private void attach(User observer, Entity vehicle, int passengerId) {
     ConnectionMetadata connection = observer.meta().connection();
     Entity passenger = connection.entityBy(passengerId);
-    boolean localPlayer = passengerId == observer.player().getEntityId();
+    boolean localPlayer = passengerId == observer.entityId();
     if (!localPlayer && !present(passenger)) return;
 
     if (present(passenger)) {
@@ -79,7 +79,7 @@ final class EntityMountTracker {
   private void detach(User observer, int passengerId) {
     ConnectionMetadata connection = observer.meta().connection();
     unlinkPassenger(connection, passengerId, connection.entityBy(passengerId));
-    if (passengerId == observer.player().getEntityId()) {
+    if (passengerId == observer.entityId()) {
       // The server has already changed the mount; teleporting here would undo it.
       observer.meta().movement().dismountRidingEntity("Dismount", false);
     }

@@ -17,7 +17,6 @@ import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.command.stages.BaseStage;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
@@ -50,6 +49,7 @@ import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.ClientCommand;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.MessageChannel;
@@ -74,8 +74,6 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static de.jpx3.intave.module.feedback.NativeFeedbackTestSupport.acknowledgement;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_16_4;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeFeedbackTest {
@@ -172,6 +170,7 @@ class NativeFeedbackTest {
 				User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class}, (proxy, method, args) -> {
 					switch (method.getName()) {
 						case "player": return player;
+						case "entityId": return player.getEntityId();
 						case "hasPlayer": return true;
 						case "protocolVersion": return protocol;
 						case "binding":

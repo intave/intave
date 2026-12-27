@@ -56,7 +56,7 @@ public final class AbilityTracker extends Module {
     }
     int entityId = packet.entityId();
     Modules.feedback().synchronize(user, event, () -> {
-      user.meta().abilities().hasViewEntity = entityId != user.player().getEntityId();
+      user.meta().abilities().hasViewEntity = entityId != user.entityId();
     });
   }
 

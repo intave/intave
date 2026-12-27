@@ -187,7 +187,7 @@ final class EffectTrackerTest {
     h.send(ENTITY_EFFECT, h.effect("speed", 2, 100), false);
     h.acknowledgeNext();
     MutableRemoveEntityEffectPacket removal = roundTrip(CLIENTBOUND, REMOVE_ENTITY_EFFECT, 777, buffer -> {
-      VARINT.encode(buffer, h.user.player().getEntityId());
+      VARINT.encode(buffer, h.user.entityId());
       VARINT.encode(buffer, 255);
     });
     h.send(REMOVE_ENTITY_EFFECT, removal, false);

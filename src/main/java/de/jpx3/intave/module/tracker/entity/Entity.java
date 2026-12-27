@@ -13,7 +13,7 @@ package de.jpx3.intave.module.tracker.entity;
 
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.block.collision.Collision;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;

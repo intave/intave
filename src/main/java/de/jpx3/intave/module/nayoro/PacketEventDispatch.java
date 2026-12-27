@@ -16,7 +16,6 @@ import ac.intave.samples.share.Item;
 import ac.intave.samples.share.Position;
 import ac.intave.samples.share.Rotation;
 import ac.intave.samples.share.SlotUpdate;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
@@ -35,6 +34,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.entity.Player;
 
 import java.lang.reflect.Method;
@@ -67,14 +67,13 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   @OnReceive(stage = BEFORE)
   public void onEntityUse(User user, EntityInteraction packet, PacketReceiveEvent event) {
     if (event.isCancelled()) return;
-    Player player = user.player();
     EntityUseAction useAction = packet.action();
     if (useAction == EntityUseAction.ATTACK) {
       MetadataBundle meta = user.meta();
       AttackEvent.Cooldown cooldown = meta.protocol().hasAttackCooldown()
         ? meta.attack().attackCooldown().sample(meta.abilities().attackSpeed(), meta.protocol().sendsClientTickEnd())
         : null;
-      eventEmitter.accept(user, AttackEvent.create(player.getEntityId(), packet.entityId(), attackStrength(player), cooldown));
+      eventEmitter.accept(user, AttackEvent.create(user.entityId(), packet.entityId(), attackStrength(user.player()), cooldown));
       return;
     }
     EntityInteractEvent.Action action = useAction == EntityUseAction.INTERACT_AT
@@ -83,7 +82,7 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
         ? EntityInteractEvent.Action.INTERACT
         : EntityInteractEvent.Action.UNKNOWN;
     eventEmitter.accept(user, new EntityInteractEvent(
-      player.getEntityId(), packet.entityId(), action,
+      user.entityId(), packet.entityId(), action,
       SampleTypes.hand(user.protocolVersion() < VER_1_9 ? PlayerHand.MAIN_HAND : packet.hand()),
       action == EntityInteractEvent.Action.INTERACT_AT
         ? SampleTypes.vector(packet.hitPosition())

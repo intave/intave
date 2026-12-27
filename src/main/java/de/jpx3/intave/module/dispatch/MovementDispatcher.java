@@ -710,7 +710,7 @@ public final class MovementDispatcher extends Module {
 
   @OnSend(stage = AFTER)
   public void sentBedUse(User user, BedUsePacket packet, PacketSendEvent event) {
-    if (packet.entityId() != user.player().getEntityId()) return;
+    if (packet.entityId() != user.entityId()) return;
     BlockPosition bed = packet.blockPosition();
     if (bed != null) {
       Modules.feedback().synchronize(user, event, () -> user.meta().movement().sleepingBedPosition = bed);
@@ -719,7 +719,7 @@ public final class MovementDispatcher extends Module {
 
   @OnSend(stage = AFTER)
   public void sentWakeUp(User user, EntityAnimationPacket packet, PacketSendEvent event) {
-    if (packet.animation() != EntityAnimation.WAKEUP || packet.entityId() != user.player().getEntityId()) return;
+    if (packet.animation() != EntityAnimation.WAKEUP || packet.entityId() != user.entityId()) return;
     MovementMetadata movement = user.meta().movement();
     Modules.feedback().synchronize(user, event, () -> {
       BlockPosition bed = movement.sleepingBedPosition;
@@ -738,7 +738,7 @@ public final class MovementDispatcher extends Module {
       return;
     }
     Player player = user.player();
-    if (packet.entityId() == player.getEntityId()) {
+    if (packet.entityId() == user.entityId()) {
       if (IntaveControl.DEBUG_VELOCITY_RECEIVE) {
         user.sendMessage("§a" + MathHelper.formatMotion(packet.motionSnapshot()));
       }
@@ -812,7 +812,7 @@ public final class MovementDispatcher extends Module {
 
   @OnSend(priority = LAST)
   public void sentAddEntityMotion(User user, AddEntityMotionPacket packet, PacketSendEvent event) {
-    if (user == null || event.isCancelled() || packet.entityId() != user.player().getEntityId()) return;
+    if (user == null || event.isCancelled() || packet.entityId() != user.entityId()) return;
     trackAdditiveMotion(user, event, packet.motion());
   }
 

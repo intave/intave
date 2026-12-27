@@ -23,7 +23,6 @@ import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.command.TypeTranslators;
 import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.command.stages.InternalsStage;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.ItemComponentPatch;
@@ -510,11 +509,11 @@ class DebugBoxRendererTest {
     }
     if (protocol < 762) {
       var hurt = assertInstanceOf(EntityStatusPacket.class, read(wire, protocol));
-      assertEquals(user.player().getEntityId(), hurt.entityId());
+      assertEquals(user.entityId(), hurt.entityId());
       assertEquals((byte) 2, hurt.status());
     } else {
       var hurt = assertInstanceOf(HurtAnimationPacket.class, read(wire, protocol));
-      assertEquals(user.player().getEntityId(), hurt.entityId());
+      assertEquals(user.entityId(), hurt.entityId());
       assertEquals(yaw, hurt.yaw(), 1e-3);
     }
     if (health != null) assertBotHealth(wire, protocol, health);
@@ -529,7 +528,7 @@ class DebugBoxRendererTest {
     if (protocol >= 762) assertInstanceOf(PingPacket.class, first);
     var before = NativeFeedbackTestSupport.acknowledgement(user, first);
     var velocity = assertInstanceOf(EntityVelocityPacket.class, read(wire, protocol));
-    assertEquals(user.player().getEntityId(), velocity.entityId());
+    assertEquals(user.entityId(), velocity.entityId());
     var motion = velocity.motionSnapshot();
     assertEquals(x, motion.motionX(), 1e-3);
     assertEquals(0.4, motion.motionY(), 1e-3);
@@ -1834,7 +1833,7 @@ class DebugBoxRendererTest {
           case "player" -> player;
           case "blockCache" -> cache;
           case "protocolVersion" -> 761;
-          case "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
+          case "entityId", "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
           case "sendMessage" -> messages.add((String) args[0]);
           default -> method.invoke(viewer.user, args);
         });
@@ -2145,7 +2144,7 @@ class DebugBoxRendererTest {
           case "player" -> player;
           case "blockCache" -> cache;
           case "protocolVersion" -> 761;
-          case "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
+          case "entityId", "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
           case "sendMessage" -> messages.add((String) args[0]);
           default -> method.invoke(viewer.user, args);
         });
@@ -2383,7 +2382,7 @@ class DebugBoxRendererTest {
         if (!enabled.remove(args[0])) enabled.add((MessageChannel) args[0]);
         yield null;
       }
-      case "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
+      case "entityId", "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
       case "sendMessage" -> {
         chat.accept((String) args[0]);
         yield null;
@@ -2656,9 +2655,11 @@ class DebugBoxRendererTest {
     }
 
     private User createUser() {
+      UUID id = UUID.randomUUID();
       return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
         (proxy, method, args) -> switch (method.getName()) {
           case "binding" -> binding;
+          case "id" -> id;
           case "protocolVersion" -> binding.protocolVersion();
           case "hasPlayer" -> true;
           case "meta" -> meta;

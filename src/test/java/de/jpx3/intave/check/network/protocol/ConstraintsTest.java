@@ -14,7 +14,7 @@ package de.jpx3.intave.check.network.protocol;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;

@@ -27,7 +27,7 @@ import static de.jpx3.intave.packet.ListenerPriority.LATER;
 public final class EffectTracker extends Module {
   @OnSend(priority = LATER)
   public void sentEffect(User user, EntityEffectPacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || packet.entityId() != user.player().getEntityId()) {
+    if (event.isCancelled() || packet.entityId() != user.entityId()) {
       return;
     }
     MinecraftKey effectType = packet.effectType();
@@ -41,7 +41,7 @@ public final class EffectTracker extends Module {
 
   @OnSend(priority = LATER)
   public void sentRemoveEffect(User user, RemoveEntityEffectPacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || packet.entityId() != user.player().getEntityId()) {
+    if (event.isCancelled() || packet.entityId() != user.entityId()) {
       return;
     }
     MinecraftKey effectType = packet.effectType();

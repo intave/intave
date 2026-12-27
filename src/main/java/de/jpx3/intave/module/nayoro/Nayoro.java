@@ -275,7 +275,7 @@ public final class Nayoro extends Module {
   public void instantPlayback(User user) {
     File samplesFolder = new File(plugin.dataFolder(), "samples");
     samplesFolder.mkdirs();
-    File sampleFile = new File(samplesFolder, user.player().getUniqueId() + ".sample");
+    File sampleFile = new File(samplesFolder, user.id() + ".sample");
     try {
       if (!sampleFile.exists()) {
         user.sendMessage("§cNo sample found for you.");

@@ -12,7 +12,7 @@
 package de.jpx3.intave.module.nayoro;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;

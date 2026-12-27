@@ -51,7 +51,7 @@ public final class PlayerVitalsTracker extends Module {
   public void sentDeathStatus(User user, EntityStatusPacket packet, PacketSendEvent event) {
     // From 1.15 onward status 3 only plays the death sound for players.
     Byte status = packet.status();
-    if (status != null && status == 3 && user.protocolVersion() < VER_1_15 && packet.entityId() == user.player().getEntityId()) {
+    if (status != null && status == 3 && user.protocolVersion() < VER_1_15 && packet.entityId() == user.entityId()) {
       trackHealth(user, event, 0.0F);
     }
   }

@@ -164,7 +164,7 @@ final class HorsebackBlockBreakTest {
     var horse = movement.vehicle();
     Rotation east = new Rotation(90, 0);
     PlayerActionPacket jump = (PlayerActionPacket) roundTrip(SERVERBOUND, ENTITY_ACTION_IN, 777, out -> {
-      VARINT.encode(out, user.player().getEntityId());
+      VARINT.encode(out, user.entityId());
       out.writeByte(3).writeByte(100);
     });
     var dispatcher = new MovementDispatcher();

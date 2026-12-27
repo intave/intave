@@ -41,7 +41,7 @@ import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.EntityUseAction;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.MovementCorrection;

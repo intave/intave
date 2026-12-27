@@ -12,12 +12,12 @@
 package de.jpx3.intave.user;
 
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.mitigate.HurttimeModifier;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.share.opt.CopyOnWriteHashMap;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.enchantments.Enchantment;
@@ -96,7 +96,7 @@ public final class UserRepository {
     int entityId = player.getEntityId();
     User previous = repository.put(player.getUniqueId(), user);
     if (previous != null && previous != user) {
-      usersByEntityId.remove(previous.player().getEntityId(), previous);
+      usersByEntityId.remove(previous.entityId(), previous);
     }
     usersByEntityId.put(entityId, user);
   }

@@ -86,7 +86,7 @@ public final class DesyncWatchdog extends Module {
     if (positionBundle.anyDesynced()) {
       int currentVL = violationCounter.incrementAndGet();
       if (currentVL > 1) {
-        IntaveLogger.logger().warn("Server and Intave don't seem to agree on position for " + user.player().getName() + " (" + (currentVL-1) + "/3)");
+        IntaveLogger.logger().warn("Server and Intave don't seem to agree on position for " + user.name() + " (" + (currentVL-1) + "/3)");
       }
       if (currentVL > 3) {
         Violation violation = Violation.builderFor(Movement.class)

@@ -218,7 +218,7 @@ final class VerticalKnockbackPacketTest {
 
   private void sendVelocity(int y) {
     Packet velocity = roundTrip(CLIENTBOUND, ENTITY_VELOCITY, user.protocolVersion(), buffer -> {
-      VARINT.encode(buffer, user.player().getEntityId());
+      VARINT.encode(buffer, user.entityId());
       buffer.writeShort(0).writeShort(y).writeShort(0);
     });
     var packets = PacketEventBus.dispatch(new PacketSendEvent(user, velocity));

@@ -16,10 +16,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
+import de.jpx3.intave.share.HitboxSize;
+import de.jpx3.intave.version.MinecraftVersion;
 
 final class EntityTypeDataRegistry {
   private static final String RESOURCE_DIRECTORY = "registry/entity_ids/";

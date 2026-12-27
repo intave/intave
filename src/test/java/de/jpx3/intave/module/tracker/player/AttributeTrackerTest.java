@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityAttributesPacket;
@@ -24,6 +22,8 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 
@@ -95,7 +95,7 @@ final class AttributeTrackerTest {
     MutableEntityAttributesPacket boost = movementSpeed(protocol, true, 0.25);
     boost.setEntityId(15);
     assertEquals(1, dispatch(user, boost, false).size());
-    boost.setEntityId(user.player().getEntityId());
+    boost.setEntityId(user.entityId());
     assertTrue(dispatch(user, boost, true).isEmpty());
     assertEquals(0, user.meta().connection().feedbackQueue().size());
 

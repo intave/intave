@@ -12,9 +12,6 @@
 package de.jpx3.intave.module.tracker.player;
 
 
-import de.jpx3.intave.share.Cancellable;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemRegistry;
@@ -29,6 +26,7 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.player.ItemProperties;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerAction;
@@ -38,6 +36,8 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.InventoryMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -795,7 +795,7 @@ final class PlayerHandTrackerItemUseTest {
       inventory.setHeldItemSlot(7);
       UseItemPacket use = WirePackets.createPlayPacket(USE_ITEM, user.protocolVersion());
       PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
-      var status = new EntityStatusWirePacket(user.player().getEntityId(), (byte) 9);
+      var status = new EntityStatusWirePacket(user.entityId(), (byte) 9);
       for (boolean acknowledgeFirst : new boolean[]{true, false}) {
         long firstUse = inventory.activeItemUseSequence();
         for (int tick = 0; tick < 32; tick++) inventory.tickComplete();

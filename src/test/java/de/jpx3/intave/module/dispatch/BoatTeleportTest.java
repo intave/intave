@@ -13,7 +13,6 @@ package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.dispatch.NativeTeleportFeedbackTest.Client;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -34,6 +33,7 @@ import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.PositionAndRotation;
@@ -141,7 +141,7 @@ class BoatTeleportTest {
 			mount(feedback, client);
 			var connection = client.user.meta().connection();
 			connection.noteMount(11, BOAT);
-			connection.noteMount(client.user.player().getEntityId(), BOAT);
+			connection.noteMount(client.user.entityId(), BOAT);
 			Markers markers = teleportBoat(client, START.add(8, 0, 0));
 			client.ack(markers.before());
 			client.ack(markers.after());
@@ -255,7 +255,7 @@ class BoatTeleportTest {
 		Entity boat = new Entity(BOAT, new EntityTypeData("oak_boat", HitboxSize.of(1.375F, 0.5625F), 1, false, 0), false);
 		boat.setPositionAndRotationSpawnMob(START.getX(), START.getY(), START.getZ(), START.getY());
 		connection.enterEntity(boat);
-		connection.noteMount(client.user.player().getEntityId(), BOAT);
+		connection.noteMount(client.user.entityId(), BOAT);
 		movement.setPosition(START);
 		movement.setLastPosition(START);
 		movement.setVerifiedLastPosition(START, "Driving");

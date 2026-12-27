@@ -11,18 +11,18 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.EntityUseAction;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 

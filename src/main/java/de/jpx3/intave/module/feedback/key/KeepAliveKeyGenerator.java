@@ -21,7 +21,6 @@ import de.jpx3.intave.packet.wire.connection.PingWirePacket;
 import de.jpx3.intave.user.User;
 
 import static de.jpx3.intave.module.feedback.FeedbackSender.PING_MASK;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
 
 public final class KeepAliveKeyGenerator extends ShortKeyGenerator {
 	@Override

@@ -29,7 +29,7 @@ import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.i18n.MessageRecipient;
@@ -88,6 +88,10 @@ import java.util.function.Predicate;
  */
 public interface User extends MessageRecipient {
   UUID id();
+
+  default int entityId() {
+    return player().getEntityId();
+  }
 
   /**
    * Retrieve the player's "handle", the NMS-container-object of a player entity

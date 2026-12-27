@@ -68,7 +68,7 @@ public final class VehicleFrame {
 		MovementMetadata movement = user.meta().movement();
 		return new VehicleFrame(
 			new PositionMoveRotation(movement.position(), movement.mutableBaseMotionCopy(), movement.vehicleRotation()),
-			movement.onGround(), user.player().getEntityId(), user.meta().connection().sittingOn(vehicle.entityId()),
+			movement.onGround(), user.entityId(), user.meta().connection().sittingOn(vehicle.entityId()),
 			riderOnGround, null, null, null, jumpCharge
 		);
 	}
@@ -120,7 +120,7 @@ public final class VehicleFrame {
 	public void restorePassengers(User user, int vehicleId) {
 		ConnectionMetadata connection = user.meta().connection();
 		for (int passenger : passengers) {
-			connection.noteMount(passenger == riderId ? user.player().getEntityId() : passenger, vehicleId);
+			connection.noteMount(passenger == riderId ? user.entityId() : passenger, vehicleId);
 		}
 	}
 

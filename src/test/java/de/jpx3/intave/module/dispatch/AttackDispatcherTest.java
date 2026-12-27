@@ -11,12 +11,9 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.command.TypeTranslators;
 import de.jpx3.intave.command.stages.BaseStage;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -53,6 +50,8 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelInboundHandlerAdapter;
@@ -520,7 +519,7 @@ final class AttackDispatcherTest {
         stab.setAction(PlayerDigAction.STAB);
         PacketEventBus.dispatch(new PacketReceiveEvent(user, stab));
         EntityAttributesPacket speed = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, 775, out -> {
-          VARINT.encode(out, user.player().getEntityId());
+          VARINT.encode(out, user.entityId());
           VARINT.encode(out, 1);
           VARINT.encode(out, 4); // minecraft:attack_speed
           out.writeDouble(20.0).writeByte(0);
@@ -549,7 +548,7 @@ final class AttackDispatcherTest {
       UserRepository.manuallyRegisterUser(user.player(), user);
       try {
         EntityAttributesPacket attributes = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, 775, out -> {
-          VARINT.encode(out, user.player().getEntityId());
+          VARINT.encode(out, user.entityId());
           VARINT.encode(out, 1);
           VARINT.encode(out, 4); // minecraft:attack_speed
           out.writeDouble(4.0);
@@ -586,7 +585,7 @@ final class AttackDispatcherTest {
       UserRepository.manuallyRegisterUser(user.player(), user);
       try {
         MutableEntityEffectPacket haste = WirePackets.createPlayPacket(ENTITY_EFFECT, 777);
-        haste.setEntityId(user.player().getEntityId());
+        haste.setEntityId(user.entityId());
         haste.setEffectType(MinecraftKey.withDefaultNamespace("haste"));
         haste.setEffectAmplifier(0);
         haste.setEffectDuration(200);
@@ -618,7 +617,7 @@ final class AttackDispatcherTest {
 
   private static void acknowledgeHasteAttribute(User user, boolean hasHaste) {
     EntityAttributesPacket attributes = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, 777, out -> {
-      VARINT.encode(out, user.player().getEntityId());
+      VARINT.encode(out, user.entityId());
       VARINT.encode(out, 1);
       VARINT.encode(out, 5); // minecraft:attack_speed in protocol 777
       out.writeDouble(4.0);
@@ -665,7 +664,7 @@ final class AttackDispatcherTest {
       try {
         var movement = user.meta().movement();
         MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, 47);
-        metadata.setEntityId(user.player().getEntityId());
+        metadata.setEntityId(user.entityId());
         metadata.setEntityFlags((byte) 0);
         var sent = PacketEventBus.dispatch(new PacketSendEvent(user, metadata));
         PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
@@ -716,7 +715,7 @@ final class AttackDispatcherTest {
         UserRepository.manuallyRegisterUser(user.player(), user);
         try {
           MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
-          metadata.setEntityId(user.player().getEntityId() + (scenario == 0 ? 1 : 0));
+          metadata.setEntityId(user.entityId() + (scenario == 0 ? 1 : 0));
           if (scenario == 1) metadata.setHealth(19);
           else metadata.setEntityFlags((byte) (scenario == 2 ? 8 : 0));
           var sent = PacketEventBus.dispatch(new PacketSendEvent(user, metadata));
@@ -750,7 +749,7 @@ final class AttackDispatcherTest {
         var movement = user.meta().movement();
         movement.setSprinting(false);
         MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, 47);
-        metadata.setEntityId(user.player().getEntityId());
+        metadata.setEntityId(user.entityId());
         metadata.setEntityFlags((byte) 8);
         var sent = PacketEventBus.dispatch(new PacketSendEvent(user, metadata));
         PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
@@ -979,7 +978,7 @@ final class AttackDispatcherTest {
         UserRepository.manuallyRegisterUser(user.player(), user);
         try {
           EntityAttributesPacket attributes = roundTrip(CLIENTBOUND, UPDATE_ATTRIBUTES, protocol, out -> {
-            VARINT.encode(out, user.player().getEntityId());
+            VARINT.encode(out, user.entityId());
             VARINT.encode(out, 1);
             VARINT.encode(out, 3); // attack_knockback
             out.writeDouble(1.0);

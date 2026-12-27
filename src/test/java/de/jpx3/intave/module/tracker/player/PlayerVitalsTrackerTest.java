@@ -13,8 +13,6 @@ package de.jpx3.intave.module.tracker.player;
 
 import ac.intave.samples.event.EventSink;
 import ac.intave.samples.event.PlayerVitalsEvent;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -36,6 +34,8 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -272,7 +272,7 @@ final class PlayerVitalsTrackerTest {
     void onlyLegacyClientsApplyDeathStatusToTheirOwnHealth() {
       for (int protocol : new int[]{47, 498, 573, 777}) {
         User user = client(protocol);
-        int self = user.player().getEntityId();
+        int self = user.entityId();
         PacketEventBus.dispatch(new PacketSendEvent(user, new EntityStatusWirePacket(self + 1, (byte) 3)));
         PacketEventBus.dispatch(new PacketSendEvent(user, new EntityStatusWirePacket(self, (byte) 2)));
         Packet death = new EntityStatusWirePacket(self, (byte) 3);
@@ -303,7 +303,7 @@ final class PlayerVitalsTrackerTest {
       var movement = user.meta().movement();
       movement.setSprinting(false);
       Packet flags = roundTrip(CLIENTBOUND, PacketType.Server.ENTITY_METADATA, 47, b -> {
-        VARINT.encode(b, user.player().getEntityId());
+        VARINT.encode(b, user.entityId());
         b.writeByte(0).writeByte(8).writeByte(127);
       });
       acknowledge(user, send(user, PacketType.Server.ENTITY_METADATA, flags, false).get(1));

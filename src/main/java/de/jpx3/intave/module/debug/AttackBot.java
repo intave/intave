@@ -79,7 +79,7 @@ final class AttackBot extends StationaryBot {
     }
 
     int protocol = user.protocolVersion();
-    int playerId = user.player().getEntityId();
+    int playerId = user.entityId();
     PacketSender.send(user, SwingAnimationWirePacket.mainHand(protocol, entityId));
     float hurtYaw = (float) Math.toDegrees(Math.atan2(-dz, -dx)) - viewer.rotationYaw();
     PacketSender.sendSilently(user, HurtAnimationWirePacket.of(protocol, playerId, hurtYaw));

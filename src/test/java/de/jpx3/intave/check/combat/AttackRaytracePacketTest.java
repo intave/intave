@@ -39,7 +39,7 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.test.FakePlayerFactory;

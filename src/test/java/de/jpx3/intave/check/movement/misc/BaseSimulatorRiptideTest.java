@@ -22,7 +22,7 @@ import de.jpx3.intave.check.movement.search.PostTickMotionType;
 import de.jpx3.intave.check.movement.search.RedoSimulationSearch;
 import de.jpx3.intave.check.movement.search.ThreeTickSimulationSearch;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemEnchantments;

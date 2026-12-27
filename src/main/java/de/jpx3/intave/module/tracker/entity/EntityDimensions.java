@@ -12,12 +12,12 @@
 package de.jpx3.intave.module.tracker.entity;
 
 import de.jpx3.intave.check.movement.environment.Pose;
-import de.jpx3.intave.entity.size.HitboxSize;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry.Field;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.HitboxSize;
 
 import java.util.Locale;
 

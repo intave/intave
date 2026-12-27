@@ -20,7 +20,7 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.codec.smart.SmartCodecBuilder;
 import de.jpx3.intave.codec.smart.SmartCodecDecodeResult;
-import de.jpx3.intave.entity.size.HitboxSize;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.EnchantmentRegistry;
 import de.jpx3.intave.item.ItemComponentValue;
