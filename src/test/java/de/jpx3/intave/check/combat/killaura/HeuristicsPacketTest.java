@@ -11,15 +11,13 @@
 
 package de.jpx3.intave.check.combat.killaura;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.accuracy.AccuracyHitboxCornerHeuristic;
 import de.jpx3.intave.check.combat.killaura.accuracy.AccuracyLongTermHeuristic;
+import de.jpx3.intave.check.combat.killaura.rotation.RotationExactHeuristic;
 import de.jpx3.intave.check.combat.killaura.rotation.RotationSnapHeuristic;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -38,6 +36,8 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.Unpooled;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -499,6 +499,50 @@ final class HeuristicsPacketTest {
   }
 
   @Test
+  void modernCooldownMissesAreCountedAcrossSwordAndAxeIntervals() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
+    var corner = new AccuracyHitboxCornerHeuristic(check);
+    linker.linkSubscriptionsIn(corner);
+    for (boolean miss : new boolean[]{true, false}) {
+      User user = user(774);
+      var target = trackTarget(user, 3);
+      target.position.posZ = 2;
+      var attack = user.meta().attack();
+      attack.setLastReach(2);
+      field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+      var lastAttack = field(attack.getClass(), "lastAttack");
+      MutableEntityUsePacket hit = WirePackets.createPlayPacket(USE_ENTITY, 774);
+      hit.setAction(EntityUseAction.ATTACK);
+      hit.setEntityId(target.entityId());
+      MutablePlayerLookPacket look = WirePackets.createPlayPacket(LOOK, 774);
+      var movement = user.meta().movement();
+      for (int i = 0; i < 21; i++) {
+        // 1.9+ clients attack first, then send the matching swing, spaced by weapon cooldown (> 500 ms).
+        lastAttack.setLong(attack, System.currentTimeMillis() - 650);
+        receive(user, USE_ENTITY, hit, false);
+        lastAttack.setLong(attack, System.currentTimeMillis());
+        receive(user, ARM_ANIMATION);
+        movement.setLastRotation(new Rotation(0, 0));
+        look.setRotation(new Rotation(15, 0));
+        receive(user, LOOK, look, false);
+        if (miss && i % 10 == 9) {
+          // Missed swing after a normal 650 ms sword / 950 ms axe cooldown.
+          lastAttack.setLong(attack, System.currentTimeMillis() - (i == 9 ? 650 : 950));
+          receive(user, ARM_ANIMATION);
+        }
+      }
+      assertEquals(21, corner.metaOf(user).attacks);
+      assertEquals(miss ? 2 : 0, corner.metaOf(user).swings);
+      assertEquals(21, corner.metaOf(user).yawSpeedList.size());
+      lastAttack.setLong(attack, System.currentTimeMillis());
+      withReportCounter(reports -> {
+        receive(user, LOOK, look, false);
+        assertEquals(miss ? 0 : 1, reports.get());
+      });
+    }
+  }
+
+  @Test
   void hitboxCornerSamplesTheIncomingLookAndPositionOnce() throws Exception {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_2);
     var corner = new AccuracyHitboxCornerHeuristic(check);
@@ -634,6 +678,30 @@ final class HeuristicsPacketTest {
         assertEquals(protocol == 47, blocking.metaOf(user).releasedItemAfterClientTick,
           () -> "client " + protocol + ", server " + server);
       }
+    }
+  }
+
+  @Test
+  void sameTickLegacySwordReleasePassesThroughAndPreventsImmediateReuse() throws Exception {
+    linker.linkSubscriptionsIn(new BlockingHeuristic(check));
+    linker.linkSubscriptionsIn(new PlayerHandTracker());
+    for (MinecraftVersion server : List.of(MinecraftVersions.VER1_8_0, MinecraftVersions.VER26_3)) {
+      MinecraftVersion.setCurrent(server);
+      User user = user(47);
+      setHotbarItem(user, 0, "diamond_sword");
+      receive(user, FLYING);
+      receive(user, USE_ITEM_ON, legacyPlacement(255, 276), false);
+      assertTrue(user.meta().inventory().handActive());
+
+      withReportCounter(reports -> {
+        assertFalse(dig(user, PlayerDigAction.RELEASE_USE_ITEM, false).isCancelled());
+        assertEquals(1, reports.get());
+      });
+      assertFalse(user.meta().inventory().handActive());
+      var retry = new PacketReceiveEvent(user, legacyPlacement(255, 276), false);
+      PacketEventBus.dispatch(retry);
+      assertTrue(retry.isCancelled());
+      assertFalse(user.meta().inventory().handActive());
     }
   }
 
@@ -877,6 +945,62 @@ final class HeuristicsPacketTest {
       assertEquals(1, timers.ticksSinceLastStop);
       assertEquals(0, toggles.sprintTogglesInTick);
     }
+  }
+
+  @Test
+  void exactRotationIgnoresAxisAlignedCardinalYawAndFlatPitch() throws Exception {
+    var exact = new RotationExactHeuristic(check);
+    linker.linkSubscriptionsIn(exact);
+    User user = user(776);
+    var movement = user.meta().movement();
+    var attack = user.meta().attack();
+    var target = trackTarget(user, 7);
+    target.position.posX = 0.15;
+    target.position.newPosX = 0.25;
+    target.position.posY = 0.0;
+    target.position.posZ = 2.5;
+    field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+    field(attack.getClass(), "lastAttack").setLong(attack, System.currentTimeMillis());
+    movement.setPosition(0.0, 0.0, 0.0);
+    attack.updatePerfectRotation();
+    assertEquals(0.0f, attack.perfectClosestYaw(), 1e-6f);
+    assertEquals(0.0f, Math.abs(attack.perfectPitch()), 1e-6f);
+
+    withReportCounter(reports -> {
+      // Cardinal closest-yaw match from axis-aligned bounding-box clamping must not flag.
+      movement.setLastRotation(new Rotation(3.0f, 10.0f));
+      movement.setRotation(0.0f, 10.0f);
+      receive(user, LOOK);
+      assertEquals(0, reports.get());
+
+      // Flat-ground horizontal pitch (0.0f) must not flag.
+      movement.setLastRotation(new Rotation(15.0f, 3.0f));
+      movement.setRotation(15.0f, 0.0f);
+      receive(user, LOOK);
+      assertEquals(0, reports.get());
+
+      // Controls: non-cardinal exact yaw, non-cardinal exact closest yaw, and non-zero exact pitch still flag.
+      target.position.posX = 2.3;
+      target.position.newPosX = 2.4;
+      target.position.posY = 1.5;
+      target.position.posZ = 1.7;
+      attack.updatePerfectRotation();
+
+      movement.setLastRotation(new Rotation(0.0f, 10.0f));
+      movement.setRotation(attack.perfectYaw(), 10.0f);
+      receive(user, LOOK);
+      assertEquals(1, reports.get());
+
+      movement.setLastRotation(new Rotation(0.0f, 10.0f));
+      movement.setRotation(attack.perfectClosestYaw(), 10.0f);
+      receive(user, LOOK);
+      assertEquals(2, reports.get());
+
+      movement.setLastRotation(new Rotation(0.0f, 0.0f));
+      movement.setRotation(0.0f, attack.perfectPitch());
+      receive(user, LOOK);
+      assertEquals(3, reports.get());
+    });
   }
 
   private User user(int protocol) {

@@ -11,10 +11,8 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
@@ -52,6 +50,7 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Material;
 import org.bukkit.configuration.MemoryConfiguration;
 import org.junit.jupiter.api.Test;
@@ -61,7 +60,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import static de.jpx3.intave.version.MinecraftVersions.VER1_8_0;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
@@ -70,6 +68,7 @@ import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static de.jpx3.intave.share.PlayerHand.MAIN_HAND;
 import static de.jpx3.intave.share.PlayerHand.OFF_HAND;
+import static de.jpx3.intave.version.MinecraftVersions.VER1_8_0;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ConstraintsTest extends ProtocolPacketTestBase {
@@ -244,7 +243,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   private void mount(User user, int entityId) {
     MutableMountEntityPacket mount = WirePackets.createPlayPacket(PacketType.Server.MOUNT, user.protocolVersion());
     mount.setEntityId(entityId);
-    mount.setPassengerIds(new int[]{user.player().getEntityId()});
+    mount.setPassengerIds(new int[]{user.entityId()});
     PacketEventBus.dispatch(new PacketSendEvent(user, mount));
   }
 
@@ -698,7 +697,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   void synchronousPacketsCannotSplitARequiredPairOrFollowRegularMovement() {
     forEachProfile(user -> {
       for (Client type : List.of(WINDOW_CLICK, CLOSE_WINDOW, ENCHANT_ITEM, SET_CREATIVE_SLOT,
-        CLIENT_COMMAND, SETTINGS, PONG, COOKIE_RESPONSE, UPDATE_SIGN, TAB_COMPLETE_IN)) {
+        CLIENT_COMMAND, PONG, COOKIE_RESPONSE, UPDATE_SIGN, TAB_COMPLETE_IN)) {
         receive(user, type);
         attack(user);
         receive(user, type);
@@ -733,6 +732,51 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       endWithConflict(user, "unexpected=MENU");
       receive(user, VEHICLE_MOVE);
       endWithConflict(user, "unexpected=VEHICLE");
+    });
+  }
+
+  @Test
+  void clientSettingsMayFollowMovementBeforeTickEnd() {
+    forEachProfile(user -> {
+      receive(user, POSITION);
+      receive(user, SETTINGS);
+      receive(user, CLIENT_TICK_END);
+
+      receive(user, LOOK);
+      receive(user, SETTINGS);
+      receive(user, CLIENT_TICK_END);
+
+      receive(user, LOOK);
+      receive(user, VEHICLE_MOVE);
+      receive(user, SETTINGS);
+      receive(user, CLIENT_TICK_END);
+
+      receive(user, LOOK);
+      receive(user, VEHICLE_MOVE);
+      command(user, PlayerAction.START_SPRINTING);
+      receive(user, SETTINGS);
+      receive(user, CLIENT_TICK_END);
+      assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+
+      attack(user);
+      receive(user, SETTINGS);
+      animate(user);
+      endWithConflict(user, user.protocolVersion() >= 777 ? "missing PUNCH" : "missing SWING");
+
+      receive(user, POSITION);
+      receive(user, SETTINGS);
+      attack(user);
+      endWithConflict(user, "after=SETTINGS unexpected=ATTACK");
+
+      receive(user, POSITION);
+      receive(user, SETTINGS);
+      receive(user, POSITION);
+      endWithConflict(user, "after=SETTINGS unexpected=MOVE");
+
+      receive(user, LOOK);
+      receive(user, SETTINGS);
+      receive(user, VEHICLE_MOVE);
+      endWithConflict(user, "after=SETTINGS unexpected=VEHICLE");
     });
   }
 

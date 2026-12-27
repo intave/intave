@@ -161,7 +161,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
         }
 
         // Both timing rules share a violation level. One gap should only count once.
-        boolean delayedApproach = timeDifference > 70 && probability < 0.000001 && lagEntityAligned(user);
+        boolean delayedApproach = lagging && probability < 0.000001 && lagEntityAligned(user);
         if (delayedApproach) {
           meta.violationLevel += 1.5;
 //          System.out.println("VL: " + meta.violationLevel);
@@ -200,7 +200,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
 //      }
 
       // The upper bound applies to the whole movement interval, even if a shorter stall occurred within it.
-      if (!delayedApproach && probability < 0.000001 && timeDifference > 150 && now - meta.lastMovement < 400
+      if (!delayedApproach && lagging && probability < 0.000001 && timeDifference > 150 && now - meta.lastMovement < 400
           && pastAttack < 1250 && movement.ticksPast(TELEPORT) > 5) {
         if (++meta.violationLevel > 5) {
           Map<String, String> granular = new HashMap<>();
@@ -300,7 +300,8 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
       if (distanceToCurrentPos >= distanceToLastPos) {
         continue;
       }
-      distances.put(tracedEntity.entityName(), distanceToLastPos);
+      // entityName is the type. A farther player must not hide a closer approach.
+      distances.merge(tracedEntity.entityName(), distanceToLastPos, Math::min);
     }
     return distances;
   }

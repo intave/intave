@@ -689,6 +689,10 @@ public final class ClientTickOrder {
         }
         return current & Phase.CONTINUATION.allowed;
       }
+      if (this == SETTINGS) {
+        // Minecraft.tick() can call options.save() after level.tickEntities() (joinedFirstServer, tutorial.tick()).
+        return current & (Phase.FOOT_MOVE.allowed | Phase.FOOT_MOVE.bit | Phase.VEHICLE.bit | Phase.RIDER_SPRINT.bit);
+      }
       // Synchronous packets outside the key loops can interrupt neither a required
       // pair nor the interval from regular movement through CLIENT_TICK_END.
       if (destinations.length == 0) {

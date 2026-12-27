@@ -15,7 +15,6 @@ import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.dispatch.AttackDispatcher;

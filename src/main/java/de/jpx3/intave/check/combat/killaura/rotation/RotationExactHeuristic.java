@@ -58,15 +58,20 @@ public class RotationExactHeuristic extends ClassicHeuristic<RotationExactHeuris
       float distanceToPerfectYaw = MathHelper.distanceInDegrees(perfectYaw, rotationYaw);
       float distanceToClosestPerfectYaw = MathHelper.distanceInDegrees(closestPerfectYaw, rotationYaw);
 
-      if (distanceToPerfectYaw == 0 || distanceToClosestPerfectYaw == 0) {
+      // Axis-aligned bounding-box clamping collapses closest yaw to exact cardinal angles (0, +-90, +-180),
+      // which default mouse sensitivity (0.15 deg/count) hits routinely.
+      boolean exactCenterYaw = distanceToPerfectYaw == 0 && perfectYaw % 90 != 0;
+      boolean exactClosestYaw = distanceToClosestPerfectYaw == 0 && closestPerfectYaw % 90 != 0;
+      if (exactCenterYaw || exactClosestYaw) {
         flag(user, "violation.exactYaw", "");
         user.nerf(AttackNerfStrategy.CRITICALS, nerfId);
       }
     }
 
     float pitchSpeed = Math.abs(movementData.rotationPitch - movementData.lastRotationPitch);
-    float distanceToPerfectPitch = Math.abs(movementData.rotationPitch - attackData.perfectPitch());
-    if (pitchSpeed > 1.0 && distanceToPerfectPitch == 0) {
+    float perfectPitch = attackData.perfectPitch();
+    float distanceToPerfectPitch = Math.abs(movementData.rotationPitch - perfectPitch);
+    if (pitchSpeed > 1.0 && distanceToPerfectPitch == 0 && perfectPitch != 0) {
       flag(user, "violation.exactPitch", "");
       user.nerf(AttackNerfStrategy.CRITICALS, nerfId);
     }

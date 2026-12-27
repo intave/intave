@@ -48,7 +48,7 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
     if (packet.action() != ATTACK) return;
     Entity target = user.isDead() ? null : user.meta().connection().entityBy(packet.entityId());
     PerfectAttackMeta meta = metaOf(user);
-    if (canSample(user.meta().attack(), target)) {
+    if (canSample(user, user.meta().attack(), target)) {
       meta.attacks++;
       // 1.8 swings first. After a pause that swing can fall outside the sampling window.
       // Newer clients send the matching swing after the attack.
@@ -62,16 +62,17 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
   @OnReceive(stage = BEFORE)
   public void evaluateSwingAccuracy(User user, ArmSwing packet) {
     PerfectAttackMeta meta = metaOf(user);
-    boolean sampled = canSample(user.meta().attack(), null);
+    boolean sampled = canSample(user, user.meta().attack(), null);
     if (user.protocolVersion() <= VER_1_8) {
       meta.countedLegacySwing = sampled;
     }
     if (sampled) meta.swings++;
   }
 
-  private boolean canSample(AttackMetadata attack, @Nullable Entity incomingTarget) {
+  private boolean canSample(User user, AttackMetadata attack, @Nullable Entity incomingTarget) {
     Entity previousTarget = attack.lastAttackedEntity();
-    return attack.recentlyAttackedSameTarget(incomingTarget, 500, 1000)
+    long attackWindowMillis = user.meta().protocol().combatUpdate() ? 2000 : 500;
+    return attack.recentlyAttackedSameTarget(incomingTarget, attackWindowMillis, 1000)
       && (previousTarget == null || previousTarget.moving(0.05));
   }
 

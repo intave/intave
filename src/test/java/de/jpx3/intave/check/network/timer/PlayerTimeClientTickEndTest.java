@@ -11,14 +11,12 @@
 
 package de.jpx3.intave.check.network.timer;
 
-import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.network.Timer;
-import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
@@ -48,7 +46,9 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.registry.PacketTypeRegistries;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.GameMode;
+import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.PositionMoveRotation;
@@ -352,6 +352,55 @@ final class PlayerTimeClientTickEndTest {
   }
 
   @Test
+  void passingABystanderDoesNotTurnAnExistingApproachIntoCombatLag() throws Exception {
+    // Both players have the same entity type. Their tracking order must not decide
+    // whether the runner in front is within three blocks.
+    replayTwoPlayers(true, true);
+    assertEquals(0, reports);
+    replayTwoPlayers(true, false);
+    assertEquals(0, reports);
+  }
+
+  @Test
+  void passingABystanderStillDetectsDelaysThatStartOnApproach() throws Exception {
+    replayTwoPlayers(false, false);
+    assertEquals(1, reports);
+  }
+
+  private void replayTwoPlayers(boolean alreadyClose, boolean bystanderFirst) throws Exception {
+    var blink = new MicroBlink(timerCheck, () -> TimeUnit.NANOSECONDS.toMillis(now));
+    feedback.linker.linkSubscriptionsIn(blink);
+    try (var client = new Client(777)) {
+      var type = new EntityTypeData("player", HitboxSize.of(0.6f, 1.8f), 0, true, 0);
+      var runner = new Entity(42, type, true);
+      var bystander = new Entity(43, type, true);
+      var traced = client.user.meta().connection().tracedEntities();
+      traced.add(bystanderFirst ? bystander : runner);
+      traced.add(bystanderFirst ? runner : bystander);
+      // Run past a second player four blocks to the side after forty steps.
+      var movement = client.user.meta().movement();
+      bystander.setPosition(4, 64, movement.positionZ + 40 * 0.22);
+      combatStep(client, blink, 0.22);
+      for (int tick = 0; tick <= 80; tick++) {
+        double distance = alreadyClose ? 2.4 : 3.8 - tick * 0.02;
+        runner.setPosition(0, 64, movement.positionZ + distance);
+        if (tick == 80) {
+          MutableAttackEntityPacket attack = WirePackets.createPlayPacket(PacketType.Client.ATTACK_ENTITY, 777);
+          attack.setEntityId(42);
+          assertTrue(client.receive(new PacketReceiveEvent(client.user, attack)));
+        }
+        // The client continues at 20 TPS. A jittery connection delivers 80/20 ms pairs.
+        if (tick >= 40) {
+          now += TimeUnit.MILLISECONDS.toNanos(tick % 2 == 0 ? 30 : -30);
+        }
+        combatStep(client, blink, 0.22);
+      }
+    } finally {
+      feedback.linker.removeSubscriptionsOf(blink);
+    }
+  }
+
+  @Test
   void delayedStepAwayAfterAHitIsNotAnEntityApproach() throws Exception {
     // Cover the original four-tick pause and the five ticks observed in TimerWallGameTest.
     for (int stationaryTicks : new int[]{4, 5}) {
@@ -473,6 +522,43 @@ final class PlayerTimeClientTickEndTest {
     movement.updateMovement(0, 64, movement.positionZ + dz, 0, 0, true, false);
     blink.receiveMovement(client.user);
     client.receiveClientTickEnd();
+  }
+
+  @Test
+  void combatLagRespectsMeasuredFeedbackJitter() throws Exception {
+    reports = 0;
+    replayCombatJitter(50, 450, 50, 450, 50, 450);
+    assertEquals(0, reports);
+
+    reports = 0;
+    replayCombatJitter(50, 50, 50, 50, 50, 50);
+    assertTrue(reports > 0);
+  }
+
+  private void replayCombatJitter(int... feedbackMillis) throws Exception {
+    var blink = new MicroBlink(timerCheck, () -> TimeUnit.NANOSECONDS.toMillis(now));
+    feedback.linker.linkSubscriptionsIn(blink);
+    try (var client = new Client(777)) {
+      client.user.meta().movement().setPast(TELEPORT, 100);
+      for (int delay : feedbackMillis) {
+        client.user.meta().connection().receivedTransactionAfter(delay);
+      }
+      for (int tick = 0; tick < 150; tick++) {
+        combatStep(client, blink, 0.22);
+      }
+      MutableAttackEntityPacket attack = WirePackets.createPlayPacket(PacketType.Client.ATTACK_ENTITY, 777);
+      attack.setEntityId(42);
+      for (int burst = 0; burst < 7; burst++) {
+        assertTrue(client.receive(new PacketReceiveEvent(client.user, attack)));
+        now += TimeUnit.MILLISECONDS.toNanos(170);
+        combatStep(client, blink, 0.22);
+        for (int follow = 0; follow < 3; follow++) {
+          combatStep(client, blink, 0.22);
+        }
+      }
+    } finally {
+      feedback.linker.removeSubscriptionsOf(blink);
+    }
   }
 
   @Test
@@ -782,7 +868,7 @@ final class PlayerTimeClientTickEndTest {
         join(client);
         bundle(client, now, TICK_NANOS + 1);
         bundle(client, now + TimeUnit.SECONDS.toNanos(1), TICK_NANOS + 1);
-        int self = client.user.player().getEntityId();
+        int self = client.user.entityId();
         var source = velocity(client, self);
         var next = velocity(client, self);
         var stream = client.user.meta().connection().feedback();
@@ -815,7 +901,7 @@ final class PlayerTimeClientTickEndTest {
 
     private void bundle(Client client, long arrival, long delta) {
       var stream = client.user.meta().connection().feedback();
-      var source = velocity(client, client.user.player().getEntityId());
+      var source = velocity(client, client.user.entityId());
       // The outside request was sent earlier. The raw reply gap exceeds the RTT change by 5 ms.
       long sent = arrival - TimeUnit.MILLISECONDS.toNanos(120) - delta;
       long spacing = TimeUnit.MILLISECONDS.toNanos(5);
@@ -840,7 +926,7 @@ final class PlayerTimeClientTickEndTest {
     @BeforeEach
     void join() throws Exception {
       client = new Client(777);
-      self = client.user.player().getEntityId();
+      self = client.user.entityId();
       var jump = new VelocityJump(client.user, timerCheck, () -> now, violations::add);
       feedback.linker.removeSubscriptionsOf(check);
       feedback.linker.linkSubscriptionsIn(jump);
@@ -1734,7 +1820,7 @@ final class PlayerTimeClientTickEndTest {
 
     PacketReceiveEvent sendHealthMetadata(float health) {
       MutableEntityMetadataPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_METADATA, protocol);
-      packet.setEntityId(user.player().getEntityId());
+      packet.setEntityId(user.entityId());
       packet.setHealth(health);
       var sent = PacketEventBus.dispatch(new PacketSendEvent(user, packet));
       return NativeFeedbackTestSupport.acknowledgement(user, sent.get(1));
