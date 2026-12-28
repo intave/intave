@@ -160,9 +160,7 @@ check:
 
   macro:
     enabled: true
-    # Velocity jumps and delays
-    statistics: {}
-    # Spear swaps
+    # Spear swaps, velocity jumps and velocity delays share these thresholds.
     thresholds:
       50:
         - command: "intave internals staffalert &c%name% &e%checkname%"

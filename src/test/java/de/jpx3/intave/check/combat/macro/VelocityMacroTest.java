@@ -93,7 +93,7 @@ final class VelocityMacroTest extends MacroTestSupport {
         assertEquals(1, violations.size());
         var violation = violations.getFirst();
         assertEquals(Macro.class, violation.checkClass());
-        assertEquals("statistics", violation.threshold());
+        assertEquals("thresholds", violation.threshold());
         assertEquals("is lagging packet-aligned", violation.message());
         assertEquals("RTT +80.00 ms", violation.details());
         assertTrue(violation.flagSet(DISPLAY_IN_ALL_VERBOSE_MODES));
@@ -238,7 +238,7 @@ final class VelocityMacroTest extends MacroTestSupport {
       var violation = violations.getFirst();
       assertEquals(Macro.class, violation.checkClass());
       assertEquals(client.user.id(), violation.playerId());
-      assertEquals("statistics", violation.threshold());
+      assertEquals("thresholds", violation.threshold());
       assertTrue(violation.flagSet(DISPLAY_IN_ALL_VERBOSE_MODES));
       assertEquals(3, violation.addedViolationPoints());
 

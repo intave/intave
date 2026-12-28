@@ -39,11 +39,11 @@ final class CheckNameMigrationTest {
   }
 
   @Test
-  void macroHasIndependentBundledSettings() {
+  void bundledMacroChecksShareDefaultThresholds() {
     for (String file : new String[]{"advanced.yml", "thresholds-15.yml"}) {
       var config = bundledYaml(file);
       assertTrue(config.getBoolean("check.macro.enabled"), file);
-      assertTrue(config.getConfigurationSection("check.macro.statistics").getKeys(false).isEmpty(), file);
+      assertFalse(config.contains("check.macro.statistics"), file);
       assertFalse(config.contains("check.timer.statistics"), file);
       assertEquals(Set.of("50", "100"), config.getConfigurationSection("check.macro.thresholds").getKeys(false), file);
       assertFalse(config.contains("check.autoclicker.spear-swap"), file);

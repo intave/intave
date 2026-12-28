@@ -25,7 +25,6 @@ import java.util.Deque;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-import static ac.intave.access.check.ViolationKey.MACRO_STATISTICS;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.feedback.analysis.FeedbackPosition.BEFORE;
 import static de.jpx3.intave.module.feedback.analysis.FeedbackPosition.PRE_BUNDLE;
