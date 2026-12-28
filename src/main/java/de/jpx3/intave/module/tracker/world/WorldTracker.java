@@ -26,9 +26,7 @@ public final class WorldTracker extends Module {
 			for (ChunkSection section : chunks.chunkData(chunkIndex).sections()) {
 				sectionCount++;
 
-
-
-				user.sendMessage(section.blockStates() + " " + section.biomes() + " " + lengthOf(section.skyLight()));
+//				user.sendMessage(section.blockStates() + " " + section.biomes() + " " + lengthOf(section.skyLight()));
 
 			}
 		}
