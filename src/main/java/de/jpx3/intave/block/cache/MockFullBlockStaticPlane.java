@@ -19,8 +19,10 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.BitSet;
+
 public final class MockFullBlockStaticPlane implements BlockCache {
-  // 16 * 256 * 16
+  private final BitSet filledLayers = new BitSet();
   private final Long2BooleanOpenHashMap blockMap;
 
   public MockFullBlockStaticPlane() {
@@ -35,7 +37,7 @@ public final class MockFullBlockStaticPlane implements BlockCache {
     if (posY < -256 || posY >= 256 || posX < -256 || posX >= 256 || posZ < -256 || posZ >= 256) {
       return false;
     }
-    return blockMap.get(getKey(posX, posY, posZ));
+    return filledLayers.get(posY + 256) || blockMap.get(getKey(posX, posY, posZ));
   }
 
   public void setStone(int posX, int posY, int posZ) {
@@ -50,12 +52,10 @@ public final class MockFullBlockStaticPlane implements BlockCache {
   }
 
   public void horizontalFill(int posY) {
-    int limit = 256;
-    for (int x = -limit; x < limit; x++) {
-      for (int z = -limit; z < limit; z++) {
-        setStone(x, posY, z);
-      }
+    if (posY < -256 || posY >= 256) {
+      throw new IllegalArgumentException("Invalid layer: " + posY);
     }
+    filledLayers.set(posY + 256);
   }
 
   @Override
@@ -169,7 +169,7 @@ public final class MockFullBlockStaticPlane implements BlockCache {
   }
 
   public static MockFullBlockStaticPlane createWithHorizontalPlaneAt(int posY) {
-    MockFullBlockStaticPlane plane = new MockFullBlockStaticPlane(512 * 512);
+    MockFullBlockStaticPlane plane = new MockFullBlockStaticPlane();
     plane.horizontalFill(posY);
     return plane;
   }

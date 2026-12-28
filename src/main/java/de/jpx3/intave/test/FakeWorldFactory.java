@@ -14,7 +14,7 @@ package de.jpx3.intave.test;
 import de.jpx3.intave.IntavePlugin;
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.description.ByteCodeElement;
-import net.bytebuddy.description.modifier.ModifierContributor;
+import net.bytebuddy.description.modifier.FieldManifestation;
 import net.bytebuddy.description.modifier.Visibility;
 import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
 import net.bytebuddy.dynamic.scaffold.subclass.ConstructorStrategy;
@@ -24,20 +24,15 @@ import net.bytebuddy.implementation.MethodDelegation;
 import net.bytebuddy.implementation.bind.annotation.*;
 import net.bytebuddy.matcher.ElementMatcher;
 import net.bytebuddy.matcher.ElementMatchers;
-import org.bukkit.Bukkit;
-import org.bukkit.Server;
 import org.bukkit.World;
 
 import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Type;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
 import java.util.function.BiFunction;
 
 public final class FakeWorldFactory {
+	private static final Constructor<? extends FakeWorld> WORLD_CONSTRUCTOR;
+
 	public static World createWorld(int minimumY, int maximumExclusiveY) {
 		return createWorld((method, arguments) -> {
 			switch (method) {
@@ -49,29 +44,22 @@ public final class FakeWorldFactory {
 	}
 
 	public static World createWorld(BiFunction<String, Object[], Object> methodReturn) {
-		List<BiFunction<String, Object[], Object>> methods = new ArrayList<>();
-//    methods.add(FakePlayerFactory::identity);
-		methods.add(methodReturn);
-
 		try {
-			return (World) worldConstructorForMethods(methods).newInstance(Bukkit.getServer());
-		} catch (InstantiationException | IllegalAccessException | InvocationTargetException e) {
+			return (World) WORLD_CONSTRUCTOR.newInstance(methodReturn);
+		} catch (ReflectiveOperationException e) {
 			throw new RuntimeException(e);
 		}
 	}
 
-	private static int COUNTER = 0;
-
-	private static Constructor<?> worldConstructorForMethods(List<? extends BiFunction<String, Object[], Object>> methods) {
+	static {
 		MethodDelegation implementation = MethodDelegation.to(new Object() {
 			@RuntimeType
-			public Object delegate(@This Object obj, @Origin Method method, @FieldValue("server") Server server, @AllArguments Object... args) {
+			public Object delegate(@FieldValue("handler") BiFunction<String, Object[], Object> handler,
+			                       @Origin Method method, @AllArguments Object[] args) {
 				String methodName = method.getName();
-				for (BiFunction<String, Object[], Object> stringObjectBiFunction : methods) {
-					Object result = stringObjectBiFunction.apply(methodName, args);
-					if (result != null) {
-						return result;
-					}
+				Object result = handler.apply(methodName, args);
+				if (result != null) {
+					return result;
 				}
 				throw new UnsupportedOperationException("Method " + methodName + " is not supported for this mock world");
 			}
@@ -79,23 +67,20 @@ public final class FakeWorldFactory {
 		ElementMatcher.Junction<ByteCodeElement> callbackFilter = ElementMatchers.not(ElementMatchers.isDeclaredBy(Object.class)
 			.or(ElementMatchers.isDeclaredBy(FakeWorld.class)));
 		try {
-			return new ByteBuddy().subclass(FakeWorld.class, ConstructorStrategy.Default.NO_CONSTRUCTORS)
-				.name(FakePlayerFactory.class.getPackage().getName() + ".WorldGenerator" + UUID.randomUUID().toString().substring(0, 8) + COUNTER++)
-				.implement(new Type[]{World.class})
-				.defineField("server", Server.class, new ModifierContributor.ForField[]{Visibility.PRIVATE})
-				.defineConstructor(new ModifierContributor.ForMethod[]{Visibility.PUBLIC})
-				.withParameters(new Type[]{Server.class})
-				.intercept(MethodCall.invoke(FakeWorld.class.getDeclaredConstructor()).andThen(FieldAccessor.ofField("server").setsArgumentAt(0)))
+			WORLD_CONSTRUCTOR = new ByteBuddy().subclass(FakeWorld.class, ConstructorStrategy.Default.NO_CONSTRUCTORS)
+				.implement(World.class)
+				.defineField("handler", BiFunction.class, Visibility.PRIVATE, FieldManifestation.FINAL)
+				.defineConstructor(Visibility.PUBLIC)
+				.withParameters(BiFunction.class)
+				.intercept(MethodCall.invoke(FakeWorld.class.getDeclaredConstructor()).andThen(FieldAccessor.ofField("handler").setsArgumentAt(0)))
 				.method(callbackFilter)
 				.intercept(implementation)
 				.make()
 				.load(IntavePlugin.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION)
 				.getLoaded()
-				.getDeclaredConstructor(Server.class);
-		} catch (NoSuchMethodException var3) {
-			throw new RuntimeException("Failed to find constructor", var3);
-		} catch (Exception exception) {
-			throw new RuntimeException(exception);
+				.getDeclaredConstructor(BiFunction.class);
+		} catch (NoSuchMethodException e) {
+			throw new ExceptionInInitializerError(e);
 		}
 	}
 }

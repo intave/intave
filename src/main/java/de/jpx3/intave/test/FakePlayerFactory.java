@@ -11,11 +11,10 @@
 
 package de.jpx3.intave.test;
 
-import com.google.common.collect.ImmutableList;
 import de.jpx3.intave.IntavePlugin;
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.description.ByteCodeElement;
-import net.bytebuddy.description.modifier.ModifierContributor;
+import net.bytebuddy.description.modifier.FieldManifestation;
 import net.bytebuddy.description.modifier.Visibility;
 import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
 import net.bytebuddy.dynamic.scaffold.subclass.ConstructorStrategy;
@@ -27,15 +26,12 @@ import net.bytebuddy.matcher.ElementMatcher;
 import net.bytebuddy.matcher.ElementMatchers;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Server;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.metadata.MetadataValue;
 
 import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Type;
 import java.util.*;
 import java.util.function.BiFunction;
 
@@ -44,14 +40,10 @@ import static org.bukkit.GameMode.SURVIVAL;
 // this class was inspired by protocollib
 // big <3 to them
 public final class FakePlayerFactory {
-  private static final Constructor<?> defaultConstructor = playerConstructorForMethods(ImmutableList.of(FakePlayerFactory::identity));
+  private static final Constructor<? extends FakePlayer> PLAYER_CONSTRUCTOR;
 
   public static Player createPlayer() {
-    try {
-      return (Player) defaultConstructor.newInstance(Bukkit.getServer());
-    } catch (InstantiationException | IllegalAccessException | InvocationTargetException e) {
-      throw new RuntimeException(e);
-    }
+    return createPlayer(Collections.singletonList(FakePlayerFactory::identity));
   }
 
   public static Player createPlayer(BiFunction<String, Object[], Object> methodReturn) {
@@ -120,22 +112,25 @@ public final class FakePlayerFactory {
       return null;
     });
 
+    return createPlayer(methods);
+  }
+
+  private static Player createPlayer(List<BiFunction<String, Object[], Object>> methods) {
     try {
-      return (Player) playerConstructorForMethods(methods).newInstance(Bukkit.getServer());
-    } catch (InstantiationException | IllegalAccessException | InvocationTargetException e) {
+      return (Player) PLAYER_CONSTRUCTOR.newInstance(methods);
+    } catch (ReflectiveOperationException e) {
       throw new RuntimeException(e);
     }
   }
 
-  private static int COUNTER = 0;
-
-  private static Constructor<?> playerConstructorForMethods(List<? extends BiFunction<String, Object[], Object>> methods) {
+  static {
     MethodDelegation implementation = MethodDelegation.to(new Object() {
       @RuntimeType
-      public Object delegate(@This Object obj, @Origin Method method, @FieldValue("server") Server server, @AllArguments Object... args) {
+      public Object delegate(@FieldValue("methods") List<BiFunction<String, Object[], Object>> methods,
+                             @Origin Method method, @AllArguments Object[] args) {
         String methodName = method.getName();
-        for (BiFunction<String, Object[], Object> stringObjectBiFunction : methods) {
-          Object result = stringObjectBiFunction.apply(methodName, args);
+        for (BiFunction<String, Object[], Object> handler : methods) {
+          Object result = handler.apply(methodName, args);
           if (result != null) {
             return result;
           }
@@ -146,13 +141,12 @@ public final class FakePlayerFactory {
     ElementMatcher.Junction<ByteCodeElement> callbackFilter = ElementMatchers.not(ElementMatchers.isDeclaredBy(Object.class)
       .or(ElementMatchers.isDeclaredBy(FakePlayer.class)));
     try {
-      return new ByteBuddy().subclass(FakePlayer.class, ConstructorStrategy.Default.NO_CONSTRUCTORS)
-        .name(FakePlayerFactory.class.getPackage().getName() + ".PlayerGenerator" + UUID.randomUUID().toString().substring(0, 8) + COUNTER++)
-        .implement(new Type[]{Player.class})
-        .defineField("server", Server.class, new ModifierContributor.ForField[]{Visibility.PRIVATE})
-        .defineConstructor(new ModifierContributor.ForMethod[]{Visibility.PUBLIC})
-        .withParameters(new Type[]{Server.class})
-        .intercept(MethodCall.invoke(FakePlayer.class.getDeclaredConstructor()).andThen(FieldAccessor.ofField("server").setsArgumentAt(0)))
+      PLAYER_CONSTRUCTOR = new ByteBuddy().subclass(FakePlayer.class, ConstructorStrategy.Default.NO_CONSTRUCTORS)
+        .implement(Player.class)
+        .defineField("methods", List.class, Visibility.PRIVATE, FieldManifestation.FINAL)
+        .defineConstructor(Visibility.PUBLIC)
+        .withParameters(List.class)
+        .intercept(MethodCall.invoke(FakePlayer.class.getDeclaredConstructor()).andThen(FieldAccessor.ofField("methods").setsArgumentAt(0)))
         .defineMethod("getHealth", double.class, Visibility.PUBLIC)
         .intercept(implementation)
         .method(callbackFilter)
@@ -160,11 +154,9 @@ public final class FakePlayerFactory {
         .make()
         .load(IntavePlugin.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION)
         .getLoaded()
-        .getDeclaredConstructor(Server.class);
-    } catch (NoSuchMethodException var3) {
-      throw new RuntimeException("Failed to find constructor", var3);
-    } catch (Exception exception) {
-      throw new RuntimeException(exception);
+        .getDeclaredConstructor(List.class);
+    } catch (NoSuchMethodException e) {
+      throw new ExceptionInInitializerError(e);
     }
   }
 
