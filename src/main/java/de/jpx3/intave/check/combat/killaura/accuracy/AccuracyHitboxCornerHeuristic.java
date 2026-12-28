@@ -21,6 +21,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.immutable.ArmSwing;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.PlayerRotation;
 import de.jpx3.intave.share.Position;
@@ -48,6 +49,9 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
     if (packet.action() != ATTACK) return;
     Entity target = user.isDead() ? null : user.meta().connection().clientEntityById(packet.entityId());
     PerfectAttackMeta meta = metaOf(user);
+    if (target != null) {
+      meta.attackedThisTick = true;
+    }
     if (canSample(user, user.meta().attack(), target)) {
       meta.attacks++;
       // 1.8 swings first. After a pause that swing can fall outside the sampling window.
@@ -57,6 +61,11 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
       }
     }
     meta.countedLegacySwing = false;
+  }
+
+  @OnReceive
+  public void receiveTickEnd(User user, ClientTickEndPacket packet) {
+    metaOf(user).attackedThisTick = false;
   }
 
   @OnReceive(stage = BEFORE)
@@ -116,7 +125,10 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
     Rotation rotation = packet.rotation();
     float yaw = rotation.yaw();
     float yawSpeed = MathHelper.distanceInDegrees(yaw, movementData.lastRotationYaw);
-    if (yawSpeed > 5 && attackData.recentlyAttacked(60)) {
+    // The client attacks before sending its rotation. The next tick can arrive within 60 ms.
+    boolean attackRotation = user.meta().protocol().sendsClientTickEnd()
+      ? heuristicMeta.attackedThisTick : attackData.recentlyAttacked(60);
+    if (yawSpeed > 5 && attackRotation) {
       Position position = packet.position();
       double x = position == null ? movementData.positionX : position.getX();
       double z = position == null ? movementData.positionZ : position.getZ();
@@ -142,6 +154,7 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
     public double attacks;
     public double swings;
     private boolean countedLegacySwing;
+    private boolean attackedThisTick;
     public final List<Float> distanceToPerfectYawList = Lists.newArrayList();
     public final List<Float> yawSpeedList = Lists.newArrayList();
   }

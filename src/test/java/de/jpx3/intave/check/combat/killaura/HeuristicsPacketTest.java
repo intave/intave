@@ -525,6 +525,7 @@ final class HeuristicsPacketTest {
         movement.setLastRotation(new Rotation(0, 0));
         look.setRotation(new Rotation(15, 0));
         receive(user, LOOK, look, false);
+        receive(user, CLIENT_TICK_END);
         if (miss && i % 10 == 9) {
           // Missed swing after a normal 650 ms sword / 950 ms axe cooldown.
           lastAttack.setLong(attack, System.currentTimeMillis() - (i == 9 ? 650 : 950));
@@ -540,6 +541,50 @@ final class HeuristicsPacketTest {
         assertEquals(miss ? 0 : 1, reports.get());
       });
     }
+  }
+
+  @Test
+  void aTurnAfterTheAttackTickDoesNotCountAsAnotherAimedHit() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
+    var corner = new AccuracyHitboxCornerHeuristic(check);
+    linker.linkSubscriptionsIn(corner);
+    User user = user(774);
+    var target = trackTarget(user, 3);
+    target.position.posZ = 2;
+    var attack = user.meta().attack();
+    field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+    attack.setLastReach(2);
+    var lastAttack = field(attack.getClass(), "lastAttack");
+    MutableEntityUsePacket hit = WirePackets.createPlayPacket(USE_ENTITY, 774);
+    hit.setAction(EntityUseAction.ATTACK);
+    hit.setEntityId(target.entityId());
+    MutablePlayerLookPacket look = WirePackets.createPlayPacket(LOOK, 774);
+    var movement = user.meta().movement();
+    withReportCounter(reports -> {
+      for (int i = 0; i < 21; i++) {
+        // Turn onto the target, look away one client tick later, then line up the next hit.
+        receive(user, USE_ENTITY, hit, false);
+        assertDoesNotThrow(() -> lastAttack.setLong(attack, System.currentTimeMillis()));
+        receive(user, ARM_ANIMATION);
+        movement.setLastRotation(new Rotation(-6, 0));
+        look.setRotation(new Rotation(0, 0));
+        receive(user, LOOK, look, false);
+        assertEquals(i + 1, corner.metaOf(user).yawSpeedList.size());
+        receive(user, CLIENT_TICK_END);
+        movement.setLastRotation(new Rotation(0, 0));
+        look.setRotation(new Rotation(24, 0));
+        assertDoesNotThrow(() -> lastAttack.setLong(attack, System.currentTimeMillis() - 50));
+        receive(user, LOOK, look, false);
+        receive(user, CLIENT_TICK_END);
+        movement.setLastRotation(new Rotation(24, 0));
+        look.setRotation(new Rotation(-6, 0));
+        assertDoesNotThrow(() -> lastAttack.setLong(attack, System.currentTimeMillis() - 500));
+        receive(user, LOOK, look, false);
+        receive(user, CLIENT_TICK_END);
+      }
+      assertEquals(0, reports.get());
+    });
+    assertTrue(corner.metaOf(user).yawSpeedList.isEmpty());
   }
 
   @Test
@@ -565,6 +610,10 @@ final class HeuristicsPacketTest {
     moveLook.setRotation(new Rotation(65, 15));
     var lookEvent = decodedEvent(user, LOOK, look, true);
     var moveLookEvent = decodedEvent(user, POSITION_LOOK, moveLook, false);
+    MutableEntityUsePacket hit = WirePackets.createPlayPacket(USE_ENTITY, 768);
+    hit.setAction(EntityUseAction.ATTACK);
+    hit.setEntityId(target.entityId());
+    receive(user, USE_ENTITY, hit, false);
     var lastAttack = field(attack.getClass(), "lastAttack");
     lastAttack.setLong(attack, System.currentTimeMillis());
     PacketEventBus.dispatch(lookEvent);
@@ -573,9 +622,12 @@ final class HeuristicsPacketTest {
     movement.setLastRotation(movement.rotation());
     movement.setRotation(40, 15);
     receive(user, LOOK, look, false);
+    receive(user, CLIENT_TICK_END);
+    receive(user, USE_ENTITY, hit, false);
     movement.setLastRotation(movement.rotation());
     movement.setRotation(65, 15);
-    lastAttack.setLong(attack, System.currentTimeMillis());
+    // Both packets still belong to the same tick when delivery takes longer than 60 ms.
+    lastAttack.setLong(attack, System.currentTimeMillis() - 120);
     PacketEventBus.dispatch(moveLookEvent);
     assertFalse(moveLookEvent.dirty());
     assertEquals(List.of(40f, 25f), meta.yawSpeedList);
