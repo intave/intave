@@ -13,6 +13,8 @@ killaura:
   prevention-activation: [0, 0, 0, 0, 0, 0]
 autoclicker:
   prevention-activation: [100, 15, 15, 10, 5, 5]
+macro:
+  prevention-activation: [100, 15, 15, 10, 5, 5]
 interaction:
   k-multiplier: [0, 12, 12, 25, 40, 50]
   prevention-activation: [100, 15, 15, 10, 5, 5]

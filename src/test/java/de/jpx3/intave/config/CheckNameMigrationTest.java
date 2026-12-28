@@ -19,8 +19,7 @@ import de.jpx3.intave.user.storage.ShortTermViolationStorage;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
+import java.io.StringReader;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
@@ -32,11 +31,92 @@ final class CheckNameMigrationTest {
   @Test
   void bundledSettingsAndPublicApiUseTheSameCheckNames() {
     Set<String> names = Set.of("Autoclicker", "Filter", "Hitbox", "Killaura", "Movement", "Interaction",
-      "Scaffold", "Inventory", "Protocol", "Timer", "Cloud");
+      "Scaffold", "Inventory", "Protocol", "Timer", "Cloud", "Macro");
     assertEquals(names, Arrays.stream(Check.values()).map(Check::typeName).collect(Collectors.toSet()));
     Set<String> keys = names.stream().map(Check::canonicalKey).collect(Collectors.toSet());
     assertEquals(keys, bundledYaml("advanced.yml").getConfigurationSection("check").getKeys(false));
     assertEquals(keys, bundledYaml("trustfactor.yml").getKeys(false));
+  }
+
+  @Test
+  void macroHasIndependentBundledSettings() {
+    for (String file : new String[]{"advanced.yml", "thresholds-15.yml"}) {
+      var config = bundledYaml(file);
+      assertTrue(config.getBoolean("check.macro.enabled"), file);
+      assertTrue(config.getConfigurationSection("check.macro.statistics").getKeys(false).isEmpty(), file);
+      assertFalse(config.contains("check.timer.statistics"), file);
+      assertEquals(Set.of("50", "100"), config.getConfigurationSection("check.macro.thresholds").getKeys(false), file);
+      assertFalse(config.contains("check.autoclicker.spear-swap"), file);
+    }
+    assertEquals(6, bundledYaml("trustfactor.yml").getIntegerList("macro.prevention-activation").size());
+  }
+
+  @Test
+  void movesVelocityCommandsWithoutChangingTimerOrSpearSwapThresholds() {
+    var config = new YamlConfiguration();
+    config.set("check.timer.statistics.30", "velocity");
+    config.set("check.timer.thresholds.100", "timer");
+    config.set("check.timer.microblink.20", "blink");
+    config.set("check.autoclicker.enabled", true);
+    config.set("check.autoclicker.spear-swap.thresholds.50", "spear");
+
+    ConfigurationService.migrateCheckNames(config);
+    ConfigurationService.migrateCheckNames(config);
+
+    assertTrue(config.getBoolean("check.macro.enabled"));
+    assertEquals("velocity", config.getString("check.macro.statistics.30"));
+    assertEquals("spear", config.getString("check.macro.thresholds.50"));
+    assertEquals("timer", config.getString("check.timer.thresholds.100"));
+    assertEquals("blink", config.getString("check.timer.microblink.20"));
+    assertFalse(config.contains("check.timer.statistics"));
+  }
+
+  @Test
+  void migratesTimerOnlySettingsAndRespectsExplicitMacroOverrides() {
+    var config = new YamlConfiguration();
+    config.set("check.timer.statistics.30", "velocity");
+    ConfigurationService.migrateCheckNames(config);
+    assertTrue(config.getBoolean("check.macro.enabled"));
+    assertEquals("velocity", config.getString("check.macro.statistics.30"));
+
+    config.set("check.macro.enabled", false);
+    config.set("check.macro.statistics.30", "new command");
+    config.set("check.timer.statistics.30", "old command");
+    ConfigurationService.migrateCheckNames(config);
+    assertEquals(false, config.get("check.macro.enabled"));
+    assertEquals("new command", config.getString("check.macro.statistics.30"));
+    assertFalse(config.contains("check.timer.statistics"));
+  }
+
+  @Test
+  void promotesSpearSwapAndKeepsDedicatedCommandsAndDisabledState() {
+    var config = new YamlConfiguration();
+    config.set("check.autoclicker.enabled", true);
+    config.set("check.autoclicker.thresholds.100", "autoclicker");
+    config.set("check.autoclicker.spear-swap.enabled", false);
+    config.set("check.autoclicker.spear-swap.thresholds.50", "spear");
+    ConfigurationService.migrateCheckNames(config);
+    ConfigurationService.migrateCheckNames(config);
+    assertEquals(false, config.get("check.macro.enabled"));
+    assertEquals(Map.of("50", "spear"), config.getConfigurationSection("check.macro.thresholds").getValues(false));
+    assertFalse(config.contains("check.autoclicker.spear-swap"));
+    assertEquals("autoclicker", config.getString("check.autoclicker.thresholds.100"));
+  }
+
+  @Test
+  void preservesSharedCommandsAndRespectsExplicitMacroSettings() {
+    var config = new YamlConfiguration();
+    config.set("check.autoclicker.enabled", false);
+    config.set("check.autoclicker.thresholds.100", "old command");
+    ConfigurationService.migrateCheckNames(config);
+    assertEquals(false, config.get("check.macro.enabled"));
+    assertEquals("old command", config.getString("check.macro.thresholds.100"));
+    config.set("check.macro.enabled", true);
+    config.set("check.macro.thresholds.100", "new command");
+    config.set("check.autoclicker.spear-swap.thresholds.100", "legacy");
+    ConfigurationService.migrateCheckNames(config);
+    assertTrue(config.getBoolean("check.macro.enabled"));
+    assertEquals("new command", config.getString("check.macro.thresholds.100"));
   }
 
   @Test
@@ -147,10 +227,16 @@ final class CheckNameMigrationTest {
   }
 
   @Test
-  void recoversTheHighestInteractionLevelAcrossLegacyAndSharedThresholds() {
+  void recoversTheHighestLevelForEachCheckAcrossLegacyAndCurrentThresholds() {
     ShortTermViolationStorage legacy = new ShortTermViolationStorage();
     legacy.setViolation("clickpatterns", "thresholds", 11);
     legacy.setViolation("clickspeedlimiter", "thresholds", 17);
+    legacy.setViolation("autoclicker", "spear-swap.thresholds", 28);
+    legacy.setViolation("macro", "thresholds", 18);
+    legacy.setViolation("timer", "statistics", 32);
+    legacy.setViolation("timer", "microblink", 12);
+    legacy.setViolation("timer", "thresholds", 7);
+    legacy.setViolation("macro", "statistics", 26);
     legacy.setViolation("interactionraytrace", "thresholds", 23);
     legacy.setViolation("breakspeedlimiter", "thresholds", 31);
     legacy.setViolation("interaction", "thresholds", 29);
@@ -162,6 +248,8 @@ final class CheckNameMigrationTest {
     upgraded.readFrom(ByteStreams.newDataInput(bytes.toByteArray()));
 
     assertEquals(Map.of("thresholds", 11d, "speed-limit.thresholds", 17d), upgraded.violationsFor("autoclicker"));
+    assertEquals(Map.of("thresholds", 28d, "statistics", 32d), upgraded.violationsFor("macro"));
+    assertEquals(Map.of("thresholds", 7d, "microblink", 12d), upgraded.violationsFor("timer"));
     assertEquals(Map.of("thresholds", 41d), upgraded.violationsFor("interaction"));
     assertEquals("thresholds", Check.canonicalThreshold("BreakSpeedLimiter", null));
     assertEquals("thresholds", Check.canonicalThreshold("Interaction", "break-speed.thresholds"));
@@ -169,7 +257,6 @@ final class CheckNameMigrationTest {
   }
 
   private static YamlConfiguration bundledYaml(String name) {
-    return YamlConfiguration.loadConfiguration(new InputStreamReader(
-      CheckNameMigrationTest.class.getResourceAsStream("/" + name), StandardCharsets.UTF_8));
+    return YamlConfiguration.loadConfiguration(new StringReader(Resources.resourceFromJarOrBuild(name).readAsString()));
   }
 }

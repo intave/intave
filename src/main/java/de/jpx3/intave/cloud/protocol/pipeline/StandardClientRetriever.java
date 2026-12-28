@@ -524,7 +524,7 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 		try {
 			IntavePlugin intave = IntavePlugin.singletonInstance();
 			CheckService checks = intave.checks();
-			Check check = checks.searchCheck(packet.check());
+			Check check = checks.searchCheck(canonicalKey(packet.check(), packet.threshold()));
 			String threshold = canonicalThreshold(packet.check(), packet.threshold());
 			Violation violation = Violation.builderFor(check.getClass()).forPlayer(player)
 				.withCustomThreshold(threshold).withMessage(packet.message()).withDetails(packet.details()).withVL(packet.vl()).build();

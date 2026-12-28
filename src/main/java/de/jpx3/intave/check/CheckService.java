@@ -20,6 +20,7 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.check.combat.Hitbox;
 import de.jpx3.intave.check.combat.Killaura;
+import de.jpx3.intave.check.combat.Macro;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.check.interaction.Scaffold;
@@ -77,6 +78,7 @@ public final class CheckService {
     addCheck(Cloud.class);
     addCheck(Hitbox.class);
     addCheck(Autoclicker.class);
+    addCheck(Macro.class);
     addCheck(Timer.class);
     addCheck(Protocol.class);
     addCheck(Scaffold.class);

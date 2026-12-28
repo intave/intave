@@ -73,6 +73,8 @@ public class ConfigurationService {
         checks.set(name, null);
       }
     }
+    migrateSpearSwap(checks);
+    migrateVelocityStatistics(checks);
     ConfigurationSection interaction = checks.getConfigurationSection("interaction");
     if (interaction != null && interaction.contains("break-speed")) {
       // Prefer the shared commands. Old limiter-only configurations have no parent thresholds.
@@ -82,6 +84,42 @@ public class ConfigurationService {
       }
       interaction.set("break-speed", null);
     }
+  }
+
+  private static void migrateSpearSwap(ConfigurationSection checks) {
+    ConfigurationSection autoclicker = checks.getConfigurationSection("autoclicker");
+    if (autoclicker == null) {
+      return;
+    }
+    ConfigurationSection spearSwap = autoclicker.getConfigurationSection("spear-swap");
+    if (!checks.contains("macro")) {
+      ConfigurationSection macro = checks.createSection("macro");
+      boolean enabled = legacyCheckEnabled(autoclicker)
+        && (spearSwap == null || !spearSwap.contains("enabled") || legacyCheckEnabled(spearSwap));
+      macro.set("enabled", enabled);
+      ConfigurationSection thresholds = autoclicker.getConfigurationSection("spear-swap.thresholds");
+      if (thresholds == null) {
+        thresholds = autoclicker.getConfigurationSection("thresholds");
+      }
+      if (thresholds != null) {
+        copySettings(thresholds, macro.createSection("thresholds"));
+      }
+    }
+    autoclicker.set("spear-swap", null);
+  }
+
+  private static void migrateVelocityStatistics(ConfigurationSection checks) {
+    ConfigurationSection statistics = checks.getConfigurationSection("timer.statistics");
+    if (statistics == null) {
+      return;
+    }
+    if (!checks.contains("macro")) {
+      checks.set("macro.enabled", true);
+    }
+    if (!checks.contains("macro.statistics")) {
+      copySettings(statistics, checks.createSection("macro.statistics"));
+    }
+    checks.set("timer.statistics", null);
   }
 
   static void migrateFilterSettings(YamlConfiguration configuration) {

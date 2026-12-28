@@ -158,6 +158,18 @@ check:
           - command: "intave internals staffalert &c%name% &4%checkname%"
           - punishment: MEDIUM
 
+  macro:
+    enabled: true
+    # Velocity jumps and delays
+    statistics: {}
+    # Spear swaps
+    thresholds:
+      50:
+        - command: "intave internals staffalert &c%name% &e%checkname%"
+      100:
+        - command: "intave internals staffalert &c%name% &4%checkname%"
+        - punishment: MEDIUM
+
   protocol:
     enabled: true
     sst-vl: 100

@@ -466,60 +466,6 @@ final class ClickPatternsPacketTest {
     });
   }
 
-  @Test
-  void slotChangesAfterASpearJabReportOnlyBeforeTheTickEnds() throws Exception {
-    linker.linkSubscriptionsIn(new SpearSwapMacro(parent));
-    withReportCounter(reports -> {
-      for (int protocol = 774; protocol <= 779; protocol++) {
-        User user = user(protocol);
-        int before = reports.get();
-        // The fastest manual swap: to the spear in the tick of the jab, back right after it.
-        for (int swap = 0; swap < 20; swap++) {
-          selectSlot(user, 1);
-          selectSlot(user, 8);
-          jab(user);
-          receive(user, CLIENT_TICK_END);
-          selectSlot(user, 0);
-          receive(user, CLIENT_TICK_END);
-        }
-        assertEquals(before, reports.get(), "protocol " + protocol);
-
-        for (int swap = 0; swap < 20; swap++) {
-          selectSlot(user, 8);
-          jab(user);
-          selectSlot(user, 0);
-          receive(user, CLIENT_TICK_END);
-        }
-        assertEquals(before + 20, reports.get(), "protocol " + protocol);
-      }
-
-      // Clients before 1.21.11 have no spear jab.
-      User user = user(773);
-      int before = reports.get();
-      jab(user);
-      selectSlot(user, 0);
-      assertEquals(before, reports.get());
-    });
-  }
-
-  @Test
-  void spearSwapViolationsDecayByTheMinute() {
-    linker.linkSubscriptionsIn(new SpearSwapMacro(parent));
-    User user = user(774);
-    var levels = user.meta().violationLevel().violationLevel.computeIfAbsent("autoclicker", key -> new HashMap<>());
-    levels.put("thresholds", 20d);
-    levels.put("spear-swap.thresholds", 20d);
-    for (int tick = 0; tick < 20 * 60; tick++) receive(user, CLIENT_TICK_END);
-    assertEquals(4, levels.get("spear-swap.thresholds"), 1e-6);
-    assertEquals(20, levels.get("thresholds"));
-  }
-
-  private static void jab(User user) {
-    MutableBlockDigPacket stab = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
-    stab.setAction(PlayerDigAction.STAB);
-    receive(user, BLOCK_DIG, stab);
-  }
-
   private static void selectSlot(User user, int index) {
     MutableHeldItemSlotInPacket slot = WirePackets.createPlayPacket(HELD_ITEM_SLOT_IN, user.protocolVersion());
     slot.setSlot(index);

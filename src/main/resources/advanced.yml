@@ -144,14 +144,14 @@ check:
           - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
           - $kick$
 
-    # Macros that swap to a spear, jab and swap back within one tick
-    spear-swap:
-      enabled: true
-      thresholds:
-        50: "intave internals staffalert &c%name% &e%checkname%"
-        100:
-          - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
-          - $kick$
+  macro:
+    enabled: true
+    # DO NOT BAN
+    thresholds:
+      50: "intave internals staffalert &c%name% &e%checkname%"
+      100:
+        - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
+        - $kick$
 
   protocol:
     enabled: true

@@ -9,10 +9,10 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.check.network.timer;
+package de.jpx3.intave.check.combat.macro;
 
 import de.jpx3.intave.check.PlayerCheckPart;
-import de.jpx3.intave.check.network.Timer;
+import de.jpx3.intave.check.combat.Macro;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.analysis.FeedbackResult;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -25,6 +25,7 @@ import java.util.Deque;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
+import static ac.intave.access.check.ViolationKey.MACRO_STATISTICS;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.feedback.analysis.FeedbackPosition.BEFORE;
 import static de.jpx3.intave.module.feedback.analysis.FeedbackPosition.PRE_BUNDLE;
@@ -33,18 +34,18 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_VELOCITY;
 import static de.jpx3.intave.user.MessageChannel.DEBUG_FEEDBACK;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
 
-public final class VelocityDelay extends PlayerCheckPart<Timer> {
+public final class VelocityDelay extends PlayerCheckPart<Macro> {
   private static final long DELAY = TimeUnit.MILLISECONDS.toNanos(50);
   private static final long WINDOW = TimeUnit.SECONDS.toNanos(60);
   private final Consumer<Violation> report;
   private final Deque<Hit> hits = new ArrayDeque<>(3);
   private FeedbackResult outside;
 
-  public VelocityDelay(User user, Timer parent) {
+  public VelocityDelay(User user, Macro parent) {
     this(user, parent, violation -> Modules.violationProcessor().processViolation(violation));
   }
 
-  VelocityDelay(User user, Timer parent, Consumer<Violation> report) {
+  VelocityDelay(User user, Macro parent, Consumer<Violation> report) {
     super(user, parent);
     this.report = report;
   }
@@ -57,7 +58,7 @@ public final class VelocityDelay extends PlayerCheckPart<Timer> {
     }
     Integer entityId = user.entityId();
     user.meta().connection().feedback().observe().source(ENTITY_VELOCITY)
-      .filter(event -> entityId.equals(event.entityId()))
+      .filter(event -> enabled() && entityId.equals(event.entityId()))
       .subscribe(this::onReply);
   }
 
@@ -87,9 +88,9 @@ public final class VelocityDelay extends PlayerCheckPart<Timer> {
     if (hits.size() < 3) {
       return;
     }
-    Violation.Builder violation = Violation.builderFor(Timer.class)
+    Violation.Builder violation = Violation.builderFor(Macro.class)
       .forUser(user)
-      .withCustomThreshold("statistics")
+      .withCustomThreshold(MACRO_STATISTICS.threshold())
       .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
       .withTranslatedMessage("violation.packetAlignedLag")
       .withDetails("RTT +" + delta)

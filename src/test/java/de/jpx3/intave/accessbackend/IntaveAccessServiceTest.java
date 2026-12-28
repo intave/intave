@@ -11,6 +11,8 @@ import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.combat.Autoclicker;
+import de.jpx3.intave.check.combat.Macro;
+import de.jpx3.intave.check.network.timer.TimerTestSupport;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.command.TestCommandRegistration;
@@ -68,6 +70,9 @@ final class IntaveAccessServiceTest {
     config.set("check.autoclicker.speed-limit.max-cps", 50);
     config.set("check.autoclicker.speed-limit.thresholds.10", List.of("kick %player%"));
     config.set("check.autoclicker.token", "private");
+    config.set("check.macro.enabled", true);
+    config.set("check.macro.thresholds.40", List.of("notify %player%"));
+    config.set("check.macro.statistics.30", List.of("velocity %player%"));
     setPluginField(plugin, "configService", new ConfigurationService() {
       @Override
       public YamlConfiguration configuration() {
@@ -79,6 +84,7 @@ final class IntaveAccessServiceTest {
     setPluginField(plugin, "checkService", checks);
     check = new Autoclicker();
     checks.checks().add(check);
+    checks.checks().add(new Macro());
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getLocation" -> new Location(null, 0, 64, 0);
       case "getEntityId" -> 42;
@@ -225,6 +231,46 @@ final class IntaveAccessServiceTest {
     alias.resetViolationLevel(id);
     assertEquals(0, player.violationLevel(key));
     assertTrue(service.findCheck("unknown").isEmpty());
+  }
+
+  @Test
+  void macroIsIndependentAndOldSpearSwapLookupsUseItsCommandsAndLevel() throws ReflectiveOperationException {
+    var macro = service.check(Check.MACRO);
+    var autoclicker = service.check(Check.AUTOCLICKER);
+    assertTrue(service.snapshot().checks().containsKey(Check.MACRO));
+    assertTrue(macro.enabled());
+    try (var ignored = new TestCommandRegistration("intave")) {
+      var commands = Map.of(40, List.of("notify %player%"));
+      assertEquals(commands, macro.thresholds().commands());
+      assertEquals(commands, autoclicker.commandsOf("spear-swap.thresholds"));
+    }
+    macro.addViolationPoints(user.id(), 3);
+    assertEquals(3, service.player(user.id()).violationLevel(ViolationKey.MACRO_SPEAR_SWAP));
+    assertEquals(3, autoclicker.violationLevelOf(user.id(), "spear-swap.thresholds"));
+    assertEquals(0, autoclicker.violationLevelOf(user.id()));
+    assertEquals(0, service.player(user.id()).violationLevel(ViolationKey.AUTOCLICKER_SPEED_LIMIT));
+  }
+
+  @Test
+  void velocityStatisticsUseMacroCommandsAndKeepTimerLookupsWorking() throws ReflectiveOperationException {
+    IntavePlugin.singletonInstance().checks().checks().add(new TimerTestSupport(System::nanoTime).timer);
+    var timer = service.check(Check.TIMER);
+    var macro = service.check(Check.MACRO);
+    var player = service.player(user.id());
+    try (var ignored = new TestCommandRegistration("intave")) {
+      var commands = Map.of(30, List.of("velocity %player%"));
+      assertEquals(commands, service.thresholds(ViolationKey.MACRO_STATISTICS).commands());
+      assertEquals(commands, timer.commandsOf("statistics"));
+    }
+
+    timer.addViolationPoints(user.id(), "statistics", 3);
+    assertEquals(3, player.violationLevel(ViolationKey.MACRO_STATISTICS));
+    assertEquals(3, macro.violationLevelOf(user.id(), "statistics"));
+    assertEquals(0, player.violationLevel(ViolationKey.MACRO_SPEAR_SWAP));
+    assertEquals(0, timer.violationLevelOf(user.id()));
+    assertEquals(0, player.violationLevel(ViolationKey.TIMER_MICROBLINK));
+    macro.resetViolationLevel(user.id(), "statistics");
+    assertEquals(0, timer.violationLevelOf(user.id(), "statistics"));
   }
 
   @Test

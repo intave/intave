@@ -44,11 +44,11 @@ public class ShortTermViolationStorage implements Storage {
     for (int i = 0; i < size; i++) {
       String violation = input.readUTF();
       int thresholdSize = input.readInt();
-      String check = Check.canonicalKey(violation);
-      Map<String, Double> thresholds = recovered.computeIfAbsent(check, key -> new HashMap<>());
       for (int j = 0; j < thresholdSize; j++) {
-        String threshold = Check.canonicalThreshold(violation, input.readUTF());
-        thresholds.merge(threshold, input.readDouble(), Math::max);
+        String path = input.readUTF();
+        String check = Check.canonicalKey(violation, path);
+        String threshold = Check.canonicalThreshold(violation, path);
+        recovered.computeIfAbsent(check, key -> new HashMap<>()).merge(threshold, input.readDouble(), Math::max);
       }
     }
     issuedAt = input.readLong();

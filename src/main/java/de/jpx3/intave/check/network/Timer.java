@@ -16,8 +16,6 @@ import de.jpx3.intave.check.CheckConfiguration.CheckSettings;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.network.timer.MicroBlink;
 import de.jpx3.intave.check.network.timer.PlayerTime;
-import de.jpx3.intave.check.network.timer.VelocityDelay;
-import de.jpx3.intave.check.network.timer.VelocityJump;
 import de.jpx3.intave.user.User;
 
 public final class Timer extends Check {
@@ -58,9 +56,6 @@ public final class Timer extends Check {
 
     this.microBlink = new MicroBlink(this);
     appendCheckPart(microBlink);
-
-    appendPlayerCheckPart(VelocityDelay.class);
-    appendPlayerCheckPart(VelocityJump.class);
   }
 
   public void receiveMovement(User user) {

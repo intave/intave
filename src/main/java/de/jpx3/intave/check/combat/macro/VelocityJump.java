@@ -9,10 +9,10 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.check.network.timer;
+package de.jpx3.intave.check.combat.macro;
 
 import de.jpx3.intave.check.PlayerCheckPart;
-import de.jpx3.intave.check.network.Timer;
+import de.jpx3.intave.check.combat.Macro;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.analysis.FeedbackPosition;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -34,11 +34,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
+import static ac.intave.access.check.ViolationKey.MACRO_STATISTICS;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_VELOCITY;
 
-public final class VelocityJump extends PlayerCheckPart<Timer> {
+public final class VelocityJump extends PlayerCheckPart<Macro> {
   private static final int REQUIRED_TAPS = 3;
   private static final long WINDOW_NANOS = TimeUnit.SECONDS.toNanos(60);
   private final LongSupplier nanoTime;
@@ -49,11 +50,11 @@ public final class VelocityJump extends PlayerCheckPart<Timer> {
   private boolean velocityThisTick;
   private boolean awaitingRelease;
 
-  public VelocityJump(User user, Timer parent) {
+  public VelocityJump(User user, Macro parent) {
     this(user, parent, System::nanoTime, violation -> Modules.violationProcessor().processViolation(violation));
   }
 
-  VelocityJump(User user, Timer parent, LongSupplier nanoTime, Consumer<Violation> report) {
+  VelocityJump(User user, Macro parent, LongSupplier nanoTime, Consumer<Violation> report) {
     super(user, parent);
     this.nanoTime = nanoTime;
     this.report = report;
@@ -63,11 +64,11 @@ public final class VelocityJump extends PlayerCheckPart<Timer> {
   public void on(PlayerJoinEvent join) {
     User user = owningUser();
     if (!user.hasPlayer() || user.protocolVersion() < ClientTickEndPacket.FIRST_PROTOCOL) {
-	    return;
+      return;
     }
     Integer entityId = user.entityId();
     user.meta().connection().feedback().observe().source(ENTITY_VELOCITY)
-      .filter(event -> event.position() == FeedbackPosition.AFTER && entityId.equals(event.entityId()))
+      .filter(event -> enabled() && event.position() == FeedbackPosition.AFTER && entityId.equals(event.entityId()))
       .subscribe(reply -> velocityThisTick = true);
   }
 
@@ -75,7 +76,7 @@ public final class VelocityJump extends PlayerCheckPart<Timer> {
   public void input(PlayerInputPacket packet) {
     Input input = packet.input();
     if (input != null) {
-	    jumpDown = input.jumpKey();
+      jumpDown = input.jumpKey();
     }
   }
 
@@ -87,7 +88,7 @@ public final class VelocityJump extends PlayerCheckPart<Timer> {
     jumpLastTick = jumpDown;
     velocityThisTick = false;
     if (!matched) {
-	    return;
+      return;
     }
 
     long now = nanoTime.getAsLong();
@@ -96,13 +97,13 @@ public final class VelocityJump extends PlayerCheckPart<Timer> {
     }
     taps.addLast(now);
     if (taps.size() < REQUIRED_TAPS) {
-	    return;
+      return;
     }
 
     taps.clear();
-    report.accept(Violation.builderFor(Timer.class)
+    report.accept(Violation.builderFor(Macro.class)
       .forUser(owningUser())
-      .withCustomThreshold("statistics")
+      .withCustomThreshold(MACRO_STATISTICS.threshold())
       .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
       .withTranslatedMessage("violation.velocityJump")
       .withVL(3)
