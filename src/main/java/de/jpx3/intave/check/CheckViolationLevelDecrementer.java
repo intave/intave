@@ -4,8 +4,8 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ViolationMetadata;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class CheckViolationLevelDecrementer {
   private final String checkName;
@@ -41,16 +41,15 @@ public final class CheckViolationLevelDecrementer {
     if (recentlyGainedVl > limitPerSecond) {
       return;
     }
-    double vl = accessValueFromVLMap(violationLevel, 0d);
-    double newVl = MathHelper.minmax(0, vl - amount, 1000);
-    putValueInVLMap(violationLevel, newVl);
+    violationLevel.computeIfAbsent(checkName, ignored -> new ConcurrentHashMap<>())
+      .compute(thresholdKey, (key, current) -> MathHelper.minmax(0, (current == null ? 0d : current) - amount, 1000));
   }
 
   public <T> T accessValueFromVLMap(Map<String, Map<String, T>> map, T def) {
-    return map.computeIfAbsent(checkName, s -> new HashMap<>()).computeIfAbsent(thresholdKey, s -> def);
+    return map.computeIfAbsent(checkName, s -> new ConcurrentHashMap<>()).computeIfAbsent(thresholdKey, s -> def);
   }
 
   public <T> T putValueInVLMap(Map<String, Map<String, T>> map, T set) {
-    return map.computeIfAbsent(checkName, s -> new HashMap<>()).put(thresholdKey, set);
+    return map.computeIfAbsent(checkName, s -> new ConcurrentHashMap<>()).put(thresholdKey, set);
   }
 }

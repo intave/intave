@@ -1,6 +1,6 @@
 package de.jpx3.intave.check;
 
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.Player;

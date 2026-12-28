@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.library;
 
+import ac.intave.access.IntaveAccessor;
+import ac.intave.access.cloud.CloudAccess;
 import com.github.luben.zstd.Zstd;
 import com.viaversion.nbt.tag.CompoundTag;
 import de.jpx3.intave.module.patcher.DSILongSetWrapper;
@@ -43,6 +45,7 @@ final class BundledDependenciesTest {
     Libraries.setupLibraries(message -> fail("The bundled build must not download libraries: " + message));
     File expected = new File(jar).getCanonicalFile();
     for (Class<?> type : new Class<?>[] {
+      IntaveAccessor.class, CloudAccess.class,
       Certificate.class, ByteBuddy.class, Long2ObjectOpenHashMap.class,
       X500Name.class, X509CertificateHolder.class, OIWObjectIdentifiers.class, Zstd.class, CompoundTag.class
     }) {

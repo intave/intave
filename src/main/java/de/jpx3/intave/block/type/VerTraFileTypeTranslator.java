@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.type;
 
-import de.jpx3.intave.access.IntaveResourceCompilationException;
+import ac.intave.access.IntaveResourceCompilationException;
 import de.jpx3.intave.resource.BulkLineCollector;
 import org.bukkit.Material;
 

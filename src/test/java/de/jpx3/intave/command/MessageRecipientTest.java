@@ -12,7 +12,7 @@
 package de.jpx3.intave.command;
 
 import ac.intave.cloud.protocol.packets.player.KickReasons;
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.i18n.MessageRecipient;

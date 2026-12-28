@@ -12,7 +12,7 @@
 package de.jpx3.intave.check.movement;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.check.MitigationStrategy;
+import ac.intave.access.check.MitigationStrategy;
 import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.modifier.PowderSnowCollisionModifier;

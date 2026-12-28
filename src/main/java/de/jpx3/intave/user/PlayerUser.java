@@ -16,8 +16,9 @@ import ac.intave.cloud.protocol.listener.Serverbound;
 import com.google.common.collect.Maps;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.IntaveInternalException;
+import ac.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.accessbackend.player.PlayerAccessor;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
@@ -120,7 +121,7 @@ final class PlayerUser implements User {
   private CustomClientSupportConfig customClientConfig = CustomClientSupportConfig.createDefault();
   private String currentActionDisplay = "", overrideActionDisplay = "";
   private volatile UUID actionTarget = null;
-  private TrustFactor trustFactor = TrustFactor.DARK_RED;
+  private volatile TrustFactor trustFactor = TrustFactor.DARK_RED;
   private volatile boolean storageLoaded;
   private boolean disconnectQueued = false;
 
@@ -134,7 +135,8 @@ final class PlayerUser implements User {
     this.entityId = player.getEntityId();
     this.subscriptions = new MessageChannelSubscriptions(this);
     this.playerHandle = new WeakReference<>(ReflectiveHandleAccess.handleOf(player));
-	  this.metadata = new MetadataBundle(player, this);
+    this.metadata = new MetadataBundle(player, this);
+    PlayerAccessor.of(this).connection().bind(binding);
     this.permissionCache = ExpiringPermissionCache.withDefaultExpirationTime();
     this.blockStateAccess = BlockCaches.cacheForPlayer(player);
     this.collider = Colliders.suitableComplexColliderProcessorFor(this);
@@ -211,6 +213,7 @@ final class PlayerUser implements User {
     if (binding == null) {
       binding = Binding.of(PlayerChannel.channelOf(player()));
       this.binding = binding;
+      PlayerAccessor.of(this).connection().bind(binding);
     }
     return binding;
   }
@@ -362,7 +365,7 @@ final class PlayerUser implements User {
 
   @Override
   public int trustFactorSetting(String key) {
-    return plugin().trustFactorService().trustFactorSetting(key, player());
+    return Modules.trustFactors().setting(key, trustFactor);
   }
 
   @Override
@@ -683,9 +686,5 @@ final class PlayerUser implements User {
   @Override
   public int hashCode() {
     return id().hashCode();
-  }
-
-  private IntavePlugin plugin() {
-    return IntavePlugin.singletonInstance();
   }
 }

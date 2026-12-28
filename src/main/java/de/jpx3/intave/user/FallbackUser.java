@@ -13,8 +13,8 @@ package de.jpx3.intave.user;
 
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
-import de.jpx3.intave.access.UnsupportedFallbackOperationException;
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.UnsupportedFallbackOperationException;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.fluid.FluidFlow;

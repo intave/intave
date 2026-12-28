@@ -13,7 +13,7 @@ package de.jpx3.intave.check.interaction.interaction;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.player.event.BucketAction;
+import de.jpx3.intave.module.event.BucketAction;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;

@@ -15,9 +15,9 @@ import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.UnsupportedFallbackOperationException;
-import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.access.player.trust.TrustFactorResolver;
+import ac.intave.access.UnsupportedFallbackOperationException;
+import ac.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactorResolver;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
@@ -54,7 +54,6 @@ import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
 import de.jpx3.intave.share.*;
-import de.jpx3.intave.trustfactor.TrustFactorConfiguration;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -391,13 +390,6 @@ public interface User extends MessageRecipient {
    */
   void setTrustFactor(TrustFactor trustFactor);
 
-  /**
-   * Retrieve a trustfactor setting of a specific key
-   *
-   * @param key a unique identifier
-   * @return the settings value, as {@link Integer}
-   * @see TrustFactorConfiguration#resolveSetting(String, TrustFactor)
-   */
   int trustFactorSetting(String key);
 
   void applyMessageChannels(long playerId, Set<String> active);

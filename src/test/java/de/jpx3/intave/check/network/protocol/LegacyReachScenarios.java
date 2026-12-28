@@ -19,6 +19,7 @@ import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
+import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityTeleportPacket;
@@ -50,7 +51,8 @@ final class LegacyReachScenarios extends LegacyPacketScenarios {
 
   static DynamicTest reach(String setting, ThrowingConsumer<LegacyReachScenarios> test) {
     return scenario(setting, LegacyReachScenarios::new, session -> {
-      session.linker.linkSubscriptionsIn(HitboxTestSupport.create((key, trust) -> 10));
+      session.setTrustFactors(TrustFactorTestSupport.withSettings((key, trust) -> 10));
+      session.linker.linkSubscriptionsIn(HitboxTestSupport.create());
       setHotbarItem(session.client, 0, "diamond_sword");
       test.accept(session);
     });

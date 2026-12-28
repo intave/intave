@@ -13,7 +13,7 @@ package de.jpx3.intave.command;
 
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.user.User;
 import org.bukkit.ChatColor;

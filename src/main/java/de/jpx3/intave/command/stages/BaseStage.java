@@ -16,7 +16,7 @@ import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoRequest;
 import ac.intave.cloud.protocol.packets.player.violation.ViolationHistorySession;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.Forward;
 import de.jpx3.intave.command.Optional;
@@ -616,7 +616,7 @@ public final class BaseStage extends CommandStage {
     sender.sendTranslatedMessage("info.client", brand, targetLocale);
     sender.sendTranslatedMessage("info.version", versionString, protocolVersion);
     sender.sendTranslatedMessage("info.latency", latency, latencyJitter);
-    sender.sendTranslatedMessage("info.trust", trustFactor.coloredBaseName(sender.language()));
+    sender.sendTranslatedMessage("info.trust", trustFactor.chatColor() + sender.language().text("trust." + trustFactor.baseName()));
 
     String activePlaytimeDisplay = DurationTranslator.translateMinutes(activePlaytime * 60 * 1000L, sender.language());
     String afkPlaytimeDisplay = DurationTranslator.translateMinutes(afkPlaytime * 60 * 1000L, sender.language());

@@ -14,7 +14,7 @@ package de.jpx3.intave.module.linker;
 import ac.intave.samples.event.ClickEvent;
 import ac.intave.samples.event.PlayerFlyToggleEvent;
 import ac.intave.samples.share.Hand;
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.check.EventProcessor;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriber;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;

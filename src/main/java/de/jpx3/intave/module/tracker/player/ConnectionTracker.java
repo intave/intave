@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.IntaveLogger;
+import de.jpx3.intave.accessbackend.player.PlayerAccessor;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
@@ -20,7 +21,6 @@ import de.jpx3.intave.packet.contract.immutable.KeepAliveInPacket;
 import de.jpx3.intave.packet.contract.immutable.KeepAliveOutPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
-import org.bukkit.entity.Player;
 
 import java.util.List;
 
@@ -41,7 +41,6 @@ public final class ConnectionTracker extends Module {
 
   @OnReceive(priority = LAST, stage = AFTER)
   public void processIncomingPingPackets(User user, KeepAliveInPacket packet) {
-    Player player = user.player();
     ConnectionMetadata synchronizeData = user.meta().connection();
     long id = packet.id();
     if (id == 0) {
@@ -50,7 +49,7 @@ public final class ConnectionTracker extends Module {
     Long timeSent = synchronizeData.pollPendingKeepAlive(id);
     if (timeSent == null) {
       if (!user.justJoined()) {
-        IntaveLogger.logger().info(player.getName() + " sent untracked keep-alive id " + id + ", but expected one of " + synchronizeData.pendingKeepAliveIdentifiers());
+        IntaveLogger.logger().info(user.name() + " sent untracked keep-alive id " + id + ", but expected one of " + synchronizeData.pendingKeepAliveIdentifiers());
       }
       return;
     }
@@ -75,10 +74,7 @@ public final class ConnectionTracker extends Module {
       user.meta().connection().latencyJitter =
         (int) (count > 0 ? (double) sum / count : 0d);
     }
-    plugin.accessService()
-      .playerAccessor()
-      .netStatisticsAccessor()
-      .pushPingJitterUpdate(player, synchronizeData.latency, (int) pingChange);
+    PlayerAccessor.of(user).connection().pushPingJitterUpdate(synchronizeData.latency, (int) pingChange);
     synchronizeData.lastKeepAliveDifference = difference;
   }
 }

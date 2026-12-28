@@ -46,8 +46,8 @@ import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
-import static de.jpx3.intave.access.player.trust.TrustFactor.RED;
-import static de.jpx3.intave.access.player.trust.TrustFactor.BYPASS;
+import static ac.intave.access.player.trust.TrustFactor.RED;
+import static ac.intave.access.player.trust.TrustFactor.BYPASS;
 import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.RECEIVE_MORE_KNOCKBACK;
 
 public final class CombatMitigator extends Module {

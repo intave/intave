@@ -12,7 +12,8 @@
 package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.accessbackend.player.PlayerAccessor;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
@@ -675,8 +676,11 @@ public final class MovementDispatcher extends Module {
   }
 
   private void completeClientTick(User user) {
-    if (user.isDead()) return;
+    if (user.isDead()) {
+      return;
+    }
     user.meta().completeClientTick();
+    PlayerAccessor.of(user).completeClientTick();
   }
 
   @OnReceive(stage = MUTABLE)

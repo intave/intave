@@ -11,9 +11,9 @@
 
 package de.jpx3.intave;
 
-import de.jpx3.intave.access.IntaveAccess;
-import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.access.InvalidDependencyException;
+import ac.intave.access.IntaveAccessor;
+import ac.intave.access.IntaveInternalException;
+import ac.intave.access.InvalidDependencyException;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
 import de.jpx3.intave.annotate.Nullable;
@@ -50,6 +50,7 @@ import de.jpx3.intave.module.BootSegment;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.trustfactor.TrustFactorService;
 import de.jpx3.intave.packet.injection.InjectionService;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.player.ItemProperties;
@@ -60,7 +61,6 @@ import de.jpx3.intave.security.Base64RuntimeCheck;
 import de.jpx3.intave.security.HashAccess;
 import de.jpx3.intave.share.FriendlyByteBuf;
 import de.jpx3.intave.share.link.WrapperConverter;
-import de.jpx3.intave.trustfactor.TrustFactorService;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.storage.LongTermViolationStorage;
 import de.jpx3.intave.user.i18n.DurationTranslator;
@@ -111,10 +111,8 @@ public final class IntavePlugin extends JavaPlugin {
 
   private ConfigurationService configService;
   private CheckService checkService;
-  private TrustFactorService trustFactorService; // module candidate
   private IntaveVersionList versions;
   private IntaveAccessService accessService;
-  private IntaveAccess access;
   private YamlConfiguration configuration;
   private InjectionService clientPacketInjection;
   // only the first shutdown pass runs, repeats are ignored quietly
@@ -202,7 +200,6 @@ public final class IntavePlugin extends JavaPlugin {
 
       ChunkProviderServerAccess.setup();
 
-      trustFactorService = new TrustFactorService(this);
       cloud.init();
 
       clientPacketInjection = new InjectionService();
@@ -255,10 +252,8 @@ public final class IntavePlugin extends JavaPlugin {
       FaultKicks.applyFrom(configuration.getConfigurationSection("fault-kicks"));
       ConsoleOutput.applyFrom(configuration.getConfigurationSection("logging"));
 
-      // stage 8
+      // Trust factors must be ready before exposing the API and loading checks.
       Modules.proceedBoot(BootSegment.STAGE_8);
-      accessService = new IntaveAccessService(this);
-      accessService.setup();
       checkService = new CheckService(this);
 
       getCommand(command.label()).setExecutor(new CommandForwarder());
@@ -271,7 +266,6 @@ public final class IntavePlugin extends JavaPlugin {
         logger().info("This version outputs debug information for block-variant compilation");
       }
 
-      trustFactorService.setup();
       checkService.setup();
 
       // Apply player lists once checks have linked their listeners.
@@ -336,8 +330,10 @@ public final class IntavePlugin extends JavaPlugin {
     }
 
     displayVersionInformation();
-    successfullyBooted = true;
     randomExitMessages = Resources.localServiceCacheResource("exitmessages", "exitmessages", TimeUnit.DAYS.toMillis(7)).readLines();
+    accessService = new IntaveAccessService(this);
+    IntaveAccessor.register(accessService);
+    successfullyBooted = true;
     logger.info("Intave booted successfully");
 
     Synchronizer.synchronize(() -> {
@@ -538,6 +534,9 @@ public final class IntavePlugin extends JavaPlugin {
       return;
     }
     logger.info("Stopping Intave");
+    if (accessService != null) {
+      IntaveAccessor.unregister(accessService);
+    }
     try {
       configService.shutdown();
     } catch (Exception ignored) {
@@ -567,20 +566,9 @@ public final class IntavePlugin extends JavaPlugin {
     }
   }
 
-  public IntaveAccess access() {
-    return access;
-  }
-
-  public void setAccess(IntaveAccess access) {
-    this.access = access;
-  }
-
-  public IntaveAccessService accessService() {
-    return accessService;
-  }
-
+  @Deprecated
   public TrustFactorService trustFactorService() {
-    return trustFactorService;
+    return Modules.trustFactors();
   }
 
   public IntaveLogger logger() {

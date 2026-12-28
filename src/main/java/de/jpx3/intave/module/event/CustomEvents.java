@@ -12,10 +12,7 @@
 package de.jpx3.intave.module.event;
 
 import com.google.common.collect.Maps;
-import de.jpx3.intave.access.IntaveEvent;
-import de.jpx3.intave.access.check.event.IntaveCommandExecutionEvent;
-import de.jpx3.intave.access.check.event.IntaveViolationEvent;
-import de.jpx3.intave.access.player.event.*;
+import de.jpx3.intave.module.event.*;
 import de.jpx3.intave.module.Module;
 
 import java.util.Map;

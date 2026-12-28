@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.OneForAll;

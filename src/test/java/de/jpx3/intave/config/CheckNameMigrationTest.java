@@ -11,9 +11,10 @@
 
 package de.jpx3.intave.config;
 
+import ac.intave.access.check.Check;
 import com.google.common.io.ByteArrayDataOutput;
 import com.google.common.io.ByteStreams;
-import de.jpx3.intave.access.check.Check;
+import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.user.storage.ShortTermViolationStorage;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;

@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.module.player;
 
-import de.jpx3.intave.access.player.storage.EmptyStorageGateway;
-import de.jpx3.intave.access.player.storage.StorageGateway;
+import de.jpx3.intave.user.storage.EmptyStorageGateway;
+import de.jpx3.intave.user.storage.StorageGateway;
 import de.jpx3.intave.cloud.request.CloudStorageGateaway;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.Synchronizer;

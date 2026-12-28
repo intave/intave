@@ -1,118 +1,99 @@
 package de.jpx3.intave.accessbackend;
 
-import com.google.common.base.Preconditions;
+import ac.intave.access.IntaveAccess;
+import ac.intave.access.check.CheckAccess;
+import ac.intave.access.check.UnknownCheckException;
+import ac.intave.access.cloud.CloudAccess;
+import ac.intave.access.player.PlayerAccess;
+import ac.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactorResolver;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.IntaveAccess;
-import de.jpx3.intave.access.check.Check;
-import de.jpx3.intave.access.check.CheckAccess;
-import de.jpx3.intave.access.check.UnknownCheckException;
-import de.jpx3.intave.access.player.PlayerAccess;
-import de.jpx3.intave.access.player.UnknownPlayerException;
-import de.jpx3.intave.access.player.storage.StorageGateway;
-import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.access.player.trust.TrustFactorResolver;
-import de.jpx3.intave.access.server.ServerAccess;
-import de.jpx3.intave.accessbackend.check.CheckAccessor;
 import de.jpx3.intave.accessbackend.player.PlayerAccessor;
-import de.jpx3.intave.accessbackend.server.ServerAccessor;
 import de.jpx3.intave.annotate.HighOrderService;
+import de.jpx3.intave.check.Check;
+import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.user.UserRepository;
-import org.bukkit.entity.Player;
 
 import java.io.PrintStream;
-
-/**
- * Created by Jpx3 on 01.12.2017.
- */
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 
 @HighOrderService
-public final class IntaveAccessService {
-  private final IntavePlugin plugin;
-  private final CheckAccessor checkAccessor;
-  private final PlayerAccessor playerAccessor;
-  private final ServerAccessor serverAccessor;
+public final class IntaveAccessService implements IntaveAccess {
+  private final CheckService checks;
+  private final CloudAccess cloud;
 
   public IntaveAccessService(IntavePlugin plugin) {
-    this.plugin = plugin;
-    this.checkAccessor = new CheckAccessor(plugin);
-    this.playerAccessor = new PlayerAccessor(plugin);
-    this.serverAccessor = new ServerAccessor(plugin);
+    this.checks = plugin.checks();
+    this.cloud = CloudAccessor.create(plugin.cloud());
   }
 
-  public void setup() {
-    plugin.setAccess(newIntaveAccess());
+  @Override
+  public String version() {
+    return IntavePlugin.fullVersion();
   }
 
-  private IntaveAccess newIntaveAccess() {
-    return new IntaveAccess() {
-      @Override
-      public void setTrustFactorResolver(TrustFactorResolver resolver) {
-        IntaveLogger.logger().info("Set trust factor resolver to " + resolver);
-        plugin.trustFactorService().setCustomTrustFactorResolver(resolver);
-      }
-
-      @Override
-      public void setDefaultTrustFactor(TrustFactor defaultTrustFactor) {
-        if (defaultTrustFactor == null) {
-          throw new NullPointerException("Default TrustFactor must not be null");
-        }
-        IntaveLogger.logger().info("Setting default trust factor to " + defaultTrustFactor.coloredBaseName());
-        plugin.trustFactorService().setDefaultTrustFactor(defaultTrustFactor);
-      }
-
-      @Override
-      public void subscribeOutputStream(PrintStream stream) {
-        IntaveLogger.logger().addOutputStream(stream);
-      }
-
-      @Override
-      public void unsubscribeOutputStream(PrintStream stream) {
-        IntaveLogger.logger().removeOutputStream(stream);
-      }
-
-      @Override
-      public void setStorageGateway(StorageGateway gateway) {
-        IntaveLogger.logger().info("Set storage gateway to " + gateway);
-        Modules.storage().setStorageGateway(gateway);
-      }
-
-      @Override
-      public void fallback(Object subscription) {
-      }
-
-      @Override
-      public PlayerAccess player(Player player) {
-        Preconditions.checkNotNull(player);
-        if (!UserRepository.hasUser(player)) {
-          throw new UnknownPlayerException("Player " + player.getName() + " couldn't be found");
-        }
-        return playerAccessor.playerAccessOf(player);
-      }
-
-      @Override
-      public ServerAccess server() {
-        return serverAccessor.serverAccess();
-      }
-
-      @Override
-      public CheckAccess check(String checkName) throws UnknownCheckException {
-        return checkAccessor.checkMirrorOf(checkName);
-      }
-
-      @Override
-      public CheckAccess check(Check check) {
-        return check(check.typeName());
-      }
-    };
+  @Override
+  public TrustFactor defaultTrustFactor() {
+    return Modules.trustFactors().defaultTrustFactor();
   }
 
-  public PlayerAccessor playerAccessor() {
-    return playerAccessor;
+  @Override
+  public void setTrustFactorResolver(TrustFactorResolver resolver) {
+    IntaveLogger.logger().info("Set trust factor resolver to " + resolver);
+    Modules.trustFactors().setResolver(resolver);
   }
 
-  public ServerAccessor serverAccessor() {
-    return serverAccessor;
+  @Override
+  public void setDefaultTrustFactor(TrustFactor factor) {
+    Objects.requireNonNull(factor, "defaultTrustFactor");
+    IntaveLogger.logger().info("Setting default trust factor to " + factor.coloredBaseName());
+    Modules.trustFactors().setDefaultTrustFactor(factor);
+  }
+
+  @Override
+  public void subscribeOutputStream(PrintStream stream) {
+    IntaveLogger.logger().addOutputStream(stream);
+  }
+
+  @Override
+  public void unsubscribeOutputStream(PrintStream stream) {
+    IntaveLogger.logger().removeOutputStream(stream);
+  }
+
+  @Override
+  public Set<UUID> trackedPlayerIds() {
+    Set<UUID> ids = new HashSet<>();
+    UserRepository.applyOnAll(user -> ids.add(user.id()));
+    return Collections.unmodifiableSet(ids);
+  }
+
+  @Override
+  public PlayerAccess player(UUID playerId) {
+    return PlayerAccessor.of(playerId);
+  }
+
+  @Override
+  public CheckAccess check(String name) {
+    Check check = checks.findCheck(name);
+    if (check == null) {
+      throw new UnknownCheckException("Could not find check " + name);
+    }
+    return new CheckAccessor(checks, check, name);
+  }
+
+  @Override
+  public CloudAccess cloud() {
+    return cloud;
+  }
+
+  @Override
+  public void fallback(Object subscription) {
+    // Reserved by the published API. OpenIntave has no extra subscription types.
   }
 }

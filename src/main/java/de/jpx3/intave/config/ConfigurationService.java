@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.config;
 
-import de.jpx3.intave.access.check.Check;
+import ac.intave.access.check.Check;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 

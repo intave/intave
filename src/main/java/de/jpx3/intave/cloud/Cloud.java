@@ -39,7 +39,6 @@ import ac.intave.cloud.protocol.packets.sampling.ServerboundPassSample;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.gson.JsonObject;
-import de.jpx3.intave.IntaveAccessor;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.HighOrderService;
@@ -253,7 +252,7 @@ public final class Cloud {
 	private void setupPlayerStorage(Session target) {
 		if (cloudConfig.features().cloudStorageEnabled() && target.canRequestPlayerStore()
 			&& target.canSend(ServerboundPlayerStoreSet.class) && !Modules.storage().hasStorageGateway()) {
-			IntaveAccessor.unsafeAccess().setStorageGateway(storageGateway);
+			Modules.storage().setStorageGateway(storageGateway);
 		}
 	}
 

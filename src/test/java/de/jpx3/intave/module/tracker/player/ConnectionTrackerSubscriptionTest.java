@@ -11,8 +11,7 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.accessbackend.IntaveAccessService;
+import de.jpx3.intave.accessbackend.player.PlayerAccessor;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.CancellationPolicy;
 import de.jpx3.intave.packet.ListenerPriority;
@@ -30,7 +29,6 @@ import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -51,7 +49,6 @@ final class ConnectionTrackerSubscriptionTest {
   private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
   private final List<PacketSubscription> extraSubscriptions = new ArrayList<>();
   private final List<String> updates = new ArrayList<>();
-  private IntaveAccessService access;
   private Field version;
   private MinecraftVersion previousVersion;
 
@@ -61,14 +58,7 @@ final class ConnectionTrackerSubscriptionTest {
     version.setAccessible(true);
     previousVersion = (MinecraftVersion) version.get(null);
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
-    IntavePlugin plugin = (IntavePlugin) ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
-    access = new IntaveAccessService(plugin);
-    Field accessField = IntavePlugin.class.getDeclaredField("accessService");
-    accessField.setAccessible(true);
-    accessField.set(plugin, access);
     ConnectionTracker tracker = new ConnectionTracker();
-    tracker.setPlugin(plugin);
     linker.linkSubscriptionsIn(tracker);
   }
 
@@ -215,7 +205,7 @@ final class ConnectionTrackerSubscriptionTest {
       case "justJoined" -> true;
       default -> null;
     });
-    access.playerAccessor().netStatisticsAccessor().netStatisticsOf(player)
+    PlayerAccessor.of(user).connection()
       .subscribe((ping, jitter) -> updates.add(ping + "/" + jitter));
     return user;
   }

@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;

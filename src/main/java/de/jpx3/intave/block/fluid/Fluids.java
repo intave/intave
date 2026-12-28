@@ -12,7 +12,7 @@
 package de.jpx3.intave.block.fluid;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.variant.BlockVariant;
 import de.jpx3.intave.block.variant.BlockVariantRegister;

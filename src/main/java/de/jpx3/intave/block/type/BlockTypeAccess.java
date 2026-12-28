@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.type;
 
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.resource.Resource;

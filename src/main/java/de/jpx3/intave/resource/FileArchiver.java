@@ -1,8 +1,8 @@
 package de.jpx3.intave.resource;
 
 import com.google.common.base.Preconditions;
-import de.jpx3.intave.access.IntaveBootFailureException;
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveBootFailureException;
+import ac.intave.access.IntaveInternalException;
 
 import java.io.File;
 import java.io.FileInputStream;

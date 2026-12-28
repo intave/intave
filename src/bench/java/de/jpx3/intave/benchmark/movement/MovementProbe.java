@@ -12,7 +12,7 @@
 package de.jpx3.intave.benchmark.movement;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.check.movement.Movement;
@@ -21,6 +21,7 @@ import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
+import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.MovementCorrection;
@@ -28,7 +29,6 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
-import de.jpx3.intave.trustfactor.TrustFactorTestSupport;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
@@ -61,7 +61,7 @@ final class MovementProbe implements AutoCloseable {
   MovementProbe() throws ReflectiveOperationException {
     modules = new NativeFeedbackTestSupport();
     modules.register(new PacketLogging());
-    var plugin = TrustFactorTestSupport.pluginWithBundledSettings();
+    var plugin = TrustFactorTestSupport.pluginWithBundledSettings(modules);
     var config = new ConfigurationService();
     var settings = new YamlConfiguration();
     settings.set("check.movement.mitigation", "CAREFUL");

@@ -14,9 +14,9 @@ package de.jpx3.intave.module.violation;
 import ac.intave.cloud.protocol.packets.ServerboundViolation;
 import com.google.common.collect.Sets;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.access.check.event.IntaveCommandExecutionEvent;
-import de.jpx3.intave.access.check.event.IntaveViolationEvent;
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.module.event.IntaveCommandExecutionEvent;
+import de.jpx3.intave.module.event.IntaveViolationEvent;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.executor.Synchronizer;
@@ -43,11 +43,12 @@ import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.entity.Player;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-import static de.jpx3.intave.access.check.MitigationStrategy.SILENT;
+import static ac.intave.access.check.MitigationStrategy.SILENT;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DONT_PROCESS_VIOSTAT;
@@ -98,7 +99,7 @@ public final class ViolationProcessor extends Module {
         return violationContext.counterThreatBecause("Player just joined or is not reachable").complete();
       }
     }
-    fillInVLContext(violationContext);
+    fillInVLContext(violationContext, user);
     processViolationEvent(violationContext);
     if (!violationContext.completed()) {
       check.onViolation(user);
@@ -118,20 +119,18 @@ public final class ViolationProcessor extends Module {
     return violationContext.complete();
   }
 
-  private void fillInVLContext(
-    ViolationContext violationContext
-  ) {
+  private void fillInVLContext(ViolationContext violationContext, User user) {
     if (violationContext.completed()) {
       return;
     }
     Violation violation = violationContext.violation();
-    Player player = violation.findPlayer().orElseThrow(IllegalStateException::new);
     String checkName = violation.check().name().toLowerCase(Locale.ROOT);
     String thresholdsKey = violation.threshold();
     double violationLevelAdded = violation.addedViolationPoints();
-    double violationLevelBeforeViolation = violationMapOf(player).computeIfAbsent(checkName, s -> new HashMap<>()).computeIfAbsent(thresholdsKey, s -> 0d);
+    double violationLevelBeforeViolation = user.meta().violationLevel().violationLevel
+      .computeIfAbsent(checkName, s -> new ConcurrentHashMap<>()).computeIfAbsent(thresholdsKey, s -> 0d);
     double violationLevelAfterViolation = MathHelper.minmax(0, violationLevelBeforeViolation + violationLevelAdded, 1000);
-    double preventionActivation = resolvePreventionActivationThreshold(checkName, player);
+    double preventionActivation = user.trustFactorSetting(checkName + ".prevention-activation");
     violationContext.setViolationLevelAfter(reducePrecision(violationLevelAfterViolation));
     violationContext.setViolationLevelBefore(reducePrecision(violationLevelBeforeViolation));
     violationContext.setPreventionActivation(reducePrecision(preventionActivation));
@@ -261,7 +260,7 @@ public final class ViolationProcessor extends Module {
       String checkName = violation.check().name().toLowerCase(Locale.ROOT);
       String threshold = violation.threshold();
       double violationLevelAfter = violationContext.violationLevelAfter();
-      violationMapOf(player).computeIfAbsent(checkName, s -> new HashMap<>()).put(threshold, violationLevelAfter);
+      violationMapOf(player).computeIfAbsent(checkName, s -> new ConcurrentHashMap<>()).put(threshold, violationLevelAfter);
     } catch (Exception ignored) {
     }
   }
@@ -433,10 +432,6 @@ public final class ViolationProcessor extends Module {
 
   private Map<String, Map<String, Double>> violationMapOf(Player player) {
     return UserRepository.userOf(player).meta().violationLevel().violationLevel;
-  }
-
-  private double resolvePreventionActivationThreshold(String checkName, Player player) {
-    return plugin.trustFactorService().trustFactorSetting(checkName + ".prevention-activation", player);
   }
 
   public ViolationVerboseMode verboseMode() {

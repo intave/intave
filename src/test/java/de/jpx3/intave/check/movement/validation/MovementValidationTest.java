@@ -20,7 +20,7 @@ import de.jpx3.intave.module.tracker.entity.StriderEntity;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranch;
@@ -41,6 +41,8 @@ import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
+import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -63,8 +65,6 @@ import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
-import de.jpx3.intave.trustfactor.TrustFactorConfiguration;
-import de.jpx3.intave.trustfactor.TrustFactorService;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
@@ -187,10 +187,7 @@ final class MovementValidationTest {
 
   private void enableMovementReports(String mitigation) throws Exception {
     var plugin = IntavePlugin.singletonInstance();
-    var trust = new TrustFactorService(plugin);
-    TrustFactorConfiguration settings = (key, factor) -> 100;
-    field(TrustFactorService.class, "trustFactorConfiguration").set(trust, settings);
-    field(IntavePlugin.class, "trustFactorService").set(plugin, trust);
+    modules.register(TrustFactorTestSupport.withSettings((key, factor) -> 100));
     plugin.settings().set("check.movement.mitigation", mitigation);
     plugin.settings().set("check.movement.refresh-nearby-blocks-on-detection", false);
     check = new Movement();

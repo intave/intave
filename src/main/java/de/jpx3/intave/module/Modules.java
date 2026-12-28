@@ -25,6 +25,7 @@ import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.module.player.StorageLoader;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
+import de.jpx3.intave.module.trustfactor.TrustFactorService;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 
 public final class Modules {
@@ -65,6 +66,10 @@ public final class Modules {
 
   public static StorageLoader storage() {
     return find(StorageLoader.class);
+  }
+
+  public static TrustFactorService trustFactors() {
+    return find(TrustFactorService.class);
   }
 
   public static ViolationProcessor violationProcessor() {

@@ -1,54 +1,52 @@
 package de.jpx3.intave.check;
 
-/**
- * {@link CheckStatistics} hold four {@code long} values, that define the accuracy of a check.
- * A {@code long} value for <i>total processes</i>, a {@code long} value for <i>total violations</i>,
- * a {@code long} value for <i>total passes</i> and a {@code long} value for <i>total failures</i>
- * <br>
- * A check can pass or fail, and when it fails it can choose to
- * execute a violation or not. Fails describe the internal violations of a check, rather than actual violations.
- * The total amount of processes is defined as all passes, fails and violations combined.
- */
-public final class CheckStatistics {
-  private long totalProcessed;
-  private long totalViolations;
-  private long totalPassed;
-  private long totalFails;
+import ac.intave.access.check.CheckStatisticsAccess;
+
+import java.util.concurrent.atomic.LongAdder;
+
+public final class CheckStatistics implements CheckStatisticsAccess {
+  private final LongAdder totalProcessed = new LongAdder();
+  private final LongAdder totalViolations = new LongAdder();
+  private final LongAdder totalPassed = new LongAdder();
+  private final LongAdder totalFails = new LongAdder();
 
   public void increasePasses() {
-    totalPassed++;
+    totalPassed.increment();
   }
 
   public void increaseFails() {
-    totalFails++;
+    totalFails.increment();
   }
 
   public void increaseViolations() {
-    totalViolations++;
+    totalViolations.increment();
   }
 
   public void increaseTotal() {
-    totalProcessed++;
+    totalProcessed.increment();
   }
 
-  /**
-   * Retrieve the amount of total violations
-   *
-   * @return the amount of total violations
-   */
+  @Override
   public long totalViolations() {
-    return totalViolations;
+    return totalViolations.sum();
   }
 
   public long totalProcessed() {
-    return totalProcessed;
+    return totalProcessed.sum();
   }
 
+  @Override
+  public long totalProcesses() {
+    return totalProcessed();
+  }
+
+  @Override
   public long totalPasses() {
-    return totalPassed;
+    return totalPassed.sum();
   }
 
+  @Override
   public long totalFails() {
-    return totalFails;
+    return totalFails.sum();
   }
 }

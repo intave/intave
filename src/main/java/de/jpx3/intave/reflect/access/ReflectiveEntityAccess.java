@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.reflect.access;
 
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
 import de.jpx3.intave.version.MinecraftVersions;

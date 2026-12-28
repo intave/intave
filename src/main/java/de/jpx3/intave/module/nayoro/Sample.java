@@ -12,7 +12,7 @@
 package de.jpx3.intave.module.nayoro;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.connect.IntaveDomains;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;

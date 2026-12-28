@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.violation;
 
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.module.violation.placeholder.Placeholders;
 import de.jpx3.intave.module.violation.placeholder.UserContext;

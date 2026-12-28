@@ -12,7 +12,7 @@
 package de.jpx3.intave.check.movement.validation;
 
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.collision.Collision;

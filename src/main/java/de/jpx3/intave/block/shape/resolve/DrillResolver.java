@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.shape.resolve;
 
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.block.shape.ShapeResolverPipeline;
 import de.jpx3.intave.klass.rewrite.PatchyLoadingInjector;
 import de.jpx3.intave.version.MinecraftVersions;

@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.combat;
 
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.MetaCheck;
@@ -19,8 +18,6 @@ import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.share.MinecraftKey;
-import de.jpx3.intave.trustfactor.TrustFactorConfiguration;
-import de.jpx3.intave.trustfactor.TrustFactorService;
 import de.jpx3.intave.user.User;
 import sun.reflect.ReflectionFactory;
 
@@ -51,14 +48,9 @@ public final class HitboxTestSupport {
     )));
   }
 
-  // Supply the timeout settings and decrementers normally initialized at plugin startup.
-  public static Hitbox create(TrustFactorConfiguration settings) throws ReflectiveOperationException {
-    var trust = withoutConstructor(TrustFactorService.class);
-    setField(TrustFactorService.class, trust, "trustFactorConfiguration", settings);
-    var plugin = withoutConstructor(IntavePlugin.class);
-    setField(IntavePlugin.class, plugin, "trustFactorService", trust);
+  // Supply the decrementers normally initialized at plugin startup.
+  public static Hitbox create() throws ReflectiveOperationException {
     var check = withoutConstructor(Hitbox.class);
-    setField(Check.class, check, "plugin", plugin);
     setField(Check.class, check, "configurationKey", "hitbox");
     setField(Check.class, check, "enabled", true);
     setField(MetaCheck.class, check, "metaClass", Hitbox.HitboxMeta.class);

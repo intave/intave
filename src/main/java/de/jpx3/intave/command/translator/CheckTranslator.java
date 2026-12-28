@@ -27,12 +27,11 @@ public final class CheckTranslator extends TypeTranslator<Check> {
 
   @Override
   public Check resolve(MessageRecipient sender, String element, String forward) {
-    IntavePlugin plugin = IntavePlugin.singletonInstance();
-    if (!plugin.checks().hasCheck(element)) {
+    Check check = IntavePlugin.singletonInstance().checks().findCheck(element);
+    if (check == null) {
       sender.sendTranslatedMessage("argument.check", element);
-      return null;
     }
-    return plugin.checks().searchCheck(element);
+    return check;
   }
 
   @Override

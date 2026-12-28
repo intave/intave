@@ -11,7 +11,19 @@
 
 package de.jpx3.intave.cloud;
 
+import ac.intave.access.check.Check;
+import ac.intave.access.cloud.CloudAccess;
+import ac.intave.access.cloud.CloudCapability;
+import ac.intave.access.cloud.CloudUnavailableException;
+import ac.intave.access.player.UnknownPlayerException;
 import ac.intave.cloud.protocol.Identity;
+import ac.intave.cloud.protocol.packets.player.ClientboundRespondPlaytime;
+import ac.intave.cloud.protocol.packets.player.ClientboundViolationHistoryResponse;
+import ac.intave.cloud.protocol.packets.player.ServerboundRequestPlaytime;
+import ac.intave.cloud.protocol.packets.player.ServerboundViolationHistoryRequest;
+import ac.intave.cloud.protocol.packets.player.playtime.PlaytimeOfDay;
+import ac.intave.cloud.protocol.packets.player.violation.ViolationAggregation;
+import ac.intave.cloud.protocol.packets.player.violation.ViolationHistorySession;
 import ac.intave.cloud.protocol.PacketRegistry;
 import ac.intave.cloud.protocol.packets.ServerboundCommand;
 import ac.intave.cloud.protocol.packets.base.ClientboundConfirmAttestations;
@@ -52,6 +64,7 @@ import ac.intave.cloud.protocol.packets.sampling.ServerboundPassSample;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.accessbackend.IntaveAccessService;
 import de.jpx3.intave.cloud.protocol.CloudToken;
 import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
 import de.jpx3.intave.cloud.request.CloudStorageGateaway;
@@ -115,12 +128,17 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -138,6 +156,7 @@ import static org.junit.jupiter.api.Assertions.*;
 final class CloudPlayerTest {
   private static final long PLAYER_ID = 4_294_967_296L;
   private final Cloud cloud = new Cloud();
+  private CloudAccess access;
   private final Session session = new Session(null);
   private final EmbeddedChannel channel = new EmbeddedChannel(new StandardClientRetriever(session));
   private final UUID uuid = UUID.randomUUID();
@@ -207,6 +226,7 @@ final class CloudPlayerTest {
     previousExecutor = executors.put(ExecutorType.IN_TIME, MoreExecutors.newDirectExecutorService());
     channels = new MessageChannelSubscriptions(user);
     cloud.configInit(new YamlConfiguration());
+    access = new IntaveAccessService(pluginWithCloud()).cloud();
     field(Cloud.class, "session").set(cloud, session);
     field(Session.class, "channel").set(session, channel);
     field(Session.class, "started").setBoolean(session, true);
@@ -260,6 +280,81 @@ final class CloudPlayerTest {
       singleton.set(null, previousPlugin);
       executor.set(null, previousExecutor);
     }
+  }
+
+  @Test
+  void accessMapsTimedAndLegacySessionsAndDailyPlaytimeIndependently() {
+    assertTrue(access.isCloudActive());
+    assertEquals(Set.of(CloudCapability.VIOLATION_HISTORY, CloudCapability.PLAYTIME_HISTORY), access.capabilities());
+    var violations = access.violationHistory(uuid);
+    var playtime = access.playtimeHistory(uuid);
+    var request = assertInstanceOf(ServerboundViolationHistoryRequest.class, channel.readOutbound());
+    var days = assertInstanceOf(ServerboundRequestPlaytime.class, channel.readOutbound());
+    assertEquals(PLAYER_ID, request.playerId());
+    assertEquals(PLAYER_ID, days.playerId());
+    channel.writeInbound(new ClientboundRespondPlaytime(PLAYER_ID, new PlaytimeOfDay[] {
+      new PlaytimeOfDay("2026-01-03", 19, 4), new PlaytimeOfDay("2026-01-03", 1, 0)
+    }, days.requestUuid()));
+    assertEquals(Duration.ofSeconds(1), playtime.join().days().get(LocalDate.of(2026, 1, 3)).active());
+    assertEquals(Duration.ofMillis(200), playtime.join().totals().passive());
+    assertFalse(violations.isDone());
+    var rows = List.of(new ViolationAggregation("physics", "details", 3));
+    channel.writeInbound(new ClientboundViolationHistoryResponse(PLAYER_ID, List.of(
+      new ViolationHistorySession(100L, null, 30, 10, 2, rows), new ViolationHistorySession(rows)), request.requestUuid()));
+    var history = violations.join();
+    assertEquals(6, history.totalViolations(Check.MOVEMENT));
+    var first = history.sessions().get(0);
+    assertEquals(Instant.ofEpochMilli(100L), first.startedAt().orElseThrow());
+    assertTrue(first.ongoing());
+    assertEquals(2, first.joins().getAsInt());
+    assertEquals(Duration.ofSeconds(2), first.playtime().orElseThrow());
+    assertTrue(history.sessions().get(1).startedAt().isEmpty());
+  }
+
+  @Test
+  void accessRejectsMissingPlayersAndUnnegotiatedResponsePackets() {
+    var unknown = access.violationHistory(UUID.randomUUID());
+    assertInstanceOf(UnknownPlayerException.class, assertThrows(CompletionException.class, unknown::join).getCause());
+    session.protocol().overrideAvailablePackets(CLIENTBOUND, Set.of());
+    assertTrue(access.capabilities().isEmpty());
+    var unsupported = access.playtimeHistory(uuid);
+    assertInstanceOf(UnsupportedOperationException.class, assertThrows(CompletionException.class, unsupported::join).getCause());
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void lateLoginDoesNotSendExpiredHistoryRequests() throws ReflectiveOperationException {
+    withCloudLogin(() -> {
+      var history = access.violationHistory(uuid);
+      assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+      channel.advanceTimeBy(11, TimeUnit.SECONDS);
+      channel.runScheduledPendingTasks();
+      assertInstanceOf(TimeoutException.class, assertThrows(CompletionException.class, history::join).getCause());
+      session.setUserId(uuid, PLAYER_ID);
+      assertInstanceOf(ServerboundMetadataUpdate.class, channel.readOutbound());
+      assertNull(channel.readOutbound());
+    });
+  }
+
+  @Test
+  void pendingAccessRequestsFailOnTimeoutLogoutAndDisconnect() {
+    var timedOut = access.violationHistory(uuid);
+    var request = assertInstanceOf(ServerboundViolationHistoryRequest.class, channel.readOutbound());
+    channel.advanceTimeBy(11, TimeUnit.SECONDS);
+    channel.runScheduledPendingTasks();
+    assertTrue(timedOut.isCompletedExceptionally());
+    assertInstanceOf(TimeoutException.class, assertThrows(CompletionException.class, timedOut::join).getCause());
+    session.completeViolationHistory(request.requestUuid(), List.of());
+    var loggedOut = access.playtimeHistory(uuid);
+    session.sendUserLogout(user);
+    assertTrue(loggedOut.isCompletedExceptionally());
+    assertInstanceOf(UnknownPlayerException.class, assertThrows(CompletionException.class, loggedOut::join).getCause());
+    session.setUserId(uuid, PLAYER_ID);
+    var disconnected = access.violationHistory(uuid);
+    session.reset();
+    assertTrue(disconnected.isCompletedExceptionally());
+    assertInstanceOf(CloudUnavailableException.class, assertThrows(CompletionException.class, disconnected::join).getCause());
+    assertFalse(access.isCloudActive());
   }
 
   @Test

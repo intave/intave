@@ -12,7 +12,7 @@
 package de.jpx3.intave.registry;
 
 import com.google.common.collect.ImmutableBiMap;
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
 

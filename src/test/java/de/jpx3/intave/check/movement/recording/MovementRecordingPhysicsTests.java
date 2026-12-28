@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.movement.recording;
 
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.collision.modifier.CollisionModifiers;

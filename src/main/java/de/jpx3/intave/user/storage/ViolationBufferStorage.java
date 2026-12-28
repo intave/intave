@@ -13,7 +13,7 @@ package de.jpx3.intave.user.storage;
 
 import com.google.common.io.ByteArrayDataInput;
 import com.google.common.io.ByteArrayDataOutput;
-import de.jpx3.intave.access.check.Check;
+import ac.intave.access.check.Check;
 
 import java.util.ArrayList;
 import java.util.List;

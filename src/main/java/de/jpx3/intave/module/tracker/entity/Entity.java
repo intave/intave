@@ -13,7 +13,7 @@ package de.jpx3.intave.module.tracker.entity;
 
 import ac.intave.samples.event.EntityEquipmentEvent.Slot;
 import ac.intave.samples.share.Item;
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.entity.type.RideableEntityType;

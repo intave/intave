@@ -29,7 +29,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.internal.bind.JsonTreeWriter;
-import de.jpx3.intave.IntaveAccessor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.Check;
@@ -69,7 +69,8 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
-import static de.jpx3.intave.access.check.Check.canonicalThreshold;
+import static ac.intave.access.check.Check.canonicalKey;
+import static ac.intave.access.check.Check.canonicalThreshold;
 import static de.jpx3.intave.module.nayoro.OperationalMode.CLOUD_TRANSMISSION;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_HISTORY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INFO;
@@ -160,7 +161,7 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 				IntaveLogger.logger().warn("[Cloud] Player id " + packet.playerId() + " went offline before packet '" + packet.name() + "' could be applied");
 				return;
 			}
-			IntaveAccessor.unsafeAccess().player(player).setTrustFactor(de.jpx3.intave.access.player.trust.TrustFactor.valueOf(packet.trustFactor()));
+			user.setTrustFactor(TrustFactor.valueOf(packet.trustFactor()));
 		});
 	}
 

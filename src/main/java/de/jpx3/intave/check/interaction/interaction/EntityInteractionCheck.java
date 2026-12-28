@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.module.Modules;

@@ -14,7 +14,7 @@ package de.jpx3.intave.cloud.request;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.access.player.storage.StorageGateway;
+import de.jpx3.intave.user.storage.StorageGateway;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;

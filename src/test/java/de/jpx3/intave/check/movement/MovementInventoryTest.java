@@ -12,7 +12,7 @@
 package de.jpx3.intave.check.movement;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.check.MitigationStrategy;
+import ac.intave.access.check.MitigationStrategy;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.check.interaction.inventory.NotOpenCheck;

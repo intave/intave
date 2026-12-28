@@ -12,7 +12,7 @@
 package de.jpx3.intave.module;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.test.IntegrationTestService;
 
 import java.lang.reflect.InvocationTargetException;
@@ -43,6 +43,7 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker", packetBoot);
 
     // services
+    prepareModule("de.jpx3.intave.module.trustfactor.TrustFactorService", beforeChecks);
     prepareModule("de.jpx3.intave.connect.customclient.CustomClientSupportService", beforeChecks);
     prepareModule("de.jpx3.intave.module.metric.Metrics", ModuleSettings.builder()
       .bootAt(BootSegment.STAGE_8)

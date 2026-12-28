@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.actionbar;
 
+import de.jpx3.intave.accessbackend.player.PlayerAccessor;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.combat.autoclicker.Kurtosis;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
@@ -51,6 +52,7 @@ public final class ClickFeeder implements PacketEventSubscriber {
     ClickBufferData bufferData = this.bufferData.get(user);
     long now = System.currentTimeMillis();
     bufferData.recordClick(now);
+    PlayerAccessor.of(user).clicks().recordClick(now);
     if (now - bufferData.lastTickTime > 200) {
       bufferData.desynchronizedClick = true;
     }

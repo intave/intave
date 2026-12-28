@@ -1,54 +1,59 @@
 package de.jpx3.intave.accessbackend.player;
 
-import com.google.common.base.Preconditions;
-import com.google.common.collect.Maps;
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.player.PlayerClicks;
-import de.jpx3.intave.gc.GarbageCollector;
-import de.jpx3.intave.gc.ReferenceMap;
-import org.bukkit.entity.Player;
+import ac.intave.access.player.PlayerClicks;
+import de.jpx3.intave.IntaveLogger;
 
-import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-public final class PlayerClickStatisticsAccessor {
-  private final IntavePlugin plugin;
-  private final Map<UUID, PlayerClicks> playerClickStatisticAccessCache = GarbageCollector.watch(ReferenceMap.soft(Maps.newConcurrentMap()));
-  private final Map<UUID, List<Consumer<Integer>>> subscriptions = GarbageCollector.watch(Maps.newConcurrentMap());
+public final class PlayerClickStatisticsAccessor implements PlayerClicks {
+  private final List<Consumer<Integer>> subscribers = new CopyOnWriteArrayList<>();
+  private final Deque<Long> clicks = new ArrayDeque<>();
+  private long lastUpdate = System.currentTimeMillis();
 
-  public PlayerClickStatisticsAccessor(IntavePlugin plugin) {
-    this.plugin = plugin;
+  public synchronized void recordClick(long now) {
+    expire(now);
+    clicks.addLast(now);
   }
 
-  public void pushClicks(Player player, int cps) {
-    List<Consumer<Integer>> subscriptionList = subscriptions.get(player.getUniqueId());
-
-    if (subscriptionList != null) {
-      for (Consumer<Integer> integerConsumer : subscriptionList) {
-        integerConsumer.accept(cps);
+  void tick() {
+    if (subscribers.isEmpty()) {
+      return;
+    }
+    long now = System.currentTimeMillis();
+    if (now - lastUpdate < 1000) {
+      return;
+    }
+    lastUpdate = now;
+    int count = clicksLastSecond();
+    for (Consumer<Integer> subscriber : subscribers) {
+      try {
+        subscriber.accept(count);
+      } catch (RuntimeException failure) {
+        subscribers.remove(subscriber);
+        IntaveLogger.report("Removed a failing click statistics subscriber", failure);
       }
     }
   }
 
-  public PlayerClicks clickStatisticsOf(Player player) {
-    Preconditions.checkNotNull(player);
-    return playerClickStatisticAccessCache.computeIfAbsent(player.getUniqueId(), x -> newClickStatistics(player));
+  private void expire(long now) {
+    while (!clicks.isEmpty() && clicks.getFirst() <= now - 1000) {
+      clicks.removeFirst();
+    }
   }
 
-  private PlayerClicks newClickStatistics(Player player) {
-    return new PlayerClicks() {
-      @Override
-      public int clicksLastSecond() {
-        return 0;
-      }
+  @Override
+  public synchronized int clicksLastSecond() {
+    expire(System.currentTimeMillis());
+    return clicks.size();
+  }
 
-      @Override
-      public void subscribeToSecond(Consumer<Integer> clicks) {
-        subscriptions.computeIfAbsent(player.getUniqueId(), uuid -> new ArrayList<>()).add(clicks);
-      }
-    };
+  @Override
+  public void subscribeToSecond(Consumer<Integer> callback) {
+    subscribers.add(Objects.requireNonNull(callback, "callback"));
   }
 }

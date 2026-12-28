@@ -11,148 +11,140 @@
 
 package de.jpx3.intave.accessbackend.player;
 
-import com.google.common.base.Preconditions;
-import com.google.common.collect.Maps;
+import ac.intave.access.check.Check;
+import ac.intave.access.check.ViolationKey;
+import ac.intave.access.player.PlayerAccess;
+import ac.intave.access.player.UnknownPlayerException;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.check.Check;
-import de.jpx3.intave.access.check.UnknownCheckException;
-import de.jpx3.intave.access.player.PlayerAccess;
-import de.jpx3.intave.access.player.PlayerClicks;
-import de.jpx3.intave.access.player.PlayerConnection;
-import de.jpx3.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.gc.GarbageCollector;
-import de.jpx3.intave.gc.ReferenceMap;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.klass.trace.Caller;
 import de.jpx3.intave.klass.trace.PluginInvocation;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
-import org.bukkit.entity.Player;
 
-import java.util.HashMap;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
-public final class PlayerAccessor {
-  private final IntavePlugin plugin;
-  private final Map<UUID, PlayerAccess> playerAccessCache = GarbageCollector.watch(ReferenceMap.soft(Maps.newConcurrentMap()));
-  private final PlayerNetStatisticsAccessor netStatisticsAccessor;
-  private final PlayerClickStatisticsAccessor clickStatisticsAccessor;
+public final class PlayerAccessor implements PlayerAccess {
+  private static final UserLocal<PlayerAccessor> ACCESSORS = UserLocal.withInitial(PlayerAccessor::new);
 
-  public PlayerAccessor(IntavePlugin plugin) {
-    this.plugin = plugin;
-    this.netStatisticsAccessor = new PlayerNetStatisticsAccessor(plugin);
-    this.clickStatisticsAccessor = new PlayerClickStatisticsAccessor(plugin);
+  private final User user;
+  private final PlayerClickStatisticsAccessor clicks = new PlayerClickStatisticsAccessor();
+  private final PlayerNetStatisticsAccessor connection;
+
+  private PlayerAccessor(User user) {
+    this.user = user;
+    this.connection = new PlayerNetStatisticsAccessor(user);
   }
 
-  public synchronized PlayerAccess playerAccessOf(Player player) {
-    Preconditions.checkNotNull(player);
-    return playerAccessCache.computeIfAbsent(player.getUniqueId(), uuid -> newPlayerAccess(player));
+  public static PlayerAccessor of(UUID playerId) {
+    User user = UserRepository.userOf(Objects.requireNonNull(playerId, "playerId"));
+    if (!user.hasPlayer()) {
+      throw new UnknownPlayerException("No tracked player " + playerId);
+    }
+    return of(user);
   }
 
-  private static final Map<String, Double> DEFAULT_RETURN = new HashMap<>();
-
-  private PlayerAccess newPlayerAccess(Player player) {
-    User user = UserRepository.userOf(player);
-    Map<String, Map<String, Double>> violationLevel = user.meta().violationLevel().violationLevel;
-
-    return new PlayerAccess() {
-      @Override
-      public int protocolVersion() {
-        return user.protocolVersion();
-      }
-
-      @Override
-      public void setProtocolVersion(int paramInt) {
-        String message = "Changed protocol-version of " + player.getName() + " to " + paramInt + " (unknown origin)";
-        IntaveLogger.logger().info(message);
-        user.meta().protocol().setProtocolVersion(paramInt);
-        user.applyNewProtocolVersion();
-      }
-
-      @Override
-      public double violationLevel(String check, String threshold) {
-        threshold = Check.canonicalThreshold(check, threshold);
-        check = Check.canonicalKey(check);
-        if (!plugin.checks().hasCheck(check)) {
-          throw new UnknownCheckException("Unable to locate check \"" + check + "\"");
-        }
-        return violationLevel.getOrDefault(check, DEFAULT_RETURN).getOrDefault(threshold, 0d);
-      }
-
-      @Override
-      public double violationLevel(Check check, String threshold) {
-        return violationLevel(check.typeName(), threshold);
-      }
-
-      @Override
-      public void addViolationPoints(String check, String threshold, double amount) {
-        threshold = Check.canonicalThreshold(check, threshold);
-        check = Check.canonicalKey(check);
-        if (!plugin.checks().hasCheck(check)) {
-          throw new UnknownCheckException("Unable to locate check \"" + check + "\"");
-        }
-        violationLevel.computeIfAbsent(check, key -> new HashMap<>()).put(threshold, violationLevel(check, threshold) + amount);
-      }
-
-      @Override
-      public void addViolationPoints(Check check, String threshold, double amount) {
-        addViolationPoints(check.typeName(), threshold, amount);
-      }
-
-      @Override
-      public void resetViolationLevel(String check, String threshold) {
-        threshold = Check.canonicalThreshold(check, threshold);
-        check = Check.canonicalKey(check);
-        if (!plugin.checks().hasCheck(check)) {
-          throw new UnknownCheckException("Unable to locate check \"" + check + "\"");
-        }
-        violationLevel.getOrDefault(check, DEFAULT_RETURN).remove(threshold);
-      }
-
-      @Override
-      public void resetViolationLevel(Check check, String threshold) {
-        resetViolationLevel(check.typeName(), threshold);
-      }
-
-      @Override
-      public TrustFactor trustFactor() {
-        return user.trustFactor();
-      }
-
-      @Override
-      public void setTrustFactor(TrustFactor factor) {
-        user.setTrustFactor(factor);
-        if (ConsoleOutput.TRUSTFACTOR_DEBUG) {
-          PluginInvocation pluginInvocation = Caller.pluginInfo(true);
-          String message;
-          if (pluginInvocation == null) {
-            message = "Changed trustfactor of " + player.getName() + " to " + factor.name() + " (unknown origin)";
-          } else {
-            message = "Changed trustfactor of " + player.getName() + " to " + factor.name() + " (plugin " + pluginInvocation.pluginName() + " in class " + pluginInvocation.className() + ")";
-          }
-          IntaveLogger.logger().info(message);
-        }
-      }
-
-      @Override
-      public PlayerClicks clicks() {
-        return clickStatisticsAccessor.clickStatisticsOf(player);
-      }
-
-      @Override
-      public PlayerConnection connection() {
-        return netStatisticsAccessor.netStatisticsOf(player);
-      }
-    };
+  public static PlayerAccessor of(User user) {
+    return ACCESSORS.getForSession(user, access -> access.user);
   }
 
-  public PlayerNetStatisticsAccessor netStatisticsAccessor() {
-    return netStatisticsAccessor;
+  public void completeClientTick() {
+    connection.sampleTraffic();
+    clicks.tick();
   }
 
-  public PlayerClickStatisticsAccessor clickStatisticsAccessor() {
-    return clickStatisticsAccessor;
+  @Override
+  public UUID id() {
+    return user.id();
+  }
+
+  @Override
+  public String name() {
+    return user.name();
+  }
+
+  @Override
+  public Instant joinedAt() {
+    return Instant.ofEpochMilli(user.joined());
+  }
+
+  @Override
+  public int protocolVersion() {
+    return user.protocolVersion();
+  }
+
+  private Map<String, Map<String, Double>> levels() {
+    return user.meta().violationLevel().violationLevel;
+  }
+
+  @Override
+  public Map<ViolationKey, Double> violationLevels() {
+    Map<ViolationKey, Double> snapshot = new LinkedHashMap<>();
+    levels().forEach((name, thresholds) -> {
+      if (Check.fromName(name) != null) {
+        thresholds.forEach((path, level) -> snapshot.put(ViolationKey.of(name, path), level));
+      }
+    });
+    return Collections.unmodifiableMap(snapshot);
+  }
+
+  @Override
+  public double violationLevel(String check, String threshold) {
+    ViolationKey key = ViolationKey.of(check, threshold);
+    return levels().getOrDefault(key.check().key(), Collections.emptyMap()).getOrDefault(key.threshold(), 0.0);
+  }
+
+  @Override
+  public void addViolationPoints(String check, String threshold, double amount) {
+    if (!Double.isFinite(amount)) {
+      throw new IllegalArgumentException("Expected a finite amount");
+    }
+    ViolationKey key = ViolationKey.of(check, threshold);
+    Map<String, Double> thresholds = levels().computeIfAbsent(key.check().key(), ignored -> new ConcurrentHashMap<>());
+    thresholds.compute(key.threshold(), (path, current) ->
+      Math.max(0, Math.min(1000, (current == null ? 0.0 : current) + amount)));
+  }
+
+  @Override
+  public void resetViolationLevel(String check, String threshold) {
+    ViolationKey key = ViolationKey.of(check, threshold);
+    Map<String, Double> thresholds = levels().get(key.check().key());
+    if (thresholds != null) {
+      thresholds.remove(key.threshold());
+    }
+  }
+
+  @Override
+  public TrustFactor trustFactor() {
+    return user.trustFactor();
+  }
+
+  @Override
+  @Deprecated
+  public void setTrustFactor(TrustFactor factor) {
+    user.setTrustFactor(Objects.requireNonNull(factor, "factor"));
+    if (ConsoleOutput.TRUSTFACTOR_DEBUG) {
+      PluginInvocation caller = Caller.pluginInfo(true);
+      String origin = caller == null ? "unknown origin" : "plugin " + caller.pluginName() + " in class " + caller.className();
+      IntaveLogger.logger().info("Changed trustfactor of " + name() + " to " + factor.name() + " (" + origin + ")");
+    }
+  }
+
+  @Override
+  public PlayerClickStatisticsAccessor clicks() {
+    return clicks;
+  }
+
+  @Override
+  public PlayerNetStatisticsAccessor connection() {
+    return connection;
   }
 }

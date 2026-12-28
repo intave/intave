@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.check.Check;
@@ -23,6 +23,7 @@ import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
+import de.jpx3.intave.module.trustfactor.TrustFactorService;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
@@ -89,6 +90,7 @@ abstract class ProtocolPacketTestBase {
   private Object savedProcessor;
   private Object savedRecorder;
   private Object savedLogging;
+  private Object savedTrustFactors;
   final List<String> diagnostics = new ArrayList<>();
   int reports;
   int foodLevel = 20;
@@ -108,6 +110,7 @@ abstract class ProtocolPacketTestBase {
     // Use the normal offline-player exit in ViolationProcessor. Each submitted report looks up its player once.
     var pool = field(Modules.class, "pool").get(null);
     modules = (Map<Class<?>, Object>) field(pool.getClass(), "moduleClassMappings").get(pool);
+    savedTrustFactors = modules.get(TrustFactorService.class);
     savedRecorder = modules.put(PhysicsTestRecorder.class, new PhysicsTestRecorder());
     savedProcessor = modules.put(ViolationProcessor.class, new ViolationProcessor());
     savedLogging = modules.put(PacketLogging.class, new PacketLogging() {
@@ -144,9 +147,14 @@ abstract class ProtocolPacketTestBase {
         restoreModule(PhysicsTestRecorder.class, savedRecorder);
         restoreModule(ViolationProcessor.class, savedProcessor);
         restoreModule(PacketLogging.class, savedLogging);
+        restoreModule(TrustFactorService.class, savedTrustFactors);
       }
       field(MinecraftVersion.class, "currentVersion").set(null, savedVersion);
     }
+  }
+
+  void setTrustFactors(TrustFactorService service) {
+    modules.put(TrustFactorService.class, service);
   }
 
   private void restoreModule(Class<?> type, Object saved) {

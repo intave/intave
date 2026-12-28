@@ -68,6 +68,21 @@ public final class UserLocal<T> {
     return map.computeIfAbsent(id, uuid -> initializer.apply(user));
   }
 
+  public T getForSession(User user, Function<? super T, User> owner) {
+    T cached = get(user);
+    if (owner.apply(cached) == user) {
+      return cached;
+    }
+    // A late packet from an old session must not replace the current player's state.
+    UUID id = user.id();
+    User active = UserRepository.userOf(id);
+    if (active.hasPlayer() && active != user) {
+      return initializer.apply(user);
+    }
+    return map.compute(id, (uuid, existing) ->
+      existing != null && owner.apply(existing) == user ? existing : initializer.apply(user));
+  }
+
   public static <T> UserLocal<T> withInitial(T value) {
     return new UserLocal<>(u -> value, null, true);
   }

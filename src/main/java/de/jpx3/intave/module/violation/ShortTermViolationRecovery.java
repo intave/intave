@@ -21,7 +21,7 @@ import de.jpx3.intave.user.storage.ShortTermViolationStorage;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,7 +46,7 @@ public class ShortTermViolationRecovery extends Module {
         for (Map.Entry<String, Double> entry : thresholdsMap.entrySet()) {
           boolean leftToExecute = hasCommandsLeftToExecute(checkName, entry.getKey(), entry.getValue().intValue());
           if (leftToExecute) {
-            violationLevels.computeIfAbsent(checkName, k -> new HashMap<>())
+            violationLevels.computeIfAbsent(checkName, k -> new ConcurrentHashMap<>())
               .compute(entry.getKey(), (k, v) -> v == null ? entry.getValue() : Math.max(v, entry.getValue()));
           }
         }

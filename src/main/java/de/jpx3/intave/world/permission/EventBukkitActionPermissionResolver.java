@@ -1,7 +1,7 @@
 package de.jpx3.intave.world.permission;
 
-import de.jpx3.intave.access.player.event.AsyncIntaveBukkitActionPermissionEvent;
-import de.jpx3.intave.access.player.event.BucketAction;
+import de.jpx3.intave.module.event.AsyncIntaveBukkitActionPermissionEvent;
+import de.jpx3.intave.module.event.BucketAction;
 import de.jpx3.intave.module.Modules;
 import org.bukkit.Material;
 import org.bukkit.block.Block;

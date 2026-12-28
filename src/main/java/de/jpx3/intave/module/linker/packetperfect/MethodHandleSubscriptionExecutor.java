@@ -13,6 +13,7 @@ package de.jpx3.intave.module.linker.packetperfect;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.check.Check;
 import de.jpx3.intave.diagnostic.timings.Timing;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
@@ -80,6 +81,7 @@ public final class MethodHandleSubscriptionExecutor {
 		} finally {
 			// A handler can synchronously dispatch another packet on the same thread.
 			long elapsed = System.nanoTime() - start;
+			Check.recordExecution(subscriber, elapsed);
 			timing.recordDuration(elapsed);
 			Timings.EXE_NETTY.recordDuration(elapsed);
 		}

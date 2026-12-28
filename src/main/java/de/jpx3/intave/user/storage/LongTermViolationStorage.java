@@ -14,7 +14,7 @@ package de.jpx3.intave.user.storage;
 import com.google.common.io.ByteArrayDataInput;
 import com.google.common.io.ByteArrayDataOutput;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.check.Check;
+import ac.intave.access.check.Check;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.user.User;

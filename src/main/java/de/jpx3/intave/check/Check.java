@@ -11,13 +11,17 @@
 
 package de.jpx3.intave.check;
 
+import ac.intave.access.IntaveInternalException;
+import ac.intave.access.check.CheckPerformance;
+import ac.intave.access.check.MitigationStrategy;
+import ac.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.IntaveInternalException;
-import de.jpx3.intave.access.check.MitigationStrategy;
-import de.jpx3.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.network.Timer;
+import de.jpx3.intave.diagnostic.timings.TimingData;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
@@ -27,6 +31,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
+import java.time.Duration;
 import java.util.*;
 import java.util.function.Consumer;
 
@@ -55,19 +60,19 @@ import java.util.function.Consumer;
  * @see de.jpx3.intave.check.MetaCheckPart
  */
 public abstract class Check implements EventProcessor {
-  private final IntavePlugin plugin;
   private final String checkName;
   private final String configurationKey;
   private final CheckStatistics statistics = new CheckStatistics();
+  private final long timingStart = System.nanoTime();
+  private final TimingData executionTimes = IntaveControl.USE_TIMINGS ? new TimingData() : null;
   private final Map<TrustFactor, CheckStatistics> perTrustFactorStatistics = new EnumMap<>(TrustFactor.class);
   private final List<CheckPart<?>> checkParts = new ArrayList<>();
   private final CheckConfiguration checkConfiguration = new CheckConfiguration(this);
   private volatile boolean enabled;
-  private MitigationStrategy mitigationStrategy;
+  private volatile MitigationStrategy mitigationStrategy;
   private MitigationStrategy defaultMitigationStrategy = MitigationStrategy.NOT_SUPPORTED;
 
   protected Check(String checkName, String configurationKey) {
-    this.plugin = IntavePlugin.singletonInstance();
     this.checkName = checkName;
     this.configurationKey = configurationKey;
     this.enterConfiguration();
@@ -76,7 +81,7 @@ public abstract class Check implements EventProcessor {
   }
 
   private void enterConfiguration() {
-    YamlConfiguration configuration = plugin.settings();
+    YamlConfiguration configuration = IntavePlugin.singletonInstance().settings();
     String checkSectionPath = "check." + configurationKey();
     ConfigurationSection checkSection = configuration.getConfigurationSection(checkSectionPath);
     if (checkSection == null) {
@@ -144,7 +149,7 @@ public abstract class Check implements EventProcessor {
    */
   protected final int trustFactorSetting(String key, Player player) {
     String checkKey = configurationKey + "." + key;
-    return plugin.trustFactorService().trustFactorSetting(checkKey, player);
+    return Modules.trustFactors().setting(checkKey, UserRepository.userOf(player).trustFactor());
   }
 
   /** Called for every accepted violation, including those below the prevention threshold. */
@@ -165,6 +170,33 @@ public abstract class Check implements EventProcessor {
   @Deprecated
   public final CheckStatistics baseStatistics() {
     return statistics;
+  }
+
+  public static void recordExecution(Object subscriber, long nanos) {
+    Check owner;
+    if (subscriber instanceof CheckPart) {
+      owner = ((CheckPart<?>) subscriber).parentCheck();
+    } else if (subscriber instanceof Check) {
+      owner = (Check) subscriber;
+    } else {
+      return;
+    }
+    if (owner != null && owner.executionTimes != null) {
+      owner.executionTimes.addDuration(nanos);
+      owner.executionTimes.increaseCallCount();
+    }
+  }
+
+  public final Optional<CheckPerformance> performance() {
+    if (executionTimes == null) {
+      return Optional.empty();
+    }
+    long calls = executionTimes.calls();
+    if (calls == 0) {
+      return Optional.empty();
+    }
+    return Optional.of(new CheckPerformance(Duration.ofNanos(System.nanoTime() - timingStart), calls,
+      Duration.ofNanos(executionTimes.totalDuration()), Duration.ofNanos(executionTimes.p99Duration())));
   }
 
   private CheckStatistics statisticsFor(TrustFactor trustFactor) {

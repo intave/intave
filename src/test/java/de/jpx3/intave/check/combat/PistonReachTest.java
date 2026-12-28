@@ -19,6 +19,7 @@ import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
+import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.PlayerGroundPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockActionPacket;
@@ -128,10 +129,11 @@ final class PistonReachTest {
   @Test
   void checksLatencyBeforeAndAfterAnExemptClickEvenWhenTheTargetRecovers() throws Exception {
     var settings = new ArrayList<String>();
-    Hitbox check = HitboxTestSupport.create((key, trust) -> {
+    feedback.register(TrustFactorTestSupport.withSettings((key, trust) -> {
       settings.add(key);
       return 10;
-    });
+    }));
+    Hitbox check = HitboxTestSupport.create();
     feedback.linker.linkSubscriptionsIn(check);
     user.meta().abilities().unsynchronizedHealth = 20;
     spawn(TARGET, 0.5, 3.9375);

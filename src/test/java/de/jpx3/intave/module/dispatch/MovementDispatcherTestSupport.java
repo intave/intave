@@ -21,7 +21,7 @@ import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
-import de.jpx3.intave.trustfactor.TrustFactorTestSupport;
+import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
 import org.bukkit.configuration.file.YamlConfiguration;
 import sun.reflect.ReflectionFactory;
 
@@ -37,7 +37,11 @@ public final class MovementDispatcherTestSupport implements AutoCloseable {
   }
 
   public void link(Interaction interaction) throws ReflectiveOperationException {
-    var plugin = TrustFactorTestSupport.pluginWithBundledSettings();
+    link(interaction, new TeleportController());
+  }
+
+  public void link(Interaction interaction, TeleportController teleports) throws ReflectiveOperationException {
+    var plugin = TrustFactorTestSupport.pluginWithBundledSettings(modules);
     var config = new ConfigurationService();
     field(ConfigurationService.class, "configuration").set(config, new YamlConfiguration());
     field(IntavePlugin.class, "configService").set(plugin, config);
@@ -47,7 +51,7 @@ public final class MovementDispatcherTestSupport implements AutoCloseable {
     modules.register(new DebugBoxRenderer());
     var dispatcher = new MovementDispatcher();
     field(MovementDispatcher.class, "physicsCheck").set(dispatcher, new Movement());
-    field(MovementDispatcher.class, "teleportController").set(dispatcher, new TeleportController());
+    field(MovementDispatcher.class, "teleportController").set(dispatcher, teleports);
     field(MovementDispatcher.class, "timerCheck").set(dispatcher, timerWithoutHeartbeat());
     field(MovementDispatcher.class, "interactionRaytraceCheck").set(dispatcher, interaction);
     modules.linker.linkSubscriptionsIn(dispatcher);

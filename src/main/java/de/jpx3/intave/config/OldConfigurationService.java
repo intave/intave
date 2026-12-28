@@ -2,7 +2,7 @@ package de.jpx3.intave.config;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.IntaveBootFailureException;
+import ac.intave.access.IntaveBootFailureException;
 import de.jpx3.intave.annotate.HighOrderService;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;

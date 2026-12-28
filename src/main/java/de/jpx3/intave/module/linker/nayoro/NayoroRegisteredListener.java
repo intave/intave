@@ -12,7 +12,9 @@
 package de.jpx3.intave.module.linker.nayoro;
 
 import ac.intave.samples.event.Event;
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
+import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.EventProcessor;
 import de.jpx3.intave.module.nayoro.PlayerContainer;
 
@@ -40,12 +42,17 @@ public final class NayoroRegisteredListener {
     if (subscriber instanceof EventProcessor && !((EventProcessor) subscriber).shouldProcessEvents()) {
       return;
     }
+    long start = IntaveControl.USE_TIMINGS ? System.nanoTime() : 0;
     try {
       handler.invokeExact(player, event);
     } catch (RuntimeException | Error failure) {
       throw failure;
     } catch (Throwable failure) {
       throw new IntaveInternalException("Failed to handle Nayoro event " + event.getClass().getName(), failure);
+    } finally {
+      if (IntaveControl.USE_TIMINGS) {
+        Check.recordExecution(subscriber, System.nanoTime() - start);
+      }
     }
   }
 

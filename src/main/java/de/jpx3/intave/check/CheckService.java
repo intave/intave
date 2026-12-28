@@ -11,11 +11,12 @@
 
 package de.jpx3.intave.check;
 
+import ac.intave.access.IntaveInternalException;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.annotate.HighOrderService;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.check.combat.Hitbox;
 import de.jpx3.intave.check.combat.Killaura;
@@ -32,7 +33,7 @@ import de.jpx3.intave.executor.ShutdownTasks;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import static de.jpx3.intave.access.check.Check.canonicalKey;
+import static ac.intave.access.check.Check.canonicalKey;
 
 /**
  * A {@link CheckService} initializes, holds and links implementation classes of class {@link Check}.
@@ -176,28 +177,26 @@ public final class CheckService {
    * @throws IllegalStateException when the check could not be found
    */
   public <T extends Check> T searchCheck(String checkName) {
-    Check check = nameRequestCache.get(canonicalKey(checkName));
+    Check check = findCheck(checkName);
     if (check == null) {
-      for (Check intaveCheck : checks) {
-        if (intaveCheck.name().equalsIgnoreCase(checkName)) {
-          //noinspection unchecked
-          return (T) intaveCheck;
-        }
-      }
       throw new IllegalStateException("Unable to find check " + checkName);
     }
     //noinspection unchecked
     return (T) check;
   }
 
-  /**
-   * Checks whether a check with the given name exists in cache.
-   *
-   * @param checkName the name of the check
-   * @return {@code true} if it contains the check, {@code false} if it doesn't
-   */
-  public boolean hasCheck(String checkName) {
-    return nameRequestCache.containsKey(canonicalKey(checkName));
+  public @Nullable Check findCheck(String name) {
+    String key = canonicalKey(name);
+    if (!nameRequestCache.isEmpty()) {
+      return nameRequestCache.get(key);
+    }
+    // Checks can look up dependencies while the registry is still being built.
+    for (Check check : checks) {
+      if (check.name().equalsIgnoreCase(key)) {
+        return check;
+      }
+    }
+    return null;
   }
 
   /**

@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.violation;
 
-import de.jpx3.intave.access.check.event.IntaveCommandExecutionEvent;
+import de.jpx3.intave.module.event.IntaveCommandExecutionEvent;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.test.FakePlayerFactory;

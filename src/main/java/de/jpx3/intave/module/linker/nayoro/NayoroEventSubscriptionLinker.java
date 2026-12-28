@@ -13,7 +13,7 @@ package de.jpx3.intave.module.linker.nayoro;
 
 import ac.intave.samples.event.Event;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.access.IntaveInternalException;
+import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.nayoro.PlayerContainer;
 

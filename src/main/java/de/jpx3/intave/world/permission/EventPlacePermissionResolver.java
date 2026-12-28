@@ -1,6 +1,6 @@
 package de.jpx3.intave.world.permission;
 
-import de.jpx3.intave.access.player.event.AsyncIntaveBlockPlacePermissionEvent;
+import de.jpx3.intave.module.event.AsyncIntaveBlockPlacePermissionEvent;
 import de.jpx3.intave.module.Modules;
 import org.bukkit.Material;
 import org.bukkit.World;

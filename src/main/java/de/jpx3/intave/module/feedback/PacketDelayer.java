@@ -27,7 +27,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 
-import static de.jpx3.intave.access.player.trust.TrustFactor.RED;
+import static ac.intave.access.player.trust.TrustFactor.RED;
 import static de.jpx3.intave.packet.CancellationPolicy.AUTOMATIC;
 import static de.jpx3.intave.packet.ListenerPriority.FIRST;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
