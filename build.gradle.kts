@@ -12,6 +12,7 @@
 import groovy.json.JsonSlurper
 import net.minecrell.pluginyml.bukkit.BukkitPluginDescription.Permission.Default.FALSE
 import net.minecrell.pluginyml.bukkit.BukkitPluginDescription.Permission.Default.OP
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 import xyz.jpenilla.runpaper.task.RunServer
 import java.net.HttpURLConnection
 import java.net.URI
@@ -1139,6 +1140,10 @@ tasks {
   test {
     useJUnitPlatform()
     failOnNoDiscoveredTests = false
+    // Only project classes contribute to the coverage report.
+    extensions.configure<JacocoTaskExtension> {
+      includes = listOf("de.jpx3.*")
+    }
     // Keep shared Bukkit/physics state sequential within each JVM, but distribute classes.
     systemProperty("junit.jupiter.execution.parallel.enabled", "false")
     maxParallelForks = providers.gradleProperty("test.maxParallelForks")
@@ -1147,6 +1152,21 @@ tasks {
           ?: throw GradleException("test.maxParallelForks must be a positive integer, got: $value")
       }
       .getOrElse(minOf(4, maxOf(1, Runtime.getRuntime().availableProcessors() / 2), gradle.startParameter.maxWorkerCount))
+  }
+
+  register<Test>("ptrBranchingVisualizations") {
+    group = "verification"
+    description = "Generate interactive branch traces for all enabled PTR recordings in build/reports/ptr-branching."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    include("**/PtrBranchingVisualizationTest.class")
+    systemProperty("intave.ptr.visualizations", "true")
+    extensions.configure<JacocoTaskExtension> {
+      isEnabled = false
+    }
+    // Explicit requests regenerate the HTML even if the recordings have not changed.
+    outputs.upToDateWhen { false }
   }
 
   jacocoTestReport {

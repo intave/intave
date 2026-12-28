@@ -30,6 +30,7 @@ import de.jpx3.intave.user.User;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
@@ -48,8 +49,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 /**
- * Turns every PTR replay into an interactive branch trace under
- * {@code build/reports/ptr-branching}.
+ * Failed replays report the divergent tick. Run {@code ptrBranchingVisualizations}
+ * to generate full traces under {@code build/reports/ptr-branching}.
  */
 @Execution(ExecutionMode.SAME_THREAD)
 final class PtrBranchingVisualizationTest {
@@ -62,6 +63,8 @@ final class PtrBranchingVisualizationTest {
 	private static final double ACCEPTED_BRANCH_LOSS = 0.01;
 
 	@TestFactory
+	@EnabledIfSystemProperty(named = "intave.ptr.visualizations", matches = "true",
+		disabledReason = "Run the ptrBranchingVisualizations Gradle task to generate full traces")
 	Stream<DynamicTest> writesInteractiveBranchTracesForAllRecordings() throws IOException {
 		return MovementRecordingPhysicsTests.findMovementRecordings().stream()
 			.filter(PtrBranchingVisualizationTest::shouldVisualize)
