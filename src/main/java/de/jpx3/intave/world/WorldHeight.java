@@ -92,6 +92,13 @@ public final class WorldHeight {
       this.maximumExclusive = maximumExclusive;
     }
 
+    public int sectionCount() {
+      if (maximumExclusive <= minimum) {
+        throw new IllegalArgumentException("Invalid dimension bounds " + minimum + " to " + maximumExclusive);
+      }
+      return ((maximumExclusive - 1) >> 4) + 1 - (minimum >> 4);
+    }
+
     public boolean contains(int blockY) {
       return blockY >= minimum && blockY < maximumExclusive;
     }

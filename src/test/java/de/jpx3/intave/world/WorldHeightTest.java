@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorldHeightTest {
@@ -53,6 +54,15 @@ class WorldHeightTest {
     WorldHeight.Bounds decoded = WorldHeight.Bounds.NBT_CODEC.decode(dimension);
     assertEquals(bounds.minimum, decoded.minimum);
     assertEquals(bounds.maximumExclusive, decoded.maximumExclusive);
+  }
+
+  @Test
+  void countsEverySectionIntersectingTheDimension() {
+    assertEquals(24, new WorldHeight.Bounds(-64, 320).sectionCount());
+    assertEquals(16, new WorldHeight.Bounds(0, 256).sectionCount());
+    assertEquals(2, new WorldHeight.Bounds(-1, 1).sectionCount());
+    assertEquals(1, new WorldHeight.Bounds(-32, -16).sectionCount());
+    assertThrows(IllegalArgumentException.class, () -> new WorldHeight.Bounds(32, 32).sectionCount());
   }
 
   @Test

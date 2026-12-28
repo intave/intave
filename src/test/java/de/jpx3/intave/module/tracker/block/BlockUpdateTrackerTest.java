@@ -25,12 +25,14 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.block.BlockBreakAckWirePacket;
 import de.jpx3.intave.packet.wire.block.BlockChangedAckWirePacket;
+import de.jpx3.intave.packet.wire.connection.JoinGameFixture;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.world.DimensionTypes;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
@@ -40,24 +42,83 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.util.*;
 
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
+import static de.jpx3.intave.packet.wire.chunk.ChunkPacketFixtures.varInt;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class BlockUpdateTrackerTest {
   private NativeFeedbackTestSupport feedback;
   private final List<Player> players = new ArrayList<>();
+  private final List<String> warnings = new ArrayList<>();
 
   @BeforeEach
   void setUp() throws Exception {
     feedback = new NativeFeedbackTestSupport();
-    feedback.linker.linkSubscriptionsIn(new BlockUpdateTracker());
+    feedback.linker.linkSubscriptionsIn(new BlockUpdateTracker(warnings::add));
   }
 
   @AfterEach
   void tearDown() throws Exception {
     players.forEach(UserRepository::unregisterUser);
     feedback.close();
+  }
+
+  @Test
+  void issue326StopsAtTheClientHeightAndWarnsOncePerProtocol() {
+    for (int protocol : new int[]{758, 763}) {
+      Harness h = client(protocol);
+      var connection = h.user.meta().connection();
+      connection.clientWorldHeight = DimensionTypes.bounds(JoinGameFixture.dimension(-128));
+      int previous = warnings.size();
+      for (int extra : new int[]{0, 2, 4, 8, 24}) {
+        MutableMapChunkPacket packet = paddedColumn(protocol, 24, extra);
+        h.send(MAP_CHUNK, packet, false);
+        assertEquals(24, packet.chunkData().sections().size());
+        assertEquals(15, packet.chunkData(0).sections().getLast().absoluteSectionY(connection.clientWorldHeight));
+        assertFalse(packet.couldHaveBeenMutated());
+        assertEquals(previous + (extra == 0 ? 0 : 1), warnings.size());
+        h.acknowledge();
+      }
+      String warning = warnings.getLast();
+      assertTrue(warning.contains("2 trailing byte"));
+      assertTrue(warning.contains("24 sections"));
+      assertTrue(warning.contains("MAP_CHUNK (1, -1"));
+      assertTrue(warning.contains("protocol=" + protocol));
+
+      connection.clientWorldHeight = DimensionTypes.LEGACY;
+      MutableMapChunkPacket shorter = paddedColumn(protocol, 16, 8);
+      h.send(MAP_CHUNK, shorter, false);
+      assertEquals(16, shorter.chunkData().sections().size());
+      h.acknowledge();
+    }
+  }
+
+  private static MutableMapChunkPacket paddedColumn(int protocol, int sections, int extra) {
+    return roundTrip(CLIENTBOUND, MAP_CHUNK, protocol, output -> {
+      output.writeInt(1).writeInt(-1).writeInt(0x0a000000); // empty named heightmap
+      varInt(output, sections * 8 + extra);
+      output.writeZero(sections * 8 + extra);
+      output.writeByte(0); // block entities
+      if (protocol < 763) {
+        output.writeBoolean(true);
+      }
+      output.writeZero(6); // light masks and update counts
+    });
+  }
+
+  @Test
+  void trackedHeightTakesPrecedenceOverAnEarlierStandaloneRead() {
+    Harness h = client(763);
+    h.user.meta().connection().clientWorldHeight = DimensionTypes.LEGACY;
+    MutableMapChunkPacket packet = paddedColumn(763, 16, 8);
+    assertEquals(17, packet.chunkData().sections().size());
+    h.send(MAP_CHUNK, packet, false);
+    assertEquals(16, packet.chunkData().sections().size());
+    assertTrue(warnings.getFirst().contains("8 trailing bytes"));
+    h.acknowledge();
   }
 
   @Test

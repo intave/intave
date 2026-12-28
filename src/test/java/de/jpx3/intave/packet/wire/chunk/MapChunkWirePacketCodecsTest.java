@@ -17,6 +17,7 @@ import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
+import de.jpx3.intave.world.DimensionTypes;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,65 @@ import static de.jpx3.intave.packet.wire.chunk.ChunkPacketFixtures.varInt;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MapChunkWirePacketCodecsTest {
+	@Test
+	void sectionPaddingIsIsolatedFromBlockEntitiesAndLightAndPreservedUntilEdited() {
+		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 763, output -> {
+			output.writeInt(5).writeInt(-6).writeInt(0x0a000000);
+			// A 973-entry biome registry requires 10-bit direct storage, 11 longs.
+			varInt(output, 15 * 8 + 5 + 2 + 88 + 3);
+			output.writeZero(15 * 8 + 5).writeByte(10).writeByte(11).writeLong(972).writeZero(80);
+			output.writeMedium(0x123456);
+			output.writeByte(1).writeByte(0x12).writeShort(64).writeByte(3).writeByte(0);
+			ChunkPacketFixtures.light(output, 763);
+		});
+		assertEquals(3, packet.readSections(DimensionTypes.LEGACY));
+		assertEquals(16, packet.chunkData().sections().size());
+		assertEquals(972, packet.chunkData().sections().getLast().biomes().value(0));
+		assertEquals(64, packet.blockEntities().getFirst().y());
+		assertArrayEquals(new long[] {1, 2}, packet.lightData().skyMask());
+		assertFalse(packet.couldHaveBeenMutated());
+
+		ByteBuf output = Unpooled.buffer();
+		try {
+			packet.setChunkCoordinates(0, 7, 8);
+			encodePayload(packet, output);
+			var copied = decodePayload(MapChunkWirePacket.Protocol763.class, output);
+			assertEquals(3, copied.readSections(DimensionTypes.LEGACY));
+			assertEquals(7, copied.chunkX(0));
+			packet.setChunkData(packet.chunkData());
+			encodePayload(packet, output.clear());
+			var rewritten = decodePayload(MapChunkWirePacket.Protocol763.class, output);
+			assertEquals(0, rewritten.readSections(DimensionTypes.LEGACY));
+			assertEquals(972, rewritten.chunkData().sections().getLast().biomes().value(0));
+		} finally {
+			output.release();
+		}
+	}
+
+	@Test
+	void knownHeightStillRetriesAWiderBiomeRegistryInTheLastSection() {
+		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 774, output -> {
+			output.writeInt(0).writeInt(0).writeByte(0);
+			varInt(output, 15 * 6 + 4 + 1 + 80);
+			output.writeZero(15 * 6 + 4).writeByte(9).writeZero(72).writeLong(300);
+			output.writeZero(7);
+		});
+		assertEquals(0, packet.readSections(DimensionTypes.LEGACY));
+		assertEquals(16, packet.chunkData().sections().size());
+		assertEquals(300, packet.chunkData().sections().getLast().biomes().value(63));
+	}
+
+	@Test
+	void missingSectionsCannotBorrowBytesFromTheRestOfThePacket() {
+		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 763, output -> {
+			output.writeInt(5).writeInt(-6).writeInt(0x0a000000);
+			varInt(output, 15 * 8);
+			output.writeZero(15 * 8).writeByte(0);
+			ChunkPacketFixtures.light(output, 763);
+		});
+		assertThrows(IndexOutOfBoundsException.class, () -> packet.readSections(DimensionTypes.LEGACY));
+	}
+
 	@Test
 	void protocol774PreservesSignedNonAirCount() {
 		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 774, output -> {
@@ -120,7 +180,9 @@ final class MapChunkWirePacketCodecsTest {
 			input.writeByte(4).writeByte(1).writeByte(0).writeByte(0); // missing packed block storage
 			input.writeByte(0);
 			ChunkPacketFixtures.light(input, 777);
-			assertThrows(IllegalArgumentException.class, () -> decodePayload(MapChunkWirePacket.Protocol777.class, input));
+			var packet = decodePayload(MapChunkWirePacket.Protocol777.class, input);
+			assertThrows(IllegalArgumentException.class, () -> packet.readSections(DimensionTypes.LEGACY));
+			assertThrows(IllegalArgumentException.class, packet::chunkData);
 		} finally {
 			input.release();
 		}
@@ -200,12 +262,12 @@ final class MapChunkWirePacketCodecsTest {
 				if (protocol < 477) assertEquals(0x35, section.skyLight()[0]);
 				if (protocol < 755) {
 					assertArrayEquals(new long[] {0x8001}, packet.sectionMask());
-					assertEquals(15, section.y());
+					assertEquals(15, section.relativeSectionY());
 				} else if (protocol < 757) {
 					assertArrayEquals(new long[] {1, 2}, packet.sectionMask());
-					assertEquals(65, section.y());
+					assertEquals(65, section.relativeSectionY());
 				} else {
-					assertEquals(1, section.y());
+					assertEquals(1, section.relativeSectionY());
 				}
 				if (protocol >= 573 && protocol < 751 && full) {
 					assertEquals(1024, packet.biomeIds().length);
@@ -253,8 +315,8 @@ final class MapChunkWirePacketCodecsTest {
 			if (protocol < 757) {
 				packet.setSectionMask(new long[] {0x8001});
 			}
-			assertEquals(0, packet.chunkData().sections().get(0).y());
-			assertEquals(protocol < 757 ? 15 : 1, packet.chunkData().sections().get(1).y());
+			assertEquals(0, packet.chunkData().sections().get(0).relativeSectionY());
+			assertEquals(protocol < 757 ? 15 : 1, packet.chunkData().sections().get(1).relativeSectionY());
 			if (protocol >= 573 && protocol < 751) packet.setBiomeIds(new int[1024]);
 			if (protocol >= 751 && protocol < 757) packet.setBiomeIds(new int[] {1, 300});
 			if (protocol >= 477 && protocol < 770) packet.setHeightmapTag(new CompoundTag());

@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.tracker.block;
 
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -30,19 +31,42 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.world.WorldHeight;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.NEARBY_COLLISION_INACCURACY;
 import static de.jpx3.intave.module.feedback.FeedbackOptions.*;
 import static de.jpx3.intave.packet.ListenerPriority.FIRST;
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
+import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.PlayerDigAction.*;
 
 public final class BlockUpdateTracker extends Module {
+  private final Set<Integer> warnedChunkProtocols = ConcurrentHashMap.newKeySet();
+  private final Consumer<String> chunkWarning;
+
+  public BlockUpdateTracker() {
+    this(message -> {
+      IntaveLogger logger = IntaveLogger.logger();
+      if (logger != null) {
+        logger.warn(message);
+      } else {
+        System.err.println("[Intave] " + message);
+      }
+    });
+  }
+
+  BlockUpdateTracker(Consumer<String> chunkWarning) {
+    this.chunkWarning = chunkWarning;
+  }
+
   @OnSend
   public void dimensionChange(User user, DimensionChange packet) {
     Binding binding = user.binding();
@@ -52,6 +76,24 @@ public final class BlockUpdateTracker extends Module {
   @OnReceive
   public void leavePlay(User user, ConfigurationAckPacket packet) {
     user.meta().connection().clientWorldHeight = null;
+  }
+
+  @OnSend(stage = BEFORE, priority = FIRST)
+  public void readChunkSections(User user, MapChunkPacket packet) {
+    WorldHeight.Bounds dimension = user.meta().connection().clientWorldHeight;
+    if (dimension == null) {
+      return;
+    }
+    int discarded = packet.readSections(dimension);
+    if (discarded == 0) {
+      return;
+    }
+    int protocol = user.protocolVersion();
+    if (warnedChunkProtocols.add(protocol)) {
+      chunkWarning.accept("Discarded " + discarded + " trailing " + (discarded == 1 ? "byte" : "bytes") + " after " + dimension.sectionCount()
+        + " sections in MAP_CHUNK (" + packet.chunkX(0) + ", " + packet.chunkZ(0)
+        + ", protocol=" + protocol + "). Further warnings for this protocol will be suppressed.");
+    }
   }
 
   @OnSend(priority = LATER)

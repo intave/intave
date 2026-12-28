@@ -109,7 +109,7 @@ final class RandomizedChunkPacketTest {
 		assertEquals(full, decoded.fullChunk());
 		assertArrayEquals(chunk.sectionMask(), decoded.sectionMask());
 		assertArrayEquals(chunk.biomeIds(), decoded.biomeIds());
-		assertArrayEquals(mask.stream().toArray(), decoded.chunkData().sections().stream().mapToInt(ChunkSection::y).toArray());
+		assertArrayEquals(mask.stream().toArray(), decoded.chunkData().sections().stream().mapToInt(ChunkSection::relativeSectionY).toArray());
 		checkData(data, decoded.chunkData());
 		if (protocol >= 757) checkLight(light, decoded.lightData());
 
@@ -138,7 +138,7 @@ final class RandomizedChunkPacketTest {
 		assertEquals(column.z(), result.chunkZ(0));
 		assertEquals(column.sectionMask(), result.chunks().get(0).sectionMask());
 		assertArrayEquals(BitSet.valueOf(new long[] {column.sectionMask()}).stream().toArray(),
-			result.chunkData(0).sections().stream().mapToInt(ChunkSection::y).toArray());
+			result.chunkData(0).sections().stream().mapToInt(ChunkSection::relativeSectionY).toArray());
 		checkData(column.data(), result.chunkData(0));
 	}
 

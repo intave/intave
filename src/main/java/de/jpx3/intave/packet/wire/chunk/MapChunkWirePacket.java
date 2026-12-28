@@ -20,7 +20,9 @@ import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.ChunkBlockEntity;
 import de.jpx3.intave.share.ChunkData;
 import de.jpx3.intave.share.ChunkLightData;
+import de.jpx3.intave.world.WorldHeight;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 
 import java.util.*;
 import java.util.function.Supplier;
@@ -51,12 +53,14 @@ public final class MapChunkWirePacket {
 	}
 
 	static abstract class Base extends AbstractMutable implements MutableMapChunkPacket {
+		private static final StreamCodec<ByteBuf, ByteBuf, byte[]> SECTION_BYTES = ByteBufStreamCodecs.varIntByteArray(ChunkData.MAX_BYTES);
 		protected final MapChunkFormat format;
 		protected int x, z;
 		protected boolean fullChunk, ignoreOldData, trustEdges;
 		protected long[] sectionMask = new long[0];
 		protected int[] biomeIds = new int[0];
 		protected ChunkData chunkData = ChunkData.EMPTY;
+		private byte[] sectionBytes;
 		protected CompoundTag heightmapTag = new CompoundTag();
 		protected Map<Integer, long[]> heightmaps = Collections.emptyMap();
 		protected List<CompoundTag> blockEntityTags = Collections.emptyList();
@@ -111,11 +115,34 @@ public final class MapChunkWirePacket {
 			this.z = z;
 		}
 
-		/**
-		 * Decoded sections, with column biomes for full chunks before 1.15.
-		 */
+		@Override
+		public int readSections(WorldHeight.Bounds dimension) {
+			if (sectionBytes == null) {
+				return 0;
+			}
+			int count = dimension.sectionCount();
+			if (chunkData != null && chunkData.sections().size() == count) {
+				return 0;
+			}
+			return decodeSections(count);
+		}
+
+		private int decodeSections(int count) {
+			ByteBuf input = Unpooled.wrappedBuffer(sectionBytes);
+			try {
+				chunkData = ChunkData.readSections(input, format.minimumProtocol, count);
+				return input.readableBytes();
+			} finally {
+				input.release();
+			}
+		}
+
 		@Override
 		public ChunkData chunkData() {
+			if (chunkData == null) {
+				// Standalone packet readers have no connection or dimension.
+				decodeSections(-1);
+			}
 			return chunkData;
 		}
 
@@ -129,6 +156,7 @@ public final class MapChunkWirePacket {
 		public void setChunkData(ChunkData data) {
 			markMutated();
 			chunkData = Objects.requireNonNull(data, "chunkData");
+			sectionBytes = null;
 			applySectionMask();
 		}
 
@@ -291,8 +319,14 @@ public final class MapChunkWirePacket {
 					biomeIds[i] = format.biomeFormat == 1024 ? input.readInt() : ByteBufStreamCodecs.VARINT.decode(input);
 				}
 			}
-			chunkData = ChunkData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).decode(input);
-			applySectionMask();
+			if (format.maskWidth == 0) {
+				// As on the client, the dimension is available when applying the chunk, after packet decode.
+				sectionBytes = SECTION_BYTES.decode(input);
+				chunkData = null;
+			} else {
+				chunkData = ChunkData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).decode(input);
+				applySectionMask();
+			}
 			if (format.packedBlockEntities) {
 				blockEntities = readList(input, entityCodec(), 5);
 			} else if (format.blockEntities) {
@@ -349,7 +383,11 @@ public final class MapChunkWirePacket {
 					}
 				}
 			}
-			ChunkData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).encode(output, chunkData);
+			if (sectionBytes != null) {
+				SECTION_BYTES.encode(output, sectionBytes);
+			} else {
+				ChunkData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).encode(output, chunkData);
+			}
 			if (format.packedBlockEntities) {
 				writeList(output, blockEntities, entityCodec());
 			} else if (format.blockEntities) {

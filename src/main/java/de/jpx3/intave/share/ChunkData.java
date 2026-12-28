@@ -51,7 +51,7 @@ public final class ChunkData {
 			if (mask != null) {
 				y = mask.nextSetBit(y);
 			}
-			copy.add(section.atY(y++));
+			copy.add(section.withYSetTo(y++));
 		}
 		this.sections = Collections.unmodifiableList(copy);
 		this.biomeIds = biomeIds;
@@ -154,6 +154,9 @@ public final class ChunkData {
 	}
 
 	private static ChunkData readBody(ByteBuf input, int protocol, int count, boolean full, boolean sky) {
+		if (protocol >= 757) {
+			return readSections(input, protocol, count);
+		}
 		if (protocol < 107 && count == 0 && full && !input.isReadable()) {
 			return EMPTY; // 1.8 unload
 		}
@@ -172,8 +175,6 @@ public final class ChunkData {
 				byte[] skyData = sky ? ByteBufStreamCodecs.bytes(input, 2048) : null;
 				sections.add(new ChunkSection(-1, -1, blocks.get(i), null, light.get(i), skyData));
 			}
-		} else if (count < 0) {
-			sections = readSections(input, protocol, ChunkSection::biomes, bits -> ChunkSection.streamCodec(protocol, sky, bits));
 		} else {
 			sections = new ArrayList<>(count);
 			StreamCodec<ByteBuf, ByteBuf, ChunkSection> codec = ChunkSection.streamCodec(protocol, sky);
@@ -191,41 +192,68 @@ public final class ChunkData {
 		return new ChunkData(sections, biomes);
 	}
 
-	/** Both modern chunk packets and biome updates bound the entire column, not each palette. */
-	static <T> List<T> readSections(ByteBuf input, int protocol, Function<T, ChunkPalette> biomes,
+	/** Reads a bounded 1.18+ column, leaving any bytes after the dimension's last section unread. */
+	public static ChunkData readSections(ByteBuf input, int protocol, int count) {
+		checkCount(count);
+		if (protocol < 757) {
+			throw new IllegalArgumentException("Expected a chunk without a section mask");
+		}
+		return new ChunkData(readSections(input, protocol, count, ChunkSection::biomes,
+			bits -> ChunkSection.streamCodec(protocol, false, bits)));
+	}
+
+	static <T> List<T> readSections(ByteBuf input, int protocol, int count, Function<T, ChunkPalette> biomes,
 			IntFunction<StreamCodec<ByteBuf, ByteBuf, T>> codec) {
 		int start = input.readerIndex();
 		List<T> sections = new ArrayList<>();
+		RuntimeException failure = null;
 		try {
-			readSections(input, sections, codec.apply(ChunkPalette.Kind.biomesForProtocol(protocol).registryBits(protocol)));
-		} catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
-			// From 1.21.5 the word count is implicit. Prefer a complete vanilla decode:
-			// bytes after a direct palette can belong to subsequent sections. Only retry
-			// a wider custom registry if its header was actually present in this column.
-			if (protocol < 770 || sections.size() == MAX_SECTIONS) throw failure;
-			int width = 0;
-			for (T section : sections) {
-				ChunkPalette palette = biomes.apply(section);
-				if (palette.direct()) {
-					width = palette.widerBiomeRegistryBits();
-					break;
+			readSections(input, sections, count, codec.apply(ChunkPalette.Kind.biomesForProtocol(protocol).registryBits(protocol)));
+			if (!input.isReadable() || protocol < 770) {
+				return sections;
+			}
+		} catch (IllegalArgumentException | IndexOutOfBoundsException malformed) {
+			if (protocol < 770 || sections.size() == MAX_SECTIONS) {
+				throw malformed;
+			}
+			failure = malformed;
+		}
+		// From 1.21.5 the word count is implicit. A wider biome registry can explain
+		// leftover bytes even when the vanilla width produced the expected section count.
+		int width = 0;
+		for (T section : sections) {
+			ChunkPalette palette = biomes.apply(section);
+			if (palette.direct()) {
+				width = palette.widerBiomeRegistryBits();
+				break;
+			}
+		}
+		if (width != 0) {
+			ByteBuf retry = input.slice(start, input.writerIndex() - start);
+			List<T> wider = new ArrayList<>();
+			try {
+				readSections(retry, wider, count, codec.apply(width));
+				if (!retry.isReadable() || failure != null) {
+					input.readerIndex(start + retry.readerIndex());
+					return wider;
+				}
+			} catch (IllegalArgumentException | IndexOutOfBoundsException malformed) {
+				if (failure != null) {
+					failure.addSuppressed(malformed);
 				}
 			}
-			if (width == 0) throw failure;
-			sections.clear();
-			try {
-				readSections(input.readerIndex(start), sections, codec.apply(width));
-			} catch (IllegalArgumentException | IndexOutOfBoundsException retry) {
-				failure.addSuppressed(retry);
-				throw failure;
-			}
+		}
+		if (failure != null) {
+			throw failure;
 		}
 		return sections;
 	}
 
-	private static <T> void readSections(ByteBuf input, List<T> sections, StreamCodec<ByteBuf, ByteBuf, T> codec) {
-		while (input.isReadable()) {
-			if (sections.size() >= MAX_SECTIONS) throw new IllegalArgumentException("Too many chunk sections");
+	private static <T> void readSections(ByteBuf input, List<T> sections, int count, StreamCodec<ByteBuf, ByteBuf, T> codec) {
+		while (count < 0 ? input.isReadable() : sections.size() < count) {
+			if (sections.size() >= MAX_SECTIONS) {
+				throw new IllegalArgumentException("Too many chunk sections");
+			}
 			sections.add(codec.decode(input));
 		}
 	}

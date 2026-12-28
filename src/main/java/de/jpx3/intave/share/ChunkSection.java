@@ -58,17 +58,15 @@ public final class ChunkSection {
 		this.skyLight = skyLight;
 	}
 
-	/** Section index relative to the dimension's lowest section, including gaps in the mask. */
-	public int y() {
+	public int relativeSectionY() {
 		return y;
 	}
 
-	/** Absolute section coordinate in the client's dimension. */
-	public int y(WorldHeight.Bounds world) {
+	public int absoluteSectionY(WorldHeight.Bounds world) {
 		return (world.minimum >> 4) + y;
 	}
 
-	ChunkSection atY(int y) {
+	ChunkSection withYSetTo(int y) {
 		if (this.y == y) {
 			return this;
 		}

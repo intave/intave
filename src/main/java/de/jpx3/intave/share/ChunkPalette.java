@@ -48,7 +48,9 @@ public final class ChunkPalette {
 	});
 
 	public enum Kind {
-		BLOCK_STATES(4096, 4, 8), BIOMES(64, 1, 3), BLOCK_RESOLUTION_BIOMES(4096, 1, 8);
+		BLOCK_STATES(4096, 4, 8),
+		BIOMES(64, 1, 3),
+		BLOCK_RESOLUTION_BIOMES(4096, 1, 8);
 		private final int size, minimumBits, maximumLocalBits;
 
 		Kind(int size, int minimumBits, int maximumLocalBits) {
@@ -64,8 +66,12 @@ public final class ChunkPalette {
 		int registryBits(int protocol) {
 			// Vanilla sizes direct storage from the registry, independently of the header.
 			if (this == BLOCK_STATES) {
-				if (protocol < 393) return 13;
-				if (protocol < 735) return 14;
+				if (protocol < 393) {
+					return 13;
+				}
+				if (protocol < 735) {
+					return 14;
+				}
 				return protocol < 777 ? 15 : 16;
 			}
 			return protocol < 769 ? 6 : 7;
@@ -73,8 +79,12 @@ public final class ChunkPalette {
 
 		private int localBits(int header, int protocol) {
 			// Before single-value palettes, the client clamps a signed byte to at least four.
-			if (protocol < 757 && (byte) header <= 4) return 4;
-			if (header == 0) return 0;
+			if (protocol < 757 && (byte) header <= 4) {
+				return 4;
+			}
+			if (header == 0) {
+				return 0;
+			}
 			return header <= maximumLocalBits ? Math.max(minimumBits, header) : -1;
 		}
 
@@ -189,7 +199,9 @@ public final class ChunkPalette {
 	}
 
 	int widerBiomeRegistryBits() {
-		if (!direct() || kind == Kind.BLOCK_STATES || wireBits <= bits || wireBits > 31) return 0;
+		if (!direct() || kind == Kind.BLOCK_STATES || wireBits <= bits || wireBits > 31) {
+			return 0;
+		}
 		return storageLength(kind.size, wireBits, true) > storage.length ? wireBits : 0;
 	}
 
@@ -220,6 +232,22 @@ public final class ChunkPalette {
 			values[i] = value(i);
 		}
 		return values;
+	}
+
+	@Override
+	public String toString() {
+		return "ChunkPalette{" +
+				"kind=" + kind +
+				", bits=" + bits +
+				", paletteLength=" + palette.length +
+				", storageLength=" + storage.length +
+				", padded=" + padded +
+				"}";
+	}
+
+	@Override
+	public int hashCode() {
+		return Objects.hash(kind, bits, Arrays.hashCode(palette), Arrays.hashCode(storage), padded);
 	}
 
 	/**
@@ -267,7 +295,9 @@ public final class ChunkPalette {
 	}
 
 	static StreamCodec<ByteBuf, ByteBuf, ChunkPalette> streamCodec(Kind kind, int protocol, int registryBits) {
-		if (registryBits < 1 || registryBits > 31) throw new IllegalArgumentException("Invalid registry width");
+		if (registryBits < 1 || registryBits > 31) {
+			throw new IllegalArgumentException("Invalid registry width");
+		}
 		if (protocol < 107 || kind != Kind.BLOCK_STATES && (protocol < 757 || kind != Kind.biomesForProtocol(protocol))) {
 			throw new IllegalArgumentException("Palettes are absent in this protocol");
 		}
@@ -309,7 +339,9 @@ public final class ChunkPalette {
 				palette = new int[]{ByteBufStreamCodecs.VARINT.decode(input)};
 			} else if (bits > 0) {
 				int count = ByteBufStreamCodecs.count(input, Math.min(1 << bits, input.readableBytes()));
-				if (count == 0) throw new IllegalArgumentException("Empty local palette");
+				if (count == 0) {
+					throw new IllegalArgumentException("Empty local palette");
+				}
 				palette = new int[count];
 				for (int i = 0; i < count; i++) {
 					palette[i] = ByteBufStreamCodecs.VARINT.decode(input);

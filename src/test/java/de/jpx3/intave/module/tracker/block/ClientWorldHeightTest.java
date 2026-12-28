@@ -78,8 +78,8 @@ final class ClientWorldHeightTest {
       PacketEventBus.dispatch(new PacketSendEvent(user, join(protocol)));
       ChunkSection empty = new ChunkSection(0, ChunkPalette.single(ChunkPalette.Kind.BLOCK_STATES, 0), null);
       ChunkSection section = new ChunkData(List.of(empty, empty)).sections().get(1);
-      assertEquals(protocol < 755 ? 1 : -7, section.y(connection.clientWorldHeight));
-      assertEquals(1, section.y());
+      assertEquals(protocol < 755 ? 1 : -7, section.absoluteSectionY(connection.clientWorldHeight));
+      assertEquals(1, section.relativeSectionY());
       if (protocol < 755) {
         return;
       }
@@ -93,9 +93,9 @@ final class ClientWorldHeightTest {
         respawn.setDimensionTypeId(0);
       }
       PacketEventBus.dispatch(new PacketSendEvent(user, respawn, true));
-      assertEquals(-7, section.y(connection.clientWorldHeight));
+      assertEquals(-7, section.absoluteSectionY(connection.clientWorldHeight));
       PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
-      assertEquals(protocol >= 759 && protocol < 766 ? 3 : -3, section.y(connection.clientWorldHeight));
+      assertEquals(protocol >= 759 && protocol < 766 ? 3 : -3, section.absoluteSectionY(connection.clientWorldHeight));
       if (protocol >= 766) {
         respawn.setDimensionTypeId(1);
         PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
