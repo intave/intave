@@ -671,7 +671,11 @@ public final class MovementDispatcher extends Module {
 
   @OnReceive(stage = AFTER, priority = LATER)
   public void receiveClientTickEnd(User user, ClientTickEndPacket packet) {
-    user.meta().movement().expectedServerRotation = null;
+    MovementMetadata movement = user.meta().movement();
+    movement.expectedServerRotation = null;
+    if (movement.hasSilentMotionReset() && !user.isDead()) {
+      physicsCheck.advanceSilentMotionReset(user);
+    }
     completeClientTick(user);
   }
 

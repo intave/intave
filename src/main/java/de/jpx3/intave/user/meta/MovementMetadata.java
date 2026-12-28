@@ -205,6 +205,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   private Rotation itemUseFacing;
   public boolean tickHadPosition;
   private boolean tickHadRotation;
+  private boolean tickHadMovement;
   private static final int TELEPORT_RESEND_TIMEOUT_TICKS = 40;
   public volatile int teleportResendCountdown = Integer.MAX_VALUE;
 
@@ -2290,6 +2291,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public void recordTickMovement(boolean position, boolean rotation) {
+    tickHadMovement = true;
     if (position) {
       lastReportedPosition = position();
       // The reported displacement has resolved any optional attack slowdown preceding this move.
@@ -2336,6 +2338,16 @@ public final class MovementMetadata implements SimulationEnvironment {
     steeringStrength = Math.min(0.98F, Math.max(Math.abs(forward), Math.abs(strafe)));
   }
 
+  public boolean hasSilentMotionReset() {
+    if (tickHadMovement || tickAmbiguousUpdates.size() != 1 || isInVehicle() || inRecovery || isSleeping()
+      || movementCheckFailed || inRespawnScreen || !pendingTeleports.get().isEmpty()) {
+      return false;
+    }
+    TickAmbiguousUpdate update = tickAmbiguousUpdates.get(0);
+    return update instanceof SetOrAddMotion && ((SetOrAddMotion) update).resetsPlayerMotion()
+      && update.possible(this) && update.constraint().notAfter() == currentTick;
+  }
+
   public void completeClientTick() {
     if (mount() != null && user.meta().protocol().sendsClientTickEnd()) {
       expectedMountTeleportEcho = null;
@@ -2363,6 +2375,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     }
     simulatedPistonTick = null;
     tickComplete(tickHadPosition, tickHadRotation, true);
+    tickHadMovement = false;
     tickHadPosition = false;
     tickHadRotation = false;
   }

@@ -55,11 +55,13 @@ import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.*;
 import static de.jpx3.intave.check.movement.search.PostTickMotionType.SENT_OFFSET_MOTION;
+import static de.jpx3.intave.check.movement.search.PostTickMotionType.SIMULATED_MOTION;
 
 public final class Movement extends Check {
   private static final double VL_DECREMENT_PER_VALID_MOVE = 0.08;
 
   private final CheckViolationLevelDecrementer decrementer;
+  private final ThreeTickSimulationSearch positionlessSearch;
   private final SimulationSearch simulationSearch;
   private final MovementValidation validation;
   private final MovementSettings settings;
@@ -70,7 +72,8 @@ public final class Movement extends Check {
     this.settings = new MovementSettings(configuration().settings());
 
     SimulationEvaluator evaluator = new DefaultSimulationEvaluator();
-    this.simulationSearch = RedoSimulationSearch.of(new ThreeTickSimulationSearch(settings.enforceItemSlowdown()), evaluator);
+    this.positionlessSearch = new ThreeTickSimulationSearch(settings.enforceItemSlowdown());
+    this.simulationSearch = RedoSimulationSearch.of(positionlessSearch, evaluator);
     this.validation = new MovementValidation(this, evaluator);
 
     setDefaultMitigationStrategy(MitigationStrategy.CAREFUL);
@@ -143,6 +146,41 @@ public final class Movement extends Check {
       movementData.highestLocalRiptideLevel = 0;
     }
     movementData.inactiveTick(RIPTIDE_SPIN);
+  }
+
+  @DispatchTarget
+  public void advanceSilentMotionReset(User user) {
+    try {
+      simulateSilentMotionReset(user);
+    } catch (Exception failure) {
+      kickForMovementFailure(user, "Exception while simulating a motion reset");
+      throw failure;
+    }
+  }
+
+  private void simulateSilentMotionReset(User user) {
+    MovementMetadata movement = user.meta().movement();
+    Simulator simulator = Simulators.selectFor(movement);
+    if (simulator != Simulators.PLAYER || movement.flying() || !user.meta().protocol().sendsInputs()) {
+      return;
+    }
+    // A velocity reset can leave the player still for one tick. Gravity already acts
+    // on that tick, even though LocalPlayer.sendPosition has nothing to send.
+    SimulationEnvironment start = movement.mutableView();
+    start.setLastPosition(movement.position());
+    start.setLastRotation(movement.rotation());
+    Simulation simulation = positionlessSearch.positionlessFlyingPacketSearch(user, start, simulator);
+    if (simulation == Simulation.invalid() || !simulation.offsetMotion().isZero()
+      || simulation.result().onGround() != movement.onGround()
+      || simulation.result().collidedHorizontally() != movement.collidedHorizontally()) {
+      return;
+    }
+    SimulationEnvironment result = simulation.environment();
+    result.assumeOccurred(simulation);
+    result.setPostTickMotionCandidates(simulationSearch.afterTickMotionCandidates(
+      user, result, simulator, result.position(), SIMULATED_MOTION
+    ));
+    result.commitTo(movement);
   }
 
   private void advancePositionlessTick(User user, Simulation simulation, Motion previousBaseMotion) {

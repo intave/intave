@@ -77,6 +77,10 @@ public final class SetOrAddMotion extends TickAmbiguousUpdate {
     corrected = true;
   }
 
+  public boolean resetsPlayerMotion() {
+    return vehicleId == null && mode == Mode.REPLACE && motion.isZero();
+  }
+
   public long sentBeforeTeleport() {
     return sentBeforeTeleport;
   }
