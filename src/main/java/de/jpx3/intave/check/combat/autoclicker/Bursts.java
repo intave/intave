@@ -32,6 +32,7 @@ import java.util.List;
 import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
+import static de.jpx3.intave.share.PlayerDigAction.CHANGE_DESTROY_DIRECTION;
 import static de.jpx3.intave.share.PlayerDigAction.START_DESTROY_BLOCK;
 import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
@@ -45,6 +46,12 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
     // From 26.3 the only ArmSwing is PUNCH. Older swings also represent item use.
     if (user.protocolVersion() < VER_26_3) return;
     BurstMeta meta = metaOf(user);
+    // continueDestroyBlock can change the face of a resumed dig without another START.
+    meta.changedFace = packet.action() == CHANGE_DESTROY_DIRECTION && meta.abortedType != null
+      && meta.target != null && meta.target.equals(packet.blockPosition());
+    if (meta.changedFace) {
+      return;
+    }
     meta.abortedType = null;
     if (packet.action() == START_DESTROY_BLOCK) {
       meta.target = packet.blockPosition();
@@ -88,8 +95,12 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
     BlockCacheEntry block = cachedBlock(user, meta.target);
     if (block != null && block.type() == meta.abortedType && sameDigItem(user, meta)) {
       boolean aiming = aimingAt(user, meta.target, block);
-      if (action == TickAction.PLACE && !aiming) return false;
-      if (action == TickAction.CLICK && intensity == 1 && aiming) {
+      if (action == TickAction.PLACE && !meta.changedFace && !aiming) {
+        return false;
+      }
+      // The direction packet takes precedence over its accompanying punch in the tick history.
+      boolean faceChange = action == TickAction.PLACE && meta.changedFace && meta.clicks == 1;
+      if ((action == TickAction.CLICK || faceChange) && intensity == 1 && aiming) {
         meta.lastMiningTick = meta.tickCount;
         return true;
       }
@@ -171,6 +182,7 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
     private BlockPosition target;
     private MinecraftKey digItem;
     private Material abortedType;
+    private boolean changedFace;
     private int lastMiningTick;
   }
 }

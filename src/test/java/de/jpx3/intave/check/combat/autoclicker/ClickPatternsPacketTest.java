@@ -23,20 +23,25 @@ import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.mutable.MutableArmAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -197,6 +202,102 @@ final class ClickPatternsPacketTest {
   }
 
   @Test
+  void throwingExperienceBottlesAtTheFloorDoesNotProduceAttackBursts() throws Exception {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      User user = user(774);
+      user.meta().inventory().playerInventory().restoreContents(Map.of(0,
+        new ItemStack(MinecraftKey.withDefaultNamespace("experience_bottle"), 32, 774)));
+      // 1.21.11 startUseItem tries the floor first. The bottle succeeds on direct use and swings.
+      // Three runs of six individual presses in two seconds, with a pause between runs.
+      for (int tick = 0; tick < 40; tick++) {
+        long first = 4L * tick + 1;
+        if (tick < 36 && tick % 13 < 6) {
+          MutableUseItemOnPacket floor = WirePackets.createPlayPacket(USE_ITEM_ON, 774);
+          floor.setHand(PlayerHand.MAIN_HAND);
+          floor.setBlockPosition(new BlockPosition(0, 63, 0));
+          floor.setDirection(Direction.UP);
+          PacketEventBus.dispatch(new PacketReceiveEvent(user, floor, false, first));
+          useMainHand(user, first + 1);
+          swing(user, first + 2, PlayerHand.MAIN_HAND);
+        }
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 774), false, first + 3));
+      }
+      assertEquals(0, reports.get());
+      assertTrue(bursts.metaOf(user).tickActions.stream().allMatch(action -> action == NOTHING));
+    });
+  }
+
+  @Test
+  void aBottleUseOnlyAccountsForItsOwnAnimation() {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    for (int protocol : new int[]{768, 774, 776, 777}) {
+      User user = user(protocol);
+      var inventory = user.meta().inventory().playerInventory();
+      var meta = bursts.metaOf(user);
+      inventory.restoreContents(Map.of(0, new ItemStack(MinecraftKey.withDefaultNamespace("experience_bottle"), 8, protocol)));
+      useMainHand(user, 1);
+      if (protocol == 777) {
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(PUNCH, protocol), false, 2));
+        assertEquals(1, meta.clicks);
+        continue;
+      }
+      swing(user, 2, PlayerHand.MAIN_HAND);
+      assertEquals(0, meta.clicks);
+      swing(user, 3, PlayerHand.MAIN_HAND);
+      assertEquals(1, meta.clicks);
+      useMainHand(user, 4);
+      swing(user, 5, PlayerHand.OFF_HAND);
+      assertEquals(2, meta.clicks);
+      useMainHand(user, 6);
+      swing(user, 8, PlayerHand.MAIN_HAND);
+      assertEquals(3, meta.clicks);
+      inventory.restoreContents(Map.of(0, new ItemStack(MinecraftKey.withDefaultNamespace("stick"), 1, protocol)));
+      useMainHand(user, 9);
+      swing(user, 10, PlayerHand.MAIN_HAND);
+      assertEquals(4, meta.clicks);
+    }
+  }
+
+  @Test
+  void attacksDuringBottleThrowsStillTriggerBurstDetection() throws Exception {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      User user = user(774);
+      user.meta().inventory().playerInventory().restoreContents(Map.of(0,
+        new ItemStack(MinecraftKey.withDefaultNamespace("experience_bottle"), 32, 774)));
+      MutableEntityUsePacket hit = WirePackets.createPlayPacket(USE_ENTITY, 774);
+      hit.setAction(EntityUseAction.ATTACK);
+      for (int tick = 0; tick < 40; tick++) {
+        long first = 5L * tick + 1;
+        if (tick < 21) {
+          PacketEventBus.dispatch(new PacketReceiveEvent(user, hit, false, first));
+          swing(user, first + 1, PlayerHand.MAIN_HAND);
+          useMainHand(user, first + 2);
+          swing(user, first + 3, PlayerHand.MAIN_HAND);
+        }
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 774), false, first + 4));
+      }
+      assertEquals(1, reports.get());
+    });
+  }
+
+  private static void useMainHand(User user, long number) {
+    MutableUseItemPacket use = WirePackets.createPlayPacket(USE_ITEM, user.protocolVersion());
+    use.setHand(PlayerHand.MAIN_HAND);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, use, false, number));
+  }
+
+  private static void swing(User user, long number, PlayerHand hand) {
+    MutableArmAnimationPacket swing = WirePackets.createPlayPacket(ARM_ANIMATION, user.protocolVersion());
+    swing.setHand(hand);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, swing, false, number));
+  }
+
+  @Test
   void serverNoticeInterruptingHeldMiningDoesNotTurnPastSwingsIntoClicks() throws Exception {
     var bursts = new Bursts(parent);
     linker.linkSubscriptionsIn(bursts);
@@ -245,6 +346,76 @@ final class ClickPatternsPacketTest {
       assertEquals(255, bursts.metaOf(user).tickCount);
       assertEquals(0, reports.get());
     });
+  }
+
+  @Test
+  void changingFacesWhileResumingTheSameDigKeepsTheFollowingPunches() throws Exception {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      User user = miningUser(777);
+      // 26.3, holding attack on obsidian. A jump exposes the top, then the original face again.
+      for (int tick = 0; tick < 256; tick++) {
+        boolean digging = tick >= 10 && tick < 20 || tick >= 26 && tick < 50
+          || tick >= 56 && tick < 58 || tick >= 62 && tick < 81
+          || tick >= 87 && tick < 201 && (tick - 87) % 30 < 24;
+        boolean above = tick == 56 || tick == 57;
+        user.meta().movement().setPosition(0.5, above ? 65.24 : 64, 0.5);
+        user.meta().movement().setRotation(0, above ? 24 : digging ? 0 : -34.5f);
+        if (tick == 10) {
+          mining(user, PlayerDigAction.START_DESTROY_BLOCK);
+          receive(user, PUNCH);
+        } else if (tick == 20) {
+          mining(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+        } else if (tick == 56 || tick == 62) {
+          changeMiningFace(user, new BlockPosition(0, 65, 2), above ? Direction.UP : Direction.NORTH);
+        }
+        if (digging) {
+          receive(user, PUNCH);
+        }
+        receive(user, CLIENT_TICK_END);
+      }
+      assertEquals(0, reports.get());
+    });
+  }
+
+  @Test
+  void aDirectionChangeMustMatchTheAbortedBlockAndHaveAPunch() throws Exception {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      for (boolean sameBlock : new boolean[]{true, false}) {
+        User user = miningUser(777);
+        int before = reports.get();
+        mining(user, PlayerDigAction.START_DESTROY_BLOCK);
+        receive(user, PUNCH);
+        receive(user, CLIENT_TICK_END);
+        user.meta().movement().setRotation(0, -34.5f);
+        mining(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+        receive(user, CLIENT_TICK_END);
+        user.meta().movement().setRotation(0, 0);
+        changeMiningFace(user, new BlockPosition(0, 65, sameBlock ? 2 : 3), Direction.NORTH);
+        if (!sameBlock) {
+          receive(user, PUNCH);
+        }
+        receive(user, CLIENT_TICK_END);
+        for (int tick = 3; tick < 80; tick++) {
+          if (tick >= 40 && tick < 64) {
+            receive(user, PUNCH);
+          }
+          receive(user, CLIENT_TICK_END);
+        }
+        assertEquals(before + 1, reports.get());
+      }
+    });
+  }
+
+  private static void changeMiningFace(User user, BlockPosition position, Direction face) {
+    MutableBlockDigPacket dig = WirePackets.createPlayPacket(BLOCK_DIG, user.protocolVersion());
+    dig.setAction(PlayerDigAction.CHANGE_DESTROY_DIRECTION);
+    dig.setBlockPosition(position);
+    dig.setDirection(face);
+    receive(user, BLOCK_DIG, dig);
   }
 
   @Test

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.combat.autoclicker;
 
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 
 import java.util.LinkedList;
@@ -23,6 +24,8 @@ public class TickAlignedMeta extends CheckCustomMetadata {
   final List<Boolean> inBlockBreak = new LinkedList<>();
   boolean breakingBlock;
   boolean pendingBreakState;
+  long bottleUsePacketNumber;
+  PlayerHand bottleHand;
   int clicks, attacks, places;
   int tickCount;
 

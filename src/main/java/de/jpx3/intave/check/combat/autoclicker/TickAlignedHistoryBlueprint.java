@@ -20,9 +20,12 @@ import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.UseItemPacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.share.EntityUseAction;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 
 import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
@@ -33,8 +36,11 @@ import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ENTITY;
 import static de.jpx3.intave.share.PlayerDigAction.DROP_ITEM;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
 public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> extends Blueprint<Autoclicker, TickAlignedMeta, E> {
+  private static final MinecraftKey EXPERIENCE_BOTTLE = MinecraftKey.withDefaultNamespace("experience_bottle");
   private int historyLength = 80;
 
   public TickAlignedHistoryBlueprint(Autoclicker parentCheck, Class<? extends E> metaClass) {
@@ -49,8 +55,28 @@ public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> ext
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public final void clientSwingUpdate(User user, ArmSwing packet) {
-    metaOf(user).clicks++;
+  public final void clientUseItem(User user, UseItemPacket packet, PacketReceiveEvent event) {
+    // ExperienceBottleItem.use returns client-side SUCCESS. From 26.3 a throw no longer sends an arm animation.
+    if (user.protocolVersion() < VER_1_21_2 || user.protocolVersion() >= VER_26_3) {
+      return;
+    }
+    PlayerHand hand = packet.hand();
+    if (hand != null && user.meta().inventory().hasEquipped(hand.equipmentSlot(), EXPERIENCE_BOTTLE)) {
+      TickAlignedMeta meta = metaOf(user);
+      meta.bottleUsePacketNumber = event.incomingPacketNumber();
+      meta.bottleHand = hand;
+    }
+  }
+
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public final void clientSwingUpdate(User user, ArmSwing packet, PacketReceiveEvent event) {
+    TickAlignedMeta meta = metaOf(user);
+    boolean bottleSwing = meta.bottleUsePacketNumber != 0 && event.incomingPacketNumber() == meta.bottleUsePacketNumber + 1
+      && packet.hand() == meta.bottleHand;
+    meta.bottleUsePacketNumber = 0;
+    if (!bottleSwing) {
+      meta.clicks++;
+    }
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
