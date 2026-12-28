@@ -62,6 +62,7 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.version.ServerProtocolVersion;
+import de.jpx3.intave.world.World;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
@@ -140,6 +141,13 @@ public interface User extends MessageRecipient {
    * @return a users {@link MetadataBundle}
    */
   MetadataBundle meta();
+
+  /**
+   * Retrieve the {@link World} view associated with this user
+   *
+   * @return the world
+   */
+  World world();
 
   /**
    * Internal setup function, do not call

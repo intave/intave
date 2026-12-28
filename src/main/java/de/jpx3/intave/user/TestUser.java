@@ -46,6 +46,8 @@ import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
+import de.jpx3.intave.world.NonSharedWorld;
+import de.jpx3.intave.world.World;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -62,6 +64,7 @@ final class TestUser implements User {
   private final Player player;
   private PlayerStorage storage;
   private final MetadataBundle meta;
+  private final World world = new NonSharedWorld();
   private final Map<Pose, HitboxSize> poseSizes;
   private final BiFunction<User, String, Object> callback;
   private final CustomClientSupportConfig customClientSupportConfig = CustomClientSupportConfig.createDefault();
@@ -130,6 +133,11 @@ final class TestUser implements User {
   @Override
   public MetadataBundle meta() {
     return meta;
+  }
+
+  @Override
+  public World world() {
+    return world;
   }
 
   @Override

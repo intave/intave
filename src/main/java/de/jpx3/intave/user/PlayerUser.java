@@ -69,6 +69,8 @@ import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
 import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.world.NonSharedWorld;
+import de.jpx3.intave.world.World;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -111,6 +113,7 @@ final class PlayerUser implements User {
   private final Queue<Reference<Runnable>> storageSubscriptionQueue = new ArrayDeque<>();
 
   private volatile Binding binding;
+  private World world = new NonSharedWorld();
   private Collider collider;
   private FluidFlow fluidFlow;
   private SimpleCollider simpleCollider;
@@ -214,6 +217,11 @@ final class PlayerUser implements User {
       PlayerAccessor.of(this).connection().bind(binding);
     }
     return binding;
+  }
+
+  @Override
+  public World world() {
+    return world;
   }
 
   @Override

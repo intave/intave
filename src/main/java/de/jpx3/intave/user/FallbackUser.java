@@ -47,6 +47,8 @@ import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
+import de.jpx3.intave.world.NonSharedWorld;
+import de.jpx3.intave.world.World;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -62,6 +64,7 @@ import java.util.function.Predicate;
 
 final class FallbackUser implements User {
   private final MetadataBundle metadata;
+  private final World world = new NonSharedWorld();
   private final PermissionCache permissionCache;
   private final Collider collider;
   private final FluidFlow fluidFlow;
@@ -99,6 +102,11 @@ final class FallbackUser implements User {
   @Override
   public MetadataBundle meta() {
     return this.metadata;
+  }
+
+  @Override
+  public World world() {
+    return world;
   }
 
   private final static UUID id = new UUID(0,0);

@@ -61,6 +61,11 @@ final class BlockShapeWorld implements World {
 		throw new AssertionError("Unexpected section access");
 	}
 
+	@Override
+	public void setSectionAt(int x, int y, int z, Section section) {
+
+	}
+
 	static User user(int protocol) {
 		MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
 		User user = UserFactory.createFallback();

@@ -18,6 +18,10 @@ import de.jpx3.intave.world.section.Section;
 public interface World {
 	Section sectionAt(int x, int y, int z);
 
+	default void setSectionAt(int x, int y, int z, Section section) {
+		throw new UnsupportedOperationException("World is read-only");
+	}
+
 	default BlockState stateAt(int x, int y, int z) {
 		return sectionAt(x >> 4, y >> 4, z >> 4).stateAt(x & 15, y & 15, z & 15);
 	}

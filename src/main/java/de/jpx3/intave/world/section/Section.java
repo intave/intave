@@ -32,4 +32,8 @@ public interface Section extends ReferenceCounted {
 	Section mutableCopy();
 
 	boolean isMutable();
+
+	static long key(int x, int y, int z) {
+		return ((long) x & 0xFFFFL) << 32 | ((long) y & 0xFFFFL) << 16 | ((long) z & 0xFFFFL);
+	}
 }

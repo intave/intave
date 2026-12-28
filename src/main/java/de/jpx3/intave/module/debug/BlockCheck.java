@@ -180,5 +180,10 @@ final class BlockCheck implements DebugOverlay {
     public Section sectionAt(int x, int y, int z) {
       throw new UnsupportedOperationException("The block preview has no chunk sections");
     }
+
+    @Override
+    public void setSectionAt(int x, int y, int z, Section section) {
+      throw new UnsupportedOperationException("The block preview has no chunk sections");
+    }
   }
 }
