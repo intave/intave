@@ -13,6 +13,7 @@ package de.jpx3.intave.check.network.protocol;
 
 import de.jpx3.intave.block.mining.MiningSpeed;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
+import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.check.network.protocol.constraints.ChunkBatchOrder;
@@ -22,6 +23,7 @@ import de.jpx3.intave.check.network.protocol.constraints.LegacyPlayerActions;
 import de.jpx3.intave.check.network.protocol.constraints.ResourcePackOffers;
 import de.jpx3.intave.check.network.protocol.constraints.ScreenHistory;
 import de.jpx3.intave.check.network.protocol.constraints.ScreenHistory.Menu;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.FeedbackRequest;
 import de.jpx3.intave.module.feedback.key.KeyGenerator;
@@ -32,12 +34,16 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.*;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
+import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Cancellable;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Input;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.RawVector3d;
@@ -64,10 +70,16 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   private static final BlockPosition BYTE_Y_AIR_USE = new BlockPosition(-1, 255, -1);
   private static final int WAIT_FOR_PLAYER_LOADED = -1;
   private static final int CLIENT_LOAD_TIMEOUT_TICKS = 60;
+  private static final MinecraftKey END_CRYSTAL = MinecraftKey.withDefaultNamespace("end_crystal");
+  // Marlow's 2.0.0 stops ignoring an attacked crystal after 30 client ticks.
+  private static final int CRYSTAL_PREDICTION_TICKS = 30;
+  private static final double UNREPORTED_MOVEMENT = 2.0E-4;
 
   private User session;
   private int protocol;
   private long tick;
+  private Entity attackedCrystal;
+  private long crystalAttackTick;
   private int remainingLoadTicks;
   private int loadReplies;
   private long lastLoad;
@@ -143,6 +155,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   private void resetPlayer() {
     tick = 0;
+    attackedCrystal = null;
     remainingLoadTicks = 0;
     order.reset(0);
     legacyActions.reset();
@@ -201,6 +214,15 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 	    report(user);
     }
     tick++;
+    if (attackedCrystal != null) {
+      // The entity tracker stops ticking a crystal as soon as removal is sent. Moving
+      // blocks can still push it on the client until the removal reaches the client.
+      MovementMetadata movement = user.meta().movement();
+      if (tick - crystalAttackTick >= CRYSTAL_PREDICTION_TICKS || movement.pistonTick() != PistonTick.EMPTY
+        || !movement.shulkerBoxes().isEmpty()) {
+        attackedCrystal = null;
+      }
+    }
     order.reset(protocol);
     // A client tick received after sending a respawn can still belong to the old
     // LocalPlayer. Only compare across ticks once the new player is confirmed.
@@ -390,6 +412,13 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     Boolean secondary = packet instanceof EntityUsePacket ? ((EntityUsePacket) packet).secondary() : null;
     if (packet.action() == EntityUseAction.ATTACK) {
       order.targetEntity(Action.ATTACK, packet.entityId(), packet.hand(), secondary);
+      if (protocol >= VER_26_1_1 && !awaitingRespawn) {
+        Entity target = session.meta().connection().clientEntityById(packet.entityId());
+        if (target != null && target.isStationaryEndCrystal()) {
+          attackedCrystal = target;
+          crystalAttackTick = tick;
+        }
+      }
       // Only 1.21.11 uses ATTACK for spectators without sending a swing.
       if (protocol != VER_1_21_11 || !profileMayBeSpectator() && !session.meta().abilities().maySendSpectatorAction()) {
         order.expect(protocol >= VER_26_3 ? Action.PUNCH : Action.SWING);
@@ -451,9 +480,42 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     if (action == Action.USE_ITEM) {
       order.useItem(packet.hand(), session.meta());
     } else {
+      if (attackedCrystal != null && tick > crystalAttackTick && crystalObstructsBase(packet)) {
+        order.reject(action, "end crystal obstructs block");
+      }
       order.useOnBlock(packet.blockPosition(), packet.direction(), packet.hand());
     }
     predict(action, packet.sequenceNumber());
+  }
+
+  private boolean crystalObstructsBase(ItemUseRequest packet) {
+    BlockPosition base = packet.blockPosition();
+    RawVector3d hit = packet.hitPosition();
+    if (base == null || packet.direction() != Direction.UP || hit == null || hit.y() != 1.0 || packet.hand() == null
+      || hit.x() < 0 || hit.x() > 1 || hit.z() < 0 || hit.z() > 1) {
+      return false;
+    }
+    // A centered 2x2 crystal covers the whole top face. Side hits can pass underneath it.
+    Entity crystal = attackedCrystal;
+    if (!crystal.isStationaryEndCrystal() || crystal.position.posX != base.getX() + 0.5
+      || crystal.position.posY != base.getY() + 1 || crystal.position.posZ != base.getZ() + 0.5) {
+      return false;
+    }
+    MovementMetadata movement = session.meta().movement();
+    if (movement.isInVehicle() || movement.inRecovery || !movement.pendingTeleports.get().isEmpty()
+      || session.meta().abilities().maySendSpectatorAction() || !order.hasStandardPick(session.meta())) {
+      return false;
+    }
+    // Vanilla can miss a box when the eye starts exactly on a maximum face. Require the
+    // ray to enter from outside the footprint even after a move too small to report.
+    BoundingBox box = crystal.boundingBox();
+    boolean insideFootprint = movement.positionX() >= box.minX - UNREPORTED_MOVEMENT && movement.positionX() <= box.maxX + UNREPORTED_MOVEMENT
+      && movement.positionZ() >= box.minZ - UNREPORTED_MOVEMENT && movement.positionZ() <= box.maxZ + UNREPORTED_MOVEMENT;
+    if (insideFootprint || movement.positionY() + movement.eyeHeight() <= box.minY + UNREPORTED_MOVEMENT) {
+      return false;
+    }
+    ItemStack held = session.meta().inventory().playerInventory().interactionItem(packet.hand());
+    return held != null && END_CRYSTAL.equals(held.type());
   }
 
   @OnReceive(state = PLAY, stage = BEFORE)
@@ -848,6 +910,9 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
 
   @OnSend(state = PLAY, stage = AFTER)
   public void sendSpawn(EntitySpawnPacket packet) {
+    if (attackedCrystal != null && attackedCrystal.entityId() == packet.entityId()) {
+      attackedCrystal = null;
+    }
     if (removedVehicle != null && removedVehicle == packet.entityId()) {
 	    removedVehicle = null;
     }
@@ -883,12 +948,25 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   }
 
   @OnSend(state = PLAY, stage = AFTER)
-  public void sendRemoval(User user, EntityDestroyPacket packet) {
+  public void sendRemoval(User user, EntityDestroyPacket packet, PacketSendEvent event) {
     if (protocol < VER_1_21_2 || protocol > VER_26_4_1) {
 	    return;
     }
     for (int i = 0; i < packet.entityCount(); i++) {
       int id = packet.entityId(i);
+      if (attackedCrystal != null && attackedCrystal.entityId() == id) {
+        if (user.meta().connection().simulatedFeedbackLossUntilNanos != 0) {
+          attackedCrystal = null;
+        } else {
+          // The client processes the bundled removal and feedback together, before its next pick.
+          Entity removed = attackedCrystal;
+          Modules.feedback().synchronize(user, event, () -> {
+            if (attackedCrystal == removed) {
+              attackedCrystal = null;
+            }
+          });
+        }
+      }
       if (playerRides(user, id)) {
         if (protocol < VER_26_3) {
 	        removedVehicle = id;

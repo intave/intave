@@ -540,12 +540,16 @@ public final class ClientTickOrder {
       || prior == Action.INTERACT_AT && protocol >= VER_26_1_1;
   }
 
+  // The pick predates the hotbar keys and can use a different camera or weapon range.
+  public boolean hasStandardPick(MetadataBundle meta) {
+    return !heldItemChanged && !meta.abilities().hasViewEntity && meta.inventory().playerInventory().hasStandardAttackRange();
+  }
+
   private boolean maySkipEntityInteraction(MetadataBundle meta) {
     if (protocol < VER_1_21_11 || useHand != null) {
       return false;
     }
-    // The pick predates the hotbar keys and can use a different camera or weapon range.
-    if (heldItemChanged || meta.abilities().hasViewEntity || !meta.inventory().playerInventory().hasStandardAttackRange()) {
+    if (!hasStandardPick(meta)) {
       return true;
     }
     // ProjectileUtil inflates pick boxes by getPickRadius. startUseItem checks the

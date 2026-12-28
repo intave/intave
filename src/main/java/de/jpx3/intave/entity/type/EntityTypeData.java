@@ -98,6 +98,10 @@ public final class EntityTypeData {
     return "LargeFireball".equalsIgnoreCase(entityName);
   }
 
+  public boolean isEndCrystal() {
+    return "EndCrystal".equals(entityName) || "end_crystal".equals(entityName);
+  }
+
   public boolean isArmorStand() {
     return armorstand;
   }

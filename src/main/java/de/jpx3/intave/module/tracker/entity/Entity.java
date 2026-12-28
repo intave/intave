@@ -480,7 +480,9 @@ public class Entity {
     // A confirmed lerp still converges if a push occurs before its final step. A push
     // on that last step is checked after onUpdate has cleared the previous contact.
     if (pistonPositionUncertain()) return;
-    if (!hasTypeData() || !typeData.isLivingEntity() || typeData.isShulker() || isInVehicle()) return;
+    if (!hasTypeData() || typeData.isShulker() || isInVehicle() || (!typeData.isLivingEntity() && !typeData.isEndCrystal())) {
+      return;
+    }
     if (area.intersectsWith(boundingBox())) pistonPosition = PistonPosition.UNCERTAIN;
   }
 
@@ -492,6 +494,10 @@ public class Entity {
 
   public boolean pistonPositionUncertain() {
     return pistonPosition != PistonPosition.TRACKED;
+  }
+
+  public boolean isStationaryEndCrystal() {
+    return hasTypeData() && typeData.isEndCrystal() && clientSynchronized && !isInVehicle() && !pistonPositionUncertain();
   }
 
   void clearPistonContact() {
@@ -1080,6 +1086,10 @@ public class Entity {
 
   public void mountToEntity(Entity mountedOnEntity) {
     this.vehicle = mountedOnEntity;
+    if (hasTypeData() && typeData.isEndCrystal()) {
+      // Dismounting does not restore the crystal's packet position.
+      clientSynchronized = false;
+    }
   }
 
   public void unmountFromEntity() {
