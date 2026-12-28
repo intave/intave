@@ -30,11 +30,15 @@ jobs:
   build:
     name: Build and publish
     if: >-
-      github.event_name != 'release' ||
-      (github.repository == 'intave/intave' &&
-      github.event.release.tag_name != 'dev-build' &&
-      github.event.release.tag_name != 'nightly' &&
-      github.event.release.tag_name != 'nightly-build')
+      github.repository == 'intave/intave' &&
+      (
+        github.event_name != 'release' ||
+        (
+          github.event.release.tag_name != 'dev-build' &&
+          github.event.release.tag_name != 'nightly' &&
+          github.event.release.tag_name != 'nightly-build'
+        )
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: write
