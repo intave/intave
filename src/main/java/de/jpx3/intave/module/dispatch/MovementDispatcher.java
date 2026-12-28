@@ -875,23 +875,27 @@ public final class MovementDispatcher extends Module {
 
       movementData.activeTick(RECEIVED_VELOCITY_PACKET);
     } else {
-      Entity vehicle = user.meta().movement().vehicle();
-      if (vehicle instanceof Mountable && vehicle.entityId() == packet.entityId()) {
-        trackMountMotion(user, event, vehicle, packet.motionSnapshot(), SetOrAddMotion.Mode.REPLACE);
+      Entity vehicle = user.meta().connection().serverEntityById(packet.entityId());
+      if (vehicle != null && user.meta().movement().simulatedVehicle() == vehicle) {
+        trackVehicleMotion(user, event, vehicle, packet.motionSnapshot(), SetOrAddMotion.Mode.REPLACE);
       }
     }
   }
 
-  private void trackMountMotion(User user, PacketSendEvent event, Entity vehicle, Motion motion, SetOrAddMotion.Mode mode) {
+  private void trackVehicleMotion(User user, PacketSendEvent event, Entity vehicle, Motion motion, SetOrAddMotion.Mode mode) {
     MovementMetadata movement = user.meta().movement();
     SetOrAddMotion update = SetOrAddMotion.pendingForVehicle(motion, mode, vehicle.entityId());
     AtomicReference<PhysicsTestRecorder.VelocityCapture> capture = new AtomicReference<>();
     Modules.feedback().doubleSynchronize(user, event,
       () -> {
-        if (movement.vehicle() == vehicle) {
-          update.activate(movement);
-          capture.set(Modules.physicsTestRecorder().beginVelocity(user, motion, mode));
+        if (movement.vehicle() != vehicle) {
+          return;
         }
+        if (movement.isInBoat() && !user.meta().connection().isFirstPassenger(vehicle.entityId(), user.entityId())) {
+          return;
+        }
+        update.activate(movement);
+        capture.set(Modules.physicsTestRecorder().beginVelocity(user, motion, mode));
       },
       () -> {
         update.canNotRunAfterThisTick(movement);
@@ -914,9 +918,12 @@ public final class MovementDispatcher extends Module {
     if (packet.entityId() == user.entityId()) {
       trackAdditiveMotion(user, event, packet.motion());
     } else {
-      Entity vehicle = user.meta().movement().vehicle();
-      if (vehicle instanceof Mountable && vehicle.entityId() == packet.entityId() && packet.motion() != null) {
-        trackMountMotion(user, event, vehicle, packet.motion().copy(), SetOrAddMotion.Mode.ADD);
+      Entity vehicle = user.meta().connection().serverEntityById(packet.entityId());
+      if (vehicle != null && user.meta().movement().simulatedVehicle() == vehicle) {
+        Motion motion = packet.motion();
+        if (motion != null) {
+          trackVehicleMotion(user, event, vehicle, motion.copy(), SetOrAddMotion.Mode.ADD);
+        }
       }
     }
   }

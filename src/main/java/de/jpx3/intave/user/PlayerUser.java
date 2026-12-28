@@ -43,7 +43,6 @@ import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -55,7 +54,6 @@ import de.jpx3.intave.player.collider.simple.SimpleCollider;
 import de.jpx3.intave.reflect.PlayerChannel;
 import de.jpx3.intave.reflect.access.ReflectiveHandleAccess;
 import de.jpx3.intave.share.HitboxSize;
-import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.MovementCorrection;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Relative;
@@ -585,14 +583,6 @@ final class PlayerUser implements User {
   @Override
   public void movementCorrection(MovementCorrection correction) {
     Modules.find(MovementDispatcher.class).teleports().movementCorrection(this, correction);
-  }
-
-  @Override
-  public void sendVelocity(Motion motion) {
-    MutableEntityVelocityPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_VELOCITY, binding().protocolVersion());
-    packet.setEntityId(entityId());
-    packet.setMotion(motion.copy());
-    PacketSender.send(this, packet);
   }
 
   @Override

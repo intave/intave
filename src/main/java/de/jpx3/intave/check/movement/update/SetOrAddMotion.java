@@ -41,8 +41,8 @@ public final class SetOrAddMotion extends TickAmbiguousUpdate {
 
   @Override
   public void applyTo(SimulationEnvironment environment) {
-    // A rider's velocity packet never replaces the horse's momentum, even when both arrive in the same tick.
-    if (vehicleId == null && environment.mount() != null) {
+    // Entity.rideTick clears the rider's velocity independently of the vehicle.
+    if (vehicleId == null && environment.simulatedVehicle() != null) {
       return;
     }
     if (vehicleId != null && (environment.vehicle() == null || environment.vehicle().entityId() != vehicleId)) {

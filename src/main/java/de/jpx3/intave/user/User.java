@@ -42,6 +42,7 @@ import de.jpx3.intave.module.violation.placeholder.UserContext;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableWindowCloseInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableWindowCloseOutPacket;
@@ -592,7 +593,16 @@ public interface User extends MessageRecipient {
 
   void movementCorrection(MovementCorrection correction);
 
-  void sendVelocity(Motion motion);
+  default void sendVelocity(Motion motion) {
+    sendVelocity(entityId(), motion);
+  }
+
+  default void sendVelocity(int entityId, Motion motion) {
+    MutableEntityVelocityPacket packet = WirePackets.createPlayPacket(Server.ENTITY_VELOCITY, protocolVersion());
+    packet.setEntityId(entityId);
+    packet.setMotion(motion.copy());
+    PacketSender.send(this, packet);
+  }
 
   default void sendExperienceLevel(int level) {
     if (hasPlayer()) {

@@ -37,6 +37,7 @@ final class BoatMovementRecordingTest {
       boatTravel("fall_water_high", 134),
       boatTravel("honey_slide", 124),
       boatTravel("land", 140),
+      boatTravel("launch", 136),
       boatTravel("long_turn", 164),
       boatTravel("look_aside", 84),
       boatTravel("look_aside_water", 94),

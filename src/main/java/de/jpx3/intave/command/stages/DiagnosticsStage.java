@@ -68,6 +68,8 @@ import io.netty.channel.ChannelPipeline;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
+import org.bukkit.entity.Boat;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Turtle;
@@ -663,20 +665,49 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   }
 
   @SubCommand(
+    selectors = "boatlaunch",
+    usage = "",
+    description = "help.boatlaunch",
+    permission = COMMAND_DIAGNOSTICS_MODIFY
+  )
+  public void launchBoat(User user) {
+    if (!user.hasPlayer()) {
+      return;
+    }
+    Player player = user.player();
+    Entity vehicle = player.getVehicle();
+    if (!(vehicle instanceof Boat) || vehicle.getPassenger() != player || !user.meta().protocol().supportsVehicleMovePackets()) {
+      user.sendTranslatedMessage("boatlaunch.driver");
+      return;
+    }
+    user.sendVelocity(vehicle.getEntityId(), new Motion(0, 2, 0));
+  }
+
+  @SubCommand(
     selectors = "vehicleboost",
     usage = "",
     description = "help.vehicleboost",
     permission = COMMAND_DIAGNOSTICS_MODIFY
   )
   public void boostVehicle(User user) {
-    Player player = user.player();
-    LivingEntity strider = (LivingEntity) player.getVehicle();
-
-    int duration = 100;
-    if (strider.hasPotionEffect(PotionEffectType.SPEED)) {
-      duration += strider.getPotionEffect(PotionEffectType.SPEED).getDuration();
+    if (!user.hasPlayer()) {
+      return;
     }
-    strider.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, duration, 2, false, false));
+    Entity vehicle = user.player().getVehicle();
+    if (!(vehicle instanceof LivingEntity)) {
+      user.sendMessage(IntavePlugin.prefix() + ChatColor.RED + "Ride a living entity to use this command.");
+      return;
+    }
+
+    LivingEntity mount = (LivingEntity) vehicle;
+    int duration = 100;
+    for (PotionEffect effect : mount.getActivePotionEffects()) {
+      if (PotionEffectType.SPEED.equals(effect.getType())) {
+        duration += effect.getDuration();
+        break;
+      }
+    }
+    mount.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, duration, 2, false, false));
   }
 
   @SubCommand(

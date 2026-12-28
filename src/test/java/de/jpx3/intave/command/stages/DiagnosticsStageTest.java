@@ -21,12 +21,15 @@ import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Boat;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.junit.jupiter.api.Test;
@@ -40,15 +43,117 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_MODIFY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class DiagnosticsStageTest {
   private final DiagnosticsStage diagnostics = new DiagnosticsStage(null, null);
+
+  @Test
+  void boatLaunchRequiresAnAuthorizedPlayer() {
+    assertTrue(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY), "").contains("boatlaunch"));
+    assertFalse(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_VIEW), "").contains("boatlaunch"));
+    assertFalse(diagnostics.tabComplete(sender(ConsoleCommandSender.class, COMMAND_DIAGNOSTICS_MODIFY), "").contains("boatlaunch"));
+    diagnostics.launchBoat(UserRepository.fallback());
+  }
+
+  @Test
+  void boatLaunchSendsOneUpwardVelocityOnlyToTheDriversBoat() throws ReflectiveOperationException {
+    var vehicle = new AtomicReference<Entity>();
+    var player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "getVehicle" -> vehicle.get();
+        default -> throw new AssertionError(method);
+      });
+    var metadata = new MetadataBundle(null, null);
+    setField(metadata.protocol(), "protocolVersion", VER_1_9);
+    var messages = new ArrayList<String>();
+    var velocities = new ArrayList<List<Object>>();
+    var user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "hasPlayer" -> true;
+        case "player" -> player;
+        case "meta" -> metadata;
+        case "sendTranslatedMessage" -> messages.add((String) args[0]);
+        case "sendVelocity" -> velocities.add(List.of(args));
+        default -> throw new AssertionError(method);
+      });
+
+    diagnostics.launchBoat(user);
+    vehicle.set(sender(Player.class, ""));
+    diagnostics.launchBoat(user);
+    vehicle.set(boatWithDriver(sender(Player.class, "")));
+    diagnostics.launchBoat(user);
+    assertEquals(Collections.nCopies(3, "boatlaunch.driver"), messages);
+    assertTrue(velocities.isEmpty());
+
+    vehicle.set(boatWithDriver(player));
+    diagnostics.launchBoat(user);
+    assertEquals(List.of(List.of(42, new Motion(0, 2, 0))), velocities);
+    assertEquals(3, messages.size());
+
+    setField(metadata.protocol(), "protocolVersion", VER_1_8);
+    diagnostics.launchBoat(user);
+    assertEquals(1, velocities.size());
+    assertEquals(4, messages.size());
+  }
+
+  private static Boat boatWithDriver(Player driver) {
+    return (Boat) Proxy.newProxyInstance(Boat.class.getClassLoader(), new Class<?>[]{Boat.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "getPassenger" -> driver;
+        case "getEntityId" -> 42;
+        default -> throw new AssertionError(method);
+      });
+  }
+
+  @Test
+  void vehicleBoostSkipsUsersWithoutAPlayer() {
+    diagnostics.boostVehicle(UserRepository.fallback());
+  }
+
+  @Test
+  void vehicleBoostRejectsBoats() {
+    var boat = (Boat) Proxy.newProxyInstance(Boat.class.getClassLoader(), new Class<?>[]{Boat.class},
+      (proxy, method, args) -> {
+        throw new AssertionError(method);
+      });
+    assertVehicleBoostRejected(boat);
+  }
+
+  @Test
+  void vehicleBoostRejectsDismountedPlayers() {
+    assertVehicleBoostRejected(null);
+  }
+
+  private void assertVehicleBoostRejected(Entity vehicle) {
+    var messages = new ArrayList<String>();
+    var player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "getVehicle" -> vehicle;
+        default -> throw new AssertionError(method);
+      });
+    User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "hasPlayer" -> true;
+        case "player" -> player;
+        case "sendMessage" -> {
+          messages.add((String) args[0]);
+          yield null;
+        }
+        default -> throw new AssertionError(method);
+      });
+    diagnostics.boostVehicle(user);
+    assertEquals(1, messages.size());
+    assertFalse(messages.getFirst().isBlank());
+  }
 
   @Test
   void flagsRequiresAnAuthorizedPlayerAndLeavesVerboseAlone() {

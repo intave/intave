@@ -37,6 +37,7 @@ import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.dispatch.AttackDispatcher;
+import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
@@ -45,10 +46,13 @@ import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.client.ClientTickEndWirePacket;
+import de.jpx3.intave.packet.wire.entity.AddEntityMotionWirePacket;
 import de.jpx3.intave.packet.wire.entity.AttackEntityWirePacket;
 import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.player.attribute.AttributeModifier;
@@ -133,6 +137,7 @@ final class MovementValidationTest {
     });
     user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
       (proxy, method, args) -> switch (method.getName()) {
+        case "binding" -> base.binding();
         case "receives" -> args[0] == MessageChannel.DEBUG_MOVEMENT;
         case "sendMessage" -> messages.add((String) args[0]);
         case "sendExperienceLevel" -> null;
@@ -569,6 +574,115 @@ final class MovementValidationTest {
     assertEquals(1, messages.size());
     assertFalse(messages.getFirst().contains("WEB"));
     assertEquals(1, check.baseStatistics().totalPasses());
+  }
+
+  @Test
+  void serverLaunchedBoatKeepsItsVelocityThroughTheNextTick() throws Exception {
+    startBoatRide(ProtocolVersions.VER_1_21_11);
+    sendMotion(velocityFor(user.meta().movement().vehicle().entityId()));
+    checkBoatLaunch(2);
+  }
+
+  @Test
+  void riderVelocityDoesNotLaunchTheBoat() throws Exception {
+    startBoatRide(ProtocolVersions.VER_1_21_11);
+    sendMotion(velocityFor(user.entityId()));
+    checkBoatLaunch(0);
+  }
+
+  @Test
+  void boatVelocityRequiresDriverControlWhenAcknowledged() throws Exception {
+    startBoatRide(ProtocolVersions.VER_1_21_11);
+    var movement = user.meta().movement();
+    int boatId = movement.vehicle().entityId();
+    var event = new PacketSendEvent(user, velocityFor(boatId));
+    PacketEventBus.dispatch(event);
+    assertTrue(movement.allTickAmbiguousUpdates().isEmpty());
+    user.meta().connection().noteMount(11, boatId);
+    user.meta().connection().noteMount(user.entityId(), boatId);
+    acknowledgeMotion(event);
+    assertTrue(movement.allTickAmbiguousUpdates().isEmpty());
+  }
+
+  @Test
+  void boatImpulseAddsToExistingVelocity() throws Exception {
+    startBoatRide(ProtocolVersions.VER_26_4);
+    var movement = user.meta().movement();
+    movement.setBaseMotion(0, 0.25, 0);
+    sendMotion(new AddEntityMotionWirePacket(movement.vehicle().entityId(), new Motion(0, 1, 0)));
+    checkBoatLaunch(1.25);
+  }
+
+  @Test
+  void unrequestedBoatLaunchStillTriggersACorrection() throws Exception {
+    startBoatRide(ProtocolVersions.VER_1_21_11);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      var reports = modules.captureReports();
+      moveAtSpawn(new Position(4, 65.96, 4));
+      assertEquals(1, reports.size());
+      assertEquals(1, corrections.size());
+      assertEquals(64, corrections.getFirst().change().position().getY());
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  private void startBoatRide(int protocol) throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_4);
+    createUser(protocol);
+    enableMovementReports("AGGRESSIVE");
+    modules.linker.linkSubscriptionsIn(new MovementDispatcher());
+    var type = new EntityTypeData("oak_boat", HitboxSize.of(1.375F, 0.5625F), 1, false, 0);
+    var boat = Entity.create(42, type, false, protocol);
+    user.meta().connection().enterEntity(boat);
+    user.meta().connection().noteMount(user.entityId(), boat.entityId());
+    var movement = user.meta().movement();
+    movement.restoreRecordedVehicle(boat);
+    movement.setOnGround(true);
+    movement.setLastOnGround(true);
+    movement.recordRiderPosition(Rotation.zero());
+  }
+
+  private MutableEntityVelocityPacket velocityFor(int entityId) {
+    MutableEntityVelocityPacket packet = WirePackets.createPlayPacket(PacketType.Server.ENTITY_VELOCITY, user.protocolVersion());
+    packet.setEntityId(entityId);
+    packet.setMotion(new Motion(0, 2, 0));
+    return packet;
+  }
+
+  private void sendMotion(Packet packet) {
+    var event = new PacketSendEvent(user, packet);
+    PacketEventBus.dispatch(event);
+    acknowledgeMotion(event);
+  }
+
+  private void acknowledgeMotion(PacketSendEvent event) {
+    for (Packet before : event.sendBefore()) {
+      PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, before));
+    }
+    for (Packet after : event.sendAfter()) {
+      PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, after));
+    }
+  }
+
+  private void checkBoatLaunch(double velocity) throws Exception {
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      var reports = modules.captureReports();
+      // AbstractBoat.floatBoat applies gravity before the first move and every airborne tick.
+      double height = 64;
+      for (int tick = 0; tick < 3; tick++) {
+        velocity = Math.max(64 - height, velocity - 0.04D);
+        height += velocity;
+        moveAtSpawn(new Position(4, height, 4));
+        assertTrue(reports.isEmpty(), "Unexpected report on tick " + tick);
+        assertTrue(corrections.isEmpty(), corrections::toString);
+        assertEquals(0, user.meta().violationLevel().physicsOffset);
+      }
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
   }
 
   private HorseEntity rideHorse(int protocol) throws Exception {

@@ -27,6 +27,7 @@ import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
+import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.MountInterpolation;
@@ -504,6 +505,11 @@ public interface SimulationEnvironment {
   default @Nullable Mountable mount() {
     Entity vehicle = vehicle();
     return vehicle instanceof Mountable ? (Mountable) vehicle : null;
+  }
+
+  default @Nullable Entity simulatedVehicle() {
+    Entity vehicle = vehicle();
+    return vehicle instanceof Mountable || simulator() == Simulators.BOAT ? vehicle : null;
   }
 
   default LivingAttributes body() {
