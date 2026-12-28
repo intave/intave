@@ -97,8 +97,8 @@ final class EntityTrackerMovementTest {
       out.writeByte(4).writeByte(1).writeLong(id.getMostSignificantBits()).writeLong(id.getLeastSignificantBits())
     ), false);
     user.meta().connection().clientScoreboard().createTeam("remote", "", "", "reset", TeamCollisionRule.NEVER, List.of("Remote"));
-    assertFalse(user.meta().connection().entityBy(ID).teamAllowsPush(user));
-    assertEquals(new Rotation(-90, 45), user.meta().connection().entityBy(ID).rotation());
+    assertFalse(user.meta().connection().serverEntityById(ID).teamAllowsPush(user));
+    assertEquals(new Rotation(-90, 45), user.meta().connection().serverEntityById(ID).rotation());
     EntitySpawnEvent spawn = sampledSpawn(user);
     assertEquals(id, spawn.entityUuid());
     assertEquals("Player", spawn.name());
@@ -135,7 +135,7 @@ final class EntityTrackerMovementTest {
       out.writeDouble(1).writeDouble(64).writeDouble(3).writeZero(5);
     }), false);
     var connection = user.meta().connection();
-    var horse = assertInstanceOf(HorseEntity.class, connection.entityBy(ID));
+    var horse = assertInstanceOf(HorseEntity.class, connection.serverEntityById(ID));
     assertEquals(uuid, horse.entityUuid());
     assertNotNull(horse.horseAttachment());
     assertTrue(horse.teamAllowsPush(user));
@@ -168,7 +168,7 @@ final class EntityTrackerMovementTest {
 
   private EntitySpawnEvent sampledSpawn(User user) {
     List<Event> events = new ArrayList<>();
-    SampleTypes.emitEntitySpawn(user.meta().connection().entityBy(ID), events::add);
+    SampleTypes.emitEntitySpawn(user.meta().connection().serverEntityById(ID), events::add);
     return assertInstanceOf(EntitySpawnEvent.class, events.get(0));
   }
 

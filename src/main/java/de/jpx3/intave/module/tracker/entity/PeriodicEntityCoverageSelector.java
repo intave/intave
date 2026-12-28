@@ -78,7 +78,7 @@ public final class PeriodicEntityCoverageSelector {
     ConnectionMetadata connection = user.meta().connection();
     Position playerLocation = user.meta().movement().interactionPosition();
     List<Entity> validEntities = new ArrayList<>();
-    for (Entity entity : connection.entities()) {
+    for (Entity entity : connection.clientEntities()) {
       boolean firstSurvive = false;
       if (entity.typeData() != null && entity.typeData().isLivingEntity()) {
         double distance = entity.distanceTo(playerLocation);

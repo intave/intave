@@ -282,7 +282,7 @@ final class LegacyReachScenarios extends LegacyPacketScenarios {
       out.writeShort(0).writeShort(0).writeShort(launchZ);
     });
     PacketEventBus.dispatch(new PacketSendEvent(client, spawn));
-    target = client.meta().connection().entityBy(42);
+    target = client.meta().connection().clientEntityById(42);
     assertTrue(target.typeData().isFireball());
     assertEquals(0, target.health);
   }

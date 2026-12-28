@@ -22,7 +22,6 @@ import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.block.collision.entity.StaticEntityCollisions;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.entity.type.EntityTypeData;
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
@@ -51,7 +50,6 @@ import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.ints.IntList;
 import org.bukkit.ChatColor;
 
 import javax.annotation.Nullable;
@@ -158,7 +156,9 @@ public final class EntityTracker extends Module {
     String playerName = player ? user.meta().connection().playerProfileNames.get(uuid) : null;
     if (packet instanceof NamedEntitySpawnPacket) {
       String name = ((NamedEntitySpawnPacket) packet).profileName();
-      if (name != null) playerName = name;
+      if (name != null) {
+	      playerName = name;
+      }
     }
     Entity entity = Entity.create(packet.entityId(), type, player, user.protocolVersion(), uuid, playerName);
     if (entity instanceof MountEntity && MountInterpolation.supported(user.protocolVersion())
@@ -175,7 +175,14 @@ public final class EntityTracker extends Module {
       entity.setLivingFlags(((NamedEntitySpawnWirePacket.WithLivingFlags) packet).initialLivingFlags(user.protocolVersion()));
     }
     Rotation rotation = packet instanceof Rotated ? ((Rotated) packet).rotation() : null;
-    processEntitySpawn(user, entity, packet.position(), rotation);
+    Entity previous = beginSpawn(user, entity, packet.position(), rotation);
+    ConnectionMetadata connection = user.meta().connection();
+    // A destroy waits for the next reply. Reusing its ID needs a boundary before this spawn.
+    if (connection.destroyedSinceLastFeedback(entity.entityId())) {
+      Modules.feedback().synchronizeBefore(user, event, () -> confirmSpawn(user, entity, previous));
+    } else {
+      connection.feedbackQueue().afterLastRequest(() -> confirmSpawn(user, entity, previous));
+    }
   }
 
   @OnSend(stage = AFTER)
@@ -183,7 +190,7 @@ public final class EntityTracker extends Module {
     if (user.protocolVersion() > VER_1_8 || packet.entityId() == user.entityId()) {
       return;
     }
-    Entity entity = entityByIdentifier(user, packet.entityId());
+    Entity entity = user.meta().connection().serverEntityById(packet.entityId());
     if (entity != null && entity.hasTypeData() && entity.typeData().isLargeFireball()) {
       // The client can redirect the projectile before its next position update.
       entity.clientSynchronized = false;
@@ -195,56 +202,61 @@ public final class EntityTracker extends Module {
     if (event.isCancelled() || packet.entityCount() == 0) {
 	    return;
     }
-    Entity.Destroyed marker = new Entity.Destroyed();
-    int[] markedIds = new int[packet.entityCount()];
-    IntList detachedRockets = new IntArrayList();
     ConnectionMetadata connection = user.meta().connection();
-    for (int i = 0; i < markedIds.length; i++) {
-      int id = packet.entityId(i);
-      Entity removed = connection.markForDeletion(id, marker);
-      markedIds[i] = id;
-      processEntityDestroy(user, id, removed, detachedRockets);
+    List<Entity> removed = new ArrayList<>(packet.entityCount());
+    boolean detachedRocket = false;
+    for (int i = 0; i < packet.entityCount(); i++) {
+      Entity entity = connection.removeServerEntity(packet.entityId(i));
+      if (entity != null) {
+        detachedRocket |= beginRemoval(user, entity);
+        removed.add(entity);
+      }
     }
-    if (!detachedRockets.isEmpty()) {
-      Modules.feedback().synchronize(user, event, () -> {
-        for (int i = 0; i < detachedRockets.size(); i++) {
-          user.meta().movement().confirmFireworkRocketDetachment(detachedRockets.getInt(i));
-        }
-      });
+    if (removed.isEmpty()) {
+      return;
     }
-    scheduleFeedback(user, () -> scheduleFeedback(user, () -> connection.removeEntitiesIfMarked(markedIds, marker)));
+    EmptyFeedbackCallback remove = () -> {
+      for (Entity entity : removed) {
+        confirmRemoval(user, entity);
+      }
+    };
+    if (detachedRocket) {
+      Modules.feedback().synchronize(user, event, remove);
+    } else {
+      Modules.feedback().synchronize(user, remove, APPEND);
+    }
   }
 
-  private void scheduleFeedback(User user, EmptyFeedbackCallback callback) {
-    Synchronizer.synchronize(user, () -> Modules.feedback().synchronize(user, callback));
+  private boolean beginRemoval(User user, Entity entity) {
+    return isFireworkRocket(entity.typeData()) && user.meta().movement().beginFireworkRocketDetachment(entity.entityId());
   }
 
-  private void processEntityDestroy(User user, int entityId, Entity entity, IntList detachedRockets) {
-    AttackMetadata attackData = user.meta().attack();
+  private void confirmRemoval(User user, Entity entity) {
     ConnectionMetadata connection = user.meta().connection();
-    MovementMetadata movementData = user.meta().movement();
-
-    if (entity != null && movementData.ridingEntity() == entity) {
-      movementData.dismountRidingEntity("Entity Destroy");
+    if (!connection.removeClientEntity(entity)) {
+      return;
     }
-    if (entity != null && isFireworkRocket(entity.typeData())
-      && movementData.beginFireworkRocketDetachment(entityId)) {
-      detachedRockets.add(entityId);
+    int entityId = entity.entityId();
+    MovementMetadata movement = user.meta().movement();
+    if (movement.ridingEntity() == entity) {
+      movement.dismountRidingEntity("Entity removed", connection.serverEntityById(entityId) == null);
     }
-
-    if (entity != null) {
-      StaticEntityCollisions.enterEntityDespawn(user, entity);
+    if (isFireworkRocket(entity.typeData())) {
+      movement.confirmFireworkRocketDetachment(entityId);
     }
-
-    if (attackData.lastAttackedEntity() != null && attackData.lastAttackedEntityID() == entityId) {
-      attackData.nullifyLastAttackedEntity();
+    StaticEntityCollisions.enterEntityDespawn(user, entity);
+    AttackMetadata attack = user.meta().attack();
+    if (attack.lastAttackedEntity() == entity) {
+      attack.nullifyLastAttackedEntity();
     }
-
     mountTracker.removeEntity(connection, entityId, entity);
-
-    if (IntaveControl.DEBUG_ENTITY_TRACKING && entity != null) {
+    if (connection.tracedEntities().remove(entity)) {
+      entity.setResponseTracingEnabled(false);
+      nayoroEntityDespawn(user, entity);
+    }
+    if (IntaveControl.DEBUG_ENTITY_TRACKING) {
       EntityTypeData typeData = entity.typeData();
-      user.sendMessage(ChatColor.RED + typeData.name() + "/" + typeData.typeId() + " as " + entity.entityId());
+      user.sendMessage(ChatColor.RED + typeData.name() + "/" + typeData.typeId() + " as " + entityId);
     }
   }
 
@@ -302,7 +314,9 @@ public final class EntityTracker extends Module {
 
   @OnSend(priority = LATER)
   public void sendTickingState(User user, TickingStatePacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || user.protocolVersion() < VER_26_3) return;
+    if (event.isCancelled() || user.protocolVersion() < VER_26_3) {
+	    return;
+    }
     float rate = packet.tickRate();
     boolean frozen = packet.frozen();
     Modules.feedback().synchronize(user, event, () -> user.meta().connection().setEntityTickingState(rate, frozen));
@@ -310,7 +324,9 @@ public final class EntityTracker extends Module {
 
   @OnSend(priority = LATER)
   public void sendTickingStep(User user, TickingStepPacket packet, PacketSendEvent event) {
-    if (event.isCancelled() || user.protocolVersion() < VER_26_3) return;
+    if (event.isCancelled() || user.protocolVersion() < VER_26_3) {
+	    return;
+    }
     int ticks = packet.ticks();
     Modules.feedback().synchronize(user, event, () -> user.meta().connection().setFrozenTicksToRun(ticks));
   }
@@ -320,8 +336,8 @@ public final class EntityTracker extends Module {
     if (event.isCancelled()) {
       return;
     }
-    Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity == null || entity instanceof Entity.Destroyed) {
+    Entity entity = user.meta().connection().serverEntityById(packet.entityId());
+    if (entity == null) {
       return;
     }
     int protocol = user.protocolVersion();
@@ -343,8 +359,8 @@ public final class EntityTracker extends Module {
     if (event.isCancelled()) {
       return;
     }
-    Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity == null || entity instanceof Entity.Destroyed) {
+    Entity entity = user.meta().connection().serverEntityById(packet.entityId());
+    if (entity == null) {
       return;
     }
     boolean teleport = event.packetType() == ENTITY_TELEPORT;
@@ -359,7 +375,7 @@ public final class EntityTracker extends Module {
         Modules.feedback().synchronize(user, event, () -> {
           mount.confirmTeleport();
           MovementMetadata rider = user.meta().movement();
-          if (rider.vehicle() == entity && entityByIdentifier(user, entity.entityId()) == entity && rider.controlsMount()) {
+          if (rider.vehicle() == entity && user.meta().connection().clientEntityById(entity.entityId()) == entity && rider.controlsMount()) {
             PositionMoveRotation current = new PositionMoveRotation(
               rider.verifiedLastPosition(), rider.mutableBaseMotionCopy(), rider.vehicleRotation());
             rider.beginMountTeleport(apply.apply(current), grounded);
@@ -433,8 +449,12 @@ public final class EntityTracker extends Module {
       entity.verifiedPosition = false;
       observeMovement(user, entity, traced, () -> {
         update.success();
-        if (confirmsPosition) entity.confirmPositionAfterPiston();
-        if (absolute) entity.clientSynchronized = true;
+        if (confirmsPosition) {
+	        entity.confirmPositionAfterPiston();
+        }
+        if (absolute) {
+	        entity.clientSynchronized = true;
+        }
       });
     }, entity.feedbackTracker(), options);
   }
@@ -475,13 +495,28 @@ public final class EntityTracker extends Module {
   }
 
   Entity processEntitySpawn(User user, int entityId, EntityTypeData type, Position spawn, boolean player) {
-    return processEntitySpawn(user, Entity.create(entityId, type, player, user.protocolVersion()), spawn, null);
+    Entity entity = Entity.create(entityId, type, player, user.protocolVersion());
+    Entity previous = beginSpawn(user, entity, spawn, null);
+    confirmSpawn(user, entity, previous);
+    return entity;
   }
 
-  private Entity processEntitySpawn(User user, Entity entity, Position spawn, @Nullable Rotation rotation) {
+  private @Nullable Entity beginSpawn(User user, Entity entity, Position spawn, @Nullable Rotation rotation) {
     entity.spawnAt(spawn, user.protocolVersion());
     entity.setSpawnRotation(rotation);
-    user.meta().connection().enterEntity(entity);
+    Entity previous = user.meta().connection().enterServerEntity(entity);
+    if (previous != null) {
+      beginRemoval(user, previous);
+    }
+    return previous;
+  }
+
+  private void confirmSpawn(User user, Entity entity, @Nullable Entity previous) {
+    // The vanilla client discards a previous occupant of the ID even without a destroy packet.
+    if (previous != null) {
+      confirmRemoval(user, previous);
+    }
+    user.meta().connection().enterClientEntity(entity);
     StaticEntityCollisions.enterEntitySpawn(user, entity);
     if (user.receives(MessageChannel.DEBUG_HITBOX_CHANGES) && user.protocolVersion() >= VER_1_19_4) {
       DebugBoxRenderer debugBoxes = Modules.debugBoxes();
@@ -490,7 +525,6 @@ public final class EntityTracker extends Module {
 		    new Entity.HitboxChange(null, entity.boundingBox(), Entity.HitboxChange.Cause.SPAWN, null)
 	    );
     }
-    return entity;
   }
 
   private static void observeHitboxChanges(User user, Entity entity, Runnable action) {
@@ -518,8 +552,10 @@ public final class EntityTracker extends Module {
   }
 
   private static boolean recordingEntity(User user, Entity entity) {
-    // A pending acknowledgement may belong to a previous spawn with the same id.
-    return entity.tracingEnabled() && entityByIdentifier(user, entity.entityId()) == entity
+    // Samples carry only an ID, so a delayed callback must still identify the same spawn in both views.
+    ConnectionMetadata connection = user.meta().connection();
+    return entity.tracingEnabled() && connection.serverEntityById(entity.entityId()) == entity
+      && connection.clientEntityById(entity.entityId()) == entity
       && Modules.nayoro().recordingActiveFor(user);
   }
 
@@ -532,8 +568,8 @@ public final class EntityTracker extends Module {
     if (status == null || (status != 3 && status != 55)) {
 	    return;
     }
-    Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity == null || entity instanceof Entity.Destroyed) {
+    Entity entity = user.meta().connection().serverEntityById(packet.entityId());
+    if (entity == null) {
 	    return;
     }
 
@@ -558,7 +594,7 @@ public final class EntityTracker extends Module {
     if (event.isCancelled() || packet.entityId() == user.entityId()) {
       return;
     }
-    Entity entity = entityByIdentifier(user, packet.entityId());
+    Entity entity = user.meta().connection().serverEntityById(packet.entityId());
     if (entity == null || !entity.hasTypeData() || !entity.typeData().isLivingEntity()) {
       return;
     }
@@ -611,8 +647,8 @@ public final class EntityTracker extends Module {
     if (event.isCancelled() || packet.entityId() == user.entityId()) {
 	    return;
     }
-    Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity == null || entity instanceof Entity.Destroyed) {
+    Entity entity = user.meta().connection().serverEntityById(packet.entityId());
+    if (entity == null) {
 	    return;
     }
 
@@ -672,7 +708,9 @@ public final class EntityTracker extends Module {
 
   @OnSend(priority = LATER)
   public void sendLegacyBedUse(User user, BedUsePacket packet, PacketSendEvent event) {
-    if (!event.isCancelled()) updateLegacySleep(user, packet.entityId(), true);
+    if (!event.isCancelled()) {
+	    updateLegacySleep(user, packet.entityId(), true);
+    }
   }
 
   @OnSend(priority = LATER)
@@ -700,7 +738,7 @@ public final class EntityTracker extends Module {
     if (hand == null || id == user.entityId()) {
       return;
     }
-    Entity entity = entityByIdentifier(user, id);
+    Entity entity = user.meta().connection().serverEntityById(id);
     if (entity == null || !entity.isPlayer || !recordingEntity(user, entity)) {
       return;
     }
@@ -716,7 +754,7 @@ public final class EntityTracker extends Module {
     if (protocol >= VER_1_14 || id == user.entityId()) {
       return;
     }
-    Entity entity = entityByIdentifier(user, id);
+    Entity entity = user.meta().connection().serverEntityById(id);
     if (entity != null && entity.isPlayer) {
       observeHitboxChanges(user, entity, () -> entity.updateLegacySleep(protocol, sleeping));
     }
@@ -727,8 +765,8 @@ public final class EntityTracker extends Module {
     if (event.isCancelled()) {
       return;
     }
-    Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity == null || entity instanceof Entity.Destroyed) {
+    Entity entity = user.meta().connection().serverEntityById(packet.entityId());
+    if (entity == null) {
       return;
     }
     List<Attribute> updates = packet.attributes();
@@ -757,11 +795,11 @@ public final class EntityTracker extends Module {
 
   @OnSend(priority = LATER)
   public void trackIdleMountVelocity(User user, EntityVelocityPacket packet, PacketSendEvent event) {
-    if (!MountInterpolation.supported(user.protocolVersion()) || event.isCancelled() || user.meta().movement().isRiding(packet.entityId())) {
+    if (!MountInterpolation.supported(user.protocolVersion()) || event.isCancelled()) {
       return;
     }
-    Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity instanceof MountEntity) {
+    Entity entity = user.meta().connection().serverEntityById(packet.entityId());
+    if (entity instanceof MountEntity && user.meta().movement().vehicle() != entity) {
       Motion motion = packet.motionSnapshot();
       Modules.feedback().synchronize(user, event, () -> {
         if (user.meta().movement().vehicle() != entity) {
@@ -772,7 +810,7 @@ public final class EntityTracker extends Module {
   }
 
   public static void updateMount(User user, PacketSendEvent event, int entityId, Consumer<Mountable> update) {
-    Entity entity = entityByIdentifier(user, entityId);
+    Entity entity = user.meta().connection().serverEntityById(entityId);
     if (entity instanceof Mountable) {
       Modules.feedback().synchronize(user, event, () -> update.accept((Mountable) entity));
     }
@@ -781,8 +819,8 @@ public final class EntityTracker extends Module {
   // AFTER/LAST sees the forwarded values and runs after the spawn creates its tracked entity.
   @OnSend(priority = LAST)
   public void collectEntityMetadata(User user, EntityMetadataEntries packet) {
-    Entity entity = entityByIdentifier(user, packet.entityId());
-    if (entity == null || entity instanceof Entity.Destroyed || !entity.hasTypeData()) {
+    Entity entity = user.meta().connection().serverEntityById(packet.entityId());
+    if (entity == null || !entity.hasTypeData()) {
       return;
     }
     observeHitboxChanges(user, entity, () -> entity.applyMetadataEntries(packet, user.protocolVersion()));
@@ -846,8 +884,4 @@ public final class EntityTracker extends Module {
     }
   }
 
-  @Nullable
-  public static Entity entityByIdentifier(User user, int entityID) {
-    return user.meta().connection().entityBy(entityID);
-  }
 }

@@ -28,6 +28,7 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
+import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.LiveEnvironment;
 import de.jpx3.intave.module.nayoro.Nayoro;
@@ -42,6 +43,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableEntityInteraction;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
 import de.jpx3.intave.packet.event.PacketEventBus;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.injection.Binding;
@@ -138,7 +140,7 @@ final class EntityDestroyFeedbackTest {
           out.writeBoolean(false);
         }));
         assertTrue(scheduled.isEmpty());
-        assertNull(client.user.meta().connection().entityBy(34));
+        assertNull(client.user.meta().connection().clientEntityById(34));
         assertNull(client.channel.readOutbound());
 
         Entity spawned = client.spawn(34, "Player");
@@ -161,7 +163,7 @@ final class EntityDestroyFeedbackTest {
         Attribute.newBuilder().withAttributeKey("scale").withBaseValue(2).build()));
       client.write(Server.UPDATE_ATTRIBUTES, scale);
       assertTrue(scheduled.isEmpty());
-      assertNull(client.user.meta().connection().entityBy(34));
+      assertNull(client.user.meta().connection().clientEntityById(34));
 
       Entity spawned = client.spawn(34, "Player");
       assertTrue(spawned.metadataSnapshot().isEmpty());
@@ -174,21 +176,18 @@ final class EntityDestroyFeedbackTest {
   void lateTeleportsCannotRecreateADestroyedEntity() throws Exception {
     try (Client client = new Client(47)) {
       var connection = client.user.meta().connection();
-      client.spawn(34, "Player");
+      Entity original = client.spawn(34, "Player");
       client.destroy(false, 34);
-      Entity marker = connection.entityBy(34);
-      assertInstanceOf(Entity.Destroyed.class, marker);
+      assertNull(connection.serverEntityById(34));
+      assertSame(original, connection.clientEntityById(34));
       client.write(Server.ENTITY_TELEPORT, client.position(Server.ENTITY_TELEPORT, 34, 10));
-      assertSame(marker, connection.entityBy(34));
-      scheduled.remove().run();
-      client.acknowledge();
-      scheduled.remove().run();
-      client.acknowledge();
-      assertNull(connection.entityBy(34));
+      assertEquals(-0.5, original.immediateServerPosition.getX());
+      NativeFeedbackTestSupport.acknowledgeNextFeedback(client.user);
+      assertNull(connection.clientEntityById(34));
 
       client.write(Server.ENTITY_TELEPORT, client.position(Server.ENTITY_TELEPORT, 34, 20));
       assertTrue(scheduled.isEmpty());
-      assertNull(connection.entityBy(34));
+      assertNull(connection.clientEntityById(34));
     }
   }
 
@@ -213,6 +212,8 @@ final class EntityDestroyFeedbackTest {
       viewer.trackType(10, "bamboo_chest_raft", false).setPosition(0, 64, 0);
       assertTrue(movement.collidedWithEntity());
       viewer.destroy(false, 10);
+      assertTrue(movement.collidedWithEntity());
+      NativeFeedbackTestSupport.acknowledgeNextFeedback(viewer.user);
       assertFalse(movement.collidedWithEntity());
     }
   }
@@ -243,6 +244,8 @@ final class EntityDestroyFeedbackTest {
       client.write(Server.ENTITY_METADATA, age);
       assertTrue(movement.collidedWithEntity());
       client.destroy(false, 10);
+      assertTrue(movement.collidedWithEntity());
+      NativeFeedbackTestSupport.acknowledgeNextFeedback(client.user);
       assertFalse(movement.collidedWithEntity());
     }
   }
@@ -346,44 +349,121 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
+  void spawnsShareTheLastTransactionAndOutboundUpdatesTargetTheReplacement() throws Exception {
+    feedback.linker.linkSubscriptionsIn(new AttackDispatcher());
+    for (int protocol : new int[]{47, 776}) {
+      try (Client client = new Client(protocol)) {
+        var connection = client.user.meta().connection();
+        Entity original = client.spawn(10, "Player");
+        var reply = NativeFeedbackTestSupport.queueAcknowledgement(client.user,
+          () -> assertSame(original, connection.clientEntityById(10)));
+        Entity replacement = client.spawn(10, "Player");
+        Entity other = client.spawn(11, "Player");
+        assertSame(original, connection.clientEntityById(10));
+        assertNull(connection.clientEntityById(11));
+        assertSame(replacement, connection.serverEntityById(10));
+        var packet = client.metadata(10);
+        packet.setHealth(7f);
+        client.write(Server.ENTITY_METADATA, packet);
+        assertEquals(7f, replacement.health);
+        assertNotEquals(7f, original.health);
+        assertFalse(client.interact(10, true));
+        assertSame(original, client.user.meta().attack().lastAttackedEntity());
+        assertEquals(1, connection.feedbackQueue().size());
+        assertNull(client.channel.readOutbound());
+        PacketEventBus.dispatch(reply);
+        assertSame(replacement, connection.clientEntityById(10));
+        assertSame(other, connection.clientEntityById(11));
+        assertNull(client.user.meta().attack().lastAttackedEntity());
+        assertFalse(client.interact(10, true));
+        assertSame(replacement, client.user.meta().attack().lastAttackedEntity());
+        assertEquals(0, connection.feedbackQueue().size());
+      }
+    }
+  }
+
+  @Test
+  void interveningFeedbackSeparatesDestroyAndRespawnWithoutAnotherTransaction() throws Exception {
+    try (Client client = new Client(776)) {
+      var connection = client.user.meta().connection();
+      Entity original = client.spawn(10, "Player");
+      client.destroy(false, 10);
+      var reply = NativeFeedbackTestSupport.queueAcknowledgement(client.user,
+        () -> assertNull(connection.clientEntityById(10)));
+      Entity replacement = client.spawn(10, "Player");
+      assertSame(original, connection.clientEntityById(10));
+      assertSame(replacement, connection.serverEntityById(10));
+      assertNull(client.channel.readOutbound());
+      assertEquals(1, connection.feedbackQueue().size());
+      PacketEventBus.dispatch(reply);
+      assertSame(replacement, connection.clientEntityById(10));
+      assertEquals(0, connection.feedbackQueue().size());
+    }
+  }
+
+  @Test
   void anEarlierBatchCannotClearALaterDestroyOrALivingReplacement() throws Exception {
     for (int protocol : new int[]{47, 756, 776}) {
       try (Client client = new Client(protocol)) {
         var connection = client.user.meta().connection();
-        client.spawn(10, "Player");
-        client.spawn(11, "Player");
-        client.spawn(12, "Player");
+        Entity first = client.spawn(10, "Player");
+        Entity second = client.spawn(11, "Player");
+        Entity third = client.spawn(12, "Player");
         client.destroy(false, 10, 11, 12);
-        Entity oldMarker = connection.entityBy(10);
-        assertInstanceOf(Entity.Destroyed.class, oldMarker);
-        client.spawn(10, "Player");
-        Entity replacement = client.spawn(12, "Player");
-        client.destroy(false, 10);
-        Entity newMarker = connection.entityBy(10);
-        assertInstanceOf(Entity.Destroyed.class, newMarker);
-        assertNotSame(oldMarker, newMarker);
-        // Both destroy packets have reached the wire before either cleanup starts.
-        assertEquals(2, scheduled.size());
-        scheduled.remove().run();
-        scheduled.remove().run();
-        client.acknowledge();
-        client.acknowledge();
-        assertSame(oldMarker, connection.entityBy(11));
-        assertSame(newMarker, connection.entityBy(10));
+        assertNull(connection.serverEntityById(10));
         assertNull(client.channel.readOutbound());
 
-        scheduled.remove().run();
-        client.acknowledge();
-        assertNull(connection.entityBy(11));
-        assertSame(replacement, connection.entityBy(12));
-        assertSame(newMarker, connection.entityBy(10));
-        scheduled.remove().run();
-        assertSame(newMarker, connection.entityBy(10));
-        client.acknowledge();
-        assertNull(connection.entityBy(10));
+        var reply = client.respawnPlayer(10);
+        Entity transientPlayer = connection.serverEntityById(10);
+        Entity replacement = client.spawn(12, "Player");
+        client.destroy(false, 10);
+        assertNull(connection.serverEntityById(10));
+        assertSame(replacement, connection.serverEntityById(12));
+        assertSame(first, connection.clientEntityById(10));
+        assertSame(second, connection.clientEntityById(11));
+        assertSame(third, connection.clientEntityById(12));
+        assertEquals(1, connection.feedbackQueue().size());
+        assertNull(client.channel.readOutbound());
+
+        PacketEventBus.dispatch(reply);
+        assertSame(transientPlayer, connection.clientEntityById(10));
+        assertNull(connection.clientEntityById(11));
+        assertSame(replacement, connection.clientEntityById(12));
+        NativeFeedbackTestSupport.acknowledgeNextFeedback(client.user);
+        assertNull(connection.clientEntityById(10));
+        assertSame(replacement, connection.clientEntityById(12));
         assertTrue(scheduled.isEmpty());
         assertEquals(0, connection.feedbackQueue().size());
       }
+    }
+  }
+
+  @Test
+  void pendingMountAppliesToOriginalBoatBeforeAReplacementEjectsItsRiders() throws Exception {
+    try (Client client = new Client(776)) {
+      var connection = client.user.meta().connection();
+      Entity boat = client.trackType(10, "oak_boat", false);
+      Entity rider = client.track(11, "Player");
+      int viewer = client.user.entityId();
+      client.write(Server.MOUNT, new MountEntityWirePacket(10, new int[]{viewer, 11}));
+      var mountReply = client.readAcknowledgement();
+      var spawnReply = NativeFeedbackTestSupport.queueAcknowledgement(client.user, () -> {});
+      Entity replacement = client.spawn(10, "Player");
+      assertSame(replacement, connection.serverEntityById(10));
+      PacketEventBus.dispatch(mountReply);
+      assertSame(boat, client.user.meta().movement().vehicle());
+      assertSame(boat, rider.vehicle());
+      client.user.meta().attack().setLastAttackedEntityID(10);
+      assertSame(boat, client.user.meta().attack().lastAttackedEntity());
+      PacketEventBus.dispatch(spawnReply);
+      assertSame(replacement, connection.clientEntityById(10));
+      assertNull(client.user.meta().movement().vehicle());
+      assertNull(client.user.meta().attack().lastAttackedEntity());
+      assertNull(rider.vehicle());
+      assertTrue(boat.passengers().isEmpty());
+      assertTrue(connection.sittingOn(10).isEmpty());
+      assertNull(connection.vehicleOf(viewer));
+      assertTrue(scheduled.isEmpty());
     }
   }
 
@@ -477,6 +557,8 @@ final class EntityDestroyFeedbackTest {
       assertSame(vehicle, client.user.meta().movement().vehicle());
 
       client.destroy(false, 10);
+      assertSame(vehicle, passenger.vehicle());
+      NativeFeedbackTestSupport.acknowledgeNextFeedback(client.user);
       assertNull(passenger.vehicle());
       assertFalse(client.user.meta().movement().isInVehicle());
       assertTrue(vehicle.passengers().isEmpty());
@@ -503,6 +585,8 @@ final class EntityDestroyFeedbackTest {
       assertSame(vehicle, rider.vehicle());
 
       client.destroy(false, 11);
+      assertSame(vehicle, rider.vehicle());
+      NativeFeedbackTestSupport.acknowledgeNextFeedback(client.user);
       assertNull(rider.vehicle());
       assertNull(vehicle.vehicle());
       assertTrue(vehicle.passengers().isEmpty());
@@ -520,7 +604,7 @@ final class EntityDestroyFeedbackTest {
     int otherId = 42;
     for (int protocol : new int[]{47, 776}) {
       try (Client client = new Client(protocol)) {
-        client.spawn(targetId, "Player");
+        Entity target = client.spawn(targetId, "Player");
         Entity other = client.spawn(otherId, "Player");
         var connection = client.user.meta().connection();
 
@@ -533,15 +617,13 @@ final class EntityDestroyFeedbackTest {
         assertEquals(otherId, client.useEntity(USE_ENTITY, otherId, interaction));
 
         client.destroy(false, targetId);
-        assertInstanceOf(Entity.Destroyed.class, connection.entityBy(targetId));
-        assertSame(other, connection.entityBy(otherId));
+        assertNull(connection.serverEntityById(targetId));
+        assertSame(target, connection.clientEntityById(targetId));
+        assertSame(other, connection.clientEntityById(otherId));
         assertNull(client.channel.readOutbound());
-        for (int i = 0; i < 2; i++) {
-          scheduled.remove().run();
-          client.acknowledge();
-        }
-        assertNull(connection.entityBy(targetId));
-        assertSame(other, connection.entityBy(otherId));
+        NativeFeedbackTestSupport.acknowledgeNextFeedback(client.user);
+        assertNull(connection.clientEntityById(targetId));
+        assertSame(other, connection.clientEntityById(otherId));
         assertTrue(scheduled.isEmpty());
       }
     }
@@ -561,10 +643,7 @@ final class EntityDestroyFeedbackTest {
       client.acknowledge();
       assertEquals(0, movement.activeFireworkRockets());
       assertNull(client.channel.readOutbound());
-      scheduled.remove().run();
-      client.acknowledge();
-      scheduled.remove().run();
-      client.acknowledge();
+      assertTrue(scheduled.isEmpty());
     }
   }
 
@@ -575,7 +654,7 @@ final class EntityDestroyFeedbackTest {
       var connection = client.user.meta().connection();
       client.destroy(true, 30);
       client.destroy(false);
-      assertSame(live, connection.entityBy(30));
+      assertSame(live, connection.clientEntityById(30));
       assertTrue(scheduled.isEmpty());
       assertNull(client.channel.readOutbound());
     }
@@ -617,9 +696,9 @@ final class EntityDestroyFeedbackTest {
       assertFalse(live.fakeDead);
 
       client.destroy(false, 10);
-      Entity marker = client.user.meta().connection().entityBy(10);
+      assertSame(live, client.user.meta().connection().clientEntityById(10));
       client.write(Server.ENTITY_STATUS, death);
-      assertFalse(marker.fakeDead);
+      assertFalse(live.fakeDead);
       assertNull(client.channel.readOutbound());
       assertEquals(0, client.user.meta().connection().feedbackQueue().size());
     }
@@ -635,10 +714,10 @@ final class EntityDestroyFeedbackTest {
       });
       var cancelled = new PacketSendEvent(client.user, baby, true);
       assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
-      assertNull(connection.entityBy(33));
+      assertNull(connection.clientEntityById(33));
       client.write(Server.SPAWN_ENTITY_LIVING, baby);
-      assertEquals(1.95F / 2, connection.entityBy(33).typeData().size().height());
-      assertTrue(connection.entityBy(33).describeMetadata().contains("#12 baby (byte) = 1"));
+      assertEquals(1.95F / 2, connection.clientEntityById(33).typeData().size().height());
+      assertTrue(connection.clientEntityById(33).describeMetadata().contains("#12 baby (byte) = 1"));
       assertTrue(scheduled.isEmpty());
       assertNull(client.channel.readOutbound());
     }
@@ -668,7 +747,8 @@ final class EntityDestroyFeedbackTest {
       assertEquals(snapshot, target.describeMetadata());
       assertTrue(separate.metadataSnapshot().isEmpty());
       first.destroy(false, 10);
-      assertTrue(first.spawn(10, "Player").metadataSnapshot().isEmpty());
+      PacketEventBus.dispatch(first.respawnPlayer(10));
+      assertTrue(first.user.meta().connection().clientEntityById(10).metadataSnapshot().isEmpty());
     }
   }
 
@@ -711,7 +791,7 @@ final class EntityDestroyFeedbackTest {
       var cancelled = new PacketSendEvent(client.user, packet, true);
       assertTrue(PacketEventBus.dispatch(cancelled).isEmpty());
       client.writeSilently(Server.ENTITY_METADATA, packet);
-      client.user.meta().connection().markForDeletion(10, new Entity.Destroyed());
+      client.destroy(false, 10);
       client.write(Server.ENTITY_METADATA, packet);
       packet.setEntityId(11);
       client.write(Server.ENTITY_METADATA, packet);
@@ -1097,7 +1177,7 @@ final class EntityDestroyFeedbackTest {
         } else {
           client.assertWritten(Server.SPAWN_ENTITY);
         }
-        Entity bot = user.meta().connection().entities().iterator().next();
+        Entity bot = user.meta().connection().clientEntities().iterator().next();
         assertTrue(bot.isPlayer);
         client.assertWritten(Server.ENTITY_EQUIPMENT);
         client.acknowledge();
@@ -1153,7 +1233,7 @@ final class EntityDestroyFeedbackTest {
         out.writeZero(16 + 12 + 2); // UUID, position, rotation.
         out.writeShort(267).writeByte(127); // Iron sword and empty metadata.
       }));
-      Entity player = client.user.meta().connection().entityBy(10);
+      Entity player = client.user.meta().connection().clientEntityById(10);
       Queue<Event> samples = client.recordEvents();
       LiveEnvironment live = new LiveEnvironment(client.user);
       Packet helmet = roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 47, out -> {
@@ -1360,7 +1440,7 @@ final class EntityDestroyFeedbackTest {
         out.writeZero(16 + 24 + 2); // UUID, position, rotation.
         out.writeByte(5).writeByte(0).writeByte(3).writeByte(255);
       }));
-      Entity player = client.user.meta().connection().entityBy(10);
+      Entity player = client.user.meta().connection().clientEntityById(10);
       assertFalse(player.isShieldRaised());
       client.write(Server.ENTITY_EQUIPMENT, roundTrip(CLIENTBOUND, Server.ENTITY_EQUIPMENT, 107, out -> {
         out.writeByte(10).writeByte(1);
@@ -1422,21 +1502,19 @@ final class EntityDestroyFeedbackTest {
   }
 
   @Test
-  void singleIdDestroyLayoutAlsoProtectsTheSecondMarker() throws Exception {
+  void singleIdDestroyLayoutAlsoOrdersRespawnBeforeTheSecondDestroy() throws Exception {
     try (Client client = new Client(755)) {
-      client.spawn(10, "Player");
+      var connection = client.user.meta().connection();
+      Entity original = client.spawn(10, "Player");
       client.destroy(false, 10);
-      client.spawn(10, "Player");
+      var reply = client.respawnPlayer(10);
+      Entity replacement = connection.serverEntityById(10);
       client.destroy(false, 10);
-      Entity marker = client.user.meta().connection().entityBy(10);
-      for (int i = 0; i < 3; i++) {
-        scheduled.remove().run();
-        client.acknowledge();
-        assertSame(marker, client.user.meta().connection().entityBy(10));
-      }
-      scheduled.remove().run();
-      client.acknowledge();
-      assertNull(client.user.meta().connection().entityBy(10));
+      assertSame(original, connection.clientEntityById(10));
+      PacketEventBus.dispatch(reply);
+      assertSame(replacement, connection.clientEntityById(10));
+      NativeFeedbackTestSupport.acknowledgeNextFeedback(client.user);
+      assertNull(connection.clientEntityById(10));
     }
   }
 
@@ -1507,11 +1585,11 @@ final class EntityDestroyFeedbackTest {
       return packet;
     }
 
-    Entity spawn(int id, String name) {
+    Packet spawnPacket(int id, String name) {
       int protocol = user.protocolVersion();
       boolean namedPlayer = protocol < 764 && name.equals("Player");
       Server kind = namedPlayer ? Server.NAMED_ENTITY_SPAWN : Server.SPAWN_ENTITY;
-      Packet packet = roundTrip(CLIENTBOUND, kind, protocol, out -> {
+      return roundTrip(CLIENTBOUND, kind, protocol, out -> {
         VARINT.encode(out, id);
         out.writeZero(16);
         if (!namedPlayer) VARINT.encode(out, name.equals("Player") ? 156 : 53); // 26.2 registry
@@ -1524,8 +1602,20 @@ final class EntityDestroyFeedbackTest {
           out.writeZero(5); // zero LP velocity, three angles, zero data
         }
       });
-      write(kind, packet);
-      Entity entity = user.meta().connection().entityBy(id);
+    }
+
+    PacketReceiveEvent respawnPlayer(int id) {
+      Packet spawn = spawnPacket(id, "Player");
+      assertTrue(binding.send(spawn).isSuccess());
+      var reply = readAcknowledgement();
+      assertWritten((Server) spawn.type());
+      return reply;
+    }
+
+    Entity spawn(int id, String name) {
+      Packet packet = spawnPacket(id, name);
+      write((Server) packet.type(), packet);
+      Entity entity = user.meta().connection().serverEntityById(id);
       assertNotNull(entity);
       assertEquals(-0.5, entity.immediateServerPosition.getX());
       assertEquals(name.equals("Player"), entity.isPlayer);
@@ -1670,15 +1760,19 @@ final class EntityDestroyFeedbackTest {
     }
 
     void acknowledge() {
+      var ack = readAcknowledgement();
+      PacketEventBus.dispatch(ack);
+      assertTrue(ack.isCancelled());
+    }
+
+    PacketReceiveEvent readAcknowledgement() {
       ByteBuf output = channel.readOutbound();
       assertNotNull(output, "Expected a native feedback packet");
       try {
         int protocol = user.protocolVersion();
         Packet packet = WirePackets.decodePacket(CLIENTBOUND, ConnectionState.PLAY, protocol, output);
         NativeFeedbackTestSupport.assertFeedbackType(protocol, packet.type(), true);
-        var ack = NativeFeedbackTestSupport.acknowledgement(user, packet);
-        PacketEventBus.dispatch(ack);
-        assertTrue(ack.isCancelled());
+        return NativeFeedbackTestSupport.acknowledgement(user, packet);
       } finally {
         output.release();
       }

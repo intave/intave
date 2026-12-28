@@ -81,7 +81,6 @@ class EntityMountTrackerTest {
     feedback = new NativeFeedbackTestSupport();
     feedback.linker.linkSubscriptionsIn(new EntityTracker());
     BlockPhysics.setup(MinecraftVersions.VER26_3);
-    Entity.setup();
   }
 
   @AfterEach
@@ -394,7 +393,7 @@ class EntityMountTrackerTest {
   @Test
   void mountingWaitsForAcknowledgementAndIncludesTheUntrackedLocalPlayer() {
     connect(VER_26_3);
-    assertNull(user.meta().connection().entityBy(PLAYER));
+    assertNull(user.meta().connection().clientEntityById(PLAYER));
     passengers(vehicle.entityId(), PLAYER);
     assertFalse(user.meta().movement().isInVehicle());
     acknowledge();
@@ -820,7 +819,7 @@ class EntityMountTrackerTest {
     passengers(9999, PLAYER);
     acknowledge();
     assertFalse(user.meta().movement().isInVehicle());
-    user.meta().connection().markForDeletion(vehicle.entityId());
+    user.meta().connection().removeClientEntity(vehicle);
     passengers(vehicle.entityId(), PLAYER);
     acknowledge();
     assertFalse(user.meta().movement().isInVehicle());
@@ -832,17 +831,16 @@ class EntityMountTrackerTest {
   }
 
   @Test
-  void batchedRemovalOnlyDropsEntitiesThatAreStillMarked() {
+  void delayedRemovalOnlyDropsTheOriginalSpawn() {
     connect(VER_26_3);
     Entity destroyed = entity(11);
-    entity(12);
+    Entity previous = entity(12);
     var connection = user.meta().connection();
-    connection.markForDeletion(destroyed.entityId());
-    connection.markForDeletion(12);
     Entity respawned = entity(12);
-    connection.removeEntitiesIfMarked(new int[]{destroyed.entityId(), 12});
-    assertNull(connection.entityBy(destroyed.entityId()));
-    assertSame(respawned, connection.entityBy(12));
+    assertTrue(connection.removeClientEntity(destroyed));
+    assertFalse(connection.removeClientEntity(previous));
+    assertNull(connection.clientEntityById(destroyed.entityId()));
+    assertSame(respawned, connection.clientEntityById(12));
   }
 
   @Test

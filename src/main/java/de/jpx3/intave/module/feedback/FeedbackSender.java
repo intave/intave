@@ -82,6 +82,10 @@ public final class FeedbackSender extends Module {
     synchronize(user, event, callback, null, 0);
   }
 
+  public void synchronizeBefore(User user, PacketSendEvent event, EmptyFeedbackCallback callback) {
+    synchronizePacket(user, event, FeedbackPosition.BEFORE, callback, null, null, 0, null);
+  }
+
   public void synchronize(User user, EmptyFeedbackCallback callback) {
     synchronize(user, callback, 0);
   }
@@ -126,7 +130,7 @@ public final class FeedbackSender extends Module {
 
   private void synchronizePacket(
     User user, PacketSendEvent event, FeedbackPosition first,
-    @Nullable EmptyFeedbackCallback before, EmptyFeedbackCallback after,
+    @Nullable EmptyFeedbackCallback before, @Nullable EmptyFeedbackCallback after,
     @Nullable FeedbackObserver observer, int options, @Nullable Motion motion
   ) {
     ReentrantLock lock = userLock(user);
@@ -152,8 +156,10 @@ public final class FeedbackSender extends Module {
         event.addSendBefore(queueRequest(user, null, before, observer, options, debugSource,
           FeedbackPosition.BEFORE, source));
       }
-      event.addSendAfter(queueRequest(user, null, after, observer, options, debugSource,
-        FeedbackPosition.AFTER, source));
+      if (after != null) {
+        event.addSendAfter(queueRequest(user, null, after, observer, options, debugSource,
+          FeedbackPosition.AFTER, source));
+      }
     } finally {
       lock.unlock();
     }

@@ -133,7 +133,7 @@ final class PacketDelayerTest {
     assertFalse(write(SPAWN_ENTITY, spawnBytes));
     assertFalse(write(UPDATE_ATTRIBUTES, scaleBytes));
     assertFalse(write(ENTITY_POSITION_SYNC, syncBytes));
-    assertNull(connection.entityBy(id));
+    assertNull(connection.serverEntityById(id));
     scale.setEntityId(PLAYER_ID);
     byte[] selfScale = payload(scale);
     assertTrue(write(UPDATE_ATTRIBUTES, selfScale));
@@ -146,7 +146,7 @@ final class PacketDelayerTest {
     assertForwarded(UPDATE_ATTRIBUTES, scaleBytes);
     assertForwarded(ENTITY_POSITION_SYNC, syncBytes);
     assertForwarded(ENTITY_EQUIPMENT, emptyMainHand(id + 1));
-    var target = connection.entityBy(id);
+    var target = connection.serverEntityById(id);
     assertEquals(0.9, target.reachHitbox(false).width(), 1e-6);
     assertEquals(sync.position(), target.immediateServerPosition);
 

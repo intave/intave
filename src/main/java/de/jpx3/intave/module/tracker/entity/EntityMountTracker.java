@@ -23,27 +23,33 @@ final class EntityMountTracker {
     if (vehicleId == -1) {
       detach(observer, passengerId);
     } else {
-      Entity vehicle = observer.meta().connection().entityBy(vehicleId);
-      if (present(vehicle)) attach(observer, vehicle, passengerId);
+      Entity vehicle = observer.meta().connection().clientEntityById(vehicleId);
+      if (vehicle != null) {
+        attach(observer, vehicle, passengerId);
+      }
     }
   }
 
   void applyPassengers(User observer, int vehicleId, int[] passengers) {
     ConnectionMetadata connection = observer.meta().connection();
-    Entity vehicle = connection.entityBy(vehicleId);
+    Entity vehicle = connection.clientEntityById(vehicleId);
     // ClientPacketListener also ignores passenger updates for unknown vehicles.
-    if (!present(vehicle)) return;
+    if (vehicle == null) {
+      return;
+    }
 
     boolean wasDriver = connection.isFirstPassenger(vehicleId, observer.entityId());
     Set<Integer> desired = new LinkedHashSet<>();
     for (int passengerId : passengers) {
-      if (passengerId == observer.entityId() || present(connection.entityBy(passengerId))) {
+      if (passengerId == observer.entityId() || connection.clientEntityById(passengerId) != null) {
         desired.add(passengerId);
       }
     }
     // This map includes the local player, who has no tracked passenger Entity.
     for (int passengerId : connection.sittingOn(vehicleId)) {
-      if (!desired.contains(passengerId)) detach(observer, passengerId);
+      if (!desired.contains(passengerId)) {
+        detach(observer, passengerId);
+      }
     }
     vehicle.clearPassengers();
     for (int passengerId : desired) {
@@ -59,35 +65,45 @@ final class EntityMountTracker {
 
   void removeEntity(ConnectionMetadata connection, int entityId, Entity removed) {
     for (int passengerId : connection.sittingOn(entityId)) {
-      unlinkPassenger(connection, passengerId, connection.entityBy(passengerId));
+      unlinkPassenger(connection, passengerId, connection.clientEntityById(passengerId));
     }
     unlinkPassenger(connection, entityId, removed);
   }
 
   private void attach(User observer, Entity vehicle, int passengerId) {
     ConnectionMetadata connection = observer.meta().connection();
-    Entity passenger = connection.entityBy(passengerId);
+    Entity passenger = connection.clientEntityById(passengerId);
     boolean localPlayer = passengerId == observer.entityId();
-    if (!localPlayer && !present(passenger)) return;
+    if (!localPlayer && passenger == null) {
+      return;
+    }
 
-    if (present(passenger)) {
+    if (passenger != null) {
       Entity previous = passenger.vehicle();
-      if (previous != null && previous != vehicle) previous.removePassenger(passenger);
-      if (!vehicle.passengers().contains(passenger)) vehicle.addPassenger(passenger);
+      if (previous != null && previous != vehicle) {
+        previous.removePassenger(passenger);
+      }
+      if (!vehicle.passengers().contains(passenger)) {
+        vehicle.addPassenger(passenger);
+      }
       passenger.mountToEntity(vehicle);
     }
     connection.noteMount(passengerId, vehicle.entityId());
     if (localPlayer) {
       MovementMetadata movement = observer.meta().movement();
-      if (movement.vehicle() == vehicle) return;
-      if (movement.isInVehicle()) movement.dismountRidingEntity("Vehicle switch", false);
+      if (movement.vehicle() == vehicle) {
+        return;
+      }
+      if (movement.isInVehicle()) {
+        movement.dismountRidingEntity("Vehicle switch", false);
+      }
       movement.setVehicle(vehicle);
     }
   }
 
   private void detach(User observer, int passengerId) {
     ConnectionMetadata connection = observer.meta().connection();
-    unlinkPassenger(connection, passengerId, connection.entityBy(passengerId));
+    unlinkPassenger(connection, passengerId, connection.clientEntityById(passengerId));
     if (passengerId == observer.entityId()) {
       // The server has already changed the mount; teleporting here would undo it.
       observer.meta().movement().dismountRidingEntity("Dismount", false);
@@ -95,15 +111,13 @@ final class EntityMountTracker {
   }
 
   private void unlinkPassenger(ConnectionMetadata connection, int passengerId, Entity passenger) {
-    if (present(passenger)) {
+    if (passenger != null) {
       Entity vehicle = passenger.vehicle();
-      if (vehicle != null) vehicle.removePassenger(passenger);
+      if (vehicle != null) {
+        vehicle.removePassenger(passenger);
+      }
       passenger.unmountFromEntity();
     }
     connection.noteDismount(passengerId);
-  }
-
-  private boolean present(Entity entity) {
-    return entity != null && !(entity instanceof Entity.Destroyed);
   }
 }

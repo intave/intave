@@ -223,7 +223,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   public void entityCommand(User user) {
 
     ConnectionMetadata connection = user.meta().connection();
-    int totalEntities = connection.entities().size();
+    int totalEntities = connection.clientEntities().size();
     int tracedEntities = connection.tracedEntities().size();
     user.sendTranslatedMessage("entities.summary", totalEntities, tracedEntities);
     user.sendMessage(IntavePlugin.prefix() + connection.tracedEntities().stream().map(entity -> entity.entityName() + "/" + entity.entityId()).collect(Collectors.toList()));

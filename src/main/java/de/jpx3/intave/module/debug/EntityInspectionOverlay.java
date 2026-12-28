@@ -55,8 +55,10 @@ final class EntityInspectionOverlay implements DebugOverlay.Ticking {
     Entity target = null;
     RawVector3d nearestHit = null;
     double nearestSquared = Double.POSITIVE_INFINITY;
-    for (Entity entity : user.meta().connection().entities()) {
-      if (entity instanceof Entity.Destroyed || entity.entityId() == selfId) continue;
+    for (Entity entity : user.meta().connection().clientEntities()) {
+      if (entity.entityId() == selfId) {
+        continue;
+      }
       BoundingBox box = entity.boundingBox();
       RawVector3d hit = start;
       if (!box.contains(eyes)) {

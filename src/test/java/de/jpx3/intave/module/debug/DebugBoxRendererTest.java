@@ -1748,7 +1748,7 @@ class DebugBoxRendererTest {
         sample.run();
         assertNull(viewer.wire.readOutbound());
 
-        viewer.meta.connection().markForDeletion(2, new Entity.Destroyed());
+        viewer.meta.connection().removeClientEntity(viewer.meta.connection().clientEntityById(2));
         sample.run();
         var moved = new HashSet<Integer>();
         for (int i = 0; i < ids.size(); i++) moved.add(assertInstanceOf(EntityPositionUpdate.class, read(viewer.wire)).entityId());
@@ -2981,7 +2981,7 @@ class DebugBoxRendererTest {
       Set<Integer> otherIds = readDisplayIds(second.wire);
       first.tick();
       assertNull(first.wire.readOutbound());
-      first.meta.connection().markForDeletion(123, new Entity.Destroyed());
+      first.meta.connection().removeClientEntity(target);
       first.tick();
       assertRemoved(first.wire, ids);
       first.meta.connection().enterEntity(target);

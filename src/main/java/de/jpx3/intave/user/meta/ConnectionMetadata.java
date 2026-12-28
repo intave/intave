@@ -32,6 +32,7 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityPistonTracker;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.world.WorldHeight;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import org.bukkit.entity.Player;
 
 import java.util.*;
@@ -52,7 +53,11 @@ public final class ConnectionMetadata {
   // Feedback sends can synchronously invoke teleport and velocity listeners.
   public final ReentrantLock feedbackAndTeleportLock = new ReentrantLock();
   private final Map<Long, Queue<FeedbackRequest<?>>> transactionOptionalAppendMap = Maps.newConcurrentMap();
-  private final Map<Integer, Entity> entitiesById = Maps.newConcurrentMap();
+  // A spawn has one identity. The two views advance at send time and in client feedback order.
+  private final Map<Integer, Entity> serversideEntitiesById = Maps.newConcurrentMap();
+  private final Map<Integer, Entity> clientsideEntitiesById = Maps.newConcurrentMap();
+  private final IntOpenHashSet destroyedEntityIds = new IntOpenHashSet();
+  private long destroyTransaction = -1;
   private final List<Entity> movementColliders = new CopyOnWriteArrayList<>();
   public final EntityPistonTracker entityPistons = new EntityPistonTracker();
   private final Map<Integer, Integer> entityVehicles = Maps.newConcurrentMap();
@@ -68,7 +73,6 @@ public final class ConnectionMetadata {
   private final ClientScoreboard clientScoreboard = new ClientScoreboard();
   public final Map<UUID, String> playerProfileNames = Collections.synchronizedMap(new HashMap<>());
 
-  private final Set<Integer> entityIds = ConcurrentHashMap.newKeySet();
   private final List<Entity> synchronizedEntities = Lists.newCopyOnWriteArrayList();
   public PendingCountingFeedbackObserver pendingBlockUpdates;
   private final Map<Long, Deque<Long>> remainingPingPacketTimestamps = new ConcurrentHashMap<>();
@@ -391,16 +395,16 @@ public final class ConnectionMetadata {
   public Collection<Entity> entitiesForClientTick(int viewerId) {
     if (frozenTicksToRun > 0) {
       frozenTicksToRun--;
-      return entitiesById.values();
+      return clientEntities();
     }
     if (!entityTicksFrozen) {
-	    return entitiesById.values();
+      return clientEntities();
     }
 
     // Frozen worlds still tick players, their root vehicles and the passengers of those vehicles.
     Deque<Integer> pending = new ArrayDeque<>();
     pending.add(viewerId);
-    for (Entity entity : entitiesById.values()) {
+    for (Entity entity : clientEntities()) {
       if (entity.isPlayer) {
 	      pending.add(entity.entityId());
       }
@@ -412,7 +416,7 @@ public final class ConnectionMetadata {
       if (!visited.add(id)) {
 	      continue;
       }
-      Entity entity = entityBy(id);
+      Entity entity = clientEntityById(id);
       if (entity != null) {
 	      ticking.add(entity);
       }
@@ -425,30 +429,60 @@ public final class ConnectionMetadata {
     return ticking;
   }
 
-  @Deprecated
-  public Collection<Entity> entities() {
-    return entitiesById.values();
+  public Collection<Entity> clientEntities() {
+    return clientsideEntitiesById.values();
   }
 
   @Nullable
-  public Entity entityBy(int identifier) {
-    return entitiesById.get(identifier);
+  public Entity clientEntityById(int id) {
+    return clientsideEntitiesById.get(id);
   }
 
   @Nullable
-  public Entity entityBy(Integer identifier) {
-    return entitiesById.get(identifier);
+  public Entity serverEntityById(int id) {
+    return serversideEntitiesById.get(id);
   }
 
-  public void enterEntity(Entity entity) {
-    Entity previous = entitiesById.put(entity.entityId(), entity);
+  @Nullable
+  public Entity enterServerEntity(Entity entity) {
+    return serversideEntitiesById.put(entity.entityId(), entity);
+  }
+
+  @Nullable
+  public Entity removeServerEntity(int id) {
+    if (destroyTransaction != transactionNumCounter) {
+      destroyTransaction = transactionNumCounter;
+      destroyedEntityIds.clear();
+    }
+    destroyedEntityIds.add(id);
+    return serversideEntitiesById.remove(id);
+  }
+
+  public boolean destroyedSinceLastFeedback(int id) {
+    return destroyTransaction == transactionNumCounter && destroyedEntityIds.contains(id);
+  }
+
+  public void enterClientEntity(Entity entity) {
+    Entity previous = clientsideEntitiesById.put(entity.entityId(), entity);
     if (previous != null) {
       movementColliders.remove(previous);
     }
     if (entity.hasTypeData() && (entity.typeData().isBoat() || "HappyGhast".equals(entity.entityName()))) {
       movementColliders.add(entity);
     }
-    entityIds.add(entity.entityId());
+  }
+
+  public boolean removeClientEntity(Entity entity) {
+    if (!clientsideEntitiesById.remove(entity.entityId(), entity)) {
+      return false;
+    }
+    movementColliders.remove(entity);
+    return true;
+  }
+
+  public void enterEntity(Entity entity) {
+    enterServerEntity(entity);
+    enterClientEntity(entity);
   }
 
   Iterable<Entity> movementColliders() {
@@ -457,35 +491,6 @@ public final class ConnectionMetadata {
 
   public void clearMovementColliders() {
     movementColliders.clear();
-  }
-
-  public Entity markForDeletion(int entityId) {
-    return markForDeletion(entityId, (Entity.Destroyed) Entity.destroyedEntity());
-  }
-
-  public Entity markForDeletion(int entityId, Entity.Destroyed marker) {
-    Entity old = entitiesById.put(entityId, marker);
-    if (old != null) {
-      movementColliders.remove(old);
-    }
-    entityIds.remove(entityId);
-    return old;
-  }
-
-  public void removeEntityIfMarked(int entityId) {
-    entitiesById.remove(entityId, Entity.destroyedEntity());
-  }
-
-  public void removeEntitiesIfMarked(int[] entityIds) {
-    for (int entityId : entityIds) {
-      removeEntityIfMarked(entityId);
-    }
-  }
-
-  public void removeEntitiesIfMarked(int[] entityIds, Entity.Destroyed marker) {
-    for (int entityId : entityIds) {
-      entitiesById.remove(entityId, marker);
-    }
   }
 
   public void queueToNextTransaction(Runnable runnable) {
@@ -540,7 +545,7 @@ public final class ConnectionMetadata {
     return outboundPacketBuffer;
   }
 
-  public Set<Integer> entityIds() {
-    return entityIds;
+  public Set<Integer> clientEntityIds() {
+    return clientsideEntitiesById.keySet();
   }
 }

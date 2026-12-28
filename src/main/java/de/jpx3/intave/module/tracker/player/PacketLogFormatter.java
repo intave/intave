@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.packet.contract.Packet;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
 import de.jpx3.intave.packet.contract.immutable.PrimaryEntityAddressed;
 import de.jpx3.intave.packet.wire.AbstractMutable;
@@ -55,7 +56,8 @@ final class PacketLogFormatter {
       }
       if (packet instanceof PrimaryEntityAddressed) {
         int id = ((PrimaryEntityAddressed) packet).entityId();
-        fields.add("entity=" + user.meta().connection().entityBy(id));
+        fields.add("entity=" + (packet.type() instanceof PacketType.Server
+          ? user.meta().connection().serverEntityById(id) : user.meta().connection().clientEntityById(id)));
       }
       if (packet instanceof EntityVelocityPacket) {
         Motion motion = ((EntityVelocityPacket) packet).motionSnapshot();

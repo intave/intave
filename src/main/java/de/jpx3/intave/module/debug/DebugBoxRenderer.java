@@ -143,10 +143,7 @@ public final class DebugBoxRenderer extends Module {
       clear(user, DEBUG_HITBOXES);
       return;
     }
-    List<Entity> entities = new ArrayList<>();
-    for (Entity entity : user.meta().connection().entities()) {
-      if (!(entity instanceof Entity.Destroyed)) entities.add(entity);
-    }
+    List<Entity> entities = new ArrayList<>(user.meta().connection().clientEntities());
     if (user.protocolVersion() < VER_1_19_4) {
       entities.forEach(entity -> particles(user, entity.boundingBox()));
       return;
@@ -201,7 +198,9 @@ public final class DebugBoxRenderer extends Module {
   }
 
   public void recordHitboxChange(User user, Entity entity, Entity.HitboxChange change) {
-    if (!enabled || entity == null || change == null || entity instanceof Entity.Destroyed) return;
+    if (!enabled || entity == null || change == null) {
+      return;
+    }
     if (!user.receives(DEBUG_HITBOX_CHANGES) || user.protocolVersion() < VER_1_19_4) return;
     if (entity.entityId() == user.entityId()) return;
     user.binding().executeOnEventLoop(() -> {

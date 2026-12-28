@@ -400,9 +400,9 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
       order.targetEntity(action, packet.entityId(), packet.hand(), secondary);
       if (action == Action.INTERACT_AT && protocol < VER_26_1_1) {
         // Only ArmorStand overrides Entity.interactAt and can consume the click.
-        Entity entity = session.meta().connection().entityBy(packet.entityId());
+        Entity entity = session.meta().connection().clientEntityById(packet.entityId());
         if (entity != null && entity.clientSynchronized && entity.hasTypeData()
-          && !(entity instanceof Entity.Destroyed) && !entity.typeData().isArmorStand()) {
+          && !entity.typeData().isArmorStand()) {
           order.expect(Action.INTERACT);
         }
       }

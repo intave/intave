@@ -41,9 +41,13 @@ public final class EntityPositionPath {
 		}
 
 		default int[] snapshotTickOffsets() {
-			if (!stepped()) return null;
+			if (!stepped()) {
+				return null;
+			}
 			int[] offsets = new int[stepCount()];
-			for (int i = 0; i < offsets.length; i++) offsets[i] = tickOffset(i);
+			for (int i = 0; i < offsets.length; i++) {
+				offsets[i] = tickOffset(i);
+			}
 			return offsets;
 		}
 	}
@@ -73,20 +77,30 @@ public final class EntityPositionPath {
 				ByteBufStreamCodecs.VARINT.encode(output, path.stepped ? 1 : 0);
 				if (path.stepped) {
 					ByteBufStreamCodecs.VARINT.encode(output, path.steps.size());
-					for (Step step : path.steps) Step.STREAM_CODEC.encode(output, step);
-					if (withStartImmediately) ByteBufStreamCodecs.BOOLEAN.encode(output, path.startImmediately);
+					for (Step step : path.steps) {
+						Step.STREAM_CODEC.encode(output, step);
+					}
+					if (withStartImmediately) {
+						ByteBufStreamCodecs.BOOLEAN.encode(output, path.startImmediately);
+					}
 				} else {
 					Position.STREAM_CODEC.encode(output, path.endPosition());
 				}
 			},
 			input -> {
 				int type = ByteBufStreamCodecs.VARINT.decode(input);
-				if (type == 0) return linear(Position.STREAM_CODEC.decode(input));
-				if (type != 1) throw new IllegalArgumentException("Invalid position path type: " + type);
+				if (type == 0) {
+					return linear(Position.STREAM_CODEC.decode(input));
+				}
+				if (type != 1) {
+					throw new IllegalArgumentException("Invalid position path type: " + type);
+				}
 				int reserved = withStartImmediately ? 1 : 0;
 				int size = count(input, Math.max(0, input.readableBytes() - reserved) / 25);
 				List<Step> steps = new ArrayList<>(size);
-				for (int i = 0; i < size; i++) steps.add(Step.STREAM_CODEC.decode(input));
+				for (int i = 0; i < size; i++) {
+					steps.add(Step.STREAM_CODEC.decode(input));
+				}
 				boolean startImmediately = withStartImmediately && ByteBufStreamCodecs.BOOLEAN.decode(input);
 				return new EntityPositionPath(true, steps, startImmediately);
 			}
@@ -102,7 +116,9 @@ public final class EntityPositionPath {
 	}
 
 	public EntityPositionPath(boolean stepped, List<Step> steps, boolean startImmediately) {
-		if (steps.isEmpty()) throw new IllegalArgumentException("Empty position path");
+		if (steps.isEmpty()) {
+			throw new IllegalArgumentException("Empty position path");
+		}
 		if (!stepped && (steps.size() != 1 || steps.get(0).tickOffset() != 0 || startImmediately)) {
 			throw new IllegalArgumentException("Linear position paths require one step with a zero tick offset");
 		}
@@ -142,11 +158,22 @@ public final class EntityPositionPath {
 		for (Step step : steps) {
 			if (!step.position().isImmutable()) {
 				List<Step> snapshot = new ArrayList<>(steps.size());
-				for (Step entry : steps) snapshot.add(new Step(entry.position().immutable(), entry.tickOffset()));
+				for (Step entry : steps) {
+					snapshot.add(new Step(entry.position().immutable(), entry.tickOffset()));
+				}
 				return new EntityPositionPath(stepped, snapshot, startImmediately);
 			}
 		}
 		return this;
+	}
+
+	@Override
+	public String toString() {
+		return "EntityPositionPath{" +
+			"stepped=" + stepped +
+			", steps=" + steps +
+			", startImmediately=" + startImmediately +
+			'}';
 	}
 
 	public static final class Step {
@@ -170,6 +197,31 @@ public final class EntityPositionPath {
 
 		public int tickOffset() {
 			return tickOffset;
+		}
+
+		@Override
+		public String toString() {
+			return "Step{" +
+				"position=" + position +
+				", tickOffset=" + tickOffset +
+				'}';
+		}
+
+		@Override
+		public int hashCode() {
+			return Objects.hash(position, tickOffset);
+		}
+
+		@Override
+		public boolean equals(Object obj) {
+			if (this == obj) {
+				return true;
+			}
+			if (!(obj instanceof Step)) {
+				return false;
+			}
+			Step other = (Step) obj;
+			return position.equals(other.position) && tickOffset == other.tickOffset;
 		}
 	}
 }

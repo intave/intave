@@ -41,12 +41,6 @@ import java.util.function.UnaryOperator;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 
 public class Entity {
-  /*
-  Dead entities are used to identify recently removed entities.
-  Some packets are synchronized and some are processed immediately so
-  this type of entity ensures that the synchrosized packets are handled correctly.
-  */
-  private static Entity DESTROYED_ENTITY;
   private static final int PROTOCOL_1_16_2 = 751;
   private static final MinecraftKey SHIELD = MinecraftKey.withDefaultNamespace("shield");
   private volatile EntityTypeData typeData;
@@ -1238,40 +1232,8 @@ public class Entity {
     return hitboxShape;
   }
 
-  public static void setup() {
-    /*
-      Avoid possible class order deadlock
-     */
-    DESTROYED_ENTITY = new Destroyed();
-  }
-
-  /*
-  Dead entities are used to identify recently removed entities.
-
-  Some packets are synchronized and some are processed immediately so
-  this type of entity ensures that the synchrosized packets are handled correctly.
-   */
-  public static Entity destroyedEntity() {
-    return DESTROYED_ENTITY;
-  }
-
-  public static final class Destroyed extends Entity {
-    private static final EntityTypeData TYPE = new EntityTypeData("destroyed", HitboxSize.zero(), -1, false, 8);
-
-    public Destroyed() {
-      super(0, TYPE, false);
-    }
-
-    @Override
-    void onLivingUpdate(float tickSpeed) {
-    }
-  }
-
   @Override
   public String toString() {
-    if (this instanceof Destroyed) {
-      return "E[Destroyed]";
-    }
     if (typeData == null) {
       return "E[" + entityId + "]";
     }

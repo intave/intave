@@ -32,6 +32,7 @@ import de.jpx3.intave.packet.contract.immutable.ResourcePackPushPacket;
 import de.jpx3.intave.packet.contract.immutable.ResourcePackStatusPacket;
 import de.jpx3.intave.packet.contract.immutable.WindowTransaction;
 import de.jpx3.intave.packet.contract.mutable.MutableKeepAliveInPacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
@@ -129,6 +130,12 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 		long sequence = connection.transactionNumCounter++;
 		var context = new FeedbackEvent(sequence, sequence, 0, FeedbackTransport.PING, FeedbackPosition.STANDALONE, null, 0);
 		connection.feedback().resolved(context, FeedbackStatus.ACKNOWLEDGED, millis * 1_000_000L, 0);
+	}
+
+	public static void acknowledgeNextFeedback(User user) {
+		var reply = queueAcknowledgement(user, () -> {});
+		PacketEventBus.dispatch(reply);
+		assertTrue(reply.isCancelled());
 	}
 
 	public static PacketReceiveEvent queueAcknowledgement(User user, Runnable acknowledged) {

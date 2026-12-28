@@ -240,7 +240,7 @@ final class PistonReachTest {
       out.writeZero(4).writeByte(127);
     });
     PacketEventBus.dispatch(new PacketSendEvent(user, spawn));
-    Entity entity = user.meta().connection().entityBy(id);
+    Entity entity = user.meta().connection().clientEntityById(id);
     entity.health = 20;
     entity.setResponseTracingEnabled(true);
     return entity;

@@ -182,7 +182,7 @@ public final class UserPlayerContainer implements PlayerContainer {
   @Override
   public boolean cursorUponEntity(int id, float expansion) {
     MetadataBundle meta = user.meta();
-    Entity entity = meta.connection().entityBy(id);
+    Entity entity = meta.connection().clientEntityById(id);
 
     MovementMetadata movementData = meta.movement();
     ProtocolMetadata clientData = meta.protocol();

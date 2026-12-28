@@ -22,6 +22,8 @@ import de.jpx3.intave.module.feedback.key.KeyGenerator;
 import de.jpx3.intave.packet.contract.Packet;
 import org.bukkit.entity.Player;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 public class FeedbackRequest<T> {
@@ -35,6 +37,7 @@ public class FeedbackRequest<T> {
   private final long created;
   private final int options;
   private final @Nullable FeedbackEvent event;
+  private @Nullable List<Runnable> afterAcknowledgement;
 
   private boolean preThreadInjectionPassed = false;
   private @Nullable String debugSource;
@@ -84,10 +87,18 @@ public class FeedbackRequest<T> {
     }
   }
 
+  void afterAcknowledgement(Runnable action) {
+    if (afterAcknowledgement == null) {
+      afterAcknowledgement = new ArrayList<>();
+    }
+    afterAcknowledgement.add(action);
+  }
+
   void acknowledge(Player player) {
-    if (callback == null) return;
     try {
-      callback.success(player, obj);
+      if (callback != null) {
+        callback.success(player, obj);
+      }
       if (observer != null) {
         observer.received(this);
       }
@@ -95,6 +106,16 @@ public class FeedbackRequest<T> {
       if (IntaveControl.DEBUG) {
         IntaveLogger.logger().error("Error while acknowledging " + callback + " for " + player, e);
       }
+    }
+    if (afterAcknowledgement != null) {
+      for (Runnable action : afterAcknowledgement) {
+        try {
+          action.run();
+        } catch (Exception e) {
+          IntaveLogger.report("Failed to apply feedback callback", e);
+        }
+      }
+      afterAcknowledgement = null;
     }
   }
 

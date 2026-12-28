@@ -140,8 +140,10 @@ final class HitboxChangeOverlay implements DebugOverlay.Ticking {
     Position viewer = user.meta().movement().position();
     Entity nearest = null;
     double nearestSquared = Double.POSITIVE_INFINITY;
-    for (Entity entity : user.meta().connection().entities()) {
-      if (entity instanceof Entity.Destroyed || entity.entityId() == selfId) continue;
+    for (Entity entity : user.meta().connection().clientEntities()) {
+      if (entity.entityId() == selfId) {
+        continue;
+      }
       double squared = viewer.distanceSquared(entity.position.posX, entity.position.posY, entity.position.posZ);
       if (squared < nearestSquared
         || (squared == nearestSquared && nearest != null && entity.entityId() < nearest.entityId())) {

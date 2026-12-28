@@ -31,7 +31,6 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.packet.contract.immutable.ArmSwing;
@@ -111,30 +110,47 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   }
 
   @OnReceive(priority = LAST)
-  public void receiveUseEntityPacket(User user, Cancellable cancellable, EntityInteraction packet, PacketEvent event) {
+  public void receiveUseEntityPacket(
+    User user, Cancellable cancellable, EntityInteraction packet, PacketEvent event
+  ) {
     if (packet.action() == ATTACK) {
+      int entityId = packet.entityId();
+      ConnectionMetadata connection = user.meta().connection();
+      Entity entity = connection.clientEntityById(entityId);
+      if (entity == null) {
+        if (connection.serverEntityById(entityId) != null) {
+          cancellable.setCancelled(true);
+          Violation violation = Violation.builderFor(Hitbox.class)
+            .forUser(user)
+            .withTranslatedMessage("violation.unconfirmedTarget")
+            .withDetails("entity " + entityId)
+            .withVL(0)
+            .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
+            .build();
+          Modules.violationProcessor().processViolation(violation);
+          debugReachSkipped(user, entityId, "spawn not confirmed");
+        } else {
+          debugReachSkipped(user, entityId, "target not tracked");
+        }
+        return;
+      }
+
       AbilityMetadata abilities = user.meta().abilities();
       MovementMetadata movement = user.meta().movement();
       List<Action> pendingActions = currentAttacks(user).queuedActions;
-      int entityId = packet.entityId();
-      Entity entity = EntityTracker.entityByIdentifier(user, entityId);
       boolean debugReach = user.receives(MessageChannel.DEBUG_REACH);
       boolean playerDead = user.isDeadOnServer();
       // Allow attacks on invalid entity states
-      if (entity == null
-        || entity instanceof Entity.Destroyed
-        || entity.isInVehicle() || !canTraceTarget(user, entity)
+      if (entity.isInVehicle() || !canTraceTarget(user, entity)
         || playerDead
         || abilities.inGameModeIncludePending(GameMode.SPECTATOR)
       ) {
         if (debugReach) {
-          String reason = entity == null ? "target not tracked"
-            : entity instanceof Entity.Destroyed ? "target destroyed"
-            : entity.isInVehicle() ? "target in vehicle"
+          String reason = entity.isInVehicle() ? "target in vehicle"
             : !canTraceTarget(user, entity) ? "target not alive or projectile position uncertain"
             : playerDead ? "player not alive"
             : "spectator mode";
-          Attack snapshot = new Attack(entityId, entity, entity == null ? 0 : entity.pendingFeedbackPackets(), movement.pose(), user);
+          Attack snapshot = new Attack(entityId, entity, entity.pendingFeedbackPackets(), movement.pose(), user);
           user.sendMessage(skippedReach(entityId, reason) + reachSnapshotDetails(user, snapshot));
         }
         return;
@@ -308,7 +324,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       if (pendingAction instanceof Attack) {
         Attack pendingAttack = (Attack) pendingAction;
         boolean playerDead = user.isDeadOnServer();
-        Entity attackedEntity = EntityTracker.entityByIdentifier(user, pendingAttack.entityId);
+        Entity attackedEntity = user.meta().connection().clientEntityById(pendingAttack.entityId);
 
         if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
           if (pendingAttack.shouldResend()) {
@@ -319,13 +335,11 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         // Once again ignore invalid entity states to make sure nothing is processed wrongly
         if (playerDead
           || attackedEntity == null
-          || attackedEntity instanceof Entity.Destroyed
           || attackedEntity != pendingAttack.target
           || (attackedEntity.hasTypeData() && attackedEntity.typeData().isFireball() && !canTraceTarget(user, attackedEntity))
         ) {
           String reason = playerDead ? "player no longer alive"
             : attackedEntity == null ? "target no longer tracked"
-            : attackedEntity instanceof Entity.Destroyed ? "target destroyed"
             : attackedEntity != pendingAttack.target ? "target replaced"
             : "fireball position uncertain";
           debugReachSkipped(user, pendingAttack.entityId(), reason);
@@ -794,7 +808,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       int entityId, long pendingFeedbackPackets,
       Pose playerPose, User user
     ) {
-      this(entityId, EntityTracker.entityByIdentifier(user, entityId), pendingFeedbackPackets, playerPose, user);
+      this(entityId, user.meta().connection().clientEntityById(entityId), pendingFeedbackPackets, playerPose, user);
     }
 
     private Attack(int entityId, Entity target, long pendingFeedbackPackets, Pose playerPose, User user) {

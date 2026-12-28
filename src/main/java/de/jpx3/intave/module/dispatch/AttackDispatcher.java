@@ -141,7 +141,7 @@ public final class AttackDispatcher extends Module {
       attackCooldown.reset(ResetCause.ATTACK);
     }
 
-    Entity entity = connectionData.entityBy(entityId);
+    Entity entity = connectionData.clientEntityById(entityId);
     if (entity == null) {
       return;
     }

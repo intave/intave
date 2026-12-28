@@ -110,7 +110,7 @@ final class HorsebackBlockBreakTest {
       out.writeByte(HORSE).writeZero(16).writeByte(67).writeDouble(0.5).writeDouble(64.4).writeDouble(0.5).writeZero(5));
     PacketEventBus.dispatch(new PacketSendEvent(user, spawn));
     var movement = user.meta().movement();
-    movement.setVehicle(user.meta().connection().entityBy(HORSE));
+    movement.setVehicle(user.meta().connection().clientEntityById(HORSE));
     movement.positionX = movement.lastPositionX = 0.5;
     movement.positionY = movement.lastPositionY = 64.4;
     movement.positionZ = movement.lastPositionZ = 0.5;

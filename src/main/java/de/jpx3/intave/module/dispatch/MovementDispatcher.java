@@ -230,7 +230,7 @@ public final class MovementDispatcher extends Module {
     Modules.feedback().synchronize(user, event, () -> {
       if (newLevel) applyRain(user, false);
       meta.attack().attackCooldown().respawn(user.protocolVersion());
-      meta.connection().entityPistons.reset(meta.connection().entities());
+      meta.connection().entityPistons.reset(meta.connection().clientEntities());
       movement.tickAmbiguousUpdates.removeIf(update -> update instanceof PistonActionUpdate);
       movement.setPistonSlimeMovements(Collections.emptyList());
       movement.pistonTick = PistonTick.EMPTY;

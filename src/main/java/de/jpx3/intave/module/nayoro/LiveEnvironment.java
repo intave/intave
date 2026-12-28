@@ -41,7 +41,7 @@ public final class LiveEnvironment implements Environment {
 
   @Override
   public boolean entityMoved(int entityId, double distance) {
-    Entity entity = user.meta().connection().entityBy(entityId);
+    Entity entity = user.meta().connection().clientEntityById(entityId);
     return entity != null && entity.moving(distance);
   }
 
@@ -52,13 +52,13 @@ public final class LiveEnvironment implements Environment {
 
   @Override
   public Set<Integer> entities() {
-    return user.meta().connection().entityIds();
+    return user.meta().connection().clientEntityIds();
   }
 
   @Override
   @Nullable
   public Position positionOf(int id) {
-    Entity entity = user.meta().connection().entityBy(id);
+    Entity entity = user.meta().connection().clientEntityById(id);
     if (entity == null) {
       return null;
     }
@@ -68,30 +68,34 @@ public final class LiveEnvironment implements Environment {
   @Override
   @Nullable
   public Rotation rotationOf(int id) {
-    if (id == player.id()) return player.rotation();
-    Entity entity = user.meta().connection().entityBy(id);
-    return entity == null || entity instanceof Entity.Destroyed ? null : entity.rotation();
+    if (id == player.id()) {
+      return player.rotation();
+    }
+    Entity entity = user.meta().connection().clientEntityById(id);
+    return entity == null ? null : entity.rotation();
   }
 
   @Override
   @Nullable
   public HitboxSize hitboxSizeOf(int id) {
-    Entity entity = user.meta().connection().entityBy(id);
-    if (entity == null || entity instanceof Entity.Destroyed || !entity.hasTypeData()) return null;
+    Entity entity = user.meta().connection().clientEntityById(id);
+    if (entity == null || !entity.hasTypeData()) {
+      return null;
+    }
     return entity.typeData().size();
   }
 
   @Override
   @Nullable
   public Item equipment(int id, Slot slot) {
-    Entity entity = user.meta().connection().entityBy(id);
+    Entity entity = user.meta().connection().clientEntityById(id);
     return entity == null ? null : entity.equipment(slot);
   }
 
   @Override
   @Nullable
   public PlayerHand blockingHand(int id) {
-    Entity entity = user.meta().connection().entityBy(id);
+    Entity entity = user.meta().connection().clientEntityById(id);
     return entity == null ? null : entity.blockingHand();
   }
 

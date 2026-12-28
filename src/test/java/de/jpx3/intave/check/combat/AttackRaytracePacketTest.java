@@ -13,8 +13,6 @@ package de.jpx3.intave.check.combat;
 
 import ac.intave.samples.event.AttackEvent;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
-import de.jpx3.intave.check.Check;
-import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
@@ -23,11 +21,13 @@ import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.nayoro.PacketEventDispatch;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
+import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Client;
@@ -68,7 +68,6 @@ import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -103,16 +102,7 @@ final class AttackRaytracePacketTest {
     binding = Binding.bind(channel);
     field(Binding.class, "connectionState").set(binding, PLAY);
 
-    linkCheck(Hitbox.class, Hitbox.HitboxMeta.class);
-  }
-
-  private void linkCheck(Class<? extends MetaCheck<?>> type, Class<?> meta) throws ReflectiveOperationException {
-    // The Bukkit plugin supplies configuration to the normal check constructor.
-    var check = type.cast(ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(type, Object.class.getConstructor()).newInstance());
-    field(Check.class, "enabled").setBoolean(check, true);
-    field(MetaCheck.class, "metaClass").set(check, meta);
-    linker.linkSubscriptionsIn(check);
+    linker.linkSubscriptionsIn(HitboxTestSupport.create());
   }
 
   @AfterEach
@@ -121,6 +111,101 @@ final class AttackRaytracePacketTest {
     binding.close();
     channel.finishAndReleaseAll();
     field(MinecraftVersion.class, "currentVersion").set(null, previousVersion);
+  }
+
+  @Test
+  void attackBeforeSpawnFeedbackIsCancelledOnceAndNeverReplayed() throws ReflectiveOperationException {
+    User user = user(777);
+    user.meta().movement().setPast(TELEPORT, 5);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.register(TrustFactorTestSupport.withSettings((key, trust) -> 10));
+      feedback.linker.linkSubscriptionsIn(new EntityTracker());
+      var reports = feedback.captureReports();
+      var reply = NativeFeedbackTestSupport.queueAcknowledgement(user, () -> {});
+      var spawn = roundTrip(CLIENTBOUND, SPAWN_ENTITY, 777, out -> {
+        VARINT.encode(out, 43);
+        out.writeZero(16);
+        VARINT.encode(out, 159); // Player
+        out.writeDouble(0).writeDouble(64).writeDouble(2.5).writeZero(5);
+      });
+      PacketEventBus.dispatch(new PacketSendEvent(user, spawn));
+      var connection = user.meta().connection();
+      Entity target = connection.serverEntityById(43);
+      assertNotNull(target);
+      assertNull(connection.clientEntityById(43));
+      target.health = 20;
+      var actions = ((Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class)).queuedActions;
+
+      assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(43)));
+      assertEquals(List.of(user.id()), reports);
+      assertTrue(actions.isEmpty());
+
+      PacketEventBus.dispatch(reply);
+      assertSame(target, connection.clientEntityById(43));
+      ByteBuf tick = packet(CLIENT_TICK_END);
+      byte[] expected = ByteBufUtil.getBytes(tick);
+      assertTrue(channel.writeInbound(tick));
+      assertNextPacket(expected);
+      assertNull(channel.readInbound());
+
+      ByteBuf attack = packet(ATTACK_ENTITY).writeByte(43);
+      expected = ByteBufUtil.getBytes(attack);
+      assertTrue(channel.writeInbound(attack));
+      assertNextPacket(expected);
+      assertEquals(1, actions.size());
+      assertEquals(List.of(user.id()), reports);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void reusedIdStillTracesTheEntityVisibleToTheClient() throws ReflectiveOperationException {
+    User user = user(777);
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      var reports = feedback.captureReports();
+      var connection = user.meta().connection();
+      Entity visible = connection.clientEntityById(42);
+      visible.setPositionAndRotationSpawnMob(0, 64, 3.25, 64);
+      Entity replacement = new Entity(42, visible.typeData(), false);
+      replacement.health = 20;
+      replacement.setPositionAndRotationSpawnMob(0, 64, 6, 64);
+      connection.enterServerEntity(replacement);
+
+      // The fixture holds visible attacks for reach validation during a teleport.
+      assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
+      var meta = (Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class);
+      assertEquals(1, meta.queuedActions.size());
+      var attack = assertInstanceOf(Hitbox.Attack.class, meta.queuedActions.get(0));
+      assertEquals(2.95, attack.raytrace(user, 0).reach(), 1e-6);
+      assertTrue(reports.isEmpty());
+    }
+  }
+
+  @Test
+  void legacyUseEntityOnlyRejectsAttacksOnUnconfirmedTargets() throws ReflectiveOperationException {
+    User user = user(47);
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      var reports = feedback.captureReports();
+      var connection = user.meta().connection();
+      var target = connection.clientEntityById(42);
+      connection.removeClientEntity(target);
+
+      ByteBuf interact = packet(USE_ENTITY).writeByte(42).writeByte(0);
+      byte[] expected = ByteBufUtil.getBytes(interact);
+      assertTrue(channel.writeInbound(interact));
+      assertNextPacket(expected);
+      ByteBuf unknown = packet(USE_ENTITY).writeByte(43).writeByte(1);
+      expected = ByteBufUtil.getBytes(unknown);
+      assertTrue(channel.writeInbound(unknown));
+      assertNextPacket(expected);
+      assertTrue(reports.isEmpty());
+
+      assertFalse(channel.writeInbound(packet(USE_ENTITY).writeByte(42).writeByte(1)));
+      assertEquals(List.of(user.id()), reports);
+      assertTrue(((Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class)).queuedActions.isEmpty());
+    }
   }
 
   @Test
@@ -198,7 +283,7 @@ final class AttackRaytracePacketTest {
     movement.setBaseMotion(0.5, 0.4, -0.5);
     assertNotEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 4.85));
     assertEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 4.4));
-    Entity target = user.meta().connection().entityBy(42);
+    Entity target = user.meta().connection().clientEntityById(42);
     target.setPosition(0, 70.47, 0);
     var attack = new Hitbox.Attack(42, 0, movement.pose(), user);
     movement.setRotation(0, -90);
@@ -216,7 +301,7 @@ final class AttackRaytracePacketTest {
     movement.setBaseMotion(0, 0, 0.4);
     assertNotEquals(Hitbox.RaytraceResult.VALID, trace(user, 0, 4.85));
     new PlayerHandTracker().receiveSlotSwitch(user, new HeldItemSlotWirePacket(1));
-    Entity target = user.meta().connection().entityBy(42);
+    Entity target = user.meta().connection().clientEntityById(42);
     target.setPosition(0, 64, 5.15);
     assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
     var actions = ((Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class)).queuedActions;
@@ -238,7 +323,7 @@ final class AttackRaytracePacketTest {
     movement.setPostTickMotionCandidates(List.of(new PostTickSimulation(new Motion(0, 0, 0.3), true)));
     var impulse = SetOrAddMotion.pendingAddition(new Motion(0, 0, 0.3));
     impulse.activate(movement);
-    Entity target = user.meta().connection().entityBy(42);
+    Entity target = user.meta().connection().clientEntityById(42);
     target.setPosition(0, 64, 5.35);
     target.setPosition(5, 64, 5.35);
     var attack = new Hitbox.Attack(42, 0, movement.pose(), user);
@@ -266,7 +351,7 @@ final class AttackRaytracePacketTest {
   }
 
   private Hitbox.RaytraceResult trace(User user, double centerX, double frontZ) {
-    Entity target = user.meta().connection().entityBy(42);
+    Entity target = user.meta().connection().clientEntityById(42);
     target.setPosition(centerX, 64, frontZ + 0.3);
     var attack = new Hitbox.Attack(42, 0, user.meta().movement().pose(), user);
     return Hitbox.RaytraceResult.of(attack.raytrace(user, 0.04f), attack.maximumReach());
@@ -277,7 +362,7 @@ final class AttackRaytracePacketTest {
     User user = user(777);
     UserRepository.manuallyRegisterUser(user.player(), user);
     try {
-      Entity target = user.meta().connection().entityBy(42);
+      Entity target = user.meta().connection().clientEntityById(42);
       target.setPosition(0, 65.4, 3);
       assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
       var actions = ((Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class)).queuedActions;
@@ -297,7 +382,7 @@ final class AttackRaytracePacketTest {
     User user = user(777);
     UserRepository.manuallyRegisterUser(user.player(), user);
     try {
-      Entity target = user.meta().connection().entityBy(42);
+      Entity target = user.meta().connection().clientEntityById(42);
       target.setPosition(0, 64, 3);
       target.setPosition(5, 64, 3);
       assertFalse(channel.writeInbound(packet(ATTACK_ENTITY).writeByte(42)));
@@ -335,7 +420,7 @@ final class AttackRaytracePacketTest {
         out.writeDouble(-1).writeDouble(64).writeDouble(3.25).writeZero(5);
       });
       PacketEventBus.dispatch(new PacketSendEvent(user, spawn));
-      Entity target = user.meta().connection().entityBy(42);
+      Entity target = user.meta().connection().clientEntityById(42);
       target.health = 20;
       var move = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 777, out -> {
         VARINT.encode(out, 42);
@@ -370,7 +455,7 @@ final class AttackRaytracePacketTest {
       User user = user(protocol);
       UserRepository.manuallyRegisterUser(user.player(), user);
       try {
-        Entity target = user.meta().connection().entityBy(42);
+        Entity target = user.meta().connection().clientEntityById(42);
         target.setPositionAndRotationSpawnMob(0, 64, 3.25, 64);
         target.setPositionAndRotationEntityLiving(0, 64, 4, 3);
         if (protocol == 47) assertFalse(channel.writeInbound(packet(USE_ENTITY).writeByte(42).writeByte(1)));
@@ -412,7 +497,7 @@ final class AttackRaytracePacketTest {
       assertFalse(channel.writeInbound(swing));
 
       // The target disappears before validation. Only held actions should be forwarded.
-      user.meta().connection().markForDeletion(42, new Entity.Destroyed());
+      user.meta().connection().removeClientEntity(user.meta().connection().clientEntityById(42));
       user.meta().movement().inactiveTick(TELEPORT);
       user.meta().movement().inactiveTick(TELEPORT);
       // A hit that already passed the preliminary trace stays queued for validation only.

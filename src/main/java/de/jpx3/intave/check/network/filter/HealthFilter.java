@@ -32,7 +32,7 @@ public final class HealthFilter extends CheckPart<Filter> {
     if (user.entityId() == packet.entityId()) {
       return;
     }
-    Entity entity = user.meta().connection().entityBy(packet.entityId());
+    Entity entity = user.meta().connection().serverEntityById(packet.entityId());
     if (entity == null || entity instanceof Mountable || !entity.hasTypeData()) {
       return;
     }

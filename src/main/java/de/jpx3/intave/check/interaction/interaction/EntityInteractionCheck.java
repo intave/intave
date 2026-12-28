@@ -78,9 +78,9 @@ public final class EntityInteractionCheck extends PlayerCheckPart<Interaction> {
       return;
     }
 
-    Entity entity = user.meta().connection().entityBy(packet.entityId());
+    Entity entity = user.meta().connection().clientEntityById(packet.entityId());
     if (entity == null || !entity.hasTypeData() || !entity.clientSynchronized || !entity.isEntityAlive()
-      || entity instanceof Entity.Destroyed || user.isDead() || user.isDeadOnServer()
+      || user.isDead() || user.isDeadOnServer()
       || user.meta().abilities().ignoringMovementPackets()) return;
 
     if (entity.isPlayer && outsidePlayer(user, entity, hit)) {

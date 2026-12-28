@@ -115,7 +115,7 @@ public class TeleportController implements PacketEventSubscriber {
 	public void onBoatTeleport(User user, EntityTeleportPacket packet, PacketSendEvent event) {
 		if (!(packet instanceof TeleportChange)) return;
 		ConnectionMetadata connection = user.meta().connection();
-		Entity boat = connection.entityBy(packet.entityId());
+		Entity boat = connection.serverEntityById(packet.entityId());
 		if (boat == null || !boat.hasTypeData() || !boat.typeData().isBoat()) return;
 
 		TeleportChange teleport = (TeleportChange) packet;
@@ -124,7 +124,7 @@ public class TeleportController implements PacketEventSubscriber {
 		MovementMetadata movement = user.meta().movement();
 		Modules.feedback().doubleSynchronize(user, event, () -> {
 			// Mount changes and any in-flight driving packets precede this feedback.
-			if (movement.vehicle() != boat || connection.entityBy(boat.entityId()) != boat
+			if (movement.vehicle() != boat || connection.clientEntityById(boat.entityId()) != boat
 				|| connection.isSecondaryPassenger(boat.entityId(), user.entityId())) {
 				return;
 			}

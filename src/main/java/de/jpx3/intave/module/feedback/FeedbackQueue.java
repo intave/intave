@@ -33,6 +33,20 @@ public final class FeedbackQueue {
   private final Lock readLock = lock.readLock();
   private final Lock writeLock = lock.writeLock();
 
+  /** Outbound work after the most recently sent request, including its own acknowledgement callback. */
+  public void afterLastRequest(Runnable action) {
+    writeLock.lock();
+    try {
+      if (tail != null) {
+        tail.request.afterAcknowledgement(action);
+        return;
+      }
+    } finally {
+      writeLock.unlock();
+    }
+    action.run();
+  }
+
   public void add(FeedbackRequest<?> request) {
     FeedbackEntry entry = new FeedbackEntry(request);
     writeLock.lock();

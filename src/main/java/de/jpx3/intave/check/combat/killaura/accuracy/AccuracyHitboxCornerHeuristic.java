@@ -46,7 +46,7 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
   @OnReceive(stage = BEFORE)
   public void evaluateFightAccuracy(User user, EntityInteraction packet) {
     if (packet.action() != ATTACK) return;
-    Entity target = user.isDead() ? null : user.meta().connection().entityBy(packet.entityId());
+    Entity target = user.isDead() ? null : user.meta().connection().clientEntityById(packet.entityId());
     PerfectAttackMeta meta = metaOf(user);
     if (canSample(user, user.meta().attack(), target)) {
       meta.attacks++;

@@ -15,7 +15,6 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.environment.AttackCooldown;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.Entity.EntityPositionContext;
-import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.player.CooldownSubtitle;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.ClientMath;
@@ -189,7 +188,7 @@ public final class AttackMetadata {
     this.lastAttackedEntityID = lastAttackedEntityID;
 
     Entity lastAttackedEntity = this.lastAttackedEntity;
-    Entity attackedEntity = EntityTracker.entityByIdentifier(UserRepository.userOf(player), lastAttackedEntityID);
+    Entity attackedEntity = UserRepository.userOf(player).meta().connection().clientEntityById(lastAttackedEntityID);
     if (attackedEntity != null && attackedEntity != lastAttackedEntity) {
       this.lastEntitySwitch = System.currentTimeMillis();
     }

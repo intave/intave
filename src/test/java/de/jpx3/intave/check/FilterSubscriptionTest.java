@@ -223,7 +223,8 @@ final class FilterSubscriptionTest {
     connection.enterEntity(new Entity(4, new EntityTypeData("WitherBoss", null, 0, true, 0), false));
     connection.enterEntity(new Entity(5, new EntityTypeData("Wither", null, 0, true, 0), false));
     connection.enterEntity(new Entity(6, new EntityTypeData("EnderDragon", null, 0, true, 0), false));
-    connection.markForDeletion(7, new Entity.Destroyed());
+    connection.enterEntity(new Entity(7, new EntityTypeData("Sheep", null, 0, true, 0), false));
+    connection.removeServerEntity(7);
     linkFilter();
 
     for (int client : List.of(47, 759, 761, 777)) {

@@ -550,8 +550,8 @@ public final class ClientTickOrder {
     }
     // ProjectileUtil inflates pick boxes by getPickRadius. startUseItem checks the
     // actual box instead, so even a standard attack can reach a distant projectile.
-    Entity entity = meta.connection().entityBy(entityId);
-    return entity == null || !entity.clientSynchronized || entity instanceof Entity.Destroyed
+    Entity entity = meta.connection().clientEntityById(entityId);
+    return entity == null || !entity.clientSynchronized
       || !entity.hasTypeData() || !entity.typeData().isLivingEntity();
   }
 
