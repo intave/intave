@@ -16,6 +16,7 @@ import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.access.InvalidDependencyException;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.modifier.CollisionModifiers;
@@ -58,6 +59,7 @@ import de.jpx3.intave.reflect.access.ReflectiveAccess;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.security.Base64RuntimeCheck;
+import de.jpx3.intave.security.HashAccess;
 import de.jpx3.intave.security.PlayerListService;
 import de.jpx3.intave.share.FriendlyByteBuf;
 import de.jpx3.intave.share.link.WrapperConverter;
@@ -80,9 +82,12 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -93,6 +98,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VERSION_DETAILS;
 
 public final class IntavePlugin extends JavaPlugin {
+  private static final String JAR_HASH = computeJarHash();
   private static IntavePlugin singletonInstance;
   private static String version = "UNKNOWN";
   private static String prefix = ChatColor.translateAlternateColorCodes('&', "&8[&c&lIntave&8]&7 ");
@@ -629,6 +635,26 @@ public final class IntavePlugin extends JavaPlugin {
 
   public static String fullVersion() {
     return version;
+  }
+
+  @Nullable
+  public static String jarHash() {
+    return JAR_HASH;
+  }
+
+  @Nullable
+  private static String computeJarHash() {
+    try {
+      CodeSource source = IntavePlugin.class.getProtectionDomain().getCodeSource();
+      URL location = source == null ? null : source.getLocation();
+      if (location == null || !"file".equalsIgnoreCase(location.getProtocol())) {
+        return null;
+      }
+      return HashAccess.hashOf(new File(location.toURI()));
+    } catch (URISyntaxException | IllegalArgumentException | SecurityException exception) {
+      IntaveLogger.report("Unable to locate the Intave JAR", exception);
+      return null;
+    }
   }
 
   public static String versionTag() {

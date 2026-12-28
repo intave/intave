@@ -37,7 +37,6 @@ import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.tracker.entity.LiveEntityHitboxTests;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
-import de.jpx3.intave.security.HashAccess;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -46,10 +45,8 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.net.URISyntaxException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
@@ -93,14 +90,7 @@ public final class IntegrationTestService implements EventProcessor {
     } catch (Throwable werfbares) {
       bigString.append("no-plugins");
     }
-    String jarHash;
-    try {
-      File currentJavaJarFile = new File(IntavePlugin.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-      jarHash = HashAccess.hashOf(currentJavaJarFile);
-    } catch (URISyntaxException e) {
-      jarHash = "no-hash";
-    }
-    bigString.append(jarHash);
+    bigString.append(Objects.toString(IntavePlugin.jarHash(), "no-hash"));
     bigString.append(System.getProperty("java.version"));
     bigString.append(System.getProperty("java.vendor"));
     bigString.append(System.getProperty("java.home"));

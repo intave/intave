@@ -27,7 +27,6 @@ import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.math.Occurrences;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.nayoro.Nayoro;
-import de.jpx3.intave.security.HashAccess;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -38,7 +37,6 @@ import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
-import java.io.File;
 import java.text.CharacterIterator;
 import java.text.DecimalFormat;
 import java.text.StringCharacterIterator;
@@ -50,20 +48,8 @@ import static de.jpx3.intave.diagnostic.ShapeAccessFlowStudy.*;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 
 public final class RootStage extends CommandStage {
-  private static final String JAR_HASH;
   private static final Map<Class<?>, String> CLASS_NAME = new HashMap<>();
   private static RootStage singletonInstance;
-
-  static {
-    String hash;
-    try {
-      File currentJavaJarFile = new File(IntavePlugin.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-      hash = HashAccess.hashOf(currentJavaJarFile).substring(0, 9);
-    } catch (Exception exception) {
-      hash = "Unavailable";
-    }
-    JAR_HASH = hash;
-  }
 
   static {
     CLASS_NAME.put(BoundingBox.class, "BoundingBoxes");
@@ -197,7 +183,9 @@ public final class RootStage extends CommandStage {
     permission = "sibyl"
   )
   public void hashCommand(User user) {
-    user.sendMessage(ChatColor.GRAY + "Hash is " + ChatColor.COLOR_CHAR + JAR_HASH);
+    String hash = IntavePlugin.jarHash();
+    String shortHash = hash == null ? "Unavailable" : hash.substring(0, 9);
+    user.sendMessage(ChatColor.GRAY + "Hash is " + ChatColor.COLOR_CHAR + shortHash);
   }
 
   @SubCommand(

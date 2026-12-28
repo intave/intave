@@ -31,15 +31,62 @@ import ac.intave.samples.share.Position;
 import ac.intave.samples.share.Rotation;
 import ac.intave.samples.share.Vector3d;
 import com.github.luben.zstd.Zstd;
+import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.linker.nayoro.NayoroEventSubscriptionLinker;
+import de.jpx3.intave.resource.Resources;
+import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
+import de.jpx3.intave.user.UserFactory;
+import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.OutputStream;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 final class NayoroRecordingTest {
+  @Test
+  void recordingHeaderIdentifiesTheRunningIntaveBuild() throws Exception {
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    try (NativeFeedbackTestSupport modules = new NativeFeedbackTestSupport()) {
+      modules.register(new NayoroEventSubscriptionLinker(null));
+      var world = FakeWorldFactory.createWorld(-64, 320);
+      var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+        case "getWorld" -> world;
+        case "getLocation" -> new Location(world, 0, 64, 0);
+        default -> null;
+      });
+      LiveEnvironment live = new LiveEnvironment(UserFactory.createTestUserFor(player, 776));
+      try (RecordEventSink sink = new RecordEventSink(live, output, Classifier.LEGIT)) {
+        sink.setupIfNeeded();
+      }
+    }
+
+    try (JsonReader reader = new JsonReader(new ByteArrayInputStream(output.toByteArray()))) {
+      HeaderEvent header = assertInstanceOf(HeaderEvent.class, reader.nextEvent());
+      assertEquals(Classifier.LEGIT, header.classifier());
+      assertEquals(IntavePlugin.fullVersion(), header.intaveVersion());
+      String jar = System.getProperty("intave.test.shadedJar");
+      if (jar == null) {
+        assertNull(header.intaveJarHash());
+      } else {
+        MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+        try (var input = new DigestInputStream(Resources.resourceFromFile(new File(jar)).read(), sha256)) {
+          assertTrue(input.transferTo(OutputStream.nullOutputStream()) > 0);
+        }
+        assertEquals(HexFormat.of().formatHex(sha256.digest()), header.intaveJarHash());
+      }
+    }
+  }
+
   @Test
   void liveRecordingWriterRoundTripsNayoroEvents() throws Exception {
     UUID recordingId = UUID.randomUUID();

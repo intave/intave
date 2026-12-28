@@ -16,6 +16,7 @@ import ac.intave.samples.serial.JsonWriter;
 import ac.intave.samples.share.BlockUpdate;
 import ac.intave.samples.share.Classifier;
 import com.github.luben.zstd.ZstdOutputStream;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.module.nayoro.stream.ManualBufferedOutputStream;
 import de.jpx3.intave.module.nayoro.stream.PeriodicFlushOutputStream;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -78,9 +79,9 @@ final class RecordEventSink extends EventSink {
       try {
         writeLock.lock();
         JsonWriter initializedWriter = openWriter(output);
-        initializedWriter.visitAny(
-          new HeaderEvent(UUID.randomUUID(), "unknown", classifier, startedAt)
-        );
+        initializedWriter.visitAny(new HeaderEvent(
+          UUID.randomUUID(), "unknown", classifier, startedAt, IntavePlugin.fullVersion(), IntavePlugin.jarHash()
+        ));
         writer = initializedWriter;
         setup = true;
       } catch (IOException exception) {
