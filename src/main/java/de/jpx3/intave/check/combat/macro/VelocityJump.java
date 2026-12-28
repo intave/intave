@@ -103,7 +103,7 @@ public final class VelocityJump extends PlayerCheckPart<Macro> {
     taps.clear();
     report.accept(Violation.builderFor(Macro.class)
       .forUser(owningUser())
-      .withCustomThreshold(MACRO_STATISTICS.threshold())
+      .withDefaultThreshold()
       .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
       .withTranslatedMessage("violation.velocityJump")
       .withVL(3)

@@ -90,7 +90,7 @@ public final class VelocityDelay extends PlayerCheckPart<Macro> {
     }
     Violation.Builder violation = Violation.builderFor(Macro.class)
       .forUser(user)
-      .withCustomThreshold(MACRO_STATISTICS.threshold())
+      .withDefaultThreshold()
       .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
       .withTranslatedMessage("violation.packetAlignedLag")
       .withDetails("RTT +" + delta)
