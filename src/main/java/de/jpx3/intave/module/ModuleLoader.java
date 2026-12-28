@@ -78,6 +78,7 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.tracker.player.PlayerVitalsTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.entity.EntityTracker", lateBoot);
     prepareModule("de.jpx3.intave.module.tracker.block.BlockUpdateTracker", defaultBoot);
+    prepareModule("de.jpx3.intave.module.tracker.world.WorldTracker", defaultBoot);
 //    prepareModule("de.jpx3.intave.module.tracker.block.BlockTagTracker", defaultBoot);
 
     // mitigate
