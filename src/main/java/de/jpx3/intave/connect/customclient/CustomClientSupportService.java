@@ -13,9 +13,7 @@ package de.jpx3.intave.connect.customclient;
 
 import com.google.gson.JsonParser;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.check.EventProcessor;
-import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.immutable.PayloadInPacket;
@@ -28,20 +26,11 @@ import io.netty.buffer.Unpooled;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.CUSTOM_PAYLOAD_OUT;
 
-public final class CustomClientSupportService implements EventProcessor {
+public final class CustomClientSupportService extends Module {
   private static final JsonParser jsonParser = new JsonParser();
   private static final String MINECRAFT_CHANNEL = "minecraft:intave";
   private static final String CUSTOM_CLIENT_CHANNEL = "intave:customclient";
   private static final byte[] ACKNOWLEDGEMENT = LabyModChannelHelper.getBytesToSend("clientconfig", "received");
-  private final IntavePlugin plugin;
-
-  public CustomClientSupportService(IntavePlugin plugin) {
-    this.plugin = plugin;
-  }
-
-  public void setup() {
-    Modules.linker().packetPerfect().linkSubscriptionsIn(this);
-  }
 
   @OnReceive
   public void receivePayloadPacket(User user, PayloadInPacket packet) {

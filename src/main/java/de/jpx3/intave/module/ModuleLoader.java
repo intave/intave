@@ -13,6 +13,7 @@ package de.jpx3.intave.module;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.access.IntaveInternalException;
+import de.jpx3.intave.test.IntegrationTestService;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.Collection;
@@ -32,12 +33,26 @@ final class ModuleLoader {
       .bootAt(BootSegment.STAGE_6)
       .build();
     ModuleSettings defaultBoot = ModuleSettings.builder().bootUsually().build();
+    ModuleSettings beforeChecks = ModuleSettings.builder().bootAt(BootSegment.STAGE_8).build();
+    ModuleSettings afterChecks = ModuleSettings.builder().bootAt(BootSegment.STAGE_9).build();
     ModuleSettings lateBoot = ModuleSettings.builder().bootAfterIntave().build();
 
     // linker
     prepareModule("de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker", eventBoot);
     prepareModule("de.jpx3.intave.module.linker.nayoro.NayoroEventSubscriptionLinker", packetBoot);
     prepareModule("de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker", packetBoot);
+
+    // services
+    prepareModule("de.jpx3.intave.connect.customclient.CustomClientSupportService", beforeChecks);
+    prepareModule("de.jpx3.intave.module.metric.Metrics", ModuleSettings.builder()
+      .bootAt(BootSegment.STAGE_8)
+      .doNotLinkSubscriptions()
+      .build());
+    prepareModule("de.jpx3.intave.test.IntegrationTestService", ModuleSettings.builder()
+      .bootAt(BootSegment.STAGE_8)
+      .withRequirement(IntegrationTestService::shouldRun)
+      .build());
+    prepareModule("de.jpx3.intave.security.PlayerListService", afterChecks);
 
     // feedback
     prepareModule("de.jpx3.intave.module.feedback.FeedbackSender", lateBoot);
@@ -87,7 +102,7 @@ final class ModuleLoader {
       .withRequirement(() -> IntavePlugin.singletonInstance().settings()
         .getBoolean("compatibility.disable-marlows-crystal-optimizer", true))
       .build());
-    prepareModule("de.jpx3.intave.module.player.ViaVersionProxyListener", ModuleSettings.builder().bootAt(BootSegment.STAGE_8).build());
+    prepareModule("de.jpx3.intave.module.player.ViaVersionProxyListener", beforeChecks);
     prepareModule("de.jpx3.intave.module.player.StorageLoader", defaultBoot);
     prepareModule("de.jpx3.intave.module.player.QPressDebugTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.debug.DebugBoxRenderer", defaultBoot);

@@ -64,7 +64,7 @@ final class CustomClientSupportServiceTest {
     setBindingField("user", user);
     setBindingField("connectionState", PLAY);
     setBindingField("protocolVersion", 777);
-    linker.linkSubscriptionsIn(new CustomClientSupportService(null));
+    linker.linkSubscriptionsIn(new CustomClientSupportService());
   }
 
   @AfterEach

@@ -1,14 +1,16 @@
-package de.jpx3.intave.metric;
+package de.jpx3.intave.module.metric;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.IntaveThreadFactory;
 import de.jpx3.intave.executor.task.Tasks;
+import de.jpx3.intave.module.Module;
+import de.jpx3.intave.resource.Resource;
+import de.jpx3.intave.resource.Resources;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -28,7 +30,8 @@ import java.util.concurrent.*;
 import java.util.logging.Level;
 import java.util.zip.GZIPOutputStream;
 
-public final class Metrics {
+public final class Metrics extends Module {
+  private static final int PLUGIN_ID = 6019;
 
   // The version of this bStats class
   public static final int B_STATS_VERSION = 1;
@@ -41,38 +44,21 @@ public final class Metrics {
   // Should the response text be logged?
   private static boolean logResponseStatusText;
   // The uuid of the server
-  private static String serverUUID;
-  // This ThreadFactory enforces the naming convention for our Threads
-  private final ThreadFactory threadFactory = IntaveThreadFactory.ofLowestPriority();
-  // Executor service for requests
-  // We use an executor service because the Bukkit scheduler is affected by server lags
-  private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1, threadFactory);
-  // The plugin
-  private final Plugin plugin;
-  // The plugin id
-  private final int pluginId;
+  private String serverUUID;
+  private ScheduledExecutorService scheduler;
   // A list with all custom charts
   private final List<CustomChart> charts = new ArrayList<>();
   // Is bStats enabled on this server?
-  private final boolean enabled;
+  private boolean enabled;
 
-  /**
-   * Class constructor.
-   *
-   * @param plugin   The plugin which stats should be submitted.
-   * @param pluginId The id of the plugin.
-   *                 It can be found at <a href="https://bstats.org/what-is-my-plugin-id">What is my plugin id?</a>
-   */
-  public Metrics(IntavePlugin plugin, int pluginId) {
-    if (plugin == null) {
-      throw new IllegalArgumentException("Plugin cannot be null!");
+  @Override
+  public void enable() {
+    if (enabled) {
+      return;
     }
-    this.plugin = plugin;
-    this.pluginId = pluginId;
-    // Get the config file
     File bStatsFolder = new File(plugin.dataFolder().getParentFile(), "bStats");
-    File configFile = new File(bStatsFolder, "config.yml");
-    YamlConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+    Resource configFile = Resources.resourceFromFile(new File(bStatsFolder, "config.yml"));
+    YamlConfiguration config = YamlConfiguration.loadConfiguration(new InputStreamReader(configFile.read(), StandardCharsets.UTF_8));
     // Check if the config file exists
     if (!config.isSet("serverUuid")) {
       // Add default values
@@ -92,9 +78,8 @@ public final class Metrics {
           "This has nearly no effect on the server performance!\n" +
           "Check out https://bStats.org/ to learn more :)"
       ).copyDefaults(true);
-      try {
-        config.save(configFile);
-      } catch (IOException ignored) {
+      if (bStatsFolder.isDirectory() || bStatsFolder.mkdirs()) {
+        configFile.write(config.saveToString());
       }
     }
     // Load the data
@@ -196,6 +181,19 @@ public final class Metrics {
     return enabled;
   }
 
+  @Override
+  public void disable() {
+    if (!enabled) {
+      return;
+    }
+    enabled = false;
+    if (scheduler != null) {
+      scheduler.shutdownNow();
+      scheduler = null;
+    }
+    Bukkit.getServicesManager().unregister(Metrics.class, this);
+  }
+
   /**
    * Adds a custom chart.
    *
@@ -212,14 +210,19 @@ public final class Metrics {
    * Starts the Scheduler which submits our data every 30 minutes.
    */
   private void startSubmitting() {
+    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(IntaveThreadFactory.ofLowestPriority());
+    this.scheduler = scheduler;
     Runnable submitTask = () -> {
       if (!plugin.isEnabled()) { // Plugin was disabled
         scheduler.shutdown();
         return;
       }
-      // Nevertheless we want our code to run in the Bukkit main thread, so we have to use the Bukkit scheduler
-      // Don't be afraid! The connection to the bStats server is still async, only the stats collection is sync ;)
-      Tasks.delayedNamed("Metrics.submitData", this::submitData, 0).startSync();
+      // The module can stop between the timer firing and the server tick.
+      Tasks.delayedNamed("Metrics.submitData", () -> {
+        if (!scheduler.isShutdown()) {
+          submitData();
+        }
+      }, 0).startSync();
     };
 
     // Many servers tend to restart at a fixed time at xx:00 which causes an uneven distribution of requests on the
@@ -244,7 +247,7 @@ public final class Metrics {
     String pluginName = plugin.getDescription().getName();
     String pluginVersion = plugin.getDescription().getVersion();
     data.addProperty("pluginName", pluginName); // Append the name of the plugin
-    data.addProperty("id", pluginId); // Append the id of the plugin
+    data.addProperty("id", PLUGIN_ID); // Append the id of the plugin
     data.addProperty("pluginVersion", pluginVersion); // Append the version of the plugin
     JsonArray customCharts = new JsonArray();
     for (CustomChart customChart : charts) {

@@ -37,7 +37,6 @@ import de.jpx3.intave.command.CommandForwarder;
 import de.jpx3.intave.command.IntaveCommand;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.connect.IntaveDomains;
-import de.jpx3.intave.connect.customclient.CustomClientSupportService;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.entity.type.EntityTypeDataAccessor;
 import de.jpx3.intave.executor.BackgroundExecutors;
@@ -46,7 +45,6 @@ import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.klass.locate.Locate;
 import de.jpx3.intave.library.Libraries;
 import de.jpx3.intave.math.SinusCache;
-import de.jpx3.intave.metric.Metrics;
 import de.jpx3.intave.metric.ServerHealth;
 import de.jpx3.intave.module.BootSegment;
 import de.jpx3.intave.module.Modules;
@@ -60,10 +58,8 @@ import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.security.Base64RuntimeCheck;
 import de.jpx3.intave.security.HashAccess;
-import de.jpx3.intave.security.PlayerListService;
 import de.jpx3.intave.share.FriendlyByteBuf;
 import de.jpx3.intave.share.link.WrapperConverter;
-import de.jpx3.intave.test.IntegrationTestService;
 import de.jpx3.intave.trustfactor.TrustFactorService;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.storage.LongTermViolationStorage;
@@ -117,13 +113,9 @@ public final class IntavePlugin extends JavaPlugin {
   private CheckService checkService;
   private TrustFactorService trustFactorService; // module candidate
   private IntaveVersionList versions;
-  private CustomClientSupportService customClientSupportService; // module candidate
   private IntaveAccessService accessService;
   private IntaveAccess access;
   private YamlConfiguration configuration;
-  private PlayerListService blackListService; // module candidate
-  private Metrics metrics;
-  private IntegrationTestService integrationTestService;
   private InjectionService clientPacketInjection;
   // only the first shutdown pass runs, repeats are ignored quietly
   private final AtomicBoolean shutdownStarted = new AtomicBoolean(false);
@@ -211,7 +203,6 @@ public final class IntavePlugin extends JavaPlugin {
       ChunkProviderServerAccess.setup();
 
       trustFactorService = new TrustFactorService(this);
-      blackListService = new PlayerListService(this);
       cloud.init();
 
       clientPacketInjection = new InjectionService();
@@ -224,13 +215,8 @@ public final class IntavePlugin extends JavaPlugin {
 
       FriendlyByteBuf.setup();
 
-      // stage 7
-
       VERSION_DETAILS |= 0x100;
       VERSION_DETAILS |= 0x200;
-      if (IntaveControl.DEBUG_GRAYLIST) {
-        logger.info(blackListService.encryptedGrayKnowledgeData());
-      }
 
       BlockVariantRegister.index();
 
@@ -273,11 +259,7 @@ public final class IntavePlugin extends JavaPlugin {
       Modules.proceedBoot(BootSegment.STAGE_8);
       accessService = new IntaveAccessService(this);
       accessService.setup();
-      customClientSupportService = new CustomClientSupportService(this);
-      customClientSupportService.setup();
       checkService = new CheckService(this);
-      integrationTestService = new IntegrationTestService();
-      integrationTestService.setup();
 
       getCommand(command.label()).setExecutor(new CommandForwarder());
 
@@ -289,14 +271,11 @@ public final class IntavePlugin extends JavaPlugin {
         logger().info("This version outputs debug information for block-variant compilation");
       }
 
-      // stage 9
-      Modules.proceedBoot(BootSegment.STAGE_9);
-      metrics = new Metrics(this, 6019);
-
       trustFactorService.setup();
       checkService.setup();
-      blackListService.setup();
-//      analytics.setup();
+
+      // Apply player lists once checks have linked their listeners.
+      Modules.proceedBoot(BootSegment.STAGE_9);
 
       try {
         cloud.connectMasterShard();

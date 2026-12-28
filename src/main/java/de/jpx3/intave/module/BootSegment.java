@@ -20,8 +20,8 @@ public enum BootSegment {
   STAGE_5, // onEnable
   STAGE_6, // onEnable (alpha stage)
   STAGE_7, // onEnable (beta stage)
-  STAGE_8, // onEnable (gamma stage)
-  STAGE_9, // onEnable (theta stage)
+  STAGE_8, // configuration applied, before API and checks
+  STAGE_9, // checks linked, before cloud connection
   STAGE_10, // onEnable complete
   STAGE_11, // first tick
 }

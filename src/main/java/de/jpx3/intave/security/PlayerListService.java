@@ -2,11 +2,8 @@ package de.jpx3.intave.security;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.annotate.HighOrderService;
-import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.executor.Synchronizer;
-import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriber;
+import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
@@ -28,9 +25,7 @@ import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
-@HighOrderService
-public final class PlayerListService implements BukkitEventSubscriber {
-  private final IntavePlugin plugin;
+public final class PlayerListService extends Module {
   private final Resource blacklistResource = Resources.localServiceCacheResource("blacklist", "abx-blacklist", TimeUnit.DAYS.toMillis(7));
   private final Resource graylistResource = Resources.localServiceCacheResource("graylist", "xgl-graylist", TimeUnit.DAYS.toMillis(7));
   private final Resource graylistKnowledgeResource = Resources.fileCache("gaf-graylist-log");
@@ -42,22 +37,41 @@ public final class PlayerListService implements BukkitEventSubscriber {
   private boolean messageInChat;
   private HashList blackList, grayList;
 
-  public PlayerListService(IntavePlugin plugin) {
-    this.plugin = plugin;
-  }
-
-  public void setup() {
+  @Override
+  public void enable() {
+    if (IntaveControl.DEBUG_GRAYLIST) {
+      plugin.logger().info(encryptedGrayKnowledgeData());
+    }
     try {
-      loadFilterList();
-      linkEvents();
-      applyFilterToOnline();
       kickMessage = plugin.settings().getString("blacklist.kick-message", "&cYou are on an anti-cheat blacklist and can't join this server");
       kickMessage = ChatColor.translateAlternateColorCodes('&', kickMessage);
       messageInChat = plugin.settings().getBoolean("blacklist.message-in-chat", false);
-      ShutdownTasks.add(this::saveGraylistKnowledgeToResource);
-      ShutdownTasks.add(this::saveBluelistKnowledgeToResource);
+      loadFilterList();
+      applyFilterToOnline();
     } catch (Exception exception) {
       IntaveLogger.report("Failed to initialize player lists", exception);
+    }
+  }
+
+  @Override
+  public boolean shouldProcessEvents() {
+    return blackList != null && grayList != null;
+  }
+
+  @Override
+  public void disable() {
+    if (!shouldProcessEvents()) {
+      return;
+    }
+    try {
+      saveGraylistKnowledgeToResource();
+    } catch (Exception exception) {
+      IntaveLogger.report("Failed to save graylist knowledge", exception);
+    }
+    try {
+      saveBluelistKnowledgeToResource();
+    } catch (Exception exception) {
+      IntaveLogger.report("Failed to save bluelist knowledge", exception);
     }
   }
 
@@ -137,10 +151,6 @@ public final class PlayerListService implements BukkitEventSubscriber {
   private void loadFilterList() {
     blackList = HashList.from(blacklistResource);
     grayList = HashList.from(graylistResource);
-  }
-
-  private void linkEvents() {
-    plugin.eventLinker().registerEventsIn(this);
   }
 
   private void applyFilterToOnline() {

@@ -15,7 +15,6 @@ import com.google.common.base.Charsets;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.annotate.HighOrderService;
 import de.jpx3.intave.block.access.BlockAccessTests;
 import de.jpx3.intave.block.fluid.FluidTests;
 import de.jpx3.intave.block.interact.DoorInteractionTests;
@@ -25,14 +24,13 @@ import de.jpx3.intave.block.shape.resolve.BlockShapeDrillTests;
 import de.jpx3.intave.block.shape.resolve.BlockShapePipelineTests;
 import de.jpx3.intave.block.state.BlockStateMaterialTests;
 import de.jpx3.intave.block.variant.BlockVariantTests;
-import de.jpx3.intave.check.EventProcessor;
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.entity.size.EntitySizeTests;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.klass.locate.ReferenceExistenceTests;
 import de.jpx3.intave.math.MathHelper;
-import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.tracker.entity.LiveEntityHitboxTests;
 import de.jpx3.intave.resource.Resource;
@@ -55,8 +53,7 @@ import java.util.stream.Collectors;
 
 import static de.jpx3.intave.IntaveControl.USE_DEBUG_LOCATE_RESOURCE;
 
-@HighOrderService
-public final class IntegrationTestService implements EventProcessor {
+public final class IntegrationTestService extends Module {
   private static final boolean IS_INTEGRATION_TEST_RUN = "shutdown".equalsIgnoreCase(System.getProperty("intave.test.success"));
   private static final Resource environmentHashResource = Resources.fileCache("environmentHashes");
   private static final Map<String, Long> supportedEnvironments =
@@ -129,7 +126,12 @@ public final class IntegrationTestService implements EventProcessor {
     }
   }
 
-  public void setup() {
+  public static boolean shouldRun() {
+    return IS_INTEGRATION_TEST_RUN || USE_DEBUG_LOCATE_RESOURCE || !supportedEnvironments.containsKey(environmentHash);
+  }
+
+  @Override
+  public void enable() {
     if (IS_INTEGRATION_TEST_RUN) {
       ShutdownTasks.add(() -> {
         if (!testsWereRun) {
@@ -139,18 +141,11 @@ public final class IntegrationTestService implements EventProcessor {
       });
     }
 
-    scheduleTestsForFifthTick();
-  }
-
-  public void scheduleTestsForFifthTick() {
-    if (!environmentKnown() || IS_INTEGRATION_TEST_RUN) {
-      Modules.linker().bukkitEvents().registerEventsIn(this);
-      List<org.bukkit.World> worlds = Bukkit.getWorlds();
-      if (worlds.isEmpty()) {
-        Synchronizer.synchronizeDelayed(this::performTests, 5);
-      } else {
-        Synchronizer.synchronizeDelayed(worlds.get(0), 0, 0, this::performTests, 5);
-      }
+    List<World> worlds = Bukkit.getWorlds();
+    if (worlds.isEmpty()) {
+      Synchronizer.synchronizeDelayed(this::performTests, 5);
+    } else {
+      Synchronizer.synchronizeDelayed(worlds.get(0), 0, 0, this::performTests, 5);
     }
   }
 
@@ -193,7 +188,9 @@ public final class IntegrationTestService implements EventProcessor {
       addTests(tests, BlockShapeDrillTests.class);
       addTests(tests, BlockShapePipelineTests.class);
       addTests(tests, EntitySizeTests.class);
-      if (IS_INTEGRATION_TEST_RUN) addTests(tests, LiveEntityHitboxTests.class);
+      if (IS_INTEGRATION_TEST_RUN) {
+        addTests(tests, LiveEntityHitboxTests.class);
+      }
       addTests(tests, NativePacketTests.class);
       addTests(tests, FluidTests.class);
       addTests(tests, ReferenceExistenceTests.class);
@@ -253,12 +250,6 @@ public final class IntegrationTestService implements EventProcessor {
       }
     }
     return isVocal ? "an" : "a";
-  }
-
-  public boolean environmentKnown() {
-//    System.out.println("Environment hash: " + environmentHash);
-//    System.out.println("Supported environments: " + supportedEnvironments);
-    return supportedEnvironments.containsKey(environmentHash) && !IS_INTEGRATION_TEST_RUN && !USE_DEBUG_LOCATE_RESOURCE;
   }
 
   private static final long MILLIS_IN_A_MONTH = 1000L * 60L * 60L * 24L * 30L;
