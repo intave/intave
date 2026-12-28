@@ -67,12 +67,18 @@ public abstract class PacketEvent implements AutoCloseable {
 		this.cancelled = cancelled;
 	}
 
+	private Cancellation cancellation;
+
 	final void invokeWithCancellation(BiConsumer<PacketEvent, Cancellable> listener) {
-		Cancellation cancellation = new Cancellation();
+		if (cancellation == null) {
+			cancellation = new Cancellation();
+		}
+		boolean wasActive = cancellation.active;
+		cancellation.active = true;
 		try {
 			listener.accept(this, cancellation);
 		} finally {
-			cancellation.active = false;
+			cancellation.active = wasActive;
 		}
 	}
 
@@ -83,7 +89,7 @@ public abstract class PacketEvent implements AutoCloseable {
 	}
 
 	private final class Cancellation implements Cancellable {
-		private boolean active = true;
+		private boolean active;
 
 		@Override
 		public boolean isCancelled() {

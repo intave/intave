@@ -33,6 +33,8 @@ public final class WirePackets {
 	private final PacketTypeRegistry<?> registry;
 	private static final WirePackets SERVERBOUND = new WirePackets(PacketDirection.SERVERBOUND, PacketTypeRegistries.serverbound());
 	private static final WirePackets CLIENTBOUND = new WirePackets(PacketDirection.CLIENTBOUND, PacketTypeRegistries.clientbound());
+	private static final Map<PacketType.Client, List<Class<?>>> CLIENT_PACKETS;
+	private static final Map<PacketType.Server, List<Class<?>>> SERVER_PACKETS;
 	private static final Set<String> WARNED_LEFTOVER_PACKETS = ConcurrentHashMap.newKeySet();
 	static volatile @Nullable Consumer<String> leftoverWarningSink;
 	private final Int2ObjectMap<Map<ConnectionState, WirePacketDefinition<?>[]>> packets = new Int2ObjectOpenHashMap<>();
@@ -43,6 +45,8 @@ public final class WirePackets {
 			Packet prototype = definition.createEmpty();
 			wirePacketsOf(prototype.type().direction()).registerPacket(definition, prototype);
 		}
+		CLIENT_PACKETS = SERVERBOUND.registeredPackets(PacketType.Client.class);
+		SERVER_PACKETS = CLIENTBOUND.registeredPackets(PacketType.Server.class);
 	}
 
 	private WirePackets(PacketDirection direction, PacketTypeRegistry<?> registry) {
@@ -131,11 +135,11 @@ public final class WirePackets {
 	}
 
 	public static Map<PacketType.Client, List<Class<?>>> registeredClientPackets() {
-		return SERVERBOUND.registeredPackets(PacketType.Client.class);
+		return CLIENT_PACKETS;
 	}
 
 	public static Map<PacketType.Server, List<Class<?>>> registeredServerPackets() {
-		return CLIENTBOUND.registeredPackets(PacketType.Server.class);
+		return SERVER_PACKETS;
 	}
 
 	private void registerPacket(WirePacketDefinition<?> definition, Packet prototype) {

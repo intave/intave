@@ -205,6 +205,31 @@ final class PacketEventBusTest {
 	}
 
 	@Test
+	void reusesTheCancellationHandleOnlyWithinTheSameEvent() {
+		List<Cancellable> handles = new ArrayList<>();
+		PacketSubscription listener = PacketSubscription.mutable((event, cancellation) -> handles.add(cancellation));
+		PacketSendEvent first = event(packet(ROOT, "first"));
+		listener.dispatch(first);
+		assertThrows(IllegalStateException.class, () -> handles.get(0).setCancelled(true));
+
+		listener.dispatch(first);
+		listener.dispatch(event(packet(ROOT, "second")));
+		assertSame(handles.get(0), handles.get(1));
+		assertNotSame(handles.get(0), handles.get(2));
+	}
+
+	@Test
+	void nestedCancellationCallbacksLeaveTheOuterHandleActive() {
+		PacketSendEvent event = event(packet(ROOT, "root"));
+		event.invokeWithCancellation((outer, cancellation) -> {
+			outer.invokeWithCancellation((inner, nested) -> nested.setCancelled(true));
+			assertTrue(cancellation.isCancelled());
+			cancellation.setCancelled(false);
+		});
+		assertFalse(event.isCancelled());
+	}
+
+	@Test
 	void expiresTheCancellationHandleWhenTheListenerThrows() {
 		AtomicReference<Cancellable> saved = new AtomicReference<>();
 		RuntimeException failure = new RuntimeException("listener failed");
