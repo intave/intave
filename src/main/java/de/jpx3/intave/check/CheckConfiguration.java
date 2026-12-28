@@ -15,6 +15,7 @@ import com.google.common.collect.ImmutableMap;
 import de.jpx3.intave.access.IntaveBootFailureException;
 import de.jpx3.intave.access.IntaveInternalException;
 import de.jpx3.intave.access.check.MitigationStrategy;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.math.MathHelper;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -93,9 +94,9 @@ public final class CheckConfiguration {
           output.add(configurationSection.getString(configurationSectionKey));
         }
         // Existing advanced.yml files may still use the old notification command.
-        output.replaceAll(command -> command.replaceFirst(
+        output.replaceAll(command -> IntavePlugin.command().resolve(command.replaceFirst(
           "(?i)^(intave|iac) internals sendnotify ", "$1 internals staffalert "
-        ));
+        )));
         thresholdMap.put(Integer.parseInt(configurationSectionKey), output);
       }
       thresholds.put(key, thresholdMap);

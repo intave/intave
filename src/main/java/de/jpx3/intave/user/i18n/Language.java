@@ -66,7 +66,7 @@ public enum Language {
     "gan", "hak", "hsn", "luh", "mnp", "nan", "sjc", "wuu"),
   TRADITIONAL_CHINESE(SIMPLIFIED_CHINESE, "zh_TW", "lzh", "yue");
 
-  private static final Pattern PLACEHOLDER = Pattern.compile("\\{(prefix|color|[0-9]+)}");
+  private static final Pattern PLACEHOLDER = Pattern.compile("\\{(prefix|color|command|[0-9]+)}");
   private static final Map<String, Language> BY_CODE = new HashMap<>();
   private final String locale;
   private final String[] aliases;
@@ -185,6 +185,7 @@ public enum Language {
     result.setHoverEvent(translation.getHoverEvent());
     String name = key.substring(KickReasons.INTAVE_PREFIX.length());
     String template = templates.getProperty(name, name)
+      .replace("{command}", IntavePlugin.command().path())
       .replace("{prefix}", IntavePlugin.prefix()).replace("{color}", IntavePlugin.defaultColor());
     for (BaseComponent part : TextComponent.fromLegacyText(template)) {
       TextComponent text = (TextComponent) part;
@@ -236,6 +237,7 @@ public enum Language {
       String value;
       switch (token) {
         case "prefix": value = IntavePlugin.prefix(); break;
+        case "command": value = IntavePlugin.command().path(); break;
         case "color": value = IntavePlugin.defaultColor(); break;
         default: value = String.valueOf(args[Integer.parseInt(token)]);
       }

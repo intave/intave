@@ -13,8 +13,8 @@ package de.jpx3.intave.check.network.filter;
 
 import com.google.common.base.Supplier;
 import com.google.common.base.Suppliers;
-import com.google.common.collect.ImmutableSet;
 import de.jpx3.intave.IntaveLogger;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.network.Filter;
@@ -35,7 +35,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
@@ -45,11 +44,10 @@ import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_19;
 
 public final class CommandFilter extends MetaCheckPart<Filter, CommandFilter.Metadata> {
-  private static final Set<String> COMMAND_LABELS = ImmutableSet.of("intave", "iac", "intave:intave", "intave:iac");
   private static final String COMMAND_HIDER_SUFFIX = "commandhider#";
   private static final long COMMAND_HIDER_LIFETIME = TimeUnit.SECONDS.toNanos(10);
   private static final int NOTICE_LIMIT = 20;
-  private static final String COMMAND_HIDER_NOTICE = "You may see intavecommandhider#...# or iaccommandhider#...# in server logs. "
+  private static final String COMMAND_HIDER_NOTICE = "You may see commands ending in commandhider#...# in server logs. "
     + "Intave uses these markers to hide its commands from players without permission.";
   private final Deque<Long> noticeTimes = new ArrayDeque<>(NOTICE_LIMIT);
   private final Logger logger;
@@ -68,12 +66,15 @@ public final class CommandFilter extends MetaCheckPart<Filter, CommandFilter.Met
     if (reroute == null) return;
     for (String key : reroute.getKeys(false)) {
       String target = reroute.getString(key);
-      if (target == null || target.toLowerCase(Locale.ROOT).contains("root")) continue;
+      if (target == null || target.toLowerCase(Locale.ROOT).contains("root") || IntavePlugin.command().matches(key)) {
+        continue;
+      }
+      target = IntavePlugin.command().resolve(target);
       String label = key.toLowerCase(Locale.ROOT);
       redirects.put(label, target);
       if (!label.matches("/[^/\\s]+") || !target.startsWith("/")) continue;
       String[] parts = target.substring(1).trim().split(" ", 2);
-      if (COMMAND_LABELS.contains(parts[0].toLowerCase(Locale.ROOT))) {
+      if (IntavePlugin.command().matches(parts[0])) {
         shortcuts.put(label, parts.length == 1 ? "" : parts[1]);
       }
     }
@@ -82,7 +83,7 @@ public final class CommandFilter extends MetaCheckPart<Filter, CommandFilter.Met
   @OnSend
   public void sendCommands(Player player, MutableCommandsPacket packet) {
     if (!permitted(player)) {
-      packet.removeServerCommandsIf(CommandFilter::isIntaveLabel);
+      packet.removeServerCommandsIf(IntavePlugin.command()::matches);
       return;
     }
     shortcuts.forEach((label, path) -> {
@@ -157,7 +158,7 @@ public final class CommandFilter extends MetaCheckPart<Filter, CommandFilter.Met
     }
     int firstSpace = command.indexOf(' ');
     String label = firstSpace < 0 ? command : command.substring(0, firstSpace);
-    if (label.startsWith("/") && COMMAND_LABELS.contains(label.substring(1)) && !permitted(user.player())) {
+    if (label.startsWith("/") && IntavePlugin.command().matches(label) && !permitted(user.player())) {
       replacement = "/" + createCommandHiderMarker(user, label.substring(1));
     }
     return replacement;
@@ -228,7 +229,9 @@ public final class CommandFilter extends MetaCheckPart<Filter, CommandFilter.Met
     packet.removeSuggestionsIf(s -> {
       // Legacy replies lack a replacement range. A namespace still distinguishes a label from a player name.
       boolean command = root || s.startsWith("/") || start == -1 && s.indexOf(':') >= 0;
-      if (command && isIntaveLabel(s) && !visible.get()) return true;
+      if (command && IntavePlugin.command().matches(s) && !visible.get()) {
+        return true;
+      }
       if (shortcuts.isEmpty() || !root && !s.startsWith("/")) return false;
       String path = shortcuts.get((s.startsWith("/") ? s : "/" + s).toLowerCase(Locale.ROOT));
       return path != null && !BaseStage.singletonInstance().canSuggest(player, path);
@@ -275,11 +278,6 @@ public final class CommandFilter extends MetaCheckPart<Filter, CommandFilter.Met
       this.target = target;
       this.slashless = slashless;
     }
-  }
-
-  private static boolean isIntaveLabel(String label) {
-    String name = label.startsWith("/") ? label.substring(1) : label;
-    return COMMAND_LABELS.contains(name.toLowerCase(Locale.ROOT));
   }
 
   private static boolean permitted(Player player) {

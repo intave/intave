@@ -72,7 +72,7 @@ public final class PerformanceStage extends CommandStage {
       if (!fullSpecifier.isEmpty() && !"ns".equals(fullSpecifier) && !timing.name().toLowerCase(Locale.ROOT).contains(fullSpecifier)) {
         message = IntavePlugin.defaultColor() + ChatColor.stripColor(message);
       }
-      TimingChatOutput.sendSelectableTiming(player, timing, message, "/intave performance histogram ");
+      TimingChatOutput.sendSelectableTiming(player, timing, message, commandPath() + "histogram ");
     });
   }
 
@@ -107,7 +107,7 @@ public final class PerformanceStage extends CommandStage {
       if (!fullSpecifier.isEmpty() && !timing.name().toLowerCase(Locale.ROOT).contains(fullSpecifier)) {
         message = IntavePlugin.defaultColor() + ChatColor.stripColor(message);
       }
-      TimingChatOutput.sendSelectableTiming(player, timing, message, "/intave performance histogram ");
+      TimingChatOutput.sendSelectableTiming(player, timing, message, commandPath() + "histogram ");
     });
 
   }
@@ -151,7 +151,7 @@ public final class PerformanceStage extends CommandStage {
       if (!fullSpecifier.isEmpty() && !timing.name().toLowerCase(Locale.ROOT).contains(fullSpecifier)) {
         message = IntavePlugin.defaultColor() + ChatColor.stripColor(message);
       }
-      TimingChatOutput.sendSelectableTiming(player, timing, message, "/intave performance histogram ");
+      TimingChatOutput.sendSelectableTiming(player, timing, message, commandPath() + "histogram ");
     });
 
   }

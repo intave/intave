@@ -19,6 +19,7 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.network.Filter;
 import de.jpx3.intave.check.network.filter.CommandFilter;
 import de.jpx3.intave.check.network.filter.HealthFilter;
+import de.jpx3.intave.command.TestCommandRegistration;
 import de.jpx3.intave.command.stages.CheckStage;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.entity.type.EntityTypeData;
@@ -470,6 +471,26 @@ final class FilterSubscriptionTest {
     });
     PacketEventBus.dispatch(new PacketSendEvent(user, packet));
     return packet;
+  }
+
+  @Test
+  void renamedCommandReplacesOldLabelsAndOverridesItsOwnShortcut() throws Exception {
+    try (var registration = new TestCommandRegistration("cps")) {
+      settings.set("command.reroute./alerts", "/intave alerts");
+      settings.set("command.reroute./cps", "/intave cps");
+      linkFilter();
+      assertCommandHiderMarker(receive(CHAT_IN, "/CPS info Ava"), "/cps");
+      assertCommandHiderMarker(receive(CHAT_IN, "/alerts"), "/cps");
+      assertCommandHiderMarker(receive(TAB_COMPLETE_IN, "/intave:cps info "), "/intave:cps");
+      assertEquals("/intave info Ava", text(receive(CHAT_IN, "/intave info Ava")));
+      assertEquals(List.of("/intave", "/iac"), suggestions("/cps", "/intave:cps", "/intave", "/iac").suggestions());
+      permitted = true;
+      assertEquals("/cps info Ava", text(receive(CHAT_IN, "/cps info Ava")));
+      assertEquals("/cps alerts", text(receive(CHAT_IN, "/alerts")));
+      protocol = 777;
+      assertEquals("cps alerts Al", request(5, "alerts Al"));
+      assertEquals("alerts ".length(), response(5, "cps alerts ".length()).replacementStart());
+    }
   }
 
   @Test

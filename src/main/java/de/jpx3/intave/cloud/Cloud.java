@@ -40,6 +40,7 @@ import com.google.common.cache.CacheBuilder;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntaveAccessor;
 import de.jpx3.intave.IntaveLogger;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.HighOrderService;
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.cloud.exception.ExceptionCollector;
@@ -378,10 +379,10 @@ public final class Cloud {
 				reply.accept("No active ban for " + target + ".");
 				break;
 			case MULTIPLE_ACCOUNTS:
-				reply.accept("Multiple accounts match " + target + ". Use a UUID from /intave bans.");
+				reply.accept("Multiple accounts match " + target + ". Use a UUID from " + IntavePlugin.command().path() + " bans.");
 				break;
 			case MULTIPLE_BANS:
-				reply.accept("Multiple bans cover " + target + ". Unban the original account from /intave bans.");
+				reply.accept("Multiple bans cover " + target + ". Unban the original account from " + IntavePlugin.command().path() + " bans.");
 				break;
 			case PLAYER_OFFLINE:
 				reply.accept("Ban failed. The player is no longer connected.");

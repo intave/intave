@@ -64,7 +64,7 @@ final class MessageRecipientTest {
   @Test
   void intaveComponentsUseTheSameLocaleAndPlaceholdersAsText() {
     for (Language language : Language.values()) {
-      for (String key : List.of("ban.kick", "command.usage", "alerts.on", "list.or")) {
+      for (String key : List.of("ban.kick", "command.usage", "alerts.on", "list.or", "debug.sort")) {
         String expected = language.text(key, "Alice", "Bob");
         var message = KickReasons.intave(key, "Alice", "Bob");
         assertEquals(ChatColor.stripColor(expected), language.localize(message).toPlainText(), language + "/" + key);
@@ -76,7 +76,7 @@ final class MessageRecipientTest {
   void translationsPreserveEveryMessageAndItsArguments() throws IOException {
     Properties english = load(Language.ENGLISH);
     var extraForms = EnumSet.of(Language.RUSSIAN, Language.UKRAINIAN, Language.ARABIC, Language.POLISH, Language.FRENCH);
-    Pattern arguments = Pattern.compile("\\{(?:prefix|\\d+)}");
+    Pattern arguments = Pattern.compile("\\{(?:prefix|command|\\d+)}");
     for (Language language : Language.values()) {
       if (language == Language.ENGLISH) continue;
       Properties expected = new Properties();

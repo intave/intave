@@ -13,6 +13,7 @@ package de.jpx3.intave.command;
 
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerInfoSuggestions;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoRequest;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Module;
@@ -40,7 +41,7 @@ import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INFO;
 
 /** Answer the original Minecraft transaction asynchronously, after command aliases have been expanded. */
 public final class PlayerInfoCompletion extends Module {
-  private static final Pattern COMMAND = Pattern.compile("/?(?:intave:)?(?:intave|iac) info ([^ ]+)", Pattern.CASE_INSENSITIVE);
+  private static final Pattern COMMAND = Pattern.compile("([^ ]+) info ([^ ]+)", Pattern.CASE_INSENSITIVE);
   private final Map<UUID, Pending> pending = new ConcurrentHashMap<>();
   private boolean disabled;
 
@@ -74,8 +75,10 @@ public final class PlayerInfoCompletion extends Module {
   static String prefix(String text, boolean assumeCommand) {
     if (!assumeCommand && !text.startsWith("/")) return null;
     Matcher match = COMMAND.matcher(text);
-    if (!match.matches()) return null;
-    String prefix = match.group(1);
+    if (!match.matches() || !IntavePlugin.command().matches(match.group(1))) {
+      return null;
+    }
+    String prefix = match.group(2);
     return prefix.length() >= ServerboundPlayerInfoRequest.MIN_PREFIX && ServerboundPlayerInfoRequest.validName(prefix) ? prefix : null;
   }
 

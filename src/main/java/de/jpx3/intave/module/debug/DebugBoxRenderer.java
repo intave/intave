@@ -13,6 +13,7 @@ package de.jpx3.intave.module.debug;
 
 import com.google.common.collect.MapMaker;
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.collision.Collision;
@@ -264,7 +265,7 @@ public final class DebugBoxRenderer extends Module {
       }
       ViewerDisplays displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
       if (displays.toggleBlockCheck(user, startId, interval)) {
-        user.sendTranslatedMessage("blockcheck.on", "/intave diagnostics blockcheck");
+        user.sendTranslatedMessage("blockcheck.on", IntavePlugin.command().path() + " diagnostics blockcheck");
       }
       if (displays.isEmpty()) {
         viewers.remove(user, displays);

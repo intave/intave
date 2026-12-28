@@ -33,6 +33,7 @@ import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.executor.StartupTasks;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.command.CommandForwarder;
+import de.jpx3.intave.command.IntaveCommand;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.connect.IntaveDomains;
 import de.jpx3.intave.connect.customclient.CustomClientSupportService;
@@ -71,6 +72,7 @@ import de.jpx3.intave.version.JavaVersion;
 import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import de.jpx3.intave.world.permission.WorldPermission;
 import org.bukkit.ChatColor;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -95,6 +97,7 @@ public final class IntavePlugin extends JavaPlugin {
   private static String version = "UNKNOWN";
   private static String prefix = ChatColor.translateAlternateColorCodes('&', "&8[&c&lIntave&8]&7 ");
   private static String defaultColor = ChatColor.getLastColors(prefix);
+  private static IntaveCommand command = IntaveCommand.DEFAULT;
 	private static boolean successfullyBooted = false;
 
   static {
@@ -172,9 +175,11 @@ public final class IntavePlugin extends JavaPlugin {
     prefix = ChatColor.translateAlternateColorCodes('&', prefix);
 
     try {
+      YamlConfiguration configuration = configService.configuration();
+      command = IntaveCommand.register(this, configuration.getString("command.name"));
+
       // Apply the reporting privacy setting before the remaining startup tasks can log failures.
       cloud = new Cloud();
-      YamlConfiguration configuration = configService.configuration();
       try {
         cloud.configInit(configuration);
       } catch (Exception exception) {
@@ -268,7 +273,7 @@ public final class IntavePlugin extends JavaPlugin {
       integrationTestService = new IntegrationTestService();
       integrationTestService.setup();
 
-      getCommand("intave").setExecutor(new CommandForwarder());
+      getCommand(command.label()).setExecutor(new CommandForwarder());
 
       if (IntaveControl.DISABLE_BLOCK_CACHING_ENTIRELY) {
         logger().info("This version does not cache block-accesses");
@@ -527,7 +532,11 @@ public final class IntavePlugin extends JavaPlugin {
   }
 
   public void bootFailure(String reason) {
-    getCommand("intave").setExecutor((commandSender, command, s, strings) -> {
+    PluginCommand root = getCommand(command.label());
+    if (root == null) {
+      return;
+    }
+    root.setExecutor((commandSender, command, s, strings) -> {
       commandSender.sendMessage(prefix() + ChatColor.RED + "Intave couldn't boot properly: " + reason);
       return false;
     });
@@ -638,6 +647,10 @@ public final class IntavePlugin extends JavaPlugin {
       return version.substring(lastPlusIndex + 1);
     }
     return "unknown";
+  }
+
+  public static IntaveCommand command() {
+    return command;
   }
 
   public static String prefix() {

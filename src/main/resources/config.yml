@@ -8,6 +8,9 @@ config: THIS
 
 prefix: "&8[&c&lIntave&8]&7 "
 
+# Set a custom command instead of /intave.
+command-name: "intave"
+
 # Both defaults temporarily ban the account. With no cloud connection, bans apply locally.
 kick-commands:
   - "intave ban {player} 30s"

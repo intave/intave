@@ -24,6 +24,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class PunishmentDefaultsTest {
   @Test
+  void simpleCommandNameReachesAdvancedSettingsWithoutChangingTheCommandTemplates() {
+    var config = Resources.memoryResource();
+    config.write("command-name: 'staff-ac'\n");
+    var advanced = Resources.memoryResource();
+    advanced.write(Resources.resourceFromJar("advanced.yml"));
+    new SimpleToAdvancedConfigConverter(config, advanced, Resources.resourceFromJar("ctvs.mx")).convert();
+    var settings = read(advanced);
+    assertEquals("staff-ac", settings.getString("command.name"));
+    assertEquals("/intave cps", settings.getString("command.reroute./cps"));
+  }
+
+  @Test
   void bothDefaultConfigsUseTimedConsoleBansAndAdvancedThresholdsResolveThem() {
     var kick = "intave ban {player} 30s";
     var ban = "intave ban {player} 12h";

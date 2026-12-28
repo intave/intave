@@ -26,6 +26,10 @@ public abstract class CommandStage {
   private final String name;
   private final List<CommandExecutor> commandExecutors = new ArrayList<>();
 
+  protected CommandStage() {
+    this(null, null);
+  }
+
   protected CommandStage(CommandStage parent, String name) {
     this.parent = parent;
     this.name = name;
@@ -193,19 +197,8 @@ public abstract class CommandStage {
     return LevenshteinPicker.search(haystacks, search);
   }
 
-  private String compiledCommandPath = null;
-
   protected String commandPath() {
-    if (compiledCommandPath == null) {
-      List<String> commandPath = new ArrayList<>();
-      CommandStage currentStage = this;
-      do {
-        commandPath.add(currentStage.name());
-      } while ((currentStage = currentStage.parent()) != null);
-      Collections.reverse(commandPath);
-      compiledCommandPath = commandPath.stream().map(s -> s + " ").collect(Collectors.joining());
-    }
-    return compiledCommandPath;
+    return (parent == null ? "" : parent.commandPath()) + name() + " ";
   }
 
   public CommandStage parent() {
@@ -213,6 +206,6 @@ public abstract class CommandStage {
   }
 
   public String name() {
-    return name;
+    return name == null ? IntavePlugin.command().path() : name;
   }
 }

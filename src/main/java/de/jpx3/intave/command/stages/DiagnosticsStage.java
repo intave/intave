@@ -466,7 +466,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
       if (!fullSpecifier.isEmpty() && !timing.name().toLowerCase(Locale.ROOT).contains(fullSpecifier)) {
         message = IntavePlugin.defaultColor() + ChatColor.stripColor(message);
       }
-      TimingChatOutput.sendSelectableTiming(player, timing, message, "/intave diagnostics histogram ");
+      TimingChatOutput.sendSelectableTiming(player, timing, message, commandPath() + "histogram ");
     });
   }
 
@@ -703,7 +703,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
 
   private static final class SimulatedException extends Exception {
     private SimulatedException() {
-      super("Intentional cloud reporting test from /intave diagnostics simexception");
+      super("Intentional cloud reporting test from " + IntavePlugin.command().path() + " diagnostics simexception");
     }
   }
 

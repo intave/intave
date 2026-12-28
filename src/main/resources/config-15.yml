@@ -1,6 +1,9 @@
 # Chat prefix
 prefix: "&8[&c&lIntave&8]&7 "
 
+# Main command without the slash. Restart to apply. A custom name replaces both /intave and /iac.
+command-name: "intave"
+
 # Get a token at https://intave.ac for cloud detection, logging and cross-account analysis.
 cloud-token: "ct_EXAMPLE-TOKEN"
 

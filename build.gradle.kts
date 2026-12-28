@@ -276,8 +276,6 @@ bukkit {
   apiVersion = "1.13"
   softDepend = listOf("ViaVersion")
 
-  commands { register("intave") { aliases = listOf("iac") } }
-
   defaultPermission = FALSE
 
   permissions {

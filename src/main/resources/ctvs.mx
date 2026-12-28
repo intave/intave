@@ -5,6 +5,7 @@ movement-mm -> check.movement.mitigation
 disable-marlows-crystal-optimizer -> compatibility.disable-marlows-crystal-optimizer
 timer-tolerance -> check.timer.tolerance
 prefix -> layout.prefix
+command-name -> command.name
 verbose -> layout.verbose
 verbose-rtl -> layout.verbose-rtl
 cloud-token -> check.cloud.token

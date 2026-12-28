@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check;
 
+import de.jpx3.intave.command.TestCommandRegistration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +24,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class CheckConfigurationTest {
+  @Test
+  void renamedCommandsKeepConfiguredPunishmentsAndStaffAlertsWorking() throws Exception {
+    try (var registration = new TestCommandRegistration("guard")) {
+      var configuration = new YamlConfiguration();
+      configuration.set("thresholds.10", "intave ban {player} 30s");
+      configuration.set("thresholds.20", List.of("iac internals sendnotify {player}", "say intave ban", "ban {player}"));
+      var thresholds = settingsFor(configuration, "movement").defaultThresholds();
+      assertEquals(List.of("guard ban {player} 30s"), thresholds.get(10));
+      assertEquals(List.of("guard internals staffalert {player}", "say intave ban", "ban {player}"), thresholds.get(20));
+    }
+  }
+
   @Test
   void upgradesOldStaffThresholdsWithoutRewritingMessageText() {
     YamlConfiguration configuration = new YamlConfiguration();

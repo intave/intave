@@ -261,6 +261,10 @@ compatibility:
   no-transaction-obfuscation: false
 
 command:
+  # Main command without the slash. Restart to apply. A custom name replaces both /intave and /iac.
+  # Existing reroutes and threshold commands that use either name follow the new command.
+  name: "intave"
+
   reroute:
     "/alerts": "/intave alerts"
     "/cps": "/intave cps"

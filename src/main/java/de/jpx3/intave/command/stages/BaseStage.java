@@ -78,7 +78,6 @@ public final class BaseStage extends CommandStage {
   private static BaseStage singletonInstance;
 
   private BaseStage() {
-    super(null, "/intave");
   }
 
   @SubCommand(selectors = "ban", exactSelector = true, usage = BAN_USAGE, description = "Temporarily ban an online player")
@@ -494,7 +493,7 @@ public final class BaseStage extends CommandStage {
   public void historyCommand(MessageRecipient sender, String playerName, @Optional String[] arguments) {
     HistoryView view = HistoryView.parse(arguments);
     if (view == null) {
-      sender.sendTranslatedMessage("command.usage", "/intave history ", sender.translation("usage.history"));
+      sender.sendTranslatedMessage("command.usage", commandPath() + "history ", sender.translation("usage.history"));
       return;
     }
     if (arguments != null && arguments.length > 0 && view.showCached(sender, playerName)) {
@@ -567,7 +566,7 @@ public final class BaseStage extends CommandStage {
         }
       }
     } catch (IllegalArgumentException invalid) {
-      sender.sendTranslatedMessage("command.usage", "/intave info ", sender.translation("usage.player"));
+      sender.sendTranslatedMessage("command.usage", commandPath() + "info ", sender.translation("usage.player"));
       return;
     }
     if (!live && sender instanceof User) {

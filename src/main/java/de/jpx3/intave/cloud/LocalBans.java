@@ -15,6 +15,7 @@ import ac.intave.cloud.protocol.Identity;
 import ac.intave.cloud.protocol.packets.player.Ban;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerBanUpload;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoRequest;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.i18n.DurationTranslator;
 
@@ -191,7 +192,7 @@ final class LocalBans {
           continue;
         }
         if (matched != null && !matched.equals(id)) {
-          return "Multiple accounts match. Use a UUID from /intave bans.";
+          return "Multiple accounts match. Use a UUID from " + IntavePlugin.command().path() + " bans.";
         }
         matched = id;
       }
@@ -207,7 +208,7 @@ final class LocalBans {
           continue;
         }
         if (source != null) {
-          return "Multiple bans cover " + target + ". Unban the original account from /intave bans.";
+          return "Multiple bans cover " + target + ". Unban the original account from " + IntavePlugin.command().path() + " bans.";
         }
         source = ban;
       }
