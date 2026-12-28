@@ -11,6 +11,9 @@
 
 package de.jpx3.intave.cloud;
 
+import ac.intave.access.cloud.CloudCapability;
+import ac.intave.access.cloud.CloudUnavailableException;
+import ac.intave.access.player.UnknownPlayerException;
 import ac.intave.cloud.protocol.*;
 import ac.intave.cloud.protocol.compression.CompressionAlgorithm;
 import ac.intave.cloud.protocol.compression.CompressionAlgorithms;
@@ -26,6 +29,8 @@ import ac.intave.cloud.protocol.packets.player.ServerboundBanMatch;
 import ac.intave.cloud.protocol.packets.player.ServerboundBanSnapshotRequest;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerBanResult;
 import ac.intave.cloud.protocol.packets.player.ClientboundPlayerStoreGive;
+import ac.intave.cloud.protocol.packets.player.ClientboundRespondPlaytime;
+import ac.intave.cloud.protocol.packets.player.ServerboundRequestPlaytime;
 import ac.intave.cloud.protocol.packets.player.ClientboundViolationHistoryResponse;
 import ac.intave.cloud.protocol.packets.player.ServerboundViolationHistoryRequest;
 import ac.intave.cloud.protocol.packets.player.ServerboundMetadataUpdate;
@@ -76,12 +81,14 @@ import java.nio.channels.ClosedChannelException;
 import java.security.Key;
 import java.security.PublicKey;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import java.util.function.LongFunction;
@@ -123,8 +130,8 @@ public final class Session {
 	private final Long2ObjectMap<PacketLogging.Recording> packetLogs = new Long2ObjectOpenHashMap<>();
 	private final Map<UUID, Deque<PendingPlayerLogin>> pendingLogins = new HashMap<>();
 	private final Map<UUID, UUID> pendingKickRequests = new ConcurrentHashMap<>();
-	private final Map<UUID, PendingConsumer<List<ViolationHistorySession>>> violationHistoryCallbacks = new ConcurrentHashMap<>();
-	private final Map<UUID, PendingConsumer<PlaytimeOfDay[]>> playtimeCallbacks = new ConcurrentHashMap<>();
+	private final HistoryRequests<List<ViolationHistorySession>> violationHistoryRequests = new HistoryRequests<>();
+	private final HistoryRequests<PlaytimeOfDay[]> playtimeRequests = new HistoryRequests<>();
 	private final Map<UUID, PendingConsumer<String>> incidentIdCallbacks = new ConcurrentHashMap<>();
 	private final Table<Long, String, PlayerStoreCallbacks> playerStoreCallbacks = HashBasedTable.create();
 	private final Map<AttestedPacket<Serverbound>, Consumer<List<ClientboundPlayerBanResult>>> banCallbacks = new HashMap<>();
@@ -282,12 +289,38 @@ public final class Session {
 		}
 	}
 
-	public void registerViolationHistoryCallback(UUID requestId, Consumer<List<ViolationHistorySession>> callback) {
-		violationHistoryCallbacks.put(requestId, new PendingConsumer<>(callback));
+	CompletableFuture<List<ViolationHistorySession>> violationHistory(User user) {
+		return requestHistory(user, CloudCapability.VIOLATION_HISTORY, violationHistoryRequests, ServerboundViolationHistoryRequest::new);
 	}
 
-	public void registerPlaytimeCallback(UUID requestId, Consumer<PlaytimeOfDay[]> callback) {
-		playtimeCallbacks.put(requestId, new PendingConsumer<>(callback));
+	CompletableFuture<PlaytimeOfDay[]> playtimeHistory(User user) {
+		return requestHistory(user, CloudCapability.PLAYTIME_HISTORY, playtimeRequests, ServerboundRequestPlaytime::new);
+	}
+
+	private synchronized <T> CompletableFuture<T> requestHistory(
+		User user, CloudCapability capability, HistoryRequests<T> requests, BiFunction<Long, UUID, Packet<Serverbound>> packet
+	) {
+		if (!active()) {
+			throw new CloudUnavailableException("Intave Cloud is offline");
+		}
+		if (!supports(capability)) {
+			throw new UnsupportedOperationException("Intave Cloud does not support " + capability);
+		}
+		if (!user.hasPlayer() || UserRepository.userOf(user.id()) != user) {
+			throw new UnknownPlayerException("Player is no longer tracked");
+		}
+		UUID requestId = UUID.randomUUID();
+		CompletableFuture<T> result = requests.start(requestId, user.id(), channel.eventLoop());
+		try {
+			withPlayerId(user, false, id -> {
+				if (!result.isDone()) {
+					sendPacket(packet.apply(id, requestId));
+				}
+			});
+		} catch (RuntimeException failure) {
+			result.completeExceptionally(failure);
+		}
+		return result;
 	}
 
 	public void registerIncidentIdCallback(UUID requestId, Consumer<String> callback) {
@@ -299,9 +332,17 @@ public final class Session {
 			&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundPlayerStoreGive.class));
 	}
 
-	boolean canRequestViolationHistory() {
-		return canSend(ServerboundViolationHistoryRequest.class)
-			&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundViolationHistoryResponse.class));
+	boolean supports(CloudCapability capability) {
+		switch (capability) {
+			case VIOLATION_HISTORY:
+				return canSend(ServerboundViolationHistoryRequest.class)
+					&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundViolationHistoryResponse.class));
+			case PLAYTIME_HISTORY:
+				return canSend(ServerboundRequestPlaytime.class)
+					&& protocol.packetAvailable(CLIENTBOUND, PacketRegistry.clientboundName(ClientboundRespondPlaytime.class));
+			default:
+				return false;
+		}
 	}
 
 	void requestPlayerStore(User user, String key, Consumer<JsonObject> callback) {
@@ -339,11 +380,11 @@ public final class Session {
 	}
 
 	public void completeViolationHistory(UUID requestId, List<ViolationHistorySession> sessions) {
-		complete(violationHistoryCallbacks, requestId, sessions);
+		violationHistoryRequests.complete(requestId, sessions);
 	}
 
 	public void completePlaytime(UUID requestId, PlaytimeOfDay[] playtime) {
-		complete(playtimeCallbacks, requestId, playtime);
+		playtimeRequests.complete(requestId, playtime);
 	}
 
 	public void completeIncidentId(UUID requestId, String incidentId) {
@@ -355,8 +396,6 @@ public final class Session {
 	}
 
 	synchronized void garbageCollectCallbacks(long now) {
-		violationHistoryCallbacks.entrySet().removeIf(entry -> entry.getValue().expired(now));
-		playtimeCallbacks.entrySet().removeIf(entry -> entry.getValue().expired(now));
 		incidentIdCallbacks.entrySet().removeIf(entry -> entry.getValue().expired(now));
 		playerStoreCallbacks.values().forEach(callbacks -> callbacks.expire(now));
 	}
@@ -382,6 +421,7 @@ public final class Session {
 
 	public synchronized void sendUserLogout(User user) {
 		UUID userId = user.id();
+		cancelHistory(userId);
 		if (!hasUserId(userId)) {
 			Deque<PendingPlayerLogin> logins = pendingLogins.get(userId);
 			if (logins != null) {
@@ -827,7 +867,13 @@ public final class Session {
 	}
 
 	public synchronized void removeUserId(User user) {
+		cancelHistory(user.id());
 		removeUserId(user.id());
+	}
+
+	private void cancelHistory(UUID playerId) {
+		violationHistoryRequests.logout(playerId);
+		playtimeRequests.logout(playerId);
 	}
 
 	private void removeUserId(UUID userId) {
@@ -988,8 +1034,8 @@ public final class Session {
 		packetLogs.clear();
 		pendingLogins.clear();
 		pendingKickRequests.clear();
-		violationHistoryCallbacks.clear();
-		playtimeCallbacks.clear();
+		violationHistoryRequests.disconnect();
+		playtimeRequests.disconnect();
 		incidentIdCallbacks.clear();
 		playerStoreCallbacks.clear();
 		banCallbacks.clear();

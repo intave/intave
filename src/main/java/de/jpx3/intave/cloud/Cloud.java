@@ -11,6 +11,9 @@
 
 package de.jpx3.intave.cloud;
 
+import ac.intave.access.cloud.CloudCapability;
+import ac.intave.access.cloud.CloudUnavailableException;
+import ac.intave.access.player.UnknownPlayerException;
 import ac.intave.cloud.protocol.AttestedPacket;
 import ac.intave.cloud.protocol.Identity;
 import ac.intave.cloud.protocol.Packet;
@@ -30,8 +33,6 @@ import ac.intave.cloud.protocol.packets.player.ServerboundPlayerInfoSuggest;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerKicked;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerStoreSet;
 import ac.intave.cloud.protocol.packets.player.ServerboundPlayerUnban;
-import ac.intave.cloud.protocol.packets.player.ServerboundRequestPlaytime;
-import ac.intave.cloud.protocol.packets.player.ServerboundViolationHistoryRequest;
 import ac.intave.cloud.protocol.packets.player.playtime.PlaytimeOfDay;
 import ac.intave.cloud.protocol.packets.player.violation.ViolationHistorySession;
 import ac.intave.cloud.protocol.packets.sampling.ServerboundPassSample;
@@ -72,6 +73,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.LongFunction;
 
@@ -270,6 +272,19 @@ public final class Cloud {
 		return target != null && target.active();
 	}
 
+	private Session currentSession() {
+		Session target = session;
+		if (target == null || !target.active()) {
+			throw new CloudUnavailableException("Intave Cloud is offline");
+		}
+		return target;
+	}
+
+	public boolean supports(CloudCapability capability) {
+		Session target = session;
+		return target != null && target.supports(capability);
+	}
+
 	public boolean collectException(Throwable failure) {
 		return collectException(failure, ExceptionContext.DEFAULT);
 	}
@@ -458,35 +473,22 @@ public final class Cloud {
 		target.sendUserPacket(viewer, id -> new ServerboundPlayerInfoSuggest(id, request, prefix));
 	}
 
-	public void requestViolationHistory(User user, Consumer<List<ViolationHistorySession>> callback) {
-		tryRequestViolationHistory(user, callback);
+	public CompletableFuture<List<ViolationHistorySession>> violationHistory(User user) {
+		return currentSession().violationHistory(user);
+	}
+
+	public CompletableFuture<PlaytimeOfDay[]> playtimeHistory(User user) {
+		return currentSession().playtimeHistory(user);
 	}
 
 	public boolean tryRequestViolationHistory(User user, Consumer<List<ViolationHistorySession>> callback) {
 		Objects.requireNonNull(callback, "callback");
-		Session target = session;
-		if (target == null || !target.canRequestViolationHistory() || !user.hasPlayer()) {
+		try {
+			violationHistory(user).thenAccept(callback);
+			return true;
+		} catch (CloudUnavailableException | UnknownPlayerException | UnsupportedOperationException unavailable) {
 			return false;
 		}
-		target.sendUserPacket(user, id -> {
-			UUID requestId = UUID.randomUUID();
-			target.registerViolationHistoryCallback(requestId, callback);
-			return new ServerboundViolationHistoryRequest(id, requestId);
-		});
-		return true;
-	}
-
-	public void requestPlaytime(User user, Consumer<PlaytimeOfDay[]> callback) {
-		Objects.requireNonNull(callback, "callback");
-		Session target = session;
-		if (target == null) {
-			return;
-		}
-		target.sendUserPacket(user, id -> {
-			UUID requestId = UUID.randomUUID();
-			target.registerPlaytimeCallback(requestId, callback);
-			return new ServerboundRequestPlaytime(id, requestId);
-		});
 	}
 
 	public void requestIncidentId(User user, Consumer<String> callback) {

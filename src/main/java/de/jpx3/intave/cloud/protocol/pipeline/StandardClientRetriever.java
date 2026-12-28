@@ -511,7 +511,6 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 	@Override
 	public void onViolationHistoryResponse(ClientboundViolationHistoryResponse packet) {
 		session.completeViolationHistory(packet.requestUuid(), packet.sessions());
-		IntaveLogger.logger().info("[Cloud] Received violation history response " + packet.requestUuid() + " for player id " + packet.playerId() + " with " + packet.sessions().size() + " sessions");
 	}
 
 	@Override

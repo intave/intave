@@ -133,6 +133,7 @@ dependencies {
   )
 
   // Bundled libraries.
+  implementation("ac.intave:access:15.1.1") { isTransitive = false }
   implementation("ac.intave:samples:0.0.21") { isTransitive = false }
   implementation("ac.intave:cloud-protocol:0.0.21") { isTransitive = false }
   implementation("it.unimi.dsi:fastutil:8.5.18")
