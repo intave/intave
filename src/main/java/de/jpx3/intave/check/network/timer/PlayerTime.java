@@ -204,12 +204,17 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
 
     // Even excluded ticks confirm which heartbeat limit the next transaction can apply.
     timer.limitToBeApplied = timer.queuedLimit;
-    if (isExcluded(user, fromClientTickEnd)) {
-      timer.catchUp.reset(nanoTime.getAsLong());
+    long now = nanoTime.getAsLong();
+    boolean teleport = user.meta().movement().ticksPast(TELEPORT) == 0;
+    if (isExcluded(user, fromClientTickEnd) || (teleport && !fromClientTickEnd)) {
+      timer.catchUp.reset(now);
+      return;
+    }
+    if (teleport) {
+      timer.time = timer.catchUp.teleportTick(timer.time, now);
       return;
     }
 
-    long now = nanoTime.getAsLong();
     if (!fromClientTickEnd && !user.meta().protocol().emptyFlyingPacketsAreExplicitlySent()) {
       timer.catchUp.recordMovement(now);
     }
@@ -230,12 +235,10 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
   }
 
   private boolean isExcluded(User user, boolean fromClientTickEnd) {
-    MovementMetadata movement = user.meta().movement();
     AbilityMetadata abilities = user.meta().abilities();
-    return movement.ticksPast(TELEPORT) == 0
-      || abilities.inGameModeIncludePending(GameMode.CREATIVE)
+    return abilities.inGameModeIncludePending(GameMode.CREATIVE)
       || abilities.ignoringMovementPackets()
-      || (fromClientTickEnd ? user.isDead() : movement.isInVehicle());
+      || (fromClientTickEnd ? user.isDead() : user.meta().movement().isInVehicle());
   }
 
   private void flagTimer(User user, PlayerTimeMeta timer, long leadNanos, boolean fromClientTickEnd, Position setbackPosition) {

@@ -19,6 +19,8 @@ final class TickCatchUp {
   private static final long WINDOW_NANOS = 1_000_000_000L;
 
   private long lastExcludedTick = Long.MIN_VALUE;
+  private long lastTickAt = Long.MIN_VALUE;
+  private long heartbeatAgeAtTick;
   private long lastHeartbeatSentAt;
   private long peakReplyDelay;
   private long recoveredDelay;
@@ -28,8 +30,27 @@ final class TickCatchUp {
 
   void reset(long now) {
     lastExcludedTick = now;
+    lastTickAt = Long.MIN_VALUE;
     peakReplyDelay = 0;
     recoveredDelay = 0;
+    clearCredits();
+  }
+
+  long teleportTick(long time, long now) {
+    if (lastTickAt == Long.MIN_VALUE) {
+      reset(now);
+      return time;
+    }
+
+    // The teleport still closes a real client tick. Spend credit for that tick only,
+    // then let the next heartbeat account for any delay in processing the teleport.
+    long tickTime = adjustTick(time + PlayerTime.TICK_NANOS, now);
+    clearCredits();
+    return tickTime;
+  }
+
+  private void clearCredits() {
+    heartbeatAgeAtTick = 0;
     credits.clear();
     availableNanos = 0;
   }
@@ -60,6 +81,9 @@ final class TickCatchUp {
     }
 
     expire(now);
+    // The limit was confirmed by the preceding tick. Measure catch-up from that tick's
+    // arrival so a delayed batch can repay the advance before it overtakes wall time.
+    heartbeatAgeAtTick = reportsEveryTick && lastTickAt > limit ? lastTickAt - limit : 0;
     long granted = Math.min(advance, MAX_CATCH_UP_NANOS - availableNanos);
     if (granted > 0) {
       credits.addLast(new Credit(granted, now + WINDOW_NANOS));
@@ -68,14 +92,16 @@ final class TickCatchUp {
   }
 
   long adjustTick(long tickTime, long now) {
+    lastTickAt = now;
     if (availableNanos == 0) {
       return tickTime;
     }
     expire(now);
+    long targetTime = now - heartbeatAgeAtTick;
     // Each advance expires independently. Use the oldest first.
-    while (tickTime > now && !credits.isEmpty()) {
+    while (tickTime > targetTime && !credits.isEmpty()) {
       Credit credit = credits.getFirst();
-      long used = Math.min(tickTime - now, credit.remainingNanos);
+      long used = Math.min(tickTime - targetTime, credit.remainingNanos);
       tickTime -= used;
       availableNanos -= used;
       credit.remainingNanos -= used;

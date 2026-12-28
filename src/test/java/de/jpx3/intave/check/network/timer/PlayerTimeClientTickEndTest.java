@@ -625,12 +625,16 @@ final class PlayerTimeClientTickEndTest {
     }
   }
 
-  @Test
-  void modernClientsExcludeDeadTeleportCreativeAndSpectatorAndAdvanceLimit() throws Exception {
-    feedback.linker.linkSubscriptionsIn(new MetadataTracker());
+  private void linkMovementTickEnd() throws Exception {
     var dispatcher = new MovementDispatcher();
     feedback.linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
       "receiveClientTickEnd", User.class, ClientTickEndPacket.class));
+  }
+
+  @Test
+  void modernClientsExcludeDeadTeleportCreativeAndSpectatorAndAdvanceLimit() throws Exception {
+    feedback.linker.linkSubscriptionsIn(new MetadataTracker());
+    linkMovementTickEnd();
 
     try (var client = new FeedbackTestClient(777)) {
       var timer = metaOf(client);
@@ -765,6 +769,65 @@ final class PlayerTimeClientTickEndTest {
       runTicks(100, TICK_NANOS);
       assertEquals(100, statistics.totalPasses());
       assertEquals(0, statistics.totalFails());
+    }
+
+    @Test
+    void restoringAMinimizedClientKeepsTheOriginalTickSchedule() throws Exception {
+      client.close();
+      client = new FeedbackTestClient(777); // 26.3
+      timer = startTimer(client);
+      runTicks(4, TICK_NANOS);
+      long start = now;
+
+      // The frame at 140 ms owes two ticks, but processing queued packets stalls until 270 ms.
+      handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(140));
+      handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(270));
+      sendTick();
+      sendTick();
+      assertEquals(start + TimeUnit.MILLISECONDS.toNanos(190), timer.limitToBeApplied);
+
+      // Four ticks catch up in the next frame. At 10 FPS the following frames each send two
+      // ticks, delivered 2.63 ms after the replies, well past the one-second credit window.
+      for (int frame = 0; frame <= 30; frame++) {
+        handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(348 + 100L * frame));
+        now += 2_630_000L;
+        int ticks = frame == 0 ? 4 : 2;
+        for (int tick = 0; tick < ticks; tick++) {
+          sendTick();
+        }
+      }
+
+      // On restore the 68th tick arrives exactly 3.4 seconds after the last foreground tick.
+      handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(3375));
+      sendTick();
+      handleRepliesAt(start + 68 * TICK_NANOS);
+      sendTick();
+      assertEquals(0, statistics.totalFails());
+      assertTrue(client.teleports.isEmpty());
+      assertEquals(now, timer.time);
+      assertNextTickFlags();
+    }
+
+    @Test
+    void partialCatchUpOnlyUsesTheRecoveredIntervalBeforeExpiry() {
+      long start = now;
+      handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(270));
+      sendTick();
+      sendTick();
+      handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(350));
+      assertEquals(start + TimeUnit.MILLISECONDS.toNanos(190), timer.time);
+
+      // These two ticks took 80 ms, so only 20 ms of the 90 ms advance was recovered.
+      sendTick();
+      sendTick();
+      runTicks(20, TICK_NANOS);
+      assertEquals(TimeUnit.MILLISECONDS.toNanos(80), now - timer.time);
+
+      // The remaining 70 ms has expired. The 80 ms gap and 49 ms tolerance cover only two ticks.
+      sendTick();
+      sendTick();
+      assertEquals(0, statistics.totalFails());
+      assertNextTickFlags();
     }
 
     @Test
@@ -1306,10 +1369,108 @@ final class PlayerTimeClientTickEndTest {
     }
 
     @Test
+    void teleportDuringPacketProcessingKeepsTheOriginalTickSchedule() throws Exception {
+      joinWithTeleports();
+      long start = now;
+      stallDuringTeleport(1);
+      assertEquals(0, statistics.totalFails());
+      assertTrue(client.teleports.isEmpty());
+      assertEquals(20, statistics.totalPasses());
+      assertEquals(start + 11 * TICK_NANOS, timer.time);
+
+      handleRepliesAt(start + 12 * TICK_NANOS);
+      sendTick();
+      assertEquals(now, timer.time);
+      assertNextTickFlags();
+    }
+
+    @Test
+    void secondTickBeforeTheHeartbeatStillCountsAfterTeleport() throws Exception {
+      joinWithTeleports();
+      long start = now;
+      stallDuringTeleport(2);
+      assertEquals(0, statistics.totalFails());
+      assertEquals(start + 11 * TICK_NANOS, timer.time);
+      assertSustainedTimerFlags(Math.round(TICK_NANOS / 1.05));
+    }
+
+    @Test
+    void repeatedTeleportsDoNotHideFivePercentSpeedup() throws Exception {
+      joinWithTeleports();
+      long processed = statistics.totalProcessed();
+      long interval = Math.round(TICK_NANOS / 1.05);
+      for (int tick = 1; tick <= 100; tick++) {
+        handleRepliesAt(now + interval);
+        if (tick % 20 == 0) {
+          client.user.meta().movement().activeTick(TELEPORT);
+        }
+        sendTick();
+      }
+      assertEquals(processed + 95, statistics.totalProcessed());
+      assertTrue(statistics.totalFails() > 1);
+      assertFalse(client.teleports.isEmpty());
+    }
+
+    @Test
+    void teleportKeepsTheFortyNineMillisecondLeadBoundary() throws Exception {
+      joinWithTeleports();
+      now += TICK_NANOS - MAX_LEAD_NANOS;
+      client.user.meta().movement().activeTick(TELEPORT);
+      sendTick();
+      now += TICK_NANOS;
+      sendTick();
+      assertEquals(MAX_LEAD_NANOS, timer.time - now);
+      assertEquals(0, statistics.totalFails());
+
+      now += TICK_NANOS - 1;
+      assertNextTickFlags();
+    }
+
+    @Test
+    void consecutiveTeleportTicksCannotCarryOldCreditIntoTheNextTick() throws Exception {
+      joinWithTeleports();
+      applyHeartbeat(client, 8);
+      for (int tick = 0; tick < 2; tick++) {
+        client.user.meta().movement().activeTick(TELEPORT);
+        sendTick();
+        now += TICK_NANOS;
+      }
+      sendTick();
+      assertEquals(0, statistics.totalFails());
+      assertEquals(now, timer.time);
+      assertNextTickFlags();
+    }
+
+    private void joinWithTeleports() throws Exception {
+      client.close();
+      client = new FeedbackTestClient(774); // 1.21.11
+      timer = startTimer(client);
+      linkMovementTickEnd();
+      runTicks(10, TICK_NANOS);
+    }
+
+    private void stallDuringTeleport(int firstFrameTicks) {
+      long start = now;
+      // The client determines the frame's tick count before processing the teleport and pings.
+      handleRepliesAt(start + firstFrameTicks * TICK_NANOS);
+      client.user.meta().movement().applyTeleportMovement(
+        new PositionMoveRotation(new Position(1, 64, 0), Motion.newEmpty(), new Rotation(0, 0)), false);
+      handleRepliesAt(start + 11 * TICK_NANOS);
+      for (int tick = 0; tick < firstFrameTicks; tick++) {
+        sendTick();
+      }
+
+      // The next reply applies the deferred limit before the remaining ticks run.
+      handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(560));
+      assertEquals(start + TimeUnit.MILLISECONDS.toNanos(440), timer.time);
+      for (int tick = firstFrameTicks; tick < 11; tick++) {
+        sendTick();
+      }
+    }
+
+    @Test
     void teleportClearsUnspentCatchUp() throws Exception {
-      var dispatcher = new MovementDispatcher();
-      feedback.linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
-        "receiveClientTickEnd", User.class, ClientTickEndPacket.class));
+      linkMovementTickEnd();
       applyHeartbeat(client, 8);
       client.user.meta().movement().activeTick(TELEPORT);
       client.receiveClientTickEnd();
