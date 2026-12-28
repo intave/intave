@@ -13,13 +13,16 @@ package de.jpx3.intave.command.stages;
 
 import ac.intave.cloud.protocol.packets.player.violation.ViolationAggregation;
 import ac.intave.cloud.protocol.packets.player.violation.ViolationHistorySession;
+import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.command.TestCommandRegistration;
+import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.user.storage.LongTermViolationStorage;
-import de.jpx3.intave.user.User;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.HoverEvent;
+import net.md_5.bungee.api.chat.hover.content.Text;
 import org.bukkit.ChatColor;
 import org.junit.jupiter.api.Test;
 
@@ -46,8 +49,10 @@ final class HistoryViewTest {
     var session = new ViolationHistorySession(List.of(new ViolationAggregation("Movement", "Moved too quickly", 3)));
     var history = Collections.nCopies(10, session);
     HistoryView.parse(new String[]{"page", "2"}).showCloud(console, "Ava", history);
+    assertTrue(messages.getFirst().startsWith(IntavePlugin.prefix()));
+    assertTrue(messages.get(1).startsWith(IntavePlugin.defaultColor() + "- "));
     assertTrue(messages.stream().anyMatch(s -> s.endsWith("/intave history Ava session 9")));
-    assertTrue(messages.stream().anyMatch(s -> s.contains("3 recorded")));
+    assertTrue(messages.stream().map(ChatColor::stripColor).anyMatch(s -> s.contains("3 recorded")));
     assertTrue(messages.stream().anyMatch(s -> s.contains("Movement")));
     assertFalse(messages.stream().anyMatch(s -> s.contains("ongoing") || s.contains("1970")));
     assertTrue(messages.stream().noneMatch(s -> s.endsWith("session 8")));
@@ -55,6 +60,23 @@ final class HistoryViewTest {
     HistoryView.parse(new String[]{"session", "9", "page", "1"}).showCloud(console, "Ava", history);
     assertTrue(messages.stream().anyMatch(s -> s.contains("×3") && s.contains("Moved too quickly")));
     assertTrue(messages.stream().anyMatch(s -> s.endsWith("/intave history Ava page 2")));
+  }
+
+  @Test
+  void sessionPagesUseTheServerLayoutAndKeepNavigationWithinTheSession() {
+    var entry = new ViolationAggregation("Movement", "Invalid jump", 3);
+    var session = new ViolationHistorySession(Collections.nCopies(9, entry));
+    String color = IntavePlugin.defaultColor();
+    HistoryView.parse(new String[]{"session", "1"}).showCloud(console, "Ava", List.of(session));
+    assertTrue(messages.getFirst().startsWith(IntavePlugin.prefix() + ChatColor.RED + "Ava" + color));
+    assertEquals(color + "- " + ChatColor.RED + "Movement" + color + "  ×3  Invalid jump", messages.get(1));
+    assertTrue(messages.stream().anyMatch(s -> s.endsWith("/intave history Ava session 1 page 2")));
+
+    messages.clear();
+    assertTrue(HistoryView.parse(new String[]{"session", "1", "page", "2"}).showCached(console, "Ava"));
+    assertEquals(1, messages.stream().filter(s -> s.contains("Invalid jump")).count());
+    assertTrue(messages.stream().anyMatch(s -> s.endsWith("/intave history Ava session 1 page 1")));
+    assertEquals(color + "[" + ChatColor.RED + "All sessions" + color + "]  /intave history Ava page 1", messages.getLast());
   }
 
   @Test
@@ -92,7 +114,7 @@ final class HistoryViewTest {
   }
 
   @Test
-  void playerLinksKeepTheDisplayedSessionsAvailableForNavigation() {
+  void playerLinksKeepTheDisplayedSessionsAvailableForNavigation() throws Exception {
     List<BaseComponent> links = new ArrayList<>();
     User viewer = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
       (proxy, method, args) -> switch (method.getName()) {
@@ -107,12 +129,20 @@ final class HistoryViewTest {
     HistoryView.parse(null).showCloud(viewer, "Ava", List.of(session));
     assertTrue(links.get(0).toPlainText().contains("ongoing"));
     assertTrue(links.get(0).toPlainText().contains("20s"));
-    assertEquals(HoverEvent.Action.SHOW_TEXT, links.get(0).getHoverEvent().getAction());
+    HoverEvent event = links.get(0).getHoverEvent();
+    assertEquals(HoverEvent.Action.SHOW_TEXT, event.getAction());
+    Text content = assertInstanceOf(Text.class, event.getContents().getFirst());
+    String hover = BaseComponent.toLegacyText(assertInstanceOf(BaseComponent[].class, content.getValue()));
+    assertTrue(hover.contains(IntavePlugin.defaultColor() + "Interaction"));
+    assertTrue(hover.contains(IntavePlugin.defaultColor() + "Playtime"));
     var click = links.get(0).getClickEvent();
     assertEquals(ClickEvent.Action.RUN_COMMAND, click.getAction());
     assertEquals("/intave history Ava session 1", click.getValue());
     var detail = HistoryView.parse(new String[]{"session", "1"});
-    assertTrue(detail.showCached(viewer, "Ava"));
+    try (var registration = new TestCommandRegistration("guard")) {
+      assertTrue(detail.showCached(viewer, "Ava"));
+      assertEquals("/guard history Ava page 1", links.getLast().getClickEvent().getValue());
+    }
     assertFalse(detail.showCached(viewer, "Bea"));
     assertTrue(messages.stream().map(ChatColor::stripColor).anyMatch(s -> s.contains("ongoing") && s.contains("Joins 1")));
     assertTrue(messages.stream().map(ChatColor::stripColor).anyMatch(s -> s.contains("Active 15s") && s.contains("AFK 5s")));
@@ -129,6 +159,7 @@ final class HistoryViewTest {
     assertTrue(messages.stream().anyMatch(s -> s.endsWith("/intave history Ava session 2")));
     messages.clear();
     HistoryView.parse(new String[]{"session", "1"}).showLocal(console, "Ava", storage.violations());
+    assertTrue(messages.get(1).startsWith(IntavePlugin.defaultColor() + "- "));
     assertTrue(messages.stream().anyMatch(s -> s.contains("27 VL")));
     assertTrue(messages.stream().noneMatch(s -> s.contains("13 VL")));
   }
