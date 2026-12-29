@@ -22,6 +22,7 @@ import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Cancellable;
@@ -80,12 +81,21 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
   // Compare arrivals with accepted ticks so filtering a movement packet cannot create a mining deficit.
   @OnReceive(stage = BEFORE)
   public void observeTick(User user, OncePerTick packet) {
-    if (!packet.countsAsClientTick(user.protocolVersion()) || !countsEveryTick(user)) {
+    if (!countsEveryTick(user)) {
       return;
     }
     BreakSpeedFinishMeta meta = currentMining(user);
-    if (meta.breakProcess) {
+    if (!meta.breakProcess) {
+      return;
+    }
+    if (packet.countsAsClientTick(user.protocolVersion())) {
       meta.receivedTickEnds++;
+    }
+    // Minecraft.continueAttack applies damage before the player moves, including on the jump tick.
+    if (meta.progress < 1f && packet instanceof PlayerMovement && !((PlayerMovement) packet).isVehicleMove()
+      && !user.meta().movement().ignoresMovement(packet)) {
+      meta.damageBeforeMovement = (float) damage.applyAsDouble(user, meta.targetBlockPosition);
+      meta.hasDamageBeforeMovement = true;
     }
   }
 
@@ -114,11 +124,13 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
       }
     }
     if (meta.breakProcess && meta.progress < 1f) {
-      float tickDamage = (float) damage.applyAsDouble(user, meta.targetBlockPosition);
+      float tickDamage = meta.hasDamageBeforeMovement
+        ? meta.damageBeforeMovement : (float) damage.applyAsDouble(user, meta.targetBlockPosition);
       meta.progress += tickDamage;
       meta.fastestDamage = Math.max(meta.fastestDamage, tickDamage);
       meta.damageTicks++;
     }
+    meta.hasDamageBeforeMovement = false;
     if (meta.balance > 0) {
       meta.balance -= 0.005;
     }
@@ -139,6 +151,7 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
         meta.breakProcessStartTime = millis.getAsLong();
         meta.receivedTickEnds = 0;
         meta.acceptedTickEnds = 0;
+        meta.hasDamageBeforeMovement = false;
         // Tick ends ahead of START have already spent part of the backlog.
         // Limit only the delay still available to this break.
         meta.startDelayMillis = Math.min(remainingDelay(meta, meta.breakProcessStartTime), MAX_START_DELAY_MILLIS);
@@ -235,6 +248,8 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     public BlockPosition targetBlockPosition;
     private float progress;
     private float fastestDamage;
+    private float damageBeforeMovement;
+    private boolean hasDamageBeforeMovement;
     private int damageTicks;
     public boolean breakProcess;
     public long breakProcessStartTime;

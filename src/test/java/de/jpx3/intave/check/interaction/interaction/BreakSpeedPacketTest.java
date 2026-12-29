@@ -28,6 +28,8 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.immutable.BlockChangedAckPacket;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
+import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.immutable.SingleBlockChangePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
@@ -505,6 +507,58 @@ final class BreakSpeedPacketTest {
     assertEquals(12f * 1.6f / 1.5f / 30f, MiningSpeed.damage(modern, TARGET), 1e-6f);
     setHotbarItem(modern, 0, null);
     assertEquals(1.6f / 1.5f / 100f, MiningSpeed.damage(modern, TARGET), 1e-6f);
+  }
+
+  @Test
+  void jumpTickStillUsesGroundedMiningSpeed() throws Exception {
+    blocks.horizontalFill(TARGET.getY());
+    var mining = new CompletionDurationCheck(completion.parentCheck(), () -> nowMillis, MiningSpeed::damage);
+    for (int protocol : new int[]{774, 777}) {
+      for (int airborneTicks : new int[]{9, 8}) {
+        User user = miningUser(protocol);
+        setHotbarItem(user, 0, "diamond_pickaxe");
+        var movement = user.meta().movement();
+        var event = new TestCancellable();
+        movement.setOnGround(true);
+        mining.receiveBlockAction(user, event, START_DESTROY_BLOCK, TARGET);
+        // Four grounded hits and nine airborne hits break stone. Eight airborne hits fall just short.
+        for (int tick = 0; tick < 4 + airborneTicks - 1; tick++) {
+          if (tick >= 3) {
+            mining.observeTick(user, WirePackets.createPlayPacket(POSITION, protocol));
+            movement.setOnGround(false);
+          }
+          nowMillis += 50;
+          ClientTickEndPacket end = WirePackets.createPlayPacket(CLIENT_TICK_END, protocol);
+          mining.observeTick(user, end);
+          mining.tickUpdate(user, end);
+        }
+        int required = mining.receiveBlockAction(user, event, STOP_DESTROY_BLOCK, TARGET);
+        assertEquals(13, required);
+        assertEquals(airborneTicks == 9 ? 0 : 1, mining.metaOf(user).balance);
+      }
+    }
+  }
+
+  @Test
+  void legacyLandingDoesNotGrantGroundedDamageBeforeTouchdown() throws Exception {
+    User user = miningUser(47);
+    setHotbarItem(user, 0, "diamond_pickaxe");
+    blocks.horizontalFill(TARGET.getY());
+    var mining = new CompletionDurationCheck(completion.parentCheck(), () -> nowMillis, MiningSpeed::damage);
+    var event = new TestCancellable();
+    var movement = user.meta().movement();
+    movement.setOnGround(false);
+    mining.receiveBlockAction(user, event, START_DESTROY_BLOCK, TARGET);
+    for (int tick = 0; tick < 7; tick++) {
+      PlayerMovement packet = WirePackets.createPlayPacket(POSITION, 47);
+      mining.observeTick(user, packet);
+      movement.setOnGround(tick >= 3);
+      nowMillis += 50;
+      mining.tickUpdate(user, packet);
+    }
+    // STOP on tick eight is early. The first four ticks, including the landing, were airborne.
+    assertEquals(9, mining.receiveBlockAction(user, event, STOP_DESTROY_BLOCK, TARGET));
+    assertEquals(1, mining.metaOf(user).balance);
   }
 
   @Test
