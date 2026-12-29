@@ -31,6 +31,18 @@ final class SlotLayout {
     .grid(0, 5, 1, 44, 20).storage(5, 51);
   private static final SlotLayout FURNACE = new SlotLayout(39)
     .slot(0, 56, 17).slot(1, 56, 53).slot(2, 116, 35).storage(3, 84);
+  private static final SlotLayout ANVIL = new SlotLayout(39)
+    .slot(0, 27, 47).slot(1, 76, 47).slot(2, 134, 47).storage(3, 84);
+  private static final SlotLayout SMITHING = new SlotLayout(40)
+    .grid(0, 3, 1, 8, 48).slot(3, 98, 48).storage(4, 84);
+  private static final SlotLayout BREWING_STAND = new SlotLayout(41)
+    .slot(0, 56, 51).slot(1, 79, 58).slot(2, 102, 51).slot(3, 79, 17).slot(4, 17, 17).storage(5, 84);
+  private static final SlotLayout LEGACY_BREWING_STAND = new SlotLayout(40)
+    .slot(0, 56, 46).slot(1, 79, 53).slot(2, 102, 46).slot(3, 79, 17).storage(4, 84);
+  private static final SlotLayout MERCHANT = new SlotLayout(39)
+    .slot(0, 136, 37).slot(1, 162, 37).slot(2, 220, 37).storage(3, 108, 84);
+  private static final SlotLayout STONECUTTER = new SlotLayout(38)
+    .slot(0, 20, 33).slot(1, 143, 33).storage(2, 84);
   private static final SlotLayout DISPENSER = new SlotLayout(45)
     .grid(0, 3, 3, 62, 17).storage(9, 84);
   private static final SlotLayout SHULKER_BOX = new SlotLayout(63)
@@ -49,6 +61,11 @@ final class SlotLayout {
     .put("minecraft:furnace", FURNACE)
     .put("minecraft:blast_furnace", FURNACE)
     .put("minecraft:smoker", FURNACE)
+    .put("minecraft:anvil", ANVIL)
+    .put("minecraft:smithing", SMITHING)
+    .put("minecraft:brewing_stand", BREWING_STAND)
+    .put("minecraft:merchant", MERCHANT)
+    .put("minecraft:stonecutter", STONECUTTER)
     .put("minecraft:dispenser", DISPENSER)
     .put("minecraft:dropper", DISPENSER)
     .put("minecraft:generic_3x3", DISPENSER)
@@ -72,7 +89,14 @@ final class SlotLayout {
     return new SlotLayout(slots + 36).grid(0, 9, rows, 8, 18).storage(slots, 18 + rows * PITCH + 13);
   }
 
-  static SlotLayout menu(String type) {
+  static SlotLayout menu(String type, int protocol) {
+    if (protocol < ProtocolVersions.VER_1_9 && type.equals("minecraft:brewing_stand")) {
+      return LEGACY_BREWING_STAND;
+    }
+    if (protocol < ProtocolVersions.VER_1_20_1 && type.equals("minecraft:smithing")) {
+      // 1.19.4 also had an experimental template menu alongside legacy smithing.
+      return protocol == ProtocolVersions.VER_1_19_4 ? GRID : ANVIL;
+    }
     return MENUS.getOrDefault(type, GRID);
   }
 
@@ -90,7 +114,11 @@ final class SlotLayout {
   }
 
   private SlotLayout storage(int first, int top) {
-    return grid(first, 9, 3, 8, top).grid(first + 27, 9, 1, 8, top + 58);
+    return storage(first, 8, top);
+  }
+
+  private SlotLayout storage(int first, int left, int top) {
+    return grid(first, 9, 3, left, top).grid(first + 27, 9, 1, left, top + 58);
   }
 
   double distance(int from, int to) {

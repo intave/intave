@@ -206,12 +206,53 @@ final class InventoryClickPacketTest {
   @Test
   void furnaceMenusUseTheVisibleInputFuelAndOutputPositions() {
     for (String type : List.of("minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker")) {
-      SlotLayout layout = SlotLayout.menu(type);
+      SlotLayout layout = SlotLayout.menu(type, 777);
       assertEquals(2d, layout.distance(0, 1));
       assertEquals(Math.hypot(60 / 18d, 1), layout.distance(1, 2));
       assertEquals(Math.hypot(48 / 18d, 31 / 18d), layout.distance(1, 3));
       assertEquals(22 / 18d, layout.distance(21, 30));
     }
+  }
+
+  @Test
+  void sortingAdjacentSlotsBelowASmithingTableDoesNotWrapAcrossTheScreen() throws Exception {
+    withCursorReports(777, (user, clock, history, reports) -> {
+      openModernMenu(user, 21); // smithing
+      // The first player row spans slots 4..12, so 7, 8 and 9 are neighbors.
+      swapOccupiedSlots(user, clock, 1, 7, 8, 9, 380);
+      closeMenu(user, 1);
+      assertEquals(31, history.size());
+      assertEquals(0, reports.get());
+    });
+  }
+
+  @Test
+  void crossingTheWholePlayerRowBelowABrewingStandStillFlagsExcessiveSpeed() throws Exception {
+    withCursorReports(774, (user, clock, history, reports) -> {
+      openModernMenu(user, 11); // brewing stand
+      swapOccupiedSlots(user, clock, 1, 5, 13, 14, 260);
+      closeMenu(user, 1);
+      assertEquals(31, history.size());
+      assertEquals(1, reports.get(), "Only the independent speed check should flag");
+    });
+  }
+
+  @Test
+  void workstationDistancesIncludeTheGapToTheFirstPlayerSlot() {
+    assertEquals(Math.hypot(19 / 18d, 37 / 18d), SlotLayout.menu("minecraft:anvil", 777).distance(0, 3));
+    assertEquals(Math.hypot(48 / 18d, 33 / 18d), SlotLayout.menu("minecraft:brewing_stand", 777).distance(0, 5));
+    assertEquals(Math.hypot(28 / 18d, 47 / 18d), SlotLayout.menu("minecraft:merchant", 777).distance(0, 3));
+    assertEquals(2d, SlotLayout.menu("minecraft:smithing", 777).distance(0, 4));
+    assertEquals(Math.hypot(12 / 18d, 51 / 18d), SlotLayout.menu("minecraft:stonecutter", 777).distance(0, 2));
+  }
+
+  @Test
+  void brewingFuelAndSmithingTemplatesShiftPlayerStorage() {
+    assertEquals(Math.hypot(48 / 18d, 38 / 18d), SlotLayout.menu("minecraft:brewing_stand", 47).distance(0, 4));
+    assertEquals(1d, SlotLayout.menu("minecraft:brewing_stand", 107).distance(8, 9));
+    assertSame(SlotLayout.menu("minecraft:anvil", 761), SlotLayout.menu("minecraft:smithing", 761));
+    assertSame(SlotLayout.GRID, SlotLayout.menu("minecraft:smithing", 762));
+    assertEquals(2d, SlotLayout.menu("minecraft:smithing", 763).distance(0, 4));
   }
 
   @Test
@@ -288,21 +329,21 @@ final class InventoryClickPacketTest {
   @Test
   void chestAndShulkerLayoutsUseTheGapsAboveStorageAndTheHotbar() {
     for (int rows = 1; rows <= 6; rows++) {
-      SlotLayout layout = SlotLayout.menu("minecraft:generic_9x" + rows);
+      SlotLayout layout = SlotLayout.menu("minecraft:generic_9x" + rows, 777);
       int storage = rows * 9;
       assertEquals(31 / 18d, layout.distance(storage - 9, storage));
       assertEquals(22 / 18d, layout.distance(storage + 18, storage + 27));
       assertEquals(1d, layout.distance(storage, storage + 9));
     }
-    assertEquals(30 / 18d, SlotLayout.menu("minecraft:shulker_box").distance(18, 27));
-    assertSame(SlotLayout.GRID, SlotLayout.menu("minecraft:chest"), "No row count in the legacy menu name");
+    assertEquals(30 / 18d, SlotLayout.menu("minecraft:shulker_box", 777).distance(18, 27));
+    assertSame(SlotLayout.GRID, SlotLayout.menu("minecraft:chest", 47), "No row count in the legacy menu name");
   }
 
   @Test
   void equalDiagonalsMatchAcrossMenusAndLegacyCraftingKeepsItsOwnCoordinates() {
     assertEquals(SlotLayout.GRID.distance(0, 10), SlotLayout.player(777).distance(1, 4));
-    assertEquals(SlotLayout.GRID.distance(0, 10), SlotLayout.menu("minecraft:generic_3x3").distance(0, 4));
-    assertEquals(SlotLayout.GRID.distance(0, 10), SlotLayout.menu("minecraft:crafting").distance(1, 5));
+    assertEquals(SlotLayout.GRID.distance(0, 10), SlotLayout.menu("minecraft:generic_3x3", 777).distance(0, 4));
+    assertEquals(SlotLayout.GRID.distance(0, 10), SlotLayout.menu("minecraft:crafting", 777).distance(1, 5));
     assertEquals(Math.hypot(80 / 18d, 18 / 18d), SlotLayout.player(47).distance(1, 5));
     assertEquals(Math.hypot(90 / 18d, 10 / 18d), SlotLayout.player(777).distance(1, 5));
   }

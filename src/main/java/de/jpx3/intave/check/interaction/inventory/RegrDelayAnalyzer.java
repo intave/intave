@@ -57,7 +57,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
   @OnSend
   public void openWindowPacket(User user, WindowOpen packet, PacketSendEvent event) {
     ClickDelayMeta meta = metaOf(user);
-    SlotLayout layout = SlotLayout.menu(packet.menuType());
+    SlotLayout layout = SlotLayout.menu(packet.menuType(), user.protocolVersion());
     Modules.feedback().synchronize(user, event, () -> {
       resetCursor(meta);
       meta.layout = layout;
