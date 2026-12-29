@@ -152,6 +152,7 @@ import static ac.intave.cloud.protocol.Direction.CLIENTBOUND;
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_BANS;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_LANGUAGE;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_UNBAN;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -168,6 +169,7 @@ final class CloudPlayerTest {
   private boolean loaded;
   private boolean receivesAlerts;
   private boolean infoAllowed;
+  private boolean languageAllowed;
   private Set<String> banPermissions = Set.of();
   private Binding binding;
   private MessageChannelSubscriptions channels;
@@ -185,6 +187,7 @@ final class CloudPlayerTest {
       case "isOp" -> false;
       case "getEffectivePermissions" -> Set.of();
       case "hasPermission" -> receivesAlerts && ALERT_RECEIVE.equals(args[0])
+        || languageAllowed && COMMAND_LANGUAGE.equals(args[0])
         || banPermissions.contains(args[0])
         || infoAllowed && Set.of("intave.command.info", "intave.command.history").contains(args[0]);
       default -> throw new AssertionError(method);
@@ -548,6 +551,7 @@ final class CloudPlayerTest {
     sessionField.set(cloud, session);
     withBanConsole((console, replies) -> {
       cloud.playerLogin(player);
+      assertLanguageRequest();
       assertEquals(2, kicks.size());
       command.execute(console, "bans");
       assertInstanceOf(ServerboundPlayerBanList.class, channel.readOutbound());
@@ -588,6 +592,7 @@ final class CloudPlayerTest {
     subscribeToBans(cloud.config().shareBanIps());
     metadata.protocol().setLocale("de_DE");
     cloud.playerLogin(player);
+    assertLanguageRequest();
     var shared = player.getAddress().getAddress();
     long expires = System.currentTimeMillis() + 30000;
     var ban = new Ban(UUID.randomUUID(), expires, List.of(new Identity(uuid, "Alice")));
@@ -644,6 +649,7 @@ final class CloudPlayerTest {
     tracker.setPlugin(pluginWithCloud());
     metadata.protocol().setLocale("en_US");
     cloud.playerLogin(player);
+    assertLanguageRequest();
     MutableClientSettingsPacket options = WirePackets.createPlayPacket(PacketType.Client.SETTINGS, 771);
     options.setLocale("de_de");
     tracker.receiveClientOptions(user, options);
@@ -1227,6 +1233,129 @@ final class CloudPlayerTest {
     assertEquals(id, update.playerId());
     assertEquals(brand, update.clientBrand());
     assertEquals(language, update.language());
+  }
+
+  private void assertLanguageRequest() {
+    var get = assertInstanceOf(ServerboundPlayerStoreGet.class, channel.readOutbound());
+    assertEquals(PLAYER_ID, get.playerId());
+    assertEquals("intave:preferred_language", get.key());
+  }
+
+  private void receiveLanguage(JsonObject value) {
+    channel.writeInbound(new ClientboundPlayerStoreGive(PLAYER_ID, "intave:preferred_language", value));
+  }
+
+  @Test
+  void languageCommandWinsOverPendingLoginAndClientSettingsUntilReset() throws Exception {
+    languageAllowed = true;
+    var commands = BaseStage.singletonInstance();
+    var tracker = new SettingsTracker();
+    tracker.setPlugin(pluginWithCloud());
+    metadata.protocol().setLocale("fr_FR");
+    withCloudLogin(() -> {
+      cloud.playerLogin(player);
+      var login = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+      commands.execute(player, "lang DE-at");
+      assertSame(Language.AUSTRIAN_GERMAN, user.language());
+      assertEquals(List.of(Language.AUSTRIAN_GERMAN.text("language.current", "de_AT")), messages);
+      channel.writeInbound(new ClientboundSetPlayerId(login.identity(), PLAYER_ID));
+      assertMetadata(PLAYER_ID, "Unknown", "fr_FR");
+      assertLanguageRequest();
+      var set = assertInstanceOf(ServerboundPlayerStoreSet.class, channel.readOutbound());
+      assertEquals(PLAYER_ID, set.playerId());
+      assertEquals("intave:preferred_language", set.key());
+      assertEquals("de_AT", set.value().get("locale").getAsString());
+      receiveLanguage(null);
+      assertSame(Language.AUSTRIAN_GERMAN, user.language());
+
+      MutableClientSettingsPacket options = WirePackets.createPlayPacket(PacketType.Client.SETTINGS, 771);
+      options.setLocale("ja_jp");
+      tracker.receiveClientOptions(user, options);
+      assertMetadata(PLAYER_ID, "Unknown", "ja_jp");
+      assertSame(Language.AUSTRIAN_GERMAN, user.language());
+      assertSame(Language.AUSTRIAN_GERMAN, cloud.loginLanguage(uuid));
+      commands.execute(player, "language auto");
+      assertSame(Language.JAPANESE, user.language());
+      assertSame(Language.JAPANESE, cloud.loginLanguage(uuid));
+      var reset = assertInstanceOf(ServerboundPlayerStoreSet.class, channel.readOutbound());
+      assertEquals(set.key(), reset.key());
+      assertEquals(new JsonObject(), reset.value());
+      assertNull(channel.readOutbound());
+    });
+  }
+
+  @Test
+  void loginLoadsTheStoredLanguageAndIgnoresInvalidValuesAndStaleReplies() throws Exception {
+    languageAllowed = true;
+    metadata.protocol().setLocale("fr_FR");
+    var saved = new JsonObject();
+    saved.addProperty("locale", "de_DE");
+    cloud.playerLogin(player);
+    assertLanguageRequest();
+    receiveLanguage(saved);
+    assertSame(Language.GERMAN, user.language());
+    assertSame(Language.GERMAN, cloud.loginLanguage(uuid));
+    assertEquals("fr_FR", metadata.protocol().reportedLocale());
+    var commands = BaseStage.singletonInstance();
+    for (String command : List.of("language", "language zz_ZZ", "language de extra")) {
+      commands.execute(player, command);
+      assertTrue(messages.stream().anyMatch(line -> line.contains("/intave language")));
+      messages.clear();
+      assertSame(Language.GERMAN, user.language());
+      assertNull(channel.readOutbound());
+    }
+
+    var malformed = new JsonObject();
+    malformed.add("locale", new JsonObject());
+    cloud.playerLogin(player);
+    assertLanguageRequest();
+    receiveLanguage(malformed);
+    assertSame(Language.FRENCH, user.language());
+    cloud.playerLogin(player);
+    assertLanguageRequest();
+    withBanConsole((console, replies) -> commands.execute(player, "language auto"));
+    assertInstanceOf(ServerboundPlayerStoreSet.class, channel.readOutbound());
+    receiveLanguage(saved);
+    assertSame(Language.FRENCH, user.language());
+    assertSame(Language.FRENCH, cloud.loginLanguage(uuid));
+  }
+
+  @Test
+  void languageChangesAreExplicitlyTemporaryWithoutCloudStorage() throws Exception {
+    languageAllowed = true;
+    var config = new YamlConfiguration();
+    config.set("check.cloud.features.storage", false);
+    cloud.configInit(config);
+    cloud.playerLogin(player);
+    withBanConsole((console, replies) -> BaseStage.singletonInstance().execute(player, "language de"));
+    assertSame(Language.GERMAN, user.language());
+    assertEquals(Language.GERMAN.text("language.temporary"), messages.get(1));
+    assertNull(channel.readOutbound());
+
+    field(Cloud.class, "session").set(cloud, null);
+    cloud.configInit(new YamlConfiguration());
+    messages.clear();
+    withBanConsole((console, replies) -> BaseStage.singletonInstance().execute(player, "language traditional chinese"));
+    assertSame(Language.TRADITIONAL_CHINESE, user.language());
+    assertEquals(Language.TRADITIONAL_CHINESE.text("language.temporary"), messages.get(1));
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void languageChoiceIsSentBeforeLogoutEvenIfLoginIsStillPending() throws Exception {
+    languageAllowed = true;
+    withCloudLogin(() -> {
+      cloud.playerLogin(player);
+      var login = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
+      BaseStage.singletonInstance().execute(player, "language french");
+      session.sendUserLogout(user);
+      UserRepository.unregisterUser(player);
+      channel.writeInbound(new ClientboundSetPlayerId(login.identity(), PLAYER_ID));
+      var write = assertInstanceOf(ServerboundPlayerStoreSet.class, channel.readOutbound());
+      assertEquals("fr_FR", write.value().get("locale").getAsString());
+      assertInstanceOf(ServerboundPlayerLogout.class, channel.readOutbound());
+      assertNull(channel.readOutbound());
+    });
   }
 
   @Test

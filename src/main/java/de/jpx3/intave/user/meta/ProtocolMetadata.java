@@ -16,10 +16,13 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.entity.position.RotationTarget;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket.MainHand;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.i18n.LanguagePreference;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersionConverter;
 import org.bukkit.entity.Player;
+
+import java.util.concurrent.atomic.AtomicReference;
 
 import static de.jpx3.intave.entity.position.RotationTarget.*;
 import static de.jpx3.intave.version.ProtocolVersions.*;
@@ -32,6 +35,7 @@ public final class ProtocolMetadata {
   private String versionString;
   private volatile String clientBrand = "Unknown";
   private volatile @Nullable String locale;
+  public final AtomicReference<LanguagePreference> languagePreference = new AtomicReference<>(new LanguagePreference(null));
   private @Nullable MainHand mainHand;
   private int protocolVersion;
   private boolean inputPacketsAvailable = true;

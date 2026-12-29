@@ -21,6 +21,7 @@ import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.Forward;
 import de.jpx3.intave.command.Optional;
 import de.jpx3.intave.command.SubCommand;
+import de.jpx3.intave.user.i18n.LanguagePreference;
 import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.actionbar.ActionBarDisplayer;
@@ -67,6 +68,7 @@ import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTI
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_HISTORY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_INFO;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_LANGUAGE;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_UNBAN;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VERSION;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VIOLATIONS;
@@ -154,6 +156,21 @@ public final class BaseStage extends CommandStage {
   public void alerts(User user) {
     user.toggleReceive(MessageChannel.ALERTS);
     user.sendTranslatedMessage(user.receives(MessageChannel.ALERTS) ? "alerts.on" : "alerts.off");
+  }
+
+  @SubCommand(
+    selectors = {"language", "lang"}, exactSelector = true,
+    description = "help.language", permission = COMMAND_LANGUAGE
+  )
+  public void language(User user, @Optional LanguagePreference preference) {
+    boolean temporary = preference != null && !IntavePlugin.singletonInstance().cloud().setLanguage(user, preference);
+    ProtocolMetadata protocol = user.meta().protocol();
+    user.sendTranslatedMessage("language.current", protocol.languagePreference.get().display(protocol.locale()));
+    if (preference == null) {
+      user.sendTranslatedMessage("usage.language");
+    } else if (temporary) {
+      user.sendTranslatedMessage("language.temporary");
+    }
   }
 
 /*

@@ -59,6 +59,7 @@ import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.version.ServerProtocolVersion;
@@ -569,7 +570,8 @@ public interface User extends MessageRecipient {
 
   @Override
   default Language language() {
-    return Language.forLocale(meta().protocol().locale());
+    ProtocolMetadata protocol = meta().protocol();
+    return protocol.languagePreference.get().resolve(protocol.locale());
   }
 
   void sendRichMessage(BaseComponent message);

@@ -57,8 +57,10 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.i18n.Language;
+import de.jpx3.intave.user.i18n.LanguagePreference;
 import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.user.i18n.DurationTranslator;
+import de.jpx3.intave.user.meta.ProtocolMetadata;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -187,16 +189,16 @@ public final class Cloud {
 		target.synchronizeBans(banCache);
 		setupPlayerStorage(target);
 		Synchronizer.synchronize(() -> UserRepository.applyOnAll(user ->
-			Synchronizer.synchronize(user, () -> announceUser(target, user))
+			Synchronizer.synchronize(user, () -> restoreUser(target, user))
 		));
 	}
 
-	private void announceUser(Session target, User user) {
+	private void restoreUser(Session target, User user) {
 		if (session != target || UserRepository.userOf(user.id()) != user) {
 			return;
 		}
 		rememberLanguage(user);
-		target.announceUser(user);
+		announceUser(target, user);
 		if (Modules.storage().storageGateway() == storageGateway && !user.storageLoaded()) {
 			Modules.storage().requestStorageFor(user.player());
 		}
@@ -250,10 +252,14 @@ public final class Cloud {
 	}
 
 	private void setupPlayerStorage(Session target) {
-		if (cloudConfig.features().cloudStorageEnabled() && target.canRequestPlayerStore()
-			&& target.canSend(ServerboundPlayerStoreSet.class) && !Modules.storage().hasStorageGateway()) {
+		if (supportsPlayerStorage(target) && !Modules.storage().hasStorageGateway()) {
 			Modules.storage().setStorageGateway(storageGateway);
 		}
+	}
+
+	private boolean supportsPlayerStorage(Session target) {
+		return cloudConfig.features().cloudStorageEnabled() && target.canRequestPlayerStore()
+			&& target.canSend(ServerboundPlayerStoreSet.class);
 	}
 
 	public long sentBytes() {
@@ -569,11 +575,47 @@ public final class Cloud {
 		return true;
 	}
 
+	/** Applies the choice immediately and returns whether the network write was queued. */
+	public boolean setLanguage(User user, LanguagePreference preference) {
+		if (!user.hasPlayer() || UserRepository.userOf(user.id()) != user) {
+			return false;
+		}
+		user.meta().protocol().languagePreference.set(preference);
+		loginLanguages.put(user.id(), user.language());
+		Session target = session;
+		if (target == null || !supportsPlayerStorage(target)) {
+			return false;
+		}
+		// A server switch during login must still send the choice before logout.
+		target.sendUserReport(user, id -> new ServerboundPlayerStoreSet(id, LanguagePreference.STORE_KEY, preference.toJson()));
+		return true;
+	}
+
+	private void announceUser(Session target, User user) {
+		target.announceUser(user);
+		if (!supportsPlayerStorage(target)) {
+			return;
+		}
+		UUID id = user.id();
+		ProtocolMetadata protocol = user.meta().protocol();
+		LanguagePreference previous = protocol.languagePreference.get();
+		target.requestPlayerStore(user, LanguagePreference.STORE_KEY, value -> {
+			if (session != target || UserRepository.userOf(id) != user) {
+				return;
+			}
+			// Keep any choice made after login, including an explicit reset.
+			if (protocol.languagePreference.compareAndSet(previous, LanguagePreference.fromJson(value))) {
+				rememberLanguage(user);
+			}
+		});
+	}
+
 	// Brand updates can arrive before client settings. Don't overwrite a known language with a default.
 	private void rememberLanguage(User user) {
-		String locale = user.meta().protocol().reportedLocale();
-		if (locale != null && !locale.isEmpty()) {
-			loginLanguages.put(user.id(), Language.forLocale(locale));
+		ProtocolMetadata protocol = user.meta().protocol();
+		String locale = protocol.reportedLocale();
+		if (!protocol.languagePreference.get().automatic() || (locale != null && !locale.isEmpty())) {
+			loginLanguages.put(user.id(), user.language());
 		}
 	}
 
@@ -604,7 +646,7 @@ public final class Cloud {
 			return;
 		}
 		if (target != null) {
-			target.announceUser(user);
+			announceUser(target, user);
 		}
 	}
 

@@ -15,6 +15,7 @@ import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.command.stages.CheckStage;
 import de.jpx3.intave.command.stages.InternalsStage;
 import de.jpx3.intave.user.MessageChannel;
+import de.jpx3.intave.user.i18n.Language;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
@@ -50,7 +51,7 @@ final class CommandPermissionsTest {
     assertEquals(Set.of(ADMIN, TRUST_GREEN), opDefaults);
     Set<String> staff = grants(nodes, STAFF);
     assertEquals(Set.of(STAFF, ALERT_RECEIVE, COMMAND_VERSION, COMMAND_INFO, COMMAND_CPS, COMMAND_HISTORY,
-      COMMAND_VIOLATIONS, COMMAND_BANS, COMMAND_UNBAN), staff);
+      COMMAND_VIOLATIONS, COMMAND_BANS, COMMAND_UNBAN, COMMAND_LANGUAGE), staff);
     var player = sender(org.bukkit.entity.Player.class, staff, new ArrayList<>());
     CommandStage root = BaseStage.singletonInstance();
     assertTrue(root.tabComplete(player, "").containsAll(List.of("bans", "unban")));
@@ -89,6 +90,23 @@ final class CommandPermissionsTest {
       }
     }
     return granted;
+  }
+
+  @Test
+  void languageIsAnIndependentPlayerPermissionWithLocaleSuggestions() {
+    CommandStage root = BaseStage.singletonInstance();
+    var permissions = Set.of(COMMAND_LANGUAGE);
+    var player = sender(org.bukkit.entity.Player.class, permissions, new ArrayList<>());
+    assertEquals(List.of("language"), root.tabComplete(player, ""));
+    assertTrue(root.canSuggest(player, "lang"));
+    var options = root.tabComplete(player, "language ");
+    assertTrue(options.contains("auto"));
+    for (Language language : Language.values()) {
+      assertTrue(options.contains(language.locale()), language.name());
+    }
+    assertEquals(options, root.tabComplete(player, "lang "));
+    assertFalse(root.canSuggest(sender(ConsoleCommandSender.class, permissions, new ArrayList<>()), "language"));
+    assertTrue(root.tabComplete(sender(org.bukkit.entity.Player.class, Set.of(), new ArrayList<>()), "language ").isEmpty());
   }
 
   @Test

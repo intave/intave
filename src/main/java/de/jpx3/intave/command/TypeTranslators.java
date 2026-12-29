@@ -18,6 +18,7 @@ public final class TypeTranslators {
     add(PlayerTranslator.class);
     add(PlayerArrayTranslator.class);
     add(CheckTranslator.class);
+    add(LanguagePreferenceTranslator.class);
   }
 
   private static void add(Class<? extends TypeTranslator<?>> typeTranslatorClass) {

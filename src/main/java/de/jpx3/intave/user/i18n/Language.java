@@ -13,6 +13,7 @@ package de.jpx3.intave.user.i18n;
 
 import ac.intave.cloud.protocol.packets.player.KickReasons;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.resource.Resources;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.TextComponent;
@@ -94,6 +95,14 @@ public enum Language {
 
   public String resourcePath() {
     return "/i18n/" + locale + ".properties";
+  }
+
+  public String locale() {
+    return locale;
+  }
+
+  public static @Nullable Language byCode(String code) {
+    return BY_CODE.get(code.replace('-', '_').toLowerCase(Locale.ROOT));
   }
 
   public static Language forLocale(String locale) {

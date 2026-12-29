@@ -290,7 +290,7 @@ bukkit {
 
     node("staff", "Investigate player violations and view or remove bans.",
       "alert.receive", "command.version", "command.info", "command.cps", "command.history", "command.violations",
-      "command.bans", "command.unban"
+      "command.bans", "command.unban", "command.language"
     )
     node("admin", "Manage checks, cloud operations and server diagnostics.",
       "staff", "command", "command.verbose", "command.check", "command.cloud", "command.diagnostics",
@@ -302,6 +302,7 @@ bukkit {
     node("command.info", "Look up online and offline players on this network.")
     node("command.cps", "Watch a player's click rate.")
     node("command.history", "Read a player's violation history.")
+    node("command.language", "Choose your Intave language on this network.")
     node("command.bans", "List active bans.")
     node("command.unban", "Remove a ban and its inherited entries.")
     node("command.violations", "Receive verbose violation output.")
