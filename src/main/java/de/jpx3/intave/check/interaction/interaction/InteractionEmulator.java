@@ -192,7 +192,18 @@ public final class InteractionEmulator implements EventProcessor {
           user.meta().movement().checkWebStateAgainNextTick = true;
         }
       }
+      int sequence = interaction.sequenceNumber();
+      boolean predicted = user.meta().protocol().clientSpeculativeBlocks() && sequence >= 0
+        && (interaction.digType() == PlayerDigAction.STOP_DESTROY_BLOCK
+          || interaction.digType() == PlayerDigAction.START_DESTROY_BLOCK);
+      if (predicted) {
+        int variant = blockStateAccess.variantIndexAt(blockX, blockY, blockZ);
+        blockStateAccess.setClientSpeculationValue(world, blockX, blockY, blockZ, material, variant, sequence);
+      }
       blockStateAccess.override(world, blockX, blockY, blockZ, Material.AIR, 0, "BREAK");
+      if (predicted) {
+        blockStateAccess.lockOverride(blockX, blockY, blockZ);
+      }
       blockStateAccess.invalidateCacheAround(blockX, blockY, blockZ);
     }
     return access ? EmulationResult.SUCCEEDED : EmulationResult.FAILED_CRITICAL;

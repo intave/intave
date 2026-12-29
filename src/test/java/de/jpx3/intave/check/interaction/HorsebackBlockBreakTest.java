@@ -89,7 +89,12 @@ final class HorsebackBlockBreakTest {
         if (method.getName().equals("override") && args[4] == Material.AIR) {
           minedBlock = new BlockPosition((int) args[1], (int) args[2], (int) args[3]);
         }
-        if (method.getName().equals("typeAt")) return Material.STONE;
+        if (method.getName().equals("typeAt")) {
+          return Material.STONE;
+        }
+        if (method.getName().equals("variantIndexAt")) {
+          return 0;
+        }
         if (!method.getName().equals("outlineShapeAt") && !method.getName().equals("peekStateAt")) return null;
         int x = (int) args[0], y = (int) args[1], z = (int) args[2];
         boolean stone = z == 3 && y >= 65 && y <= 67;
