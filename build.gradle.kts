@@ -1116,8 +1116,7 @@ tasks {
 
   compileJava {
     options.encoding = Charsets.UTF_8.name()
-    sourceCompatibility = "1.8"
-    targetCompatibility = "1.8"
+    options.release.set(8)
   }
 
   shadowJar {

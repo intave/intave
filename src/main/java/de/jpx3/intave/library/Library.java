@@ -2,8 +2,6 @@ package de.jpx3.intave.library;
 
 import de.jpx3.intave.IntaveLogger;
 
-import sun.misc.Unsafe;
-
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -140,23 +138,15 @@ public final class Library {
         addURL.invoke(systemClassLoader, cacheFile.toURI().toURL());
       } catch (Exception exception) {
         reflectionsFailed = true;
-        // use unsafe
-        Unsafe unsafe = prepareUnsafe();
-        if (unsafe == null) {
-          throw new IllegalStateException("Unsafe not found");
-        }
         ClassLoader classLoader = Library.class.getClassLoader();
         Field ucpField = URLClassLoader.class.getDeclaredField("ucp");
-        long ucpOffset = unsafe.objectFieldOffset(ucpField);
-        Object urlClassPath = unsafe.getObject(classLoader, ucpOffset);
+        Object urlClassPath = readObjectField(classLoader, ucpField);
         Field urlsField = urlClassPath.getClass().getDeclaredField("unopenedUrls");
-        long urlsOffset = unsafe.objectFieldOffset(urlsField);
         //noinspection unchecked
-        Queue<URL> urls = (Queue<URL>) unsafe.getObject(urlClassPath, urlsOffset);
+        Queue<URL> urls = (Queue<URL>) readObjectField(urlClassPath, urlsField);
         Field pathField = urlClassPath.getClass().getDeclaredField("path");
-        long pathOffset = unsafe.objectFieldOffset(pathField);
         //noinspection unchecked
-        List<URL> paths = (List<URL>) unsafe.getObject(urlClassPath, pathOffset);
+        List<URL> paths = (List<URL>) readObjectField(urlClassPath, pathField);
         urls.add(cacheFile.toURI().toURL());
         paths.add(cacheFile.toURI().toURL());
       }
@@ -165,20 +155,18 @@ public final class Library {
     }
   }
 
-  private Unsafe theUnsafe;
+  private Object theUnsafe;
 
-  private Unsafe prepareUnsafe() {
+  // The fallback for encapsulated class loaders uses Unsafe, outside the Java 8 API.
+  private Object readObjectField(Object receiver, Field field) throws ReflectiveOperationException {
     if (theUnsafe == null) {
-      try {
-        Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
-        Field f = unsafeClass.getDeclaredField("theUnsafe");
-        f.setAccessible(true);
-        theUnsafe = (Unsafe) f.get(null);
-      } catch (Exception e) {
-        IntaveLogger.report("Failed to access Unsafe for library loading", e);
-      }
+      Field instance = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
+      instance.setAccessible(true);
+      theUnsafe = instance.get(null);
     }
-    return theUnsafe;
+    Method objectFieldOffset = theUnsafe.getClass().getMethod("objectFieldOffset", Field.class);
+    Method getObject = theUnsafe.getClass().getMethod("getObject", Object.class, long.class);
+    return getObject.invoke(theUnsafe, receiver, objectFieldOffset.invoke(theUnsafe, field));
   }
 
   private HashResult verifyHash(String extension, MessageDigest digest) {

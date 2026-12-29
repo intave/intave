@@ -11,11 +11,10 @@
 
 package de.jpx3.intave.check.interaction.inventory;
 
+import com.google.common.collect.ImmutableMap;
 import de.jpx3.intave.version.ProtocolVersions;
 
 import java.util.Map;
-
-import static java.util.Map.entry;
 
 /** Vanilla menu coordinates, measured in pixels from the top left of the menu. */
 final class SlotLayout {
@@ -36,24 +35,24 @@ final class SlotLayout {
     .grid(0, 3, 3, 62, 17).storage(9, 84);
   private static final SlotLayout SHULKER_BOX = new SlotLayout(63)
     .grid(0, 9, 3, 8, 18).storage(27, 84);
-  private static final Map<String, SlotLayout> MENUS = Map.ofEntries(
-    entry("minecraft:generic_9x1", chest(1)),
-    entry("minecraft:generic_9x2", chest(2)),
-    entry("minecraft:generic_9x3", chest(3)),
-    entry("minecraft:generic_9x4", chest(4)),
-    entry("minecraft:generic_9x5", chest(5)),
-    entry("minecraft:generic_9x6", chest(6)),
-    entry("minecraft:shulker_box", SHULKER_BOX),
-    entry("minecraft:crafting", CRAFTING),
-    entry("minecraft:crafting_table", CRAFTING),
-    entry("minecraft:hopper", HOPPER),
-    entry("minecraft:furnace", FURNACE),
-    entry("minecraft:blast_furnace", FURNACE),
-    entry("minecraft:smoker", FURNACE),
-    entry("minecraft:dispenser", DISPENSER),
-    entry("minecraft:dropper", DISPENSER),
-    entry("minecraft:generic_3x3", DISPENSER)
-  );
+  private static final Map<String, SlotLayout> MENUS = ImmutableMap.<String, SlotLayout>builder()
+    .put("minecraft:generic_9x1", chest(1))
+    .put("minecraft:generic_9x2", chest(2))
+    .put("minecraft:generic_9x3", chest(3))
+    .put("minecraft:generic_9x4", chest(4))
+    .put("minecraft:generic_9x5", chest(5))
+    .put("minecraft:generic_9x6", chest(6))
+    .put("minecraft:shulker_box", SHULKER_BOX)
+    .put("minecraft:crafting", CRAFTING)
+    .put("minecraft:crafting_table", CRAFTING)
+    .put("minecraft:hopper", HOPPER)
+    .put("minecraft:furnace", FURNACE)
+    .put("minecraft:blast_furnace", FURNACE)
+    .put("minecraft:smoker", FURNACE)
+    .put("minecraft:dispenser", DISPENSER)
+    .put("minecraft:dropper", DISPENSER)
+    .put("minecraft:generic_3x3", DISPENSER)
+    .build();
 
   private final int[] x;
   private final int[] y;

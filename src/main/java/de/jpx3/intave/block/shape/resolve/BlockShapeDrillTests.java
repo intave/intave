@@ -231,7 +231,7 @@ public final class BlockShapeDrillTests extends IntegrationTests {
           for (int y : new int[]{-32, 0, 64}) {
             BlockShape shape = resolver.collisionShapeOf(block.getWorld(), user, material, variant, 0, y, 0);
             if (solid) {
-              assertEquals(List.of(new BoundingBox(0, y, 0, 1, y + 1, 1)), shape.elementaryBoxes());
+              assertEquals(Collections.singletonList(new BoundingBox(0, y, 0, 1, y + 1, 1)), shape.elementaryBoxes());
               BoundingBox standing = new BoundingBox(0.2, y + 1, 0.2, 0.8, y + 2.8, 0.8);
               assertEquals(0.0, shape.allowedOffset(Y_AXIS, standing, -0.08));
             } else if (!shape.isEmpty()) {
