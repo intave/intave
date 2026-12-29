@@ -21,6 +21,7 @@ import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.IntavePlugin;
 import ac.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranch;
@@ -73,6 +74,7 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.meta.ConnectionMetadata.ClientChunkState;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
@@ -97,6 +99,8 @@ import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotb
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementValidationTest {
+  private static final double FIRST_FALL_Y = -0.08D * 0.98F;
+
   private final IntavePlugin previousPlugin = IntavePlugin.singletonInstance();
   private final List<String> messages = new ArrayList<>();
   private final List<MovementCorrection> corrections = new ArrayList<>();
@@ -122,7 +126,14 @@ final class MovementValidationTest {
   }
 
   private void createUser(int protocol) {
-    var world = FakeWorldFactory.createWorld((name, args) -> name.equals("isChunkLoaded") ? true : null);
+    var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
+      case "isChunkLoaded" -> true;
+      case "getMinHeight" -> 0;
+      case "getMaxHeight" -> 256;
+      case "getBlockAt" -> VolatileBlockAccess.fakeBlockAccess(user,
+        new Location(user.player().getWorld(), (int) args[0], (int) args[1], (int) args[2]));
+      default -> null;
+    });
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 4, 64, 4);
@@ -144,6 +155,8 @@ final class MovementValidationTest {
         case "movementCorrection" -> {
           if (args[0] instanceof MovementCorrection correction) {
             corrections.add(correction);
+          } else if (args[0] instanceof PositionMoveRotation change) {
+            corrections.add(new MovementCorrection(change, false));
           }
           yield null;
         }
@@ -197,6 +210,118 @@ final class MovementValidationTest {
     plugin.settings().set("check.movement.refresh-nearby-blocks-on-detection", false);
     check = new Movement();
     cache.horizontalFill(63);
+  }
+
+  @Test
+  void fallingBeforeTheTeleportFloorArrivesIsCorrectedWithoutReportingACollision() throws Exception {
+    checkTeleportFloor(ClientChunkState.UNLOADED, 1, new Motion(0, FIRST_FALL_Y, 0), false);
+  }
+
+  @Test
+  void fallingWhileTheTeleportFloorIsPendingDoesNotAccumulateOffset() throws Exception {
+    checkTeleportFloor(ClientChunkState.PENDING, 1, new Motion(0, FIRST_FALL_Y, 0), false);
+  }
+
+  @Test
+  void fallingThroughAnUnconfirmedTeleportFloorUsesThePlayersAirDrag() throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
+    createUser(ProtocolVersions.VER_26_4);
+    user.meta().abilities().modifyBaseValue(AttributeType.AIR_DRAG_MODIFIER, 0.0D);
+    assertTeleportFall(ClientChunkState.PENDING, 1, new Motion(0, -0.08D, 0), false, modules.captureReports());
+  }
+
+  @Test
+  void fallingThroughAnAcknowledgedTeleportFloorStillReportsACollision() throws Exception {
+    checkTeleportFloor(ClientChunkState.LOADED, 1, new Motion(0, FIRST_FALL_Y, 0), true);
+  }
+
+  @Test
+  void fallingFasterThanGravityThroughAnUnconfirmedTeleportFloorStillReportsACollision() throws Exception {
+    checkTeleportFloor(ClientChunkState.UNLOADED, 1, new Motion(0, -0.16, 0), true);
+  }
+
+  @Test
+  void unexpectedSidewaysMotionThroughAnUnconfirmedTeleportFloorStillReportsACollision() throws Exception {
+    checkTeleportFloor(ClientChunkState.UNLOADED, 1, new Motion(0.01, FIRST_FALL_Y, 0), true);
+  }
+
+  @Test
+  void matchingMotionIntoAnUnconfirmedWallAndFloorIsCorrectedSilently() throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
+    createUser(ProtocolVersions.VER_26_3);
+    enableMovementReports("AGGRESSIVE");
+    var reports = modules.captureReports();
+    var movement = user.meta().movement();
+    cache.setStone(5, 64, 4);
+    Position destination = new Position(5.0 - movement.width() / 2.0, 64, 4.5);
+    movement.setVerifiedLastPosition(destination.add(64, 0, 0), "before teleport");
+    user.meta().connection().pendingClientChunkLoad(0, 0);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      movement.applyTeleportMovement(PositionMoveRotation.withoutMotion(destination, Rotation.zero()), false);
+      moveAtSpawn(destination);
+      Motion motion = new Motion(0.125, FIRST_FALL_Y, 0);
+      movement.clearPostTickMotionCandidates();
+      movement.setBaseMotion(motion);
+      moveAtSpawn(destination.add(motion));
+      assertEquals(1, corrections.size());
+      assertEquals(destination, corrections.getFirst().change().position());
+      assertTrue(reports.isEmpty());
+      assertEquals(0, user.meta().violationLevel().physicsOffset);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void fallingAfterLandingOnAnUnconfirmedTeleportFloorStillReportsACollision() throws Exception {
+    checkTeleportFloor(ClientChunkState.PENDING, 2, new Motion(0, FIRST_FALL_Y, 0), true);
+  }
+
+  private void checkTeleportFloor(ClientChunkState state, int fallTick, Motion motion, boolean expectReport) throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
+    var reports = modules.captureReports();
+    for (int protocol : new int[]{ProtocolVersions.VER_1_21_11, ProtocolVersions.VER_26_3}) {
+      createUser(protocol);
+      assertTeleportFall(state, fallTick, motion, expectReport, reports);
+    }
+  }
+
+  private void assertTeleportFall(
+    ClientChunkState state, int fallTick, Motion motion, boolean expectReport, List<UUID> reports
+  ) throws Exception {
+    enableMovementReports("AGGRESSIVE");
+    corrections.clear();
+    reports.clear();
+    var movement = user.meta().movement();
+    Position destination = new Position(4.5, 64, 4.5);
+    movement.setVerifiedLastPosition(new Position(68.5, 64, 4.5), "before teleport");
+    var connection = user.meta().connection();
+    if (state == ClientChunkState.UNLOADED) {
+      connection.unloadClientChunk(0, 0);
+    } else if (state == ClientChunkState.PENDING) {
+      connection.pendingClientChunkLoad(0, 0);
+    }
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      movement.applyTeleportMovement(PositionMoveRotation.withoutMotion(destination, Rotation.zero()), false);
+      for (int tick = 0; tick < fallTick; tick++) {
+        moveAtSpawn(destination);
+      }
+      assertTrue(reports.isEmpty());
+      assertTrue(corrections.isEmpty());
+      moveAtSpawn(destination.add(motion));
+      assertEquals(1, corrections.size());
+      assertEquals(destination, corrections.getFirst().change().position());
+      assertEquals(expectReport ? 1 : 0, reports.size());
+      if (expectReport) {
+        assertTrue(user.meta().violationLevel().physicsOffset > 0);
+      } else {
+        assertEquals(0, user.meta().violationLevel().physicsOffset);
+      }
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
   }
 
   @Test

@@ -40,6 +40,7 @@ import de.jpx3.intave.packet.wire.connection.PongWirePacket;
 import de.jpx3.intave.packet.wire.connection.ResourcePackStatusWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.packet.wire.window.TransactionAckWirePacket;
+import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
@@ -173,7 +174,12 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 		server.setAccessible(true);
 		server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
 			(proxy, method, args) -> {
-				if (method.getName().equals("getPlayer") && args[0] instanceof UUID id) reports.add(id);
+				if (method.getName().equals("getWorlds")) {
+					return List.of(FakeWorldFactory.createWorld((m, a) -> null));
+				}
+				if (method.getName().equals("getPlayer") && args[0] instanceof UUID id) {
+					reports.add(id);
+				}
 				return null;
 			}));
 		return reports;

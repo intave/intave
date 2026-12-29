@@ -13,6 +13,7 @@ package de.jpx3.intave.check.movement.validation;
 
 import de.jpx3.intave.IntaveControl;
 import ac.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.collision.Collision;
@@ -63,7 +64,6 @@ import static de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluato
 import static de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator.scoreVerticalDeviation;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.math.MathHelper.formatPosition;
-import static de.jpx3.intave.share.ClientMath.floor;
 
 /** Validates the selected simulation after its environment has been committed. */
 public final class MovementValidation {
@@ -127,6 +127,7 @@ public final class MovementValidation {
     private boolean flying;
     private boolean flightFallDamageImmune;
     private boolean clientChunkLoaded;
+    private boolean unconfirmedTeleportFloor;
     int keyForward, keyStrafe;
     private double differenceX, differenceY, differenceZ;
     double distance;
@@ -150,7 +151,7 @@ public final class MovementValidation {
     private boolean validate(TickSearch tickSearch) {
       prepare(tickSearch.simulation());
       boolean onLadder = updateClimbableState();
-      boolean skipVLCalculation = distance <= 0.00005;
+      boolean skipVLCalculation = distance <= 0.00005 || unconfirmedTeleportFloor;
       calculateViolations(onLadder, skipVLCalculation);
       web = webDeviation(onLadder);
 
@@ -214,13 +215,19 @@ public final class MovementValidation {
       receivedPosition.setX(movementData.positionX());
       receivedPosition.setY(movementData.positionY());
       receivedPosition.setZ(movementData.positionZ());
-      clientChunkLoaded = meta.connection().hasClientChunk(
-        floor(receivedPosition.getX()) >> 4, floor(receivedPosition.getZ()) >> 4
-      );
+      clientChunkLoaded = meta.connection().hasClientChunk(receivedPosition.chunkX(), receivedPosition.chunkZ());
       previousPosition.setX(movementData.verifiedLastPositionX());
       previousPosition.setY(movementData.verifiedLastPositionY());
       previousPosition.setZ(movementData.verifiedLastPositionZ());
       actualMotion = simulation.actualMotion();
+      unconfirmedTeleportFloor = !clientChunkLoaded && movementData.ticksPast(LONG_TELEPORT) == 1
+        && movementData.simulator() == Simulators.PLAYER && matchesUnclippedFall();
+    }
+
+    private boolean matchesUnclippedFall() {
+      // Before the destination chunk arrives, the client can travel the full pre-collision motion.
+      return movementData.collidedVertically() && predictedMotion.isZero() && actualMotion.motionY < 0
+        && receivedPosition.equals(previousPosition.add(actualMotion));
     }
 
     private void release() {
@@ -526,18 +533,31 @@ public final class MovementValidation {
 
     private void correctBlockIntersection(Position verifiedPosition, List<BoundingBox> intersections) {
       movementData.invalidMovement = true;
-      BoundingBox boundingBox = intersections.get(0);
-      double blockPositionX = (boundingBox.minX + boundingBox.maxX) / 2.0;
-      double blockPositionY = (boundingBox.minY + boundingBox.maxY) / 2.0;
-      double blockPositionZ = (boundingBox.minZ + boundingBox.maxZ) / 2.0;
-      Block block = VolatileBlockAccess.blockAccess(player.getWorld(), blockPositionX, blockPositionY, blockPositionZ);
-      boolean currentlyInOverride = blockStateAccess.currentlyInOverride(floor(blockPositionX), floor(blockPositionY), floor(blockPositionZ));
-      boolean altered = BlockTypeAccess.hasTranslation(user, BlockTypeAccess.typeAccess(block));
+      Violation violation = blockIntersectionViolation(intersections);
+      if (!IntaveControl.IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT) {
+        blockStateAccess.invalidateAll();
+      }
+      if (violation != null) {
+        Modules.violationProcessor().processViolation(violation);
+      }
+      user.movementCorrection(PositionMoveRotation.withoutRotation(verifiedPosition, Motion.newEmpty()));
+    }
+
+    private @Nullable Violation blockIntersectionViolation(List<BoundingBox> intersections) {
+      Position center = intersections.get(0).center();
+      BlockPosition position = center.toBlockPosition();
+      boolean insideBorder = Collision.blockInsideBorder(movementData, center.getX(), center.getZ());
+      boolean currentlyInOverride = blockStateAccess.currentlyInOverride(position.getX(), position.getY(), position.getZ());
+      if (unconfirmedTeleportFloor && insideBorder && !currentlyInOverride) {
+        return null;
+      }
 
       Violation.Builder collision = Violation.builderFor(Movement.class).forPlayer(player);
-      if (!Collision.blockInsideBorder(movementData, blockPositionX, blockPositionZ)) {
+      if (!insideBorder) {
         collision.withTranslatedMessage("violation.border");
       } else {
+        Block block = VolatileBlockAccess.blockAccess(player.getWorld(), position);
+        boolean altered = BlockTypeAccess.hasTranslation(user, BlockTypeAccess.typeAccess(block));
         Material type = VolatileBlockAccess.typeAccess(user, block.getLocation());
         String messageKey = currentlyInOverride
           ? (altered ? "violation.block.emulatedAltered" : "violation.block.emulated")
@@ -546,12 +566,7 @@ public final class MovementValidation {
       }
       boolean multipleBoxes = intersections.size() > 1;
       String details = (multipleBoxes ? intersections.size() : "one") + " box" + (multipleBoxes ? "es" : "");
-      if (!IntaveControl.IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT) {
-        blockStateAccess.invalidateAll();
-      }
-      Violation violation = collision.withDetails(details).withVL(0).build();
-      Modules.violationProcessor().processViolation(violation);
-      user.movementCorrection(PositionMoveRotation.withoutRotation(verifiedPosition, Motion.newEmpty()));
+      return collision.withDetails(details).withVL(0).build();
     }
 
     private String shortenTypeName(Material type) {
