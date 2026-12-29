@@ -547,8 +547,7 @@ final class PlayerTimeClientTickEndTest {
       assertEquals(0, reports);
       movement.restoreRecordedVehicle(null);
       now += TICK_NANOS;
-      check.receiveMovement(client.user);
-      if (client.user.meta().protocol().sendsClientTickEnd()) client.receiveClientTickEnd();
+      moveAndFinishTick(client, new Position(0.2, 64, 0), null);
       assertEquals(0, reports, "unexpected halt after dismount on " + protocol);
       assertTrue(client.teleports.isEmpty());
       assertFalse(timer.inTeleport);
@@ -562,7 +561,7 @@ final class PlayerTimeClientTickEndTest {
       var timer = startRide(client);
       for (int tick = 0; tick < PASSENGER_TICKS; tick++) rideHeartbeat(client, timer);
       client.user.meta().movement().restoreRecordedVehicle(null);
-      check.receiveMovement(client.user);
+      moveAndFinishTick(client, new Position(0.2, 64, 0), null);
       assertEquals(1, reports);
       assertTrue(timer.inTeleport);
       assertEquals(1, client.teleports.size());
@@ -615,9 +614,13 @@ final class PlayerTimeClientTickEndTest {
         assertTrue(client.teleports.isEmpty(), "Passengers ignore position teleports on vanilla clients");
         assertFalse(movement.invalidMovement);
 
-        // Blink detection also flags while mounted without attempting a passenger teleport.
         timer.time = now - TimeUnit.SECONDS.toNanos(10);
         client.receiveClientTickEnd();
+        assertEquals(1, reports);
+        assertFalse(timer.inTeleport);
+
+        // A delayed vehicle move still flags without attempting a passenger teleport.
+        moveAndFinishTick(client, new Position(10.2, 64, 10), null);
         assertEquals(2, reports);
         assertTrue(timer.inTeleport);
         assertTrue(client.teleports.isEmpty());
@@ -727,19 +730,49 @@ final class PlayerTimeClientTickEndTest {
   }
 
   @Test
-  void modernClientsDetectStationaryBlinkAndTeleport() throws Exception {
+  void delayedTicksOnlyFlagWhenThePlayerChangesPosition() throws Exception {
     setField(Timer.class, timerCheck, "blinkLimit", 60);
-    try (var client = new FeedbackTestClient(777)) {
-      var timer = metaOf(client);
-      Position pos = new Position(7, 65, -2);
-      client.user.meta().movement().setVerifiedLastPosition(pos, "standing");
-      timer.gameJoinReceived = true;
-      timer.time = now - TimeUnit.SECONDS.toNanos(10);
+    for (int protocol : new int[]{47, 767, 768, 777}) {
+      reports = 0;
+      try (var client = new FeedbackTestClient(protocol)) {
+        var timer = metaOf(client);
+        timer.gameJoinReceived = true;
+        timer.time = now - TICK_NANOS;
+        Position standing = new Position(7, 65, -2);
+        moveAndFinishTick(client, standing, null);
 
+        now += TimeUnit.SECONDS.toNanos(10);
+        timer.queuedLimit = now;
+        long beforeIdle = timer.time;
+        if (client.user.meta().protocol().sendsClientTickEnd()) {
+          client.receiveClientTickEnd();
+        } else {
+          moveAndFinishTick(client, null, null);
+        }
+        moveAndFinishTick(client, null, new Rotation(90, 0));
+        moveAndFinishTick(client, standing, null);
+        assertEquals(beforeIdle + 3 * TICK_NANOS, timer.time);
+        assertEquals(timer.queuedLimit, timer.limitToBeApplied);
+        assertEquals(0, reports, "stationary on " + protocol);
+        assertFalse(timer.inTeleport);
+        assertTrue(client.teleports.isEmpty());
+        assertEquals(0, client.user.meta().connection().feedbackQueue().size());
+
+        moveAndFinishTick(client, standing.add(0, 0.42, 0), null);
+        assertEquals(1, reports, "jump on " + protocol);
+        assertTrue(timer.inTeleport);
+        assertEquals(List.of(standing), client.teleports);
+      }
+    }
+  }
+
+  private void moveAndFinishTick(FeedbackTestClient client, Position position, Rotation rotation) {
+    var movement = client.user.meta().movement();
+    movement.updateMovement(position, rotation);
+    check.receiveMovement(client.user);
+    movement.setVerifiedLastPosition(movement.position(), "test");
+    if (client.user.meta().protocol().sendsClientTickEnd()) {
       client.receiveClientTickEnd();
-      assertEquals(1, reports);
-      assertTrue(timer.inTeleport);
-      assertEquals(List.of(pos), client.teleports);
     }
   }
 

@@ -138,6 +138,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       timer.time = nanoTime.getAsLong();
     }
     timer.preTickPosition = null;
+    timer.movedThisTick = false;
     Modules.feedback().synchronize(user, event, awaitJoinAcknowledgement(timer));
   }
 
@@ -162,6 +163,9 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     PlayerTimeMeta timer = metaOf(user);
     ensureJoinInitialized(user, timer);
     MovementMetadata movementData = user.meta().movement();
+    timer.movedThisTick |= movementData.positionX != movementData.lastPositionX
+      || movementData.positionY != movementData.lastPositionY
+      || movementData.positionZ != movementData.lastPositionZ;
     if (user.meta().protocol().sendsClientTickEnd()) {
       if (timer.preTickPosition == null) {
         timer.preTickPosition = movementData.verifiedLastPosition();
@@ -198,6 +202,8 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
   }
 
   private void receiveTick(User user, PlayerTimeMeta timer, boolean fromClientTickEnd, Position setbackPosition) {
+    boolean movedThisTick = timer.movedThisTick;
+    timer.movedThisTick = false;
     if (!timer.gameJoinReceived) {
       return;
     }
@@ -230,7 +236,9 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     if (System.currentTimeMillis() - timer.lastTimerFlag > DECAY_DELAY_MILLIS) {
       decrementer.decrement(user, 0.005);
     }
-    checkBlink(user, timer, balance, setbackPosition);
+    if (movedThisTick) {
+      checkBlink(user, timer, balance, setbackPosition);
+    }
     statisticApply(user, CheckStatistics::increasePasses);
   }
 
@@ -342,6 +350,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     private volatile long bukkitJoinTime = -1;
     private int joinSequence;
     private Position preTickPosition;
+    private boolean movedThisTick;
     private final TickCatchUp catchUp = new TickCatchUp();
 
     public long time = -1;
