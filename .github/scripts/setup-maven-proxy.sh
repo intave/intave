@@ -33,6 +33,10 @@ cat > "$config" <<EOF
 [storage]
 root = "$work_dir/cache"
 
+[upstream]
+connect_timeout = "10s"
+read_timeout = "10s"
+
 [[repositories]]
 id = "maven-central"
 urls = [
@@ -43,10 +47,10 @@ urls = [
 EOF
 
 nohup "$install_dir/maven-haste" run --config "$config" > "$log" 2>&1 < /dev/null &
-echo "ORG_GRADLE_PROJECT_mavenCentralMirror=http://127.0.0.1:8080/maven" >> "$GITHUB_ENV"
 
 for attempt in {1..30}; do
   if curl --fail --silent http://127.0.0.1:8080/api/v1/health > /dev/null; then
+    echo "ORG_GRADLE_PROJECT_mavenCentralMirror=http://127.0.0.1:8080/maven" >> "$GITHUB_ENV"
     exit 0
   fi
   sleep 1
