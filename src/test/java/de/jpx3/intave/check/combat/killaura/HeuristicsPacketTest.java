@@ -404,6 +404,54 @@ final class HeuristicsPacketTest {
   }
 
   @Test
+  void longTermCountsMissesBetweenCooledDownHits() throws Exception {
+    var longTerm = new AccuracyLongTermHeuristic(check);
+    linker.linkSubscriptionsIn(longTerm);
+    for (int protocol : new int[]{774, 777}) {
+      User user = user(protocol);
+      var target = trackTarget(user, 3);
+      target.ticksAlive = 200;
+      var attack = user.meta().attack();
+      field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+      var lastAttack = field(attack.getClass(), "lastAttack");
+      Client type = protocol == 774 ? USE_ENTITY : ATTACK_ENTITY;
+      Client swing = protocol == 774 ? ARM_ANIMATION : PUNCH;
+      var hit = (Packet & MutableEntityInteraction) WirePackets.createPlayPacket(type, protocol);
+      hit.setAction(EntityUseAction.ATTACK);
+      hit.setEntityId(target.entityId());
+      var meta = longTerm.metaOf(user);
+      for (int[] missDelays : List.of(
+        new int[]{250, 250, 250},
+        new int[]{250, 650, 950, 650, 950, 650, 950, 650, 950},
+        new int[]{250, 250},
+        new int[0]
+      )) {
+        for (int i = 0; i < 80; i++) {
+          lastAttack.setLong(attack, System.currentTimeMillis() - 650);
+          receive(user, type, hit, false);
+          lastAttack.setLong(attack, System.currentTimeMillis());
+          receive(user, swing);
+          receive(user, CLIENT_TICK_END);
+          if (i < missDelays.length) {
+            lastAttack.setLong(attack, System.currentTimeMillis() - missDelays[i]);
+            receive(user, swing);
+            receive(user, CLIENT_TICK_END);
+          }
+        }
+        lastAttack.setLong(attack, System.currentTimeMillis());
+        withReportCounter(reports -> {
+          receive(user, type, hit, false);
+          receive(user, swing);
+          receive(user, CLIENT_TICK_END);
+          assertEquals(missDelays.length < 3 ? 1 : 0, reports.get(), "misses in 81 attacks: " + missDelays.length);
+        });
+        assertEquals(0, meta.attacks);
+        assertEquals(0, meta.swings);
+      }
+    }
+  }
+
+  @Test
   void longTermScoresAndResetsOnTheEightyFirstAttack() throws Exception {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
     var longTerm = new AccuracyLongTermHeuristic(check);

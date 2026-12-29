@@ -34,34 +34,53 @@ public final class AccuracyLongTermHeuristic extends ClassicHeuristic<AccuracyLo
 
   @OnReceive(stage = BEFORE)
   public void evaluateFightAccuracy(User user, EntityInteraction packet) {
-    if (packet.action() != ATTACK
-      || !user.meta().protocol().sendsAttackSwingPackets()) return;
+    if (packet.action() != ATTACK || !user.meta().protocol().sendsAttackSwingPackets()) {
+      return;
+    }
     Entity target = user.isDead() ? null : user.meta().connection().clientEntityById(packet.entityId());
-    if (!canSample(user.meta().attack(), target)) return;
+    if (!canSample(user, target)) {
+      return;
+    }
 
     ClickAccuracyMeta meta = metaOf(user);
     meta.attacks++;
     meta.swings--;
-    if (meta.attacks > 80) {
-      double failRate = (meta.swings / meta.attacks) * 100.0;
-      if (failRate >= 0 && failRate < 3) {
-        flag(user, "violation.accuracy", "fail rate: " + MathHelper.formatDouble(failRate, 2) + "%");
-      }
-      meta.attacks = 0;
-      meta.swings = 0;
+    // Minecraft.clickMouse swings first in 1.8. Since 1.9 the swing completes the pair.
+    if (!user.meta().protocol().combatUpdate()) {
+      scoreCompletedAttacks(user, meta);
     }
   }
 
   @OnReceive(stage = BEFORE)
   public void evaluateSwingAccuracy(User user, ArmSwing packet) {
-    if (!user.meta().protocol().sendsAttackSwingPackets()) return;
-    if (canSample(user.meta().attack(), null)) metaOf(user).swings++;
+    if (!user.meta().protocol().sendsAttackSwingPackets() || !canSample(user, null)) {
+      return;
+    }
+    ClickAccuracyMeta meta = metaOf(user);
+    meta.swings++;
+    if (user.meta().protocol().combatUpdate()) {
+      scoreCompletedAttacks(user, meta);
+    }
   }
 
-  private boolean canSample(AttackMetadata attack, @Nullable Entity incomingTarget) {
+  private void scoreCompletedAttacks(User user, ClickAccuracyMeta meta) {
+    if (meta.attacks <= 80) {
+      return;
+    }
+    double failRate = (meta.swings / meta.attacks) * 100.0;
+    if (failRate >= 0 && failRate < 3) {
+      flag(user, "violation.accuracy", "fail rate: " + MathHelper.formatDouble(failRate, 2) + "%");
+    }
+    meta.attacks = 0;
+    meta.swings = 0;
+  }
+
+  private boolean canSample(User user, @Nullable Entity incomingTarget) {
+    AttackMetadata attack = user.meta().attack();
     Entity entity = attack.lastAttackedEntity();
+    long attackWindowMillis = user.meta().protocol().combatUpdate() ? 2000 : 500;
     return entity != null && entity.ticksAlive >= 200 && entity.moving(0.05)
-      && attack.recentlyAttackedSameTarget(incomingTarget, 500, 1000);
+      && attack.recentlyAttackedSameTarget(incomingTarget, attackWindowMillis, 1000);
   }
 
   public static class ClickAccuracyMeta extends CheckCustomMetadata {
