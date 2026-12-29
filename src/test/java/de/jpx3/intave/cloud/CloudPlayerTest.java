@@ -65,6 +65,8 @@ import com.google.common.util.concurrent.MoreExecutors;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
+import de.jpx3.intave.cloud.protocol.Attestation;
+import de.jpx3.intave.cloud.protocol.Attestations;
 import de.jpx3.intave.cloud.protocol.CloudToken;
 import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
 import de.jpx3.intave.cloud.request.CloudStorageGateaway;
@@ -1627,6 +1629,32 @@ final class CloudPlayerTest {
     assertInstanceOf(ServerboundBroadcast.class, channel.readOutbound());
     assertInstanceOf(ServerboundKeepAlive.class, channel.readOutbound());
     assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void heartbeatDefersDueRetriesUntilTheChannelIsWritable() throws ReflectiveOperationException {
+    cloud.reportCommandExecution(user, "warn %player%", "warn Alice", "physics", "thresholds");
+    var report = assertInstanceOf(ServerboundICER.class, channel.readOutbound());
+    UUID requestId = report.requestId();
+    var pending = (Attestations) field(Session.class, "attestations").get(session);
+    var attestation = pending.get(report.idempotencyToken());
+    field(Attestation.class, "lastAttemptTime").setLong(attestation, 0L);
+
+    var buffer = channel.unsafe().outboundBuffer();
+    buffer.setUserDefinedWritability(1, false);
+    assertTrue(session.active());
+    assertFalse(channel.isWritable());
+    session.retryMissedAttestations();
+    assertNull(channel.readOutbound());
+    assertEquals(requestId, report.requestId());
+    assertTrue(attestation.needsRetry());
+
+    buffer.setUserDefinedWritability(1, true);
+    session.retryMissedAttestations();
+    assertSame(report, channel.readOutbound());
+    assertNotEquals(requestId, report.requestId());
+    session.confirmAttestations(List.of(requestId));
+    assertFalse(pending.contains(report.idempotencyToken()));
   }
 
   @Test

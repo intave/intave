@@ -232,7 +232,11 @@ public final class Session {
 	public void retryMissedAttestations() {
 		sendExecutor.execute(() -> {
 			attestations.removeExpired();
-			attestations.forEachResendable(this::writePacket);
+			Channel current = channel;
+			// Preparing a retry consumes an attempt and replaces the packet's request ID.
+			if (started && current != null && current.isActive() && current.isWritable()) {
+				attestations.forEachResendable(this::writePacket);
+			}
 		});
 	}
 
