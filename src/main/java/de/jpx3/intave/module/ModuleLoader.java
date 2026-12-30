@@ -86,6 +86,8 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.mitigate.CombatMitigator", defaultBoot);
 
     // dispatch
+    prepareModule("de.jpx3.intave.accessbackend.AccessEventDispatcher", ModuleSettings.builder()
+      .bootUsually().doNotLinkSubscriptions().build());
     prepareModule("de.jpx3.intave.module.dispatch.AttackDispatcher", lateBoot);
     prepareModule("de.jpx3.intave.module.dispatch.MovementDispatcher", lateBoot);
     prepareModule("de.jpx3.intave.module.dispatch.DesyncWatchdog", lateBoot);
@@ -95,7 +97,6 @@ final class ModuleLoader {
 
     // misc
     prepareModule("de.jpx3.intave.module.nayoro.Nayoro", defaultBoot);
-    prepareModule("de.jpx3.intave.module.event.CustomEvents", defaultBoot);
     prepareModule("de.jpx3.intave.module.patcher.ChunkAccessPatcher", defaultBoot);
     prepareModule("de.jpx3.intave.module.violation.ViolationProcessor", lateBoot);
     prepareModule("de.jpx3.intave.module.correction.CorrectionProcessor", lateBoot);

@@ -1,0 +1,2 @@
+# Preserve the original YAML blobs, including historical whitespace.
+*.yml -text whitespace=-blank-at-eol,-blank-at-eof

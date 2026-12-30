@@ -25,6 +25,7 @@ public final class SimpleToAdvancedConfigConverter {
     }
     SimpleConfig simple = ConfigSchema.SIMPLE.read(source);
     ConfigSection target = ConfigSchema.ADVANCED.defaults();
+    target.set("use-experimental-detections", simple.useExperimentalDetections());
     target.set("command.name", simple.commandName());
     target.set("layout.prefix", simple.prefix());
     target.set("layout.verbose", simple.verbose());

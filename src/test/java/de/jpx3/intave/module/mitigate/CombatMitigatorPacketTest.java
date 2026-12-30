@@ -11,13 +11,13 @@
 
 package de.jpx3.intave.module.mitigate;
 
+import ac.intave.access.event.CorrectionType;
 import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.combat.Hitbox;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.module.correction.CorrectionListener;
 import de.jpx3.intave.module.correction.CorrectionProcessor;
-import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
@@ -124,9 +124,9 @@ final class CombatMitigatorPacketTest {
     var mitigator = new CombatMitigator();
     var hit = new EntityDamageByEntityEvent(attacker.player(), target, DamageCause.ENTITY_ATTACK, null, 8.0);
     try (var listener = new CorrectionListener(feedback, event -> {
-      assertSame(attacker.player(), event.player());
-      assertSame(Timer.class, event.correction().checkClass());
-      requested.add(event.correction().type());
+      assertEquals(attacker.id(), event.playerId());
+      assertEquals("timer", event.checkName());
+      requested.add(event.type());
       event.setCancelled(true);
     })) {
       mitigator.receiveAttack(hit);
@@ -159,9 +159,9 @@ final class CombatMitigatorPacketTest {
     Motion before = packet.motionSnapshot();
     var requests = new ArrayList<CorrectionType>();
     try (var listener = new CorrectionListener(feedback, event -> {
-      assertSame(attacker.player(), event.player());
-      assertSame(Movement.class, event.correction().checkClass());
-      requests.add(event.correction().type());
+      assertEquals(attacker.id(), event.playerId());
+      assertEquals("movement", event.checkName());
+      requests.add(event.type());
       event.setCancelled(true);
     })) {
       PacketEventBus.dispatch(new PacketReceiveEvent(target, WirePackets.createPlayPacket(ARM_ANIMATION, 773)));

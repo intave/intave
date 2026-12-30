@@ -1,15 +1,12 @@
 package de.jpx3.intave.module.linker.bukkit;
 
-import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.SubscriptionInstanceProvider;
 import org.bukkit.event.Event;
-import org.bukkit.event.EventException;
 import org.bukkit.event.HandlerList;
-import org.bukkit.plugin.AuthorNagException;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.RegisteredListener;
 
@@ -57,18 +54,6 @@ public final class BukkitEventSubscriptionLinker extends Module {
 
   public void unregisterEventsIn(BukkitEventSubscriber listener) {
     HandlerList.unregisterAll(listener);
-  }
-
-  public void fireEvent(Event event) {
-    for (RegisteredListener registration : event.getHandlers().getRegisteredListeners()) {
-      if (registration.getPlugin().isEnabled()) {
-        try {
-          registration.callEvent(event);
-        } catch (AuthorNagException | EventException exception) {
-          IntaveLogger.report("Failed to dispatch Bukkit event " + event.getEventName(), exception);
-        }
-      }
-    }
   }
 
   private Map<Class<? extends Event>, Set<RegisteredListener>> processLinking(

@@ -41,6 +41,7 @@ final class ConfigurationLoaderTest {
     String generated = ConfigSection.readText(simple);
     assertTrue(generated.startsWith("# Selected config"));
     assertTrue(generated.contains("# ALLOW skips only"));
+    assertTrue(generated.contains("use-experimental-detections: false"));
     assertEquals("THIS", ConfigSchema.SIMPLE.read(ConfigSection.load(simple)).config());
     assertEquals("intave", settings.getString("command.name"));
 
@@ -51,6 +52,7 @@ final class ConfigurationLoaderTest {
     assertEquals(settings, ConfigSection.load(advanced));
     String content = ConfigSection.readText(advanced);
     assertTrue(content.startsWith("# Before you change anything here"));
+    assertTrue(content.contains("use-experimental-detections: false"));
     assertTrue(content.contains("# DO NOT BAN"));
     assertFalse(content.contains("$kick$"));
     assertFalse(content.contains("$ban$"));
@@ -62,6 +64,24 @@ final class ConfigurationLoaderTest {
     assertEquals("intave ban {player} 12h", checks.hitbox().applicableThresholds().reach().commands().get(150).get(2));
     assertEquals(settings, loader.fetchConfiguration());
     assertEquals(content, ConfigSection.readText(advanced));
+  }
+
+  @Test
+  void experimentalDetectionsAreOptInInEitherConfiguration() {
+    var loader = new ConfigurationLoader(directory);
+    var simple = file("config.yml");
+    simple.write("config: THIS\n");
+    assertEquals(false, loader.fetchConfiguration().get("use-experimental-detections"));
+
+    simple.write("config: THIS\nuse-experimental-detections: true\n");
+    assertTrue(loader.fetchConfiguration().getBoolean("use-experimental-detections"));
+
+    simple.write("config: ADVANCED\nuse-experimental-detections: true\n");
+    assertTrue(loader.fetchConfiguration().getBoolean("use-experimental-detections"));
+    assertTrue(ConfigSchema.ADVANCED.read(ConfigSection.load(file("advanced.yml"))).useExperimentalDetections());
+
+    simple.write("config: ADVANCED\nuse-experimental-detections: false\n");
+    assertTrue(loader.fetchConfiguration().getBoolean("use-experimental-detections"));
   }
 
   @Test

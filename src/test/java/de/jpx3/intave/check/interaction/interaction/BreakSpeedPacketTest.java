@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
+import ac.intave.access.event.CorrectionType;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.mining.MiningSpeed;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
@@ -24,7 +25,6 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.CorrectionTestExtension;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.correction.CorrectionListener;
-import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.correction.CorrectionProcessor;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
@@ -994,7 +994,7 @@ final class BreakSpeedPacketTest {
       (proxy, method, args) -> method.getName().equals("getLocation") ? TARGET.toLocation(user.player().getWorld()) : null);
     var requests = new ArrayList<CorrectionType>();
     try (var modules = new NativeFeedbackTestSupport(); var listener = new CorrectionListener(modules, event -> {
-      requests.add(event.correction().type());
+      requests.add(event.type());
       event.setCancelled(requests.size() == 1 || requests.size() == 3);
     })) {
       var violations = user.meta().violationLevel();
@@ -1442,7 +1442,7 @@ final class BreakSpeedPacketTest {
     User user = user(777);
     UserRepository.manuallyRegisterUser(user.player(), user);
     try (var modules = new NativeFeedbackTestSupport(); var listener = new CorrectionListener(modules, event -> {
-      assertEquals(CorrectionType.BLOCK_PLACEMENT_PREVENTION, event.correction().type());
+      assertEquals(CorrectionType.BLOCK_PLACEMENT_PREVENTION, event.type());
       event.setCancelled(true);
     })) {
       var packet = placementPacket(777);
@@ -1473,7 +1473,7 @@ final class BreakSpeedPacketTest {
     var applied = new ArrayList<String>();
     var requests = new ArrayList<CorrectionType>();
     try (var modules = new NativeFeedbackTestSupport(); var listener = new CorrectionListener(modules, event -> {
-      requests.add(event.correction().type());
+      requests.add(event.type());
       event.setCancelled(requests.size() == 1);
     })) {
       modules.register(new CorrectionProcessor(applied::add));

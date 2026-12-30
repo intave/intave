@@ -135,8 +135,8 @@ public class ConfigurationService {
   private static void mergeLegacyChecks(
     ConfigSection checks, String name, String primaryName, String primaryPart, String limiterName, String limiterPart
   ) {
-    ConfigSection primary = checks.section(primaryName);
-    ConfigSection limiter = checks.section(limiterName);
+    ConfigSection primary = legacyCheck(checks, primaryName);
+    ConfigSection limiter = legacyCheck(checks, limiterName);
     if (primary == null && limiter == null) {
       return;
     }
@@ -162,6 +162,20 @@ public class ConfigurationService {
     // If both were disabled, a runtime enable should still activate the configured parts.
     group.set(primaryPart + ".enabled", primary != null && (primaryEnabled || !enabled));
     group.set(limiterPart + ".enabled", limiter != null && (limiterEnabled || !enabled));
+  }
+
+  private static ConfigSection legacyCheck(ConfigSection checks, String name) {
+    ConfigSection exact = checks.section(name);
+    if (exact != null) {
+      return exact;
+    }
+    // Early configurations used interactionRaytrace and clickSpeedLimiter.
+    for (String key : checks.keys()) {
+      if (key.equalsIgnoreCase(name)) {
+        return checks.section(key);
+      }
+    }
+    return null;
   }
 
   private static boolean legacyCheckEnabled(ConfigSection section) {

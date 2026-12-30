@@ -11,13 +11,13 @@
 
 package de.jpx3.intave.check.network.timer;
 
+import ac.intave.access.event.CorrectionType;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.correction.CorrectionListener;
 import de.jpx3.intave.module.correction.CorrectionProcessor;
-import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.FeedbackTestClient;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -175,7 +175,7 @@ final class PlayerTimeClientTickEndTest {
     var applied = new ArrayList<String>();
     feedback.register(new CorrectionProcessor(applied::add));
     try (var client = new FeedbackTestClient(47); var listener = new CorrectionListener(feedback, event -> {
-      assertEquals(CorrectionType.MOVEMENT_SETBACK, event.correction().type());
+      assertEquals(CorrectionType.MOVEMENT_SETBACK, event.type());
       event.setCancelled(true);
     })) {
       var timer = metaOf(client);

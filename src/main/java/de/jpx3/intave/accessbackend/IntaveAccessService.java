@@ -90,7 +90,7 @@ public final class IntaveAccessService implements IntaveAccess {
 
   @Override
   public EventAccess events() {
-    return Modules.eventInvoker().events();
+    return Modules.events();
   }
 
   @Override

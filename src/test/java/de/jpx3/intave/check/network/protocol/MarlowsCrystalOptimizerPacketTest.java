@@ -25,6 +25,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableEntityDestroyPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -49,11 +50,13 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BUNDLE_DELIMITER;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_DESTROY;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
+import static de.jpx3.intave.share.PlayerHand.MAIN_HAND;
 import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 // Marlow's Crystal Optimizer 2.0.0 re-picks past an attacked crystal for both attack and use.
-// Exercise the gameplay packets without the mod's custom payloads.
+// FastCrystal also sends a placement outside vanilla's prediction counter.
+// Exercise the gameplay packets without the mods' custom payloads.
 final class MarlowsCrystalOptimizerPacketTest extends ProtocolPacketTestBase {
   private static final BlockPosition BASE = new BlockPosition(-2, 63, 1);
   private static final int CRYSTAL = 42;
@@ -111,6 +114,75 @@ final class MarlowsCrystalOptimizerPacketTest extends ProtocolPacketTestBase {
       use(user, BASE, Direction.UP, 4);
       expectConflict(user, "block target changed");
     });
+  }
+
+  @Test
+  void allowKeepsVanillaPredictionAcrossFastCrystalPlacements() throws Exception {
+    field(Protocol.class, "crystalOptimizerMode").set(check, CrystalOptimizerMode.ALLOW);
+    for (int protocol : new int[]{VER_1_21_11, VER_26_3}) {
+      testClient(protocol, user -> {
+        use(user, BASE, Direction.UP, 0);
+        receive(user, CLIENT_TICK_END);
+        use(user, BASE, Direction.UP, 5);
+        receive(user, CLIENT_TICK_END);
+        attack(user, CRYSTAL);
+        use(user, BASE, Direction.UP, 0);
+        use(user, BASE, Direction.UP, 6);
+        receive(user, CLIENT_TICK_END);
+        use(user, BASE, Direction.UP, 0);
+        receive(user, CLIENT_TICK_END);
+        assertTrue(diagnostics.isEmpty(), diagnostics::toString);
+        use(user, BASE, Direction.UP, 8);
+        expectConflict(user, "expected sequence 7 received 8");
+        attack(user, 99);
+        use(user, BASE, Direction.UP, 0);
+        expectConflict(user, "block target changed");
+      });
+    }
+  }
+
+  @Test
+  void allowStillChecksZeroSequencesForOtherItemsAndAirUse() throws Exception {
+    field(Protocol.class, "crystalOptimizerMode").set(check, CrystalOptimizerMode.ALLOW);
+    testClient(VER_1_21_11, user -> {
+      use(user, BASE, Direction.UP, 5);
+      receive(user, CLIENT_TICK_END);
+      setHotbarItem(user, 0, "stone");
+      use(user, BASE, Direction.UP, 0);
+      expectConflict(user, "expected sequence 6 received 0");
+      setHotbarItem(user, 0, "end_crystal");
+      MutableUseItemPacket airUse = packet(user, USE_ITEM);
+      airUse.setHand(MAIN_HAND);
+      airUse.setSequenceNumber(0);
+      receive(user, USE_ITEM, airUse);
+      expectConflict(user, "expected sequence 1 received 0");
+    });
+  }
+
+  @Test
+  void allowCountsZeroWhenVanillaPredictionWrapsToZero() throws Exception {
+    field(Protocol.class, "crystalOptimizerMode").set(check, CrystalOptimizerMode.ALLOW);
+    testClient(VER_1_21_11, user -> {
+      use(user, BASE, Direction.UP, -1);
+      receive(user, CLIENT_TICK_END);
+      use(user, BASE, Direction.UP, 0);
+      receive(user, CLIENT_TICK_END);
+      use(user, BASE, Direction.UP, 1);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void bothDetectionModesCheckFastCrystalPlacements() throws Exception {
+    for (var mode : new CrystalOptimizerMode[]{CrystalOptimizerMode.DETECT, CrystalOptimizerMode.DETECT_AND_BLOCK}) {
+      field(Protocol.class, "crystalOptimizerMode").set(check, mode);
+      testClient(VER_1_21_11, user -> {
+        use(user, BASE, Direction.UP, 5);
+        receive(user, CLIENT_TICK_END);
+        use(user, BASE, Direction.UP, 0);
+        expectConflict(user, "expected sequence 6 received 0");
+      });
+    }
   }
 
   @Test

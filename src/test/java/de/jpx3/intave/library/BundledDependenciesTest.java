@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.jar.JarFile;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -46,9 +47,11 @@ final class BundledDependenciesTest {
     assertTrue(Libraries.isBundled());
     Libraries.setupLibraries(message -> fail("The bundled build must not download libraries: " + message));
     File expected = new File(jar).getCanonicalFile();
+    try (JarFile bundled = new JarFile(expected)) {
+      assertFalse(bundled.stream().anyMatch(entry -> entry.getName().startsWith("de/jpx3/intave/module/event/")));
+    }
     for (Class<?> type : new Class<?>[] {
       IntaveAccessor.class, CloudAccess.class, EventHandler.class, IntaveViolationEvent.class,
-      de.jpx3.intave.module.event.IntaveViolationEvent.class,
       Certificate.class, ByteBuddy.class, Long2ObjectOpenHashMap.class,
       X500Name.class, X509CertificateHolder.class, OIWObjectIdentifiers.class, Zstd.class, CompoundTag.class
     }) {

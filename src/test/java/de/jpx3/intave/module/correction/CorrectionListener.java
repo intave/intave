@@ -11,43 +11,30 @@
 
 package de.jpx3.intave.module.correction;
 
-import de.jpx3.intave.module.event.CustomEvents;
-import de.jpx3.intave.module.event.IntaveCorrectionEvent;
+import ac.intave.access.event.EventAccess;
+import ac.intave.access.event.EventHandler;
+import ac.intave.access.event.IntaveCorrectionEvent;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
-import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
-import org.bukkit.event.EventPriority;
-import org.bukkit.event.Listener;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.RegisteredListener;
 
-import java.lang.reflect.Proxy;
 import java.util.function.Consumer;
 
-public final class CorrectionListener implements Listener, AutoCloseable {
-  private final RegisteredListener registration;
+public final class CorrectionListener implements AutoCloseable {
+  private final EventAccess events;
+  private final Consumer<IntaveCorrectionEvent> listener;
 
   public CorrectionListener(NativeFeedbackTestSupport modules, Consumer<IntaveCorrectionEvent> listener) {
-    this(modules, EventPriority.NORMAL, false, listener);
+    this.events = modules.events;
+    this.listener = listener;
+    events.register(this);
   }
 
-  CorrectionListener(NativeFeedbackTestSupport modules, EventPriority priority, boolean ignoreCancelled,
-                     Consumer<IntaveCorrectionEvent> listener) {
-    var events = new CustomEvents();
-    events.enable();
-    modules.register(events);
-    modules.register(new BukkitEventSubscriptionLinker(null));
-    var plugin = (Plugin) Proxy.newProxyInstance(Plugin.class.getClassLoader(), new Class<?>[]{Plugin.class},
-      (proxy, method, args) -> method.getName().equals("isEnabled"));
-    registration = new RegisteredListener(this, (ignored, event) -> {
-      if (event instanceof IntaveCorrectionEvent correction) {
-        listener.accept(correction);
-      }
-    }, priority, plugin, ignoreCancelled);
-    IntaveCorrectionEvent.getHandlerList().register(registration);
+  @EventHandler
+  void onCorrection(IntaveCorrectionEvent event) {
+    listener.accept(event);
   }
 
   @Override
   public void close() {
-    IntaveCorrectionEvent.getHandlerList().unregister(registration);
+    events.unregister(this);
   }
 }

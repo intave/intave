@@ -36,16 +36,22 @@ public interface AdvancedConfig {
   @ConfigOrder(1)
   @SubSection CheckConfig check();
 
+  @Comments("Enable experimental detections.")
   @ConfigOrder(2)
-  @SubSection Storage storage();
+  default boolean useExperimentalDetections() {
+    return false;
+  }
 
   @ConfigOrder(3)
-  @SubSection Blacklist blacklist();
+  @SubSection Storage storage();
 
   @ConfigOrder(4)
-  @SubSection Compatibility compatibility();
+  @SubSection Blacklist blacklist();
 
   @ConfigOrder(5)
+  @SubSection Compatibility compatibility();
+
+  @ConfigOrder(6)
   @SubSection Command command();
 
   @Comments({
@@ -53,13 +59,13 @@ public interface AdvancedConfig {
     "when experiencing serious problems and **ONLY** after reporting the issue to us.",
     "Leaving any of these disabled can result in severely reduced security and stability."
   })
-  @ConfigOrder(6)
+  @ConfigOrder(7)
   @SubSection FaultKicks faultKicks();
 
-  @ConfigOrder(7)
+  @ConfigOrder(8)
   @SubSection Logging logging();
 
-  @ConfigOrder(8)
+  @ConfigOrder(9)
   @SubSection Layout layout();
 
   interface Storage {

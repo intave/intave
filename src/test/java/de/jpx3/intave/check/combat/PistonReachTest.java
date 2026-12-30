@@ -173,7 +173,7 @@ final class PistonReachTest {
     var replays = new ArrayList<Integer>();
     var requests = new ArrayList<String>();
     try (var listener = new CorrectionListener(feedback, event -> {
-      requests.add(event.correction().reason());
+      requests.add(event.reason());
       event.setCancelled(requests.size() == 1);
     })) {
       for (int attempt = 0; attempt < 3; attempt++) {

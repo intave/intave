@@ -1,0 +1,23 @@
+# Engineering trust factor file
+
+physics:
+
+  prevention-activation: [100, 50, 15, 10, 5, 5]
+
+attackraytrace:
+
+  prevention-activation: [100, 50, 15, 10, 5, 5]
+
+heuristics:
+
+  prevention-activation: [0, 0, 0, 0, 0, 0]
+
+interactionraytrace:
+
+  prevention-activation: [100, 50, 15, 10, 5, 5]
+
+timer:
+
+  buffer-size: [100, 16, 8, 6, 4, 4]
+
+  prevention-activation: [100, 0, 0, 0, 0, 0]

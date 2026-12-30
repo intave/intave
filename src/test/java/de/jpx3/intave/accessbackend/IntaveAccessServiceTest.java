@@ -5,6 +5,7 @@ import ac.intave.access.check.Check;
 import ac.intave.access.check.ViolationKey;
 import ac.intave.access.event.EventHandler;
 import ac.intave.access.event.IntaveCorrectionEvent;
+import ac.intave.access.event.IntaveViolationEvent;
 import ac.intave.access.player.UnknownPlayerException;
 import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.IntavePlugin;
@@ -24,11 +25,12 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.actionbar.ClickFeeder;
 import de.jpx3.intave.module.correction.Correction;
 import de.jpx3.intave.module.correction.CorrectionType;
-import de.jpx3.intave.module.event.CustomEvents;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.MethodHandleSubscriptionExecutor;
 import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
+import de.jpx3.intave.module.violation.Violation;
+import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -44,11 +46,14 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Server;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -94,6 +99,7 @@ final class IntaveAccessServiceTest {
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getLocation" -> new Location(null, 0, 64, 0);
       case "getEntityId" -> 42;
+      case "isOnline" -> true;
       default -> null;
     });
     var blocks = new MockFullBlockStaticPlane();
@@ -104,6 +110,7 @@ final class IntaveAccessServiceTest {
       case "latencyJitter" -> 4;
       case "trustFactor" -> TrustFactor.GREEN;
       case "joined" -> 1234L;
+      case "justJoined" -> false;
       default -> null;
     });
     UserRepository.manuallyRegisterUser(player, user);
@@ -130,10 +137,43 @@ final class IntaveAccessServiceTest {
   }
 
   @Test
-  void accessListenersResolvePlayersAndVetoCorrectionsWithoutLegacyListeners() {
-    var invoker = new CustomEvents();
-    invoker.enable();
-    modules.register(invoker);
+  void accessReactionsControlPreventionWithoutAddingViolationPoints() throws ReflectiveOperationException {
+    var processor = new ViolationProcessor();
+    var received = new ArrayList<IntaveViolationEvent>();
+    service.events().register(new Object() {
+      @EventHandler
+      void onViolation(IntaveViolationEvent event) {
+        received.add(event);
+        event.suggestReaction(received.size() == 1
+          ? IntaveViolationEvent.Reaction.INTERRUPT : IntaveViolationEvent.Reaction.IGNORE);
+      }
+    });
+    var violation = Violation.builderFor(Autoclicker.class).forUser(user)
+      .withMessage("clicked").withDetails("too fast").withVL(2.5).build();
+    var server = Bukkit.class.getDeclaredField("server");
+    server.setAccessible(true);
+    var previousServer = Bukkit.getServer();
+    try {
+      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
+        (proxy, method, args) -> method.getName().equals("getPlayer") && user.id().equals(args[0]) ? user.player() : null));
+      assertTrue(processor.processViolation(violation).shouldCounterThreat());
+      assertFalse(processor.processViolation(violation).shouldCounterThreat());
+    } finally {
+      server.set(null, previousServer);
+    }
+    assertEquals(2, received.size());
+    for (IntaveViolationEvent event : received) {
+      assertEquals(user.id(), event.playerId());
+      assertEquals(Check.AUTOCLICKER, event.checkEnum());
+      assertEquals("clicked (too fast)", event.message());
+      assertEquals(0.0, event.violationLevelBeforeViolation());
+      assertEquals(2.5, event.addedViolationPoints());
+    }
+    assertEquals(0.0, service.player(user.id()).violationLevel(Check.AUTOCLICKER));
+  }
+
+  @Test
+  void accessListenersResolvePlayersAndVetoCorrectionsUntilShutdown() {
     var api = IntaveAccessor.unsafeAccess();
     var received = new ArrayList<IntaveCorrectionEvent>();
     api.events().register(new Object() {
@@ -154,7 +194,7 @@ final class IntaveAccessServiceTest {
     assertEquals(ac.intave.access.event.CorrectionType.DAMAGE_REDUCTION, event.type());
     assertEquals("combat", event.reason());
     assertEquals("reduced", event.details());
-    invoker.disable();
+    modules.events.disable();
     assertFalse(processor.processCorrection(user, correction).isCancelled());
     assertEquals(1, received.size());
   }

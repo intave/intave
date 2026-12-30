@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.movement.validation;
 
+import ac.intave.access.event.CorrectionType;
 import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.tracker.entity.CamelEntity;
@@ -40,7 +41,6 @@ import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.correction.CorrectionListener;
-import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -564,7 +564,7 @@ final class MovementValidationTest {
     UserRepository.manuallyRegisterUser(user.player(), user);
     var requested = new ArrayList<CorrectionType>();
     try (var listener = new CorrectionListener(modules, event -> {
-      requested.add(event.correction().type());
+      requested.add(event.type());
       event.setCancelled(true);
     })) {
       var reports = modules.captureReports();

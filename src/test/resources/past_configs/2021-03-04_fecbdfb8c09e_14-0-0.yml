@@ -1,0 +1,37 @@
+# Engineering trust factor file
+
+physics:
+
+  joap-limit: [100, 100, 8, 2, 1, 1]
+
+  prevention-activation: [100, 20, 10, 5, 5, 5]
+
+attackraytrace:
+
+  prevention-activation: [100, 50, 15, 10, 5, 5]
+
+heuristics:
+
+  prevention-activation: [0, 0, 0, 0, 0, 0]
+
+interactionraytrace:
+
+  prevention-activation: [100, 15, 15, 10, 5, 5]
+
+breakspeedlimiter:
+
+  prevention-activation: [100, 15, 15, 10, 5, 5]
+
+inventoryclickanalysis:
+
+  prevention-activation: [100, 15, 15, 10, 5, 5]
+
+timer:
+
+  buffer-size: [100, 16, 8, 6, 4, 4]
+
+  prevention-activation: [100, 50, 15, 10, 10, 10]
+
+clickspeedlimiter:
+
+  prevention-activation: [ 100, 15, 15, 10, 5, 5 ]

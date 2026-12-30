@@ -11,6 +11,9 @@
 
 package de.jpx3.intave.module.correction;
 
+import ac.intave.access.event.EventHandler;
+import ac.intave.access.event.EventPriority;
+import ac.intave.access.event.IntaveCorrectionEvent;
 import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.command.stages.BaseStage;
@@ -25,7 +28,6 @@ import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.hover.content.Text;
 import org.bukkit.entity.Player;
-import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.junit.jupiter.api.Test;
 
@@ -86,21 +88,23 @@ final class CorrectionProcessorTest {
       var placement = new BlockPlaceEvent(null, null, null, null, user.player(), true);
       var cancel = new AtomicBoolean(true);
       var events = new ArrayList<String>();
+      modules.events.register(new Object() {
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+        void onCorrection(IntaveCorrectionEvent event) {
+          assertFalse(placement.isCancelled());
+          events.add("monitor");
+        }
+      });
       try (var listener = new CorrectionListener(modules, event -> {
-        assertSame(user.player(), event.player());
-        assertSame(PLACEMENT, event.correction());
-        assertSame(Scaffold.class, event.correction().checkClass());
-        assertEquals("scaffold", event.correction().checkName());
-        assertEquals(BLOCK_PLACEMENT_PREVENTION, event.correction().type());
-        assertEquals("rotation", event.correction().reason());
-        assertEquals("stone", event.correction().details());
+        assertEquals(user.id(), event.playerId());
+        assertEquals("scaffold", event.checkName());
+        assertEquals(ac.intave.access.event.CorrectionType.BLOCK_PLACEMENT_PREVENTION, event.type());
+        assertEquals("rotation", event.reason());
+        assertEquals("stone", event.details());
         assertFalse(event.isCancelled());
         assertFalse(placement.isCancelled());
         events.add("request");
         event.setCancelled(cancel.get());
-      }); var monitor = new CorrectionListener(modules, EventPriority.MONITOR, true, event -> {
-        assertFalse(placement.isCancelled());
-        events.add("monitor");
       })) {
         assertFalse(processor.apply(user, PLACEMENT, () -> placement.setCancelled(true)));
         assertFalse(placement.isCancelled());
@@ -110,6 +114,21 @@ final class CorrectionProcessorTest {
         assertEquals(List.of("request", "request", "monitor"), events);
       }
       assertEquals(List.of("Alice " + user.id() + " scaffold BLOCK_PLACEMENT_PREVENTION rotation (stone)"), records);
+    }
+  }
+
+  @Test
+  void everyCorrectionTypeReachesAccess() throws Exception {
+    var types = new ArrayList<String>();
+    try (var modules = new NativeFeedbackTestSupport();
+         var listener = new CorrectionListener(modules, event -> types.add(event.type().name()))) {
+      var user = user();
+      for (CorrectionType type : CorrectionType.values()) {
+        var correction = Correction.forUnattributedMitigation().withType(type).withReason("test").build();
+        processor.processCorrection(user, correction);
+        assertEquals(type.name(), types.getLast());
+      }
+      assertEquals(CorrectionType.values().length, types.size());
     }
   }
 
@@ -240,12 +259,12 @@ final class CorrectionProcessorTest {
       var first = user();
       var second = user();
       try (var listener = new CorrectionListener(modules, event -> {
-        if (event.player() == first.player()) {
+        if (first.id().equals(event.playerId())) {
           event.setCancelled(true);
           var nested = processor.processCorrection(second, PLACEMENT);
           assertFalse(nested.isCancelled());
           nested.applied();
-          assertSame(first.player(), event.player());
+          assertEquals(first.id(), event.playerId());
           assertTrue(event.isCancelled());
         }
       })) {

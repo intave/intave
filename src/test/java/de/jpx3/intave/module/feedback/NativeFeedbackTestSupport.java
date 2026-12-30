@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.feedback;
 
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.accessbackend.AccessEventDispatcher;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.module.Module;
@@ -61,6 +62,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public final class NativeFeedbackTestSupport implements AutoCloseable {
+	public final AccessEventDispatcher events = new AccessEventDispatcher();
 	public final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
 	final FeedbackSender sender;
 	private final Field version;
@@ -85,6 +87,7 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 		mappings.setAccessible(true);
 		modules = (Map<Class<? extends Module>, Module>) mappings.get(pool);
 		savedModules = new HashMap<>(modules);
+		register(events);
 		modules.put(PhysicsTestRecorder.class, new PhysicsTestRecorder());
 		register(new CorrectionProcessor(message -> {}));
 		FeedbackReceiver receiver = (FeedbackReceiver) ReflectionFactory.getReflectionFactory()
@@ -192,6 +195,7 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 		if (server != null) server.set(null, previousServer);
 		if (pluginSingleton != null) pluginSingleton.set(null, previousPlugin);
 		linker.disable();
+		events.disable();
 		modules.clear();
 		modules.putAll(savedModules);
 		version.set(null, previousVersion);

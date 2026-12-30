@@ -62,12 +62,18 @@ public interface SimpleConfig {
     return "ct_EXAMPLE-TOKEN";
   }
 
+  @Comments("Enable experimental detections.")
+  @ConfigOrder(7)
+  default boolean useExperimentalDetections() {
+    return false;
+  }
+
   @Comments({
     "Movement setback sensitivity",
     "  Choose between AGGRESSIVE, CAREFUL, LENIENT, BARELY and SILENT",
     "  FALSE POSITIVES? -> REPORT THEM"
   })
-  @ConfigOrder(7)
+  @ConfigOrder(8)
   default String movementMm() {
     return "BARELY";
   }
@@ -79,7 +85,7 @@ public interface SimpleConfig {
     "this choice. Intave disconnects players if a detected mod cannot be disabled",
     "or fails to send a required acknowledgement within 5 seconds."
   })
-  @ConfigOrder(8)
+  @ConfigOrder(9)
   default String crystalOptimizers() {
     return "DETECT_AND_BLOCK";
   }
@@ -89,23 +95,23 @@ public interface SimpleConfig {
     "  HIGHEST_PRIVACY - only the most critical data is sent (player UUID and usage data)",
     "  BEST_DETECTION  - also use IP address for cross-account analysis & detection"
   })
-  @ConfigOrder(9)
+  @ConfigOrder(10)
   default String privacy() {
     return "BEST_DETECTION";
   }
 
   @Comments("Save Intave logs to disk.")
-  @ConfigOrder(10)
+  @ConfigOrder(11)
   default boolean fileLog() {
     return false;
   }
 
-  @ConfigOrder(11)
+  @ConfigOrder(12)
   default String verbose() {
     return "{prefix} &c{player}&7/{trust-color}&7 {message} {details} (+{vladded} -> {vl})";
   }
 
-  @ConfigOrder(12)
+  @ConfigOrder(13)
   default String verboseRtl() {
     return "";
   }

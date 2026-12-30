@@ -3,6 +3,7 @@ package de.jpx3.intave.accessbackend;
 import ac.intave.access.event.EventHandler;
 import ac.intave.access.event.EventPriority;
 import ac.intave.access.event.IntaveCommandExecutionEvent;
+import ac.intave.access.event.IntaveCreateEmulatedEntityEvent;
 import ac.intave.access.event.IntaveEvent;
 import ac.intave.access.event.IntaveViolationEvent;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,43 @@ final class AccessEventDispatcherTest {
     assertEquals(List.of("interrupt", "restore", "monitor"), calls);
     events.unregister(listener);
     assertFalse(events.hasListeners(IntaveViolationEvent.class));
+  }
+
+  @Test
+  void nestedCommandsKeepTheirOwnDecisions() {
+    var id = UUID.randomUUID();
+    var outer = new IntaveCommandExecutionEvent(id, "outer", "movement", "", "", 1, false);
+    var inner = new IntaveCommandExecutionEvent(id, "inner", "timer", "", "", 3, true);
+    events.register(new Object() {
+      @EventHandler
+      void onCommand(IntaveCommandExecutionEvent event) {
+        if (event == outer) {
+          events.fire(inner);
+          event.setCommand("replacement");
+        } else {
+          event.setCancelled(true);
+        }
+      }
+    });
+    events.fire(outer);
+    assertFalse(outer.isCancelled());
+    assertEquals("replacement", outer.command());
+    assertTrue(inner.isCancelled());
+    assertEquals("inner", inner.command());
+  }
+
+  @Test
+  void ignoreCancelledStillDeliversNonCancellableEvents() {
+    var id = UUID.randomUUID();
+    events.register(new Object() {
+      @EventHandler(ignoreCancelled = true)
+      void onEntity(IntaveCreateEmulatedEntityEvent event) {
+        assertEquals(id, event.observerId());
+        calls.add("entity " + event.reservedEntityId());
+      }
+    });
+    events.fire(new IntaveCreateEmulatedEntityEvent(id, 123));
+    assertEquals(List.of("entity 123"), calls);
   }
 
   @Test

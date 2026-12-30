@@ -1,0 +1,5 @@
+# Selected configuration
+# Enter "file" to use a file configuration (settings.yml)
+# Or enter the name of your online configuration to use a online configuration
+
+config-identifier: "file"

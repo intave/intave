@@ -6,6 +6,7 @@ import ac.intave.access.event.EventHandler;
 import ac.intave.access.event.EventPriority;
 import ac.intave.access.event.IntaveEvent;
 import de.jpx3.intave.IntaveLogger;
+import de.jpx3.intave.module.Module;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -22,7 +23,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-public final class AccessEventDispatcher implements EventAccess {
+public final class AccessEventDispatcher extends Module implements EventAccess {
   private static final MethodType HANDLER_TYPE = MethodType.methodType(void.class, IntaveEvent.class);
   private volatile Handlers handlers = new Handlers(new Handler[0]);
 
@@ -64,7 +65,8 @@ public final class AccessEventDispatcher implements EventAccess {
       .toArray(Handler[]::new));
   }
 
-  public synchronized void clear() {
+  @Override
+  public synchronized void disable() {
     handlers = new Handlers(new Handler[0]);
   }
 

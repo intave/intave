@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
+import ac.intave.access.event.IntaveBucketActionPermissionEvent.BucketAction;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.module.event.BucketAction;
 import de.jpx3.intave.block.access.BlockInteractionAccess;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.BlockCache;
@@ -510,7 +510,7 @@ public final class InteractionEmulator implements EventProcessor {
 //          Synchronizer.synchronize(() -> {
 //            player.sendMessage(ChatColor.DARK_PURPLE + "Emulating bucket empty");
 //          });
-          if (WorldPermission.bukkitActionPermission(
+          if (WorldPermission.bucketActionPermission(
             player,
             BucketAction.FILL_BUCKET,
             clickedBlock,
@@ -543,7 +543,7 @@ public final class InteractionEmulator implements EventProcessor {
           !MaterialMagic.blockSolid(placementType)
           && !adventureMode
           && type == InteractionType.INTERACT
-          && WorldPermission.bukkitActionPermission(
+          && WorldPermission.bucketActionPermission(
           player,
           BucketAction.EMPTY_BUCKET,
           clickedBlock,

@@ -16,8 +16,10 @@ import ac.intave.access.cloud.CloudAccess;
 import ac.intave.access.cloud.CloudCapability;
 import ac.intave.access.cloud.CloudUnavailableException;
 import ac.intave.access.player.UnknownPlayerException;
+import ac.intave.access.player.trust.TrustFactor;
 import ac.intave.cloud.protocol.Identity;
 import ac.intave.cloud.protocol.packets.ServerboundCorrection;
+import ac.intave.cloud.protocol.packets.ServerboundViolation;
 import ac.intave.cloud.protocol.packets.player.ClientboundRespondPlaytime;
 import ac.intave.cloud.protocol.packets.player.ClientboundViolationHistoryResponse;
 import ac.intave.cloud.protocol.packets.player.ServerboundRequestPlaytime;
@@ -66,13 +68,16 @@ import com.google.common.util.concurrent.MoreExecutors;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
+import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.check.movement.Movement;
+import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.cloud.protocol.Attestation;
 import de.jpx3.intave.cloud.protocol.Attestations;
 import de.jpx3.intave.cloud.protocol.CloudToken;
 import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
 import de.jpx3.intave.cloud.request.CloudStorageGateaway;
 import de.jpx3.intave.config.ConfigSection;
+import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.BackgroundExecutors.ExecutorType;
 import de.jpx3.intave.executor.Synchronizer;
@@ -86,6 +91,8 @@ import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.module.nayoro.OperationalMode;
 import de.jpx3.intave.module.player.StorageLoader;
+import de.jpx3.intave.module.violation.Violation;
+import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
 import de.jpx3.intave.packet.contract.immutable.TabCompleteResponsePacket;
@@ -218,6 +225,8 @@ final class CloudPlayerTest {
       case "receives" -> channels.active((MessageChannel) args[0]) && player.hasPermission(((MessageChannel) args[0]).permission());
       case "player" -> player;
       case "hasPlayer" -> true;
+      case "justJoined" -> false;
+      case "trustFactor" -> TrustFactor.RED;
       case "protocolVersion" -> playerProtocol.getAsInt();
       case "sendMessage" -> messages.add((String) args[0]);
       case "mainStorage" -> storage;
@@ -1811,6 +1820,51 @@ final class CloudPlayerTest {
 
     assertNull(channel.readOutbound());
     assertEquals(requestId, report.requestId());
+  }
+
+  @Test
+  void experimentalViolationsReachCloudWithoutChangingLocalLevelsOrEnforcing() throws ReflectiveOperationException {
+    var plugin = pluginWithCloud();
+    var config = new ConfigurationService();
+    field(ConfigurationService.class, "configuration").set(config, ConfigSection.parse("check: {protocol: {enabled: true}}"));
+    field(IntavePlugin.class, "configService").set(plugin, config);
+    field(IntavePlugin.class, "checkService").set(plugin, new CheckService(plugin));
+    var singleton = field(IntavePlugin.class, "singletonInstance");
+    var previous = singleton.get(null);
+    try {
+      singleton.set(null, plugin);
+      plugin.checks().checks().add(new Protocol(plugin));
+      var levels = metadata.violationLevel();
+      levels.violationLevel.put("protocol", Map.of("custom", 7.5));
+      var violation = Violation.builderFor(Protocol.class).forUser(user).experimental()
+        .withCustomThreshold("custom").withMessage("test").withDetails("details").withVL(5).build();
+      var processor = new ViolationProcessor();
+      var context = processor.processViolation(violation);
+      assertTrue(context.completed());
+      assertFalse(context.shouldCounterThreat());
+      assertTrue(context.commands().isEmpty());
+      assertEquals(0, levels.detectionCounter);
+      assertEquals(Map.of("protocol", Map.of("custom", 7.5)), levels.violationLevel);
+
+      var packet = assertInstanceOf(ServerboundViolation.class, channel.readOutbound());
+      assertTrue(packet.experimental());
+      assertEquals(PLAYER_ID, packet.playerId());
+      assertEquals("protocol", packet.check());
+      assertEquals("custom", packet.threshold());
+      assertEquals("test", packet.message());
+      assertEquals("details", packet.details());
+      assertEquals(5, packet.addedViolationPoints());
+      assertEquals(7.5, packet.currentVL());
+      assertNull(channel.readOutbound());
+
+      levels.violationLevel.clear();
+      processor.processViolation(violation);
+      assertEquals(0, assertInstanceOf(ServerboundViolation.class, channel.readOutbound()).currentVL());
+      assertTrue(levels.violationLevel.isEmpty());
+      assertNull(channel.readOutbound());
+    } finally {
+      singleton.set(null, previous);
+    }
   }
 
   @Test

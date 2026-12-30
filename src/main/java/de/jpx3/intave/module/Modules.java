@@ -11,12 +11,12 @@
 
 package de.jpx3.intave.module;
 
+import de.jpx3.intave.accessbackend.AccessEventDispatcher;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.module.actionbar.ActionBarDisplayer;
 import de.jpx3.intave.module.correction.CorrectionProcessor;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
-import de.jpx3.intave.module.event.CustomEvents;
 import de.jpx3.intave.module.feedback.FeedbackReceiver;
 import de.jpx3.intave.module.feedback.FeedbackSender;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
@@ -87,8 +87,8 @@ public final class Modules {
     return find(CorrectionProcessor.class);
   }
 
-  public static CustomEvents eventInvoker() {
-    return find(CustomEvents.class);
+  public static AccessEventDispatcher events() {
+    return find(AccessEventDispatcher.class);
   }
 
   public static ActionBarDisplayer actionBar() {

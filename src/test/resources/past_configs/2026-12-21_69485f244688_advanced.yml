@@ -1,0 +1,307 @@
+# Before you change anything here:
+#
+# In the overwhelming majority of cases, changing stuff here will break things.
+# It is recommended not to change anything here unless you know exactly what you are doing.
+# When you experience false positives, report them to us, and we will fix them.
+# Before changing anything, please check the Intave console output for any warnings or instructions.
+# You can ban the following checks:
+#   - Hitbox.reach at VL 200
+#   - Killaura at VL 100
+# If you have any questions, contact us on discord.
+
+# Staff alerts use &e for warnings, &c for escalations and &4 for kicks or bans.
+check:
+  movement:
+    # Severely nerfs the Movement check
+    #   This option should not be necessary, and will allow players to cheat
+    #   FALSE POSITIVES -> REPORT THEM
+    high-tolerance: false
+
+    # Mitigation mode
+    #   Choose between AGGRESSIVE, CAREFUL, LENIENT, BARELY and SILENT
+    #   FALSE POSITIVES -> REPORT THEM
+    mitigation: BARELY
+
+    # Check for NoSlowdown cheats?
+    enforce-item-slowdown: true
+
+    on-detection:
+      # Can help reduce item-related false positives
+      reset-item-usage: true
+      # Close open inventories on every Movement flag, including in SILENT mode
+      close-inventory: true
+      # Can help reduce ghost-block related false positives
+      refresh-nearby-blocks: true
+
+    # DO NOT BAN
+    thresholds:
+      300: "intave internals staffalert &c%name% &e%checkname%"
+      500: "intave internals storelog {player} {check} {vl}"
+      800: "intave internals staffalert &c%name% &c%checkname%"
+
+  timer:
+    # Enable if you want to halt outgoing packets if a player is not sending packets to us
+    # Very effective against blink in combat
+    reverse-blink: true
+
+    #### Migrate
+
+    # The maximum ticks a player is allowed to exist behind server tick, aka. "blink", -1 to disable
+    # An aggressive setting would be 3 seconds = 60 ticks
+    blink-limit: 5
+
+    thresholds:
+      75: "intave internals staffalert &c%name% &c%checkname%"
+      100:
+        - "intave internals staffalert &c%name% &4%checkname% &7(banned)"
+        - $ban$
+
+  killaura:
+    enabled: true
+
+    # Sets the violation level increases for each heuristic type.
+    # - The number must be an integer and -1 disables the checks
+    # - 0 keeps the check activated and combat nerfers will be applied but no violations are added
+    # Attack Heuristics
+    attack-accuracy: 4
+    attack-required: 3
+    pre-attack: 4
+
+    # Rotation Heuristics
+    rotation-accuracy: 4
+    rotation-exact: 10
+    rotation-snap: 5
+    rotation-sensitivity: -1
+    rotation-reset: 3
+
+    # Other
+    inventory-rotations: 2
+    blocking: 0
+    no-swing: 0
+    swing-order: 3
+    sprint-toggles: 2 # prevents spamming sprint packets to apply more knockback on targets
+    tool-switch: 3 # prevents slot switches while breaking blocks
+
+    thresholds:
+      20:
+        - "intave internals storelog {player} {check} {vl}"
+        - "intave internals staffalert &c%name% &e%checkname%"
+      40:
+        - "intave internals staffalert &c%name% &c%checkname%"
+      50:
+        - "intave internals storelog {player} {check} {vl}"
+        - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
+        - $kick$
+
+  hitbox:
+    enabled: true
+    applicable-thresholds:
+      # BAN at high VL
+      reach:
+        50: "intave internals staffalert &c%name% &e%checkname%"
+        100: "intave internals staffalert &c%name% &c%checkname%"
+        150:
+          - "intave internals storelog {player} {check} {vl}"
+          - "intave internals staffalert &c%name% &4%checkname% &7(banned)"
+          - $ban$
+
+      # BAN NOT NECESSARY
+      hitbox:
+        50: "intave internals staffalert &c%name% &e%checkname%"
+        100: "intave internals staffalert &c%name% &c%checkname%"
+
+      # BAN NOT NECESSARY
+      timeout:
+        50: "intave internals staffalert &c%name% &e%checkname%"
+        100: "intave internals staffalert &c%name% &c%checkname%"
+
+  interaction:
+    enabled: true
+    raytrace:
+      enabled: true
+    # BAN NOT NECESSARY
+    thresholds:
+      50: "intave internals staffalert &c%name% &e%checkname%"
+      100: "intave internals staffalert &c%name% &c%checkname%"
+
+    break-speed:
+      enabled: true
+      # BAN NOT NECESSARY
+      thresholds:
+        100: "intave internals staffalert &c%name% &e%checkname%"
+
+  autoclicker:
+    enabled: true
+    patterns:
+      enabled: true
+    # DO NOT BAN
+    thresholds:
+      50: "intave internals staffalert &c%name% &e%checkname%"
+      100:
+        - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
+        - $kick$
+
+    speed-limit:
+      enabled: true
+      max-cps: 20
+      thresholds:
+        50: "intave internals staffalert &c%name% &e%checkname%"
+        100:
+          - "intave internals staffalert &c%name% &4%checkname% &7(kicked)"
+          - $kick$
+
+  protocol:
+    enabled: true
+    sst-vl: 100
+    packet-order-vl: 5
+    thresholds:
+      50: "intave internals staffalert &c%name% &e%checkname%"
+      100:
+        - "intave internals staffalert &c%name% &4%checkname% &7(banned)"
+        - $ban$
+
+  filter:
+    enabled: true
+    # Mask the health of other living entities except bosses
+    health: true
+    # Hide vanished players from player updates and command suggestions
+    vanish: true
+    # Hide Intave commands and apply command.reroute
+    command: true
+    # Block Log4j lookup expressions in chat and commands
+    log4j: true
+
+  scaffold:
+    enabled: true
+    check-timings: false
+
+    # Set a limit for the cumulative rotation in a 5 second window
+    # This helps to prevent very strong high-rotation scaffold cheats
+    # In certain scenarios Intave will deduct up to 1250 combined degrees from this value
+    # 360 degrees = 1 full rotation
+    rotation-limit: 3000
+
+    thresholds:
+      100: "intave internals staffalert &c%name% &e%checkname%"
+      200:
+        - "intave internals storelog {player} {check} {vl}"
+        - "intave internals staffalert &c%name% &4%checkname% &7(banned)"
+        - $ban$
+
+  inventory:
+    enabled: true
+    high-tolerance: true
+    # DO NOT BAN
+    thresholds:
+      50: "intave internals staffalert &c%name% &e%checkname%"
+      100:
+        - "intave internals staffalert &c%name% &4%checkname%"
+
+  cloud:
+    enabled: true
+
+    # Cloud token
+    token: "ct_EXAMPLE-TOKEN"
+
+    # Enable/disable in the dashboard
+    detection:
+      thresholds:
+        100:
+          - "intave internals storelog {player} {check} {vl}"
+          - "intave internals staffalert &c%name% &4%checkname% &7(banned)"
+          - $ban$
+
+    # Enable/disable in the dashboard
+    fingerprinting:
+      kick-message: "&cYou closely match a recently banned player."
+
+    # Enable/disable in the dashboard
+    anti-baritone:
+      kick-message: "&cYou may not use automation scripts."
+
+    # Enable/disable in the dashboard
+    anti-vpn:
+      kick-message: "&cYou may not enter with a VPN or proxy."
+
+    # Enable/disable in the dashboard
+    skin-profanity:
+      kick-message: "&cPlease change your skin, as it contains inappropriate content."
+
+    # Enable/disable in the dashboard
+    chat-profanity:
+      # BLOCK, SHADOW_BLOCK, or NONE
+      filter-mode: SHADOW_BLOCK
+
+      block-message: "&cAvoid inappropriate language."
+
+      spam-message: "&cDon't spam."
+
+    privacy-mode: BEST_DETECTION
+
+storage:
+  # Should Intave try to transfer VLs when switching between servers?
+  recover-vl: true
+
+blacklist:
+  apply: true
+  message-in-chat: false
+  kick-message: "&cYou are on an anti-cheat blacklist and can't join this server"
+
+compatibility:
+  # Position-feedback synchronization enforcement
+  # Disable for GuardSpigot compatibility.
+  # THIS OPTION PREVENTS RESPAWN FLY
+  position-feedback-sync-enforcement: true
+
+  # Enabling will have no security impact, but may make
+  # Intave more visible to cheaters debugging network traffic
+  no-transaction-obfuscation: false
+
+command:
+  reroute:
+    "/alerts": "/intave alerts"
+    "/cps": "/intave cps"
+
+  # Disable the command, vanish and Log4j filters to avoid 1.12 tab-completion kicks
+  fix-tab-kicks: false
+
+rejoin:
+  # DO NOT DISABLE IN PRODUCTION
+  delay: 3600
+  refresh: true
+  message: "&cYou were removed recently, wait before connecting again"
+
+# You should disable any of these options **ONLY**
+# when experiencing serious problems and **ONLY** after reporting the issue to us.
+# Leaving any of these disabled can result in severely reduced security and stability.
+fault-kicks:
+  position-faults: true
+  missing-position-update: true
+  feedback-faults: true
+  ignoring-feedback: true
+  invalid-key-input: true
+  invalid-player-action: true
+  inventory-faults: true
+
+logging:
+  # Save logs to a file?
+  file-log: true
+
+  # Show trustfactor changes in the console?
+  trustfactor: true
+  # Show client version on join in the console?
+  client-version: true
+  # Show command executions in the console?
+  command-execution: true
+  # Show fault kicks in the console?
+  fault-kicks: true
+  # Verbose mode (ALL, MITIGATED, SELECTED)
+  verbose-mode: MITIGATED
+  # debugging purposes, do not activate
+  #feedback-dump: false
+
+layout:
+  verbose: "{prefix} &c{player}&7/{trust-color}&7 {message} {details} (+{vladded} -> {vl})"
+  verbose-rtl: ""
+  staff-alert: "{prefix}&c&lAlert &7{text}"
+  prefix: "&8[&c&lIntave&8]&7 "

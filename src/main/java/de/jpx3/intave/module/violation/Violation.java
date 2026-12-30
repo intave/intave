@@ -175,6 +175,14 @@ public final class Violation {
       return this;
     }
 
+    public Builder experimental() {
+      return appendFlags(ViolationFlags.EXPERIMENTAL);
+    }
+
+    public Builder experiemental() {
+      return experimental();
+    }
+
     public Builder withPlaceholder(String name, String replacement) {
       if (this.placeholders == null) {
         this.placeholders = new HashMap<>();
@@ -239,6 +247,7 @@ public final class Violation {
   public static class ViolationFlags {
     public static int DONT_PROCESS_VIOSTAT = 1;
     public static int DISPLAY_IN_ALL_VERBOSE_MODES = 1 << 1;
+    public static final int EXPERIMENTAL = 1 << 2;
 
     public static boolean matches(int optionFlags, int optionFlag) {
       return (optionFlags & optionFlag) != 0;

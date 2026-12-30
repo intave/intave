@@ -74,7 +74,7 @@ public final class ConfigSection {
     }
     YamlBackend backend = new YamlBackend(new StringRoot(legacyBooleans(yaml, false)));
     Backend.Document document = require(backend.read(ConfigSchema.SIMPLE.schema.makeErrorSource()));
-    return new ConfigSection(document.data().intoMut());
+    return document == null ? new ConfigSection() : new ConfigSection(document.data().intoMut());
   }
 
   <T> T read(Configuration<T> schema) {

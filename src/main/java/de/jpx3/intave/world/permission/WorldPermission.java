@@ -11,9 +11,10 @@
 
 package de.jpx3.intave.world.permission;
 
+import ac.intave.access.event.IntaveBucketActionPermissionEvent.BucketAction;
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.module.event.BucketAction;
 import de.jpx3.intave.math.MathHelper;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.ChatColor;
@@ -31,9 +32,10 @@ public final class WorldPermission {
   private static BucketActionPermissionCheck bucketActionPermissionCheck;
 
   public static void setup() {
-    blockPlacePermissionCheck = new EventPlacePermissionResolver();
-    blockBreakPermissionCheck = new EventBreakPermissionResolver();
-    bucketActionPermissionCheck = new EventBukkitActionPermissionResolver();
+    EventPermissionResolver resolver = new EventPermissionResolver(Modules.events());
+    blockPlacePermissionCheck = resolver;
+    blockBreakPermissionCheck = resolver;
+    bucketActionPermissionCheck = resolver;
   }
 
   public static boolean blockPlacePermission(
@@ -64,7 +66,7 @@ public final class WorldPermission {
     return permission;
   }
 
-  public static boolean bukkitActionPermission(
+  public static boolean bucketActionPermission(
     Player player, BucketAction bucketAction, Block blockClicked, BlockFace blockFace, Material bucket, ItemStack itemInHand
   ) {
     return bucketActionPermissionCheck.hasPermission(player, bucketAction, blockClicked, blockFace, bucket, itemInHand);

@@ -485,9 +485,10 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   @OnReceive(state = PLAY, stage = BEFORE)
   public void receiveUse(ItemUseRequest packet) {
     if (!order.active()) {
-	    return;
+      return;
     }
     checkMiningTarget();
+    OptionalInt sequence = packet.sequenceNumber();
     Action action = packet.isDirectItemUseRequest() ? Action.USE_ITEM : Action.USE_ITEM_ON;
     if (action == Action.USE_ITEM) {
       order.useItem(packet.hand(), session.meta());
@@ -495,10 +496,18 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
       if (attackedCrystal != null && tick > crystalAttackTick && crystalObstructsBase(packet)) {
         order.reject(action, "end crystal obstructs block");
       }
-      boolean crystalRepick = order.canRepickCrystal() && isUsingCrystal(packet);
-      order.useOnBlock(packet.blockPosition(), packet.direction(), packet.hand(), crystalRepick);
+      // FastCrystal sends an extra placement with sequence zero outside vanilla prediction.
+      // Count zero normally when the vanilla counter rolls over to it.
+      boolean extraPlacement = sequence.orElse(-1) == 0 && (!hasPrediction || prediction + 1 != 0)
+        && parentCheck().allowsCrystalOptimizers();
+      boolean canRepick = order.canRepickCrystal();
+      boolean usingCrystal = (canRepick || extraPlacement) && isUsingCrystal(packet);
+      order.useOnBlock(packet.blockPosition(), packet.direction(), packet.hand(), canRepick && usingCrystal);
+      if (extraPlacement && usingCrystal) {
+        return;
+      }
     }
-    predict(action, packet.sequenceNumber());
+    predict(action, sequence);
   }
 
   private boolean crystalObstructsBase(ItemUseRequest packet) {

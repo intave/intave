@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
+import ac.intave.access.event.CorrectionType;
 import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.interaction.Interaction;
@@ -20,7 +21,6 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.correction.CorrectionListener;
-import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
@@ -185,7 +185,7 @@ final class MultiActionsTest {
     violations.denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
     var requests = new ArrayList<CorrectionType>();
     try (var listener = new CorrectionListener(modules, event -> {
-      requests.add(event.correction().type());
+      requests.add(event.type());
       event.setCancelled(requests.size() == 1);
     })) {
       assertFalse(receive(attack()).isCancelled());
@@ -243,7 +243,7 @@ final class MultiActionsTest {
     use("golden_apple", OFF_HAND);
     int before = reports;
     try (var listener = new CorrectionListener(modules, event -> {
-      assertEquals(CorrectionType.ATTACK_PREVENTION, event.correction().type());
+      assertEquals(CorrectionType.ATTACK_PREVENTION, event.type());
       event.setCancelled(true);
     })) {
       assertFalse(receive(attack()).isCancelled());

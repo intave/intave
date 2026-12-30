@@ -11,9 +11,13 @@
 
 package de.jpx3.intave.module.violation;
 
-import de.jpx3.intave.module.event.IntaveCommandExecutionEvent;
+import ac.intave.access.event.IntaveCommandExecutionEvent;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.network.Protocol;
+import de.jpx3.intave.config.ConfigSection;
+import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.MessageChannelSubscriptions;
@@ -22,6 +26,7 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ViolationMetadata;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
+import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -35,6 +40,55 @@ import static org.junit.jupiter.api.Assertions.*;
 final class ViolationProcessorTest {
   private final ViolationProcessor processor = new ViolationProcessor();
   private final ViolationMetadata data = new ViolationMetadata();
+
+  @Test
+  void onlyEnabledExperimentalViolationsReachLocalProcessing() throws ReflectiveOperationException {
+    var settings = new ConfigSection();
+    var plugin = (IntavePlugin) ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
+    var service = IntavePlugin.class.getDeclaredField("configService");
+    service.setAccessible(true);
+    service.set(plugin, new ConfigurationService() {
+      @Override
+      public ConfigSection configuration() {
+        return settings;
+      }
+    });
+    processor.setPlugin(plugin);
+    var player = FakePlayerFactory.createPlayer();
+    var experimental = Violation.builderFor(Protocol.class).forPlayer(player).withMessage("test").withVL(5)
+      .appendFlags(Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES).experimental().build();
+    assertTrue(experimental.flagSet(Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES));
+
+    try (var modules = new NativeFeedbackTestSupport()) {
+      var reports = modules.captureReports();
+      processor.enable();
+      assertFalse(processor.processViolation(experimental).shouldCounterThreat());
+      assertTrue(reports.isEmpty());
+
+      settings.set("use-experimental-detections", false);
+      processor.enable();
+      var ignored = processor.processViolation(experimental);
+      assertTrue(ignored.completed());
+      assertFalse(ignored.shouldCounterThreat());
+      assertEquals(0, ignored.violationLevelAfter());
+      assertTrue(ignored.commands().isEmpty());
+      processor.processViolation(Violation.builderFor(Protocol.class).forPlayer(player).withMessage("test")
+        .experiemental().build());
+      assertTrue(reports.isEmpty());
+
+      var ordinary = Violation.builderFor(Protocol.class).forPlayer(player).withMessage("test").withVL(5)
+        .appendFlags(Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES).build();
+      processor.processViolation(ordinary);
+      assertEquals(List.of(player.getUniqueId()), reports);
+      reports.clear();
+
+      settings.set("use-experimental-detections", true);
+      processor.enable();
+      processor.processViolation(experimental);
+      assertEquals(List.of(player.getUniqueId()), reports);
+    }
+  }
 
   @Test
   void flagDiagnosticsIncludeZeroAndBelowThresholdReportsOnlyForTheViewer() {
@@ -122,8 +176,7 @@ final class ViolationProcessorTest {
     try {
       executor.set(null, (Executor) scheduled::add);
       var cancelled = processor.new CommandBatch();
-      var event = IntaveCommandExecutionEvent.empty();
-      event.copy(FakePlayerFactory.createPlayer(), "warn Alice", "physics", "test", "", 10, false);
+      var event = new IntaveCommandExecutionEvent(UUID.randomUUID(), "warn Alice", "physics", "test", "", 10, false);
       event.setCancelled(true);
       cancelled.add("warn %player%", event);
       cancelled.schedule((raw, command) -> fail(), command -> fail());

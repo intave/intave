@@ -11,12 +11,13 @@
 
 package de.jpx3.intave.module.violation;
 
+import ac.intave.access.event.IntaveCommandExecutionEvent;
+import ac.intave.access.event.IntaveViolationEvent;
+import ac.intave.access.player.trust.TrustFactor;
 import ac.intave.cloud.protocol.packets.ServerboundViolation;
 import com.google.common.collect.Sets;
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.module.event.IntaveCommandExecutionEvent;
-import de.jpx3.intave.module.event.IntaveViolationEvent;
-import ac.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.accessbackend.AccessEventDispatcher;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.executor.Synchronizer;
@@ -52,9 +53,11 @@ import static ac.intave.access.check.MitigationStrategy.SILENT;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DONT_PROCESS_VIOSTAT;
+import static de.jpx3.intave.module.violation.Violation.ViolationFlags.EXPERIMENTAL;
 
 public final class ViolationProcessor extends Module {
   private ViolationVerboseMode verboseMode = ViolationVerboseMode.MITIGATED;
+  private boolean useExperimentalDetections;
   private CommandMap commandMap;
 
   @Override
@@ -66,6 +69,7 @@ public final class ViolationProcessor extends Module {
     } catch (ReflectiveOperationException ignored) {
       commandMap = null;
     }
+    useExperimentalDetections = plugin.settings().getBoolean("use-experimental-detections");
     String verboseMode = plugin.settings().getString("logging.verbose-mode",
       plugin.settings().getString("logging.violation-output-mode", ViolationVerboseMode.MITIGATED.name()));
 
@@ -79,12 +83,14 @@ public final class ViolationProcessor extends Module {
 
   public ViolationContext processViolation(Violation violation) {
     ViolationContext violationContext = ViolationContext.of(violation);
-    Optional<Player> playerSearch = violation.findPlayer();
-    if (!playerSearch.isPresent()) {
+    boolean cloudOnly = !useExperimentalDetections && violation.flagSet(EXPERIMENTAL);
+    if (!cloudOnly && !violation.findPlayer().isPresent()) {
       return violationContext.counterThreatBecause("Player is not present").complete();
     }
-    Player player = playerSearch.get();
-    User user = UserRepository.userOf(player);
+    User user = UserRepository.userOf(violation.playerId());
+    if (cloudOnly && (!user.hasPlayer() || user.justJoined())) {
+      return violationContext.ignoreThreatBecause("Player just joined or is not reachable").complete();
+    }
     if (user.trustFactor().atLeast(TrustFactor.BYPASS)) {
       return violationContext.ignoreThreatBecause("Player has the bypass trust-factor").complete();
     }
@@ -92,14 +98,21 @@ public final class ViolationProcessor extends Module {
     if (!check.enabled()) {
       return violationContext.ignoreThreatBecause("Check is disabled").complete();
     }
+    String checkName = check.name().toLowerCase(Locale.ROOT);
+    if (cloudOnly) {
+      double currentVL = user.meta().violationLevel().violationLevel
+        .getOrDefault(checkName, Collections.emptyMap()).getOrDefault(violation.threshold(), 0d);
+      sendViolationToCloud(user, violation, checkName, currentVL);
+      return violationContext.ignoreThreatBecause("Experimental detections are disabled").complete();
+    }
     if (user.justJoined() || !user.hasPlayer()) {
-      if (violation.check().mitigationStrategy() == SILENT) {
+      if (check.mitigationStrategy() == SILENT) {
         return violationContext.ignoreThreatBecause("Player just joined or is not reachable (silent mode)");
       } else {
         return violationContext.counterThreatBecause("Player just joined or is not reachable").complete();
       }
     }
-    fillInVLContext(violationContext, user);
+    fillInVLContext(violationContext, user, checkName);
     processViolationEvent(violationContext);
     if (!violationContext.completed()) {
       check.onViolation(user);
@@ -109,7 +122,10 @@ public final class ViolationProcessor extends Module {
     }
     processViolationStatistics(violationContext);
     processViolationVerbose(violationContext);
-    forwardViolationToAnalytics(violationContext);
+    if (!violationContext.completed()) {
+      user.storageOf(LongTermViolationStorage.class).noteViolation(violationContext, user);
+      sendViolationToCloud(user, violation, checkName, violationContext.violationLevelAfter());
+    }
     processViolationLevelIncrease(violationContext);
     lookupThresholdCommands(violationContext);
     executeCommands(user, violationContext);
@@ -119,12 +135,11 @@ public final class ViolationProcessor extends Module {
     return violationContext.complete();
   }
 
-  private void fillInVLContext(ViolationContext violationContext, User user) {
+  private void fillInVLContext(ViolationContext violationContext, User user, String checkName) {
     if (violationContext.completed()) {
       return;
     }
     Violation violation = violationContext.violation();
-    String checkName = violation.check().name().toLowerCase(Locale.ROOT);
     String thresholdsKey = violation.threshold();
     double violationLevelAdded = violation.addedViolationPoints();
     double violationLevelBeforeViolation = user.meta().violationLevel().violationLevel
@@ -142,23 +157,16 @@ public final class ViolationProcessor extends Module {
     return Math.round(input * REDUCE_APPLIER) / REDUCE_APPLIER;
   }
 
-  private void processViolationEvent(
-    ViolationContext violationContext
-  ) {
-    if (violationContext.completed()) {
+  private void processViolationEvent(ViolationContext violationContext) {
+    AccessEventDispatcher events = Modules.events();
+    if (violationContext.completed() || !events.hasListeners(IntaveViolationEvent.class)) {
       return;
     }
     Violation violation = violationContext.violation();
-    Player player = violation.findPlayer().orElseThrow(IllegalStateException::new);
-    String checkName = violation.check().name().toLowerCase(Locale.ROOT);
-    String message = violation.message();
-    String details = violation.details();
-    double oldVl = violationContext.violationLevelBefore();
-    double newVl = violationContext.violationLevelAfter();
-    IntaveViolationEvent violationEvent = Modules.eventInvoker().invokeEvent(
-      IntaveViolationEvent.class,
-      event -> event.copy(player, checkName, message, details, oldVl, newVl)
-    );
+    IntaveViolationEvent violationEvent = new IntaveViolationEvent(violation.playerId(),
+      violation.check().name().toLowerCase(Locale.ROOT), violation.message(), violation.details(),
+      violationContext.violationLevelBefore(), violationContext.violationLevelAfter());
+    events.fire(violationEvent);
     if (violationEvent.isCancelled()) {
       IntaveViolationEvent.Reaction response = violationEvent.reaction();
       boolean counterThreat = response == IntaveViolationEvent.Reaction.INTERRUPT && violationContext.violationLevelPassedPreventionActivation();
@@ -226,26 +234,17 @@ public final class ViolationProcessor extends Module {
     plugin.logger().violation(consoleMessage);
   }
 
-  private void forwardViolationToAnalytics(ViolationContext violationContext) {
-    if (violationContext.completed()) {
-      return;
-    }
-    Violation violation = violationContext.violation();
-    Player player = violation.findPlayer().orElseThrow(IllegalStateException::new);
-    User user = UserRepository.userOf(player);
-    LongTermViolationStorage violationStorage = user.storageOf(LongTermViolationStorage.class);
-    violationStorage.noteViolation(violationContext, user);
-    String checkName = violation.check().name().toLowerCase(Locale.ROOT);
+  private void sendViolationToCloud(User user, Violation violation, String checkName, double currentVL) {
     String threshold = violation.threshold();
     String message = violation.message();
     String details = violation.details();
     double addedViolationPoints = violation.addedViolationPoints();
-    double currentViolationLevel = violationContext.violationLevelAfter();
+    boolean experimental = violation.flagSet(EXPERIMENTAL);
     user.transmitCloudPacket(playerId -> new ServerboundViolation(
       playerId, checkName, threshold,
       message, details,
       addedViolationPoints,
-      currentViolationLevel
+      currentVL, experimental
     ));
   }
 
@@ -295,15 +294,15 @@ public final class ViolationProcessor extends Module {
     String message = violation.message();
     String details = violation.details();
     double afterVL = violationContext.violationLevelAfter();
+    AccessEventDispatcher events = Modules.events();
     CommandBatch commands = new CommandBatch();
     ViolationPlaceholderContext placeholderContext = violationContext.placeholder(DetailScope.FULL);
     for (String rawCommand : violationContext.commands()) {
       String executedCommand = MessageFormatter.resolveCommandReplacements(player, rawCommand, placeholderContext);
-      IntaveCommandExecutionEvent commandTriggerEvent = Modules.eventInvoker().invokeEvent(
-        IntaveCommandExecutionEvent.class,
-        event -> event.copy(player, executedCommand, checkName, message, details, afterVL, false)
-      );
-      commands.add(rawCommand, commandTriggerEvent);
+      IntaveCommandExecutionEvent event = new IntaveCommandExecutionEvent(
+        violation.playerId(), executedCommand, checkName, message, details, afterVL, false);
+      events.fire(event);
+      commands.add(rawCommand, event);
     }
     violationContext.setCommands(commands.accepted());
     commands.schedule(
@@ -328,7 +327,6 @@ public final class ViolationProcessor extends Module {
 
     void add(String rawCommand, IntaveCommandExecutionEvent event) {
       if (!event.isCancelled()) {
-        // The event instance is reused for the next command.
         rawCommands.add(rawCommand);
         accepted.add(event.command());
       }
