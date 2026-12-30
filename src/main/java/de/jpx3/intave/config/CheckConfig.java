@@ -243,7 +243,7 @@ public interface CheckConfig {
       return new Thresholds()
         .single(50, WARN)
         .single(100, ALERT)
-        .list(150, STORE_LOG, BAN_ALERT, BAN);
+        .list(150, STORE_LOG, KICK_ALERT, KICK);
     }
 
     @Comments("BAN NOT NECESSARY")
@@ -373,7 +373,7 @@ public interface CheckConfig {
     default Thresholds thresholds() {
       return new Thresholds()
         .single(50, WARN)
-        .list(100, BAN_ALERT, BAN);
+        .list(100, KICK_ALERT, KICK);
     }
   }
 
@@ -434,7 +434,7 @@ public interface CheckConfig {
     default Thresholds thresholds() {
       return new Thresholds()
         .single(100, WARN)
-        .list(200, STORE_LOG, BAN_ALERT, BAN);
+        .list(200, STORE_LOG, KICK_ALERT, KICK);
     }
   }
 

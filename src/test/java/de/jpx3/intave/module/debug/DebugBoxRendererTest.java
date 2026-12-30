@@ -3081,7 +3081,7 @@ class DebugBoxRendererTest {
   }
 
   @Test
-  void hitboxChangesCommandRequiresDisplaysAndTracesNearestEntityCauses() throws Exception {
+  void hitboxChangesCommandRequiresDisplaysAndTracesAllTrackedEntities() throws Exception {
     try (var legacy = new Viewer(761)) {
       var chat = new ArrayList<String>();
       var player = FakePlayerFactory.createPlayer();
@@ -3113,7 +3113,7 @@ class DebugBoxRendererTest {
       try {
         command.debug(user, type);
         assertTrue(user.receives(DEBUG_HITBOX_CHANGES));
-        assertTrue(messages.get(0).contains("Hitbox change debug enabled."));
+        assertTrue(messages.get(0).contains("all tracked entities"));
 
         var near = trackedEntity(viewer, 11, 2.5);
         near.immediateServerPosition.setX(0.5);
@@ -3126,16 +3126,18 @@ class DebugBoxRendererTest {
         far.immediateServerPosition.setZ(1000.0);
         far.immediateCodec.setBase(new Position(0.5, 64.0, 1000.0));
 
-        // Changes on the farther entity are ignored.
-        Packet farMove = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 777, out -> {
-          VARINT.encode(out, far.entityId());
-          out.writeByte(1).writeShort(4096).writeZero(4);
-        });
-        PacketEventBus.dispatch(new PacketSendEvent(user, farMove));
+        var farSnap = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
+        farSnap.setEntityId(far.entityId());
+        farSnap.setPosition(new Position(100.5, 64, 1000.0));
+        PacketEventBus.dispatch(new PacketSendEvent(user, farSnap));
         tick.run();
+        var farDisplays = new HitboxDisplays();
+        String farText = farDisplays.readChange(viewer.wire, far.boundingBox());
+        assertTrue(farText.startsWith("Zombie #22    Change 1\n"), farText);
+        assertTrue(farText.contains("Teleport   snap"), farText);
         assertNull(viewer.wire.readOutbound());
 
-        // Relative move on the nearest living entity triggers client-tick LERP across ticks.
+        // The nearby entity starts its own history while the distant box remains visible.
         Packet nearMove = roundTrip(CLIENTBOUND, REL_ENTITY_MOVE, 777, out -> {
           VARINT.encode(out, near.entityId());
           out.writeByte(1).writeShort(4096).writeZero(4);
@@ -3150,6 +3152,7 @@ class DebugBoxRendererTest {
         assertTrue(lerp1.endsWith("Lerp (client tick)   2 left\nΔ  X +0.333"), lerp1);
         displays.assertEdges(de.jpx3.intave.block.type.Material.LIGHT_BLUE_CONCRETE, 12);
         assertEquals(13, displays.ids().size());
+        assertTrue(Collections.disjoint(farDisplays.ids(), displays.ids()));
         assertNull(viewer.wire.readOutbound());
 
         tick.run();
@@ -3212,12 +3215,18 @@ class DebugBoxRendererTest {
         displays.assertEdges(de.jpx3.intave.block.type.Material.LIGHT_BLUE_STAINED_GLASS, 24);
         displays.assertEdges(de.jpx3.intave.block.type.Material.RED_STAINED_GLASS, 24);
 
-        // Switching to a closer entity retires the previous entity's displays.
+        // A closer entity leaves both histories intact. Despawn and ID reuse retire only the affected displays.
         var closer = trackedEntity(viewer, 33, 1.0);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        viewer.meta.connection().removeClientEntity(far);
+        tick.run();
+        assertRemoved(viewer.wire, farDisplays.ids());
+        var replacement = trackedEntity(viewer, near.entityId(), 3.0);
         tick.run();
         assertRemoved(viewer.wire, displays.ids());
 
-        // New change on the newly-nearest entity renders and then expires after 60 ticks.
+        // The new change expires after 60 ticks.
         var closerSnap = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
         closerSnap.setEntityId(closer.entityId());
         closerSnap.setPosition(new Position(100.5, 64, 1.0));
@@ -3232,17 +3241,30 @@ class DebugBoxRendererTest {
         }
         assertRemoved(viewer.wire, closerDisplays.ids());
 
-        // Disabling clears everything and leaves no stray packets on subsequent ticks.
-        var finalSnap = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
-        finalSnap.setEntityId(closer.entityId());
-        finalSnap.setPosition(new Position(200.5, 64, 1.0));
-        PacketEventBus.dispatch(new PacketSendEvent(user, finalSnap));
+        // Both entities change on the same tick. The replacement starts a fresh sequence.
+        for (var entity : List.of(closer, replacement)) {
+          var finalSnap = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
+          finalSnap.setEntityId(entity.entityId());
+          finalSnap.setPosition(new Position(200.5, 64, entity.position.posZ));
+          PacketEventBus.dispatch(new PacketSendEvent(user, finalSnap));
+        }
         tick.run();
-        var finalDisplays = new HitboxDisplays();
-        finalDisplays.readChange(viewer.wire, closer.boundingBox());
+        var finalIds = new HashSet<Integer>();
+        var headings = new HashSet<String>();
+        for (int i = 0; i < 2; i++) {
+          finalIds.addAll(readDisplayIds(viewer.wire));
+          var label = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+          assertEquals("text_display", label.entityType().path());
+          finalIds.add(label.entityId());
+          headings.add(readHitboxLabel(viewer.wire, label.entityId()).lines().findFirst().orElseThrow());
+        }
+        assertEquals(Set.of("Zombie #11    Change 1", "Zombie #33    Change 2"), headings);
+        assertEquals(26, finalIds.size());
+
+        // Disabling clears everything and leaves no stray packets on subsequent ticks.
         command.debug(user, type);
         assertFalse(user.receives(DEBUG_HITBOX_CHANGES));
-        assertRemoved(viewer.wire, finalDisplays.ids());
+        assertRemoved(viewer.wire, finalIds);
         tick.run();
         assertNull(viewer.wire.readOutbound());
       } finally {

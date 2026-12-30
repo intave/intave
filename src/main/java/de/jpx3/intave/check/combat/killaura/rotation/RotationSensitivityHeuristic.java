@@ -21,7 +21,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
@@ -35,8 +34,9 @@ public final class RotationSensitivityHeuristic extends ClassicHeuristic<Rotatio
 
   @OnReceive(stage = AFTER, priority = EARLY)
   public void rotationCheck(User user, PlayerRotation packet) {
-    if (user.meta().movement().ignoresMovement(packet)) return;
-    Player player = user.player();
+    if (user.meta().movement().ignoresMovement(packet)) {
+      return;
+    }
 
     AttackMetadata attackData = user.meta().attack();
     SimulationEnvironment movementData = user.meta().movement();
@@ -46,11 +46,11 @@ public final class RotationSensitivityHeuristic extends ClassicHeuristic<Rotatio
     }
 
     if (attackData.recentlyAttacked(200)) {
-      ensureSensitivity(player, user);
+      ensureSensitivity(user);
     }
   }
 
-  private void ensureSensitivity(Player player, User user) {
+  private void ensureSensitivity(User user) {
     RotationGCDMeta heuristicMeta = metaOf(user);
     MovementMetadata movementData = user.meta().movement();
     float pitchDifference = Math.abs(movementData.rotationPitch - movementData.lastRotationPitch);

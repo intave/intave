@@ -105,18 +105,21 @@ public final class DesyncWatchdog extends Module {
         if (System.currentTimeMillis() - lastActionIssued > 10_000) {
           lastActionIssued = System.currentTimeMillis();
           Synchronizer.synchronize(user, () -> {
-            if (teleportPending(user) || user.meta().movement().inRecovery) return;
+            if (teleportPending(user) || user.meta().movement().inRecovery) {
+              return;
+            }
             Player player = user.player();
             Location location = player.getLocation().clone();
             while (BlockTypeAccess.typeAccess(location.getBlock(), user) != Material.AIR) {
               location.add(0, 1, 0);
             }
+            String target = MathHelper.formatPosition(location.getX(), location.getY(), location.getZ());
             if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-              user.sendMessage(IntavePlugin.prefix() + "You were instructed to teleport to " + MathHelper.formatPosition(location) + " due to desync.");
+              user.sendMessage(IntavePlugin.prefix() + "You were instructed to teleport to " + target + " due to desync.");
             }
             PacketLogging logging = Modules.tracker().packetLogging();
             logging.logSystemMessage(user, () ->
-              "TELEPORT ACTION source=DESYNC_WATCHDOG target=" + MathHelper.formatPosition(location) +
+              "TELEPORT ACTION source=DESYNC_WATCHDOG target=" + target +
                 " verified=" + positionBundle.intaveAcceptedPosition() +
                 " nocheck=" + positionBundle.prefilteredPendingPosition() +
                 " server=" + positionBundle.serverPosition()

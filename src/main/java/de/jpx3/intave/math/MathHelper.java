@@ -14,7 +14,6 @@ package de.jpx3.intave.math;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
-import org.bukkit.Location;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -131,10 +130,6 @@ public final class MathHelper {
 
   public static String formatPosition(BlockPosition position) {
     return formatPosition(position.getX(), position.getY(), position.getZ());
-  }
-
-  public static String formatPosition(Location location) {
-    return formatPosition(location.getX(), location.getY(), location.getZ());
   }
 
   public static String formatMotion(Motion vector) {

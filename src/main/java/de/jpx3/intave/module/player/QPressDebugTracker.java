@@ -54,9 +54,17 @@ public final class QPressDebugTracker extends Module {
 					Block highestBlockAt = randomLocation.getWorld().getHighestBlockAt(randomLocation);
 					randomLocation.setY(highestBlockAt.getY());
 					PacketLogging logging = Modules.tracker().packetLogging();
-					logging.logSystemMessage(user, () -> "TELEPORT ACTION source=Q_PRESS from=" + MathHelper.formatPosition(from) + " requested=" + MathHelper.formatPosition(randomLocation) + " destination_block=" + highestBlockAt.getType() + " destination_block_y=" + highestBlockAt.getY());
+					logging.logSystemMessage(user, () ->
+						"TELEPORT ACTION source=Q_PRESS from=" + MathHelper.formatPosition(from.getX(), from.getY(), from.getZ()) +
+							" requested=" + MathHelper.formatPosition(randomLocation.getX(), randomLocation.getY(), randomLocation.getZ()) +
+							" destination_block=" + highestBlockAt.getType() + " destination_block_y=" + highestBlockAt.getY()
+					);
 					boolean teleported = player.teleport(randomLocation);
-					logging.logSystemMessage(user, () -> "TELEPORT ACTION RESULT source=Q_PRESS accepted=" + teleported + " server_position=" + MathHelper.formatPosition(player.getLocation()));
+					logging.logSystemMessage(user, () -> {
+						Location current = player.getLocation();
+						return "TELEPORT ACTION RESULT source=Q_PRESS accepted=" + teleported +
+							" server_position=" + MathHelper.formatPosition(current.getX(), current.getY(), current.getZ());
+					});
 
 					if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
 						user.sendMessage(IntavePlugin.prefix() + "Teleport to random " + player.getLocation().getBlockX() + " " + player.getLocation().getBlockY() + " " + player.getLocation().getBlockZ() + " " + " as " + ChatColor.RED + " it was command-requested");

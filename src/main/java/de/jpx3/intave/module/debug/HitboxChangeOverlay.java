@@ -20,13 +20,15 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.ConnectionMetadata;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.List;
+import java.util.IdentityHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
@@ -38,155 +40,153 @@ final class HitboxChangeOverlay implements DebugOverlay.Ticking {
   private static final float CURRENT_WIDTH = 1f / 48;
   private static final float TRAIL_WIDTH = 1f / 96;
 
-  private final ArrayDeque<Entry> entries = new ArrayDeque<>(MAX_CHANGES);
-  private final List<Integer> pendingDestroy = new ArrayList<>();
-  private Entity target;
-  private int sequence;
-  private DebugWireframe current;
-  private InspectionLabel label;
+  private final Map<Entity, History> histories = new IdentityHashMap<>();
 
   void record(User user, Entity entity, Entity.HitboxChange change) {
-    if (nearestEntity(user) != entity) {
-      return;
-    }
-    select(entity);
-    if (!entries.isEmpty() && entries.getLast().change.newBox().equals(change.newBox())) {
-      entries.removeLast();
-    }
-    if (entries.size() == MAX_CHANGES) {
-      // The latest box is about to join the trail, so it can take over the oldest frame.
-      Entry oldest = entries.removeFirst();
-      entries.getLast().trail = oldest.trail;
-    }
-    entries.addLast(new Entry(change));
-    sequence++;
-  }
-
-  private void select(Entity nearest) {
-    if (target == nearest) {
-      return;
-    }
-    retireCurrent();
-    for (Entry entry : entries) {
-      entry.retire(pendingDestroy);
-    }
-    entries.clear();
-    target = nearest;
-    sequence = 0;
-  }
-
-  private void retireCurrent() {
-    if (current != null) {
-      current.entityIds().forEach(pendingDestroy::add);
-      pendingDestroy.add(label.entityId);
-      current = null;
-      label = null;
+    if (user.meta().connection().clientEntityById(entity.entityId()) == entity) {
+      histories.computeIfAbsent(entity, History::new).record(change);
     }
   }
 
   @Override
   public void update(User user, IntUnaryOperator allocate, Consumer<int[]> destroy) {
-    select(nearestEntity(user));
-    Entry latest = entries.peekLast();
-    boolean changed = latest != null && latest.ticksRemaining == VISIBLE_TICKS;
-    while (!entries.isEmpty() && entries.getFirst().ticksRemaining == 0) {
-      entries.removeFirst().retire(pendingDestroy);
-      changed = true;
-    }
-    if (entries.isEmpty()) {
-      retireCurrent();
-    }
-    if (!pendingDestroy.isEmpty()) {
-      destroy.accept(pendingDestroy.stream().mapToInt(Integer::intValue).toArray());
-      pendingDestroy.clear();
-    }
-    if (changed && !entries.isEmpty()) {
-      render(user, allocate, latest);
-    }
-    for (Entry entry : entries) {
-      entry.ticksRemaining--;
-    }
-  }
-
-  private void render(User user, IntUnaryOperator allocate, Entry latest) {
-    int protocol = user.protocolVersion();
-    Consumer<Packet> send = packet -> PacketSender.sendSilently(user, packet);
-    for (Entry entry : entries) {
-      if (entry == latest) {
-        break;
-      }
-      if (entry.trail == null) {
-        entry.trail = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false, TRAIL_WIDTH);
-      }
-      int state = Blocks.forProtocol(protocol).defaultStateId(entry.style.glass);
-      entry.trail.update(protocol, state, entry.change.newBox(), send);
-    }
-
-    if (current == null) {
-      current = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false, CURRENT_WIDTH);
-      label = new InspectionLabel(allocate.applyAsInt(1));
-    }
-    BoundingBox box = latest.change.newBox();
-    int state = Blocks.forProtocol(protocol).defaultStateId(latest.style.solid);
-    current.update(protocol, state, box, send);
-    InspectionText text = latest.describe(protocol, target, sequence);
-    appendHistory(text, latest);
-    label.update(user, Position.of(box.centerX(), box.maxY + 0.12, box.centerZ()), text.component());
-  }
-
-  private void appendHistory(InspectionText text, Entry latest) {
-    if (entries.stream().allMatch(entry -> entry.style == latest.style)) {
+    if (histories.isEmpty()) {
       return;
     }
-    text.line(null, "Earlier", "gray");
-    Style group = entries.getFirst().style;
-    int count = 0;
-    for (Entry entry : entries) {
-      if (entry == latest || entry.style != group) {
-        text.append("  " + group.shortName, group.color);
-        if (count > 1) {
-          text.append(" ×" + count, "gray");
-        }
-        group = entry.style;
-        count = 0;
+    ConnectionMetadata connection = user.meta().connection();
+    IntStream.Builder removed = IntStream.builder();
+    histories.values().removeIf(history -> {
+      if (connection.clientEntityById(history.target.entityId()) != history.target) {
+        history.collectIds(removed);
+        return true;
       }
-      count++;
+      history.expire(removed);
+      return false;
+    });
+    destroy.accept(removed.build().toArray());
+    for (History history : histories.values()) {
+      history.update(user, allocate);
     }
   }
 
   @Override
   public IntStream entityIds() {
     IntStream.Builder ids = IntStream.builder();
-    pendingDestroy.forEach(ids::add);
-    for (Entry entry : entries) {
-      if (entry.trail != null) {
-        entry.trail.entityIds().forEach(ids);
-      }
-    }
-    if (current != null) {
-      current.entityIds().forEach(ids);
-      ids.add(label.entityId);
+    for (History history : histories.values()) {
+      history.collectIds(ids);
     }
     return ids.build();
   }
 
-  private static Entity nearestEntity(User user) {
-    int selfId = user.entityId();
-    Position viewer = user.meta().movement().position();
-    Entity nearest = null;
-    double nearestSquared = Double.POSITIVE_INFINITY;
-    for (Entity entity : user.meta().connection().clientEntities()) {
-      if (entity.entityId() == selfId) {
-        continue;
+  private static final class History {
+    private final Entity target;
+    private final ArrayDeque<Entry> entries = new ArrayDeque<>(MAX_CHANGES);
+    private int sequence;
+    private boolean changed;
+    private DebugWireframe current;
+    private InspectionLabel label;
+
+    History(Entity target) {
+      this.target = target;
+    }
+
+    void record(Entity.HitboxChange change) {
+      if (!entries.isEmpty() && entries.getLast().change.newBox().equals(change.newBox())) {
+        entries.removeLast();
       }
-      double squared = viewer.distanceSquared(entity.position.posX, entity.position.posY, entity.position.posZ);
-      if (squared < nearestSquared
-        || (squared == nearestSquared && nearest != null && entity.entityId() < nearest.entityId())) {
-        nearest = entity;
-        nearestSquared = squared;
+      if (entries.size() == MAX_CHANGES) {
+        // The latest box is about to join the trail, so it can take over the oldest frame.
+        Entry oldest = entries.removeFirst();
+        entries.getLast().trail = oldest.trail;
+      }
+      entries.addLast(new Entry(change));
+      sequence++;
+      changed = true;
+    }
+
+    void expire(IntConsumer removed) {
+      while (!entries.isEmpty() && entries.getFirst().ticksRemaining == 0) {
+        Entry expired = entries.removeFirst();
+        if (expired.trail != null) {
+          expired.trail.entityIds().forEach(removed);
+        }
+        changed = true;
+      }
+      if (entries.isEmpty() && current != null) {
+        current.entityIds().forEach(removed);
+        removed.accept(label.entityId);
+        current = null;
+        label = null;
       }
     }
-    return nearest;
+
+    void collectIds(IntConsumer ids) {
+      for (Entry entry : entries) {
+        if (entry.trail != null) {
+          entry.trail.entityIds().forEach(ids);
+        }
+      }
+      if (current != null) {
+        current.entityIds().forEach(ids);
+        ids.accept(label.entityId);
+      }
+    }
+
+    void update(User user, IntUnaryOperator allocate) {
+      if (changed && !entries.isEmpty()) {
+        render(user, allocate, entries.getLast());
+      }
+      changed = false;
+      for (Entry entry : entries) {
+        entry.ticksRemaining--;
+      }
+    }
+
+    private void render(User user, IntUnaryOperator allocate, Entry latest) {
+      int protocol = user.protocolVersion();
+      Consumer<Packet> send = packet -> PacketSender.sendSilently(user, packet);
+      for (Entry entry : entries) {
+        if (entry == latest) {
+          break;
+        }
+        if (entry.trail == null) {
+          entry.trail = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false, TRAIL_WIDTH);
+        }
+        int state = Blocks.forProtocol(protocol).defaultStateId(entry.style.glass);
+        entry.trail.update(protocol, state, entry.change.newBox(), send);
+      }
+
+      if (current == null) {
+        current = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false, CURRENT_WIDTH);
+        label = new InspectionLabel(allocate.applyAsInt(1));
+      }
+      BoundingBox box = latest.change.newBox();
+      int state = Blocks.forProtocol(protocol).defaultStateId(latest.style.solid);
+      current.update(protocol, state, box, send);
+      InspectionText text = latest.describe(protocol, target, sequence);
+      appendHistory(text, latest);
+      label.update(user, Position.of(box.centerX(), box.maxY + 0.12, box.centerZ()), text.component());
+    }
+
+    private void appendHistory(InspectionText text, Entry latest) {
+      if (entries.stream().allMatch(entry -> entry.style == latest.style)) {
+        return;
+      }
+      text.line(null, "Earlier", "gray");
+      Style group = entries.getFirst().style;
+      int count = 0;
+      for (Entry entry : entries) {
+        if (entry == latest || entry.style != group) {
+          text.append("  " + group.shortName, group.color);
+          if (count > 1) {
+            text.append(" ×" + count, "gray");
+          }
+          group = entry.style;
+          count = 0;
+        }
+        count++;
+      }
+    }
   }
 
   private static final class Style {
@@ -234,12 +234,6 @@ final class HitboxChangeOverlay implements DebugOverlay.Ticking {
     Entry(Entity.HitboxChange change) {
       this.change = change;
       this.style = Style.BY_CAUSE.get(change.cause());
-    }
-
-    void retire(List<Integer> pendingDestroy) {
-      if (trail != null) {
-        trail.entityIds().forEach(pendingDestroy::add);
-      }
     }
 
     InspectionText describe(int protocol, Entity target, int sequence) {

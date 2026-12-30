@@ -53,6 +53,7 @@ import de.jpx3.intave.resource.ResourceRegistry;
 import de.jpx3.intave.security.HashAccess;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
@@ -141,6 +142,11 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   @SubCommand(selectors = "environment", usage = "", description = "help.environment", permission = COMMAND_DIAGNOSTICS_VIEW)
   public void environment(MessageRecipient sender) {
     BaseStage.singletonInstance().dump(sender);
+  }
+
+  @SubCommand(selectors = "memory", usage = "", description = "help.memory", permission = COMMAND_DIAGNOSTICS_VIEW)
+  public void memory(MessageRecipient sender) {
+    new MemoryReport(sender).send();
   }
 
   @SubCommand(selectors = "flags", usage = "", description = "help.flags", permission = COMMAND_DIAGNOSTICS_FLAGS)
@@ -558,9 +564,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
         return;
       }
       int attempts = 100;
-      BoundingBox playerBox = BoundingBox.fromPosition(
-        user, movement, player.getLocation()
-      );
+      BoundingBox playerBox = BoundingBox.fromPosition(user, movement, Position.of(player.getLocation()));
       double moveX;
       do {
         moveX = ThreadLocalRandom.current().nextGaussian();

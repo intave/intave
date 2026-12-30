@@ -26,7 +26,6 @@ import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.entity.Player;
 
 import java.util.List;
 
@@ -43,12 +42,13 @@ public final class RotationStandardDeviationHeuristic extends ClassicHeuristic<R
 
   @OnReceive(stage = AFTER, priority = EARLY)
   public void receiveMovement(User user, PlayerRotation packet) {
-    if (user.meta().movement().ignoresMovement(packet) || user.meta().movement().isRiderLook(packet)) return;
-    Player player = user.player();
+    if (user.meta().movement().ignoresMovement(packet) || user.meta().movement().isRiderLook(packet)) {
+      return;
+    }
     MetadataBundle meta = user.meta();
     MovementMetadata movementData = meta.movement();
     AttackMetadata attackData = meta.attack();
-    RotationStandardDeviationMeta heuristicMeta = metaOf(player);
+    RotationStandardDeviationMeta heuristicMeta = metaOf(user);
     Entity entity = attackData.lastAttackedEntity();
 
     if (entity != null && attackData.recentlyAttacked(500) && entity.moving(0.05)) {
@@ -81,7 +81,6 @@ public final class RotationStandardDeviationHeuristic extends ClassicHeuristic<R
   }
 
   private void evaluateYawPatterns(User user) {
-    Player player = user.player();
     RotationStandardDeviationMeta heuristicMeta = metaOf(user);
     double standardDeviation = standardDeviation(heuristicMeta.distancesToPerfectYaw);
 
@@ -101,7 +100,6 @@ public final class RotationStandardDeviationHeuristic extends ClassicHeuristic<R
   }
 
   private void evaluatePitchPatterns(User user) {
-    Player player = user.player();
     RotationStandardDeviationMeta heuristicMeta = metaOf(user);
     double standardDeviation = standardDeviation(heuristicMeta.distancesToPerfectPitch);
 

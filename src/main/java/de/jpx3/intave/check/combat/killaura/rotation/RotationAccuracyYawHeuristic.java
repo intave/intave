@@ -26,7 +26,6 @@ import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.entity.Player;
 
 import java.util.List;
 
@@ -44,7 +43,9 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
 
   @OnReceive(stage = AFTER, priority = EARLY)
   public void receiveMovement(User user, PlayerRotation packet) {
-    if (user.meta().movement().ignoresMovement(packet) || user.meta().movement().isRiderLook(packet)) return;
+    if (user.meta().movement().ignoresMovement(packet) || user.meta().movement().isRiderLook(packet)) {
+      return;
+    }
     MetadataBundle meta = user.meta();
     MovementMetadata movementData = meta.movement();
     AttackMetadata attackData = meta.attack();
@@ -70,11 +71,8 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
   }
 
   private void checkSnap(User user, float yawSpeed) {
-    Player player = user.player();
-    MetadataBundle meta = user.meta();
-    AttackMetadata attackData = meta.attack();
-
-    RotationAccuracyHeuristicMeta heuristicMeta = metaOf(player);
+    AttackMetadata attackData = user.meta().attack();
+    RotationAccuracyHeuristicMeta heuristicMeta = metaOf(user);
 
     if (attackData.recentlyAttacked(150)
       && yawSpeed > 1001

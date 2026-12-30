@@ -27,6 +27,7 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import io.netty.channel.embedded.EmbeddedChannel;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
@@ -38,6 +39,8 @@ import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
+import java.lang.management.BufferPoolMXBean;
+import java.lang.management.ManagementFactory;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -47,6 +50,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
@@ -59,6 +63,73 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class DiagnosticsStageTest {
   private final DiagnosticsStage diagnostics = new DiagnosticsStage(null, null);
+
+  @Test
+  void memoryRequiresDiagnosticsViewForPlayers() {
+    assertTrue(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_VIEW), "").contains("memory"));
+    assertFalse(diagnostics.canSuggest(sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY), "memory"));
+  }
+
+  @Test
+  void consoleMemoryReportIncludesAllPoolsAndSystemMemory() {
+    var messages = new ArrayList<String>();
+    diagnostics.execute(console(messages), "memory");
+    var lines = messages.stream().map(ChatColor::stripColor).toList();
+    assertTrue(messages.contains(Language.ENGLISH.text("memory.jvm")));
+    String nonHeap = lines.stream().filter(line -> line.startsWith("Non-heap ")).findFirst().orElseThrow();
+    if (ManagementFactory.getMemoryMXBean().getNonHeapMemoryUsage().getMax() < 0) {
+      assertEquals("-", nonHeap.split(" / ")[2]);
+    }
+    for (var pool : ManagementFactory.getMemoryPoolMXBeans()) {
+      if (pool.isValid()) {
+        assertTrue(lines.stream().anyMatch(line -> line.startsWith(pool.getName() + " ")), pool.getName());
+      }
+    }
+    for (var pool : ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class)) {
+      assertTrue(lines.stream().anyMatch(line -> line.startsWith(pool.getName() + " ")), pool.getName());
+    }
+    if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean) {
+      assertTrue(lines.stream().anyMatch(line -> line.startsWith("RAM ")));
+      assertTrue(lines.stream().anyMatch(line -> line.startsWith("Swap ")));
+      assertTrue(lines.stream().anyMatch(line -> line.startsWith("JVM committed virtual memory ")));
+    }
+  }
+
+  @Test
+  void availableHeapIncludesFreeCommittedSpaceAndRemainingGrowth() {
+    var messages = new ArrayList<String>();
+    diagnostics.execute(console(messages), "memory");
+    var lines = messages.stream().map(ChatColor::stripColor).toList();
+    String heap = lines.stream().filter(line -> line.startsWith("Heap ")).findFirst().orElseThrow();
+    String free = lines.stream().filter(line -> line.startsWith("Free in committed heap ")).findFirst().orElseThrow();
+    String available = lines.stream().filter(line -> line.startsWith("Available up to the heap limit ")).findFirst().orElseThrow();
+    long max = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getMax();
+    if (max < 0) {
+      assertFalse(heap.contains("%"));
+      assertTrue(available.endsWith("- MiB"));
+      return;
+    }
+
+    double[] sizes = numbersIn(heap);
+    double usedMiB = sizes[0];
+    double committedMiB = sizes[1];
+    double maxMiB = sizes[2];
+    double[] remaining = numbersIn(free);
+    double availableMiB = numbersIn(available)[0];
+    assertEquals(max / (1024.0 * 1024), maxMiB, 0.01);
+    assertEquals(committedMiB - usedMiB, remaining[0], 0.02);
+    assertEquals(maxMiB - committedMiB, remaining[1], 0.02);
+    assertEquals(remaining[0] + remaining[1], availableMiB, 0.02);
+    if (max > 0) {
+      assertTrue(heap.contains("%"));
+      assertEquals(100 * usedMiB / maxMiB, sizes[sizes.length - 1], 0.02);
+    }
+  }
+
+  private static double[] numbersIn(String line) {
+    return Pattern.compile("\\d+(?:\\.\\d+)?").matcher(line).results()
+      .mapToDouble(match -> Double.parseDouble(match.group())).toArray();
+  }
 
   @Test
   void inventoryRequiresItsOwnPermissionAndAPlayer() {
@@ -260,12 +331,7 @@ final class DiagnosticsStageTest {
     setField(plugin, "cloud", cloud);
     var stage = new DiagnosticsStage(null, plugin);
     var messages = new ArrayList<String>();
-    var console = (ConsoleCommandSender) Proxy.newProxyInstance(ConsoleCommandSender.class.getClassLoader(),
-      new Class<?>[]{ConsoleCommandSender.class}, (proxy, method, args) -> {
-        if (!method.getName().equals("sendMessage")) throw new AssertionError(method);
-        messages.add((String) args[0]);
-        return null;
-      });
+    var console = console(messages);
 
     stage.execute(console, "simexception");
     assertEquals(List.of(Language.ENGLISH.text("simexception.failed")), messages);
@@ -383,6 +449,17 @@ final class DiagnosticsStageTest {
     BlockBreakEvent event = new BlockBreakEvent(null, player);
     diagnostics.onBlockBreak(event);
     return event;
+  }
+
+  private static ConsoleCommandSender console(List<String> messages) {
+    return (ConsoleCommandSender) Proxy.newProxyInstance(ConsoleCommandSender.class.getClassLoader(),
+      new Class<?>[]{ConsoleCommandSender.class}, (proxy, method, args) -> {
+        if (!method.getName().equals("sendMessage")) {
+          throw new AssertionError(method);
+        }
+        messages.add((String) args[0]);
+        return null;
+      });
   }
 
   private static <T extends CommandSender> T sender(Class<T> type, String permission) {

@@ -26,7 +26,6 @@ import de.jpx3.intave.user.User;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.doubles.DoubleSet;
 import net.minecraft.world.phys.Vec3;
-import org.bukkit.Location;
 
 import java.util.*;
 
@@ -140,10 +139,6 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     );
     boundingBox.makeOriginBox();
     return boundingBox;
-  }
-
-  public static BoundingBox fromPosition(User user, SimulationEnvironment environment, Location location) {
-    return fromPosition(user, environment, location.getX(), location.getY(), location.getZ());
   }
 
   public static BoundingBox fromPosition(User user, SimulationEnvironment environment, Position position) {
