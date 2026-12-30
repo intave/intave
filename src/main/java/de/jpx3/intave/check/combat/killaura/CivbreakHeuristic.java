@@ -13,6 +13,9 @@ package de.jpx3.intave.check.combat.killaura;
 
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.Killaura;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
@@ -28,6 +31,11 @@ import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class CivbreakHeuristic extends MetaCheckPart<Killaura, CivbreakHeuristic.CivbreakMeta> {
+  private static final Correction MISSING_START = Correction.builderFor(Killaura.class)
+    .withType(CorrectionType.BLOCK_BREAK_PREVENTION)
+    .withReason("stop_without_start")
+    .build();
+
 
   public CivbreakHeuristic(Killaura parentCheck) {
     super(parentCheck, CivbreakMeta.class);
@@ -53,8 +61,8 @@ public final class CivbreakHeuristic extends MetaCheckPart<Killaura, CivbreakHeu
     CivbreakMeta meta = metaOf(user);
     // Starting in 1.14 a client can legitimately stop again without sending another start.
     boolean active = meta.isMining && meta.acknowledgedRespawns == user.meta().movement().acknowledgedRespawns;
-    if (!active && user.protocolVersion() < ProtocolVersions.VER_1_14) {
-      cancellable.setCancelled(true);
+    if (!active && !cancellable.isCancelled() && user.protocolVersion() < ProtocolVersions.VER_1_14) {
+      Modules.correctionProcessor().apply(user, MISSING_START, () -> cancellable.setCancelled(true));
     }
     meta.isMining = false;
   }

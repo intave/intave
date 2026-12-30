@@ -12,6 +12,9 @@
 package de.jpx3.intave.check.combat.killaura;
 
 import de.jpx3.intave.check.combat.Killaura;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
@@ -31,6 +34,11 @@ import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 
 public final class PacketOrderSwingHeuristic extends ClassicHeuristic<PacketOrderSwingHeuristic.PacketOrderSwingHeuristicMeta> {
+  private static final Correction MISSING_SWING = Correction.builderFor(Killaura.class)
+    .withType(CorrectionType.ATTACK_PREVENTION)
+    .withReason("missing_swing")
+    .build();
+
   public PacketOrderSwingHeuristic(Killaura parentCheck) {
     super(parentCheck, HeuristicsClassicType.SWING_ORDER, PacketOrderSwingHeuristicMeta.class);
   }
@@ -64,9 +72,9 @@ public final class PacketOrderSwingHeuristic extends ClassicHeuristic<PacketOrde
     // Legacy clients swing before each attack, even for multiple clicks in one tick.
     PacketOrderSwingHeuristicMeta meta = metaOf(user);
     if (!meta.swingTick || meta.acknowledgedRespawns != user.meta().movement().acknowledgedRespawns) {
-      cancellable.setCancelled(true);
+      Modules.correctionProcessor().apply(user, MISSING_SWING, () -> cancellable.setCancelled(true));
       flag(user, "violation.swingOrder", "version: " + protocol.versionString());
-      user.nerf(AttackNerfStrategy.DMG_LIGHT, "11");
+      user.nerf(AttackNerfStrategy.DMG_LIGHT, Killaura.class, "11");
     }
     meta.swingTick = false;
   }

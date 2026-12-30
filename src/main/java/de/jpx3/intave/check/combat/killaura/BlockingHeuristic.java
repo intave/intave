@@ -75,7 +75,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
     meta.ventosFreundlicherBoolean = true;
     if (meta.ticksBetweenBlockAndUnblock == 0) {
       flag(user, "violation.unblock", meta.ticksBetweenBlockAndUnblock + " ticks");
-      user.nerf(AttackNerfStrategy.BLOCKING, "block:speed");
+      user.nerf(AttackNerfStrategy.BLOCKING, Killaura.class, "block:speed");
       user.meta().punishment().timeLastBlockCancel = System.currentTimeMillis();
     }
   }
@@ -92,7 +92,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
     if (meta.releasedItemAfterClientTick) {
       String name = item == null ? "null" : item.bukkitMaterial().map(Material::name).orElse(item.type().path());
       flag(user, "violation.blocking", "item: " + name);
-      user.nerf(AttackNerfStrategy.BLOCKING, "block:multiple");
+      user.nerf(AttackNerfStrategy.BLOCKING, Killaura.class, "block:multiple");
     }
 
     if (checkSwordToggle && item != null && item.type().path().endsWith("_sword")) {
@@ -103,7 +103,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
         meta.acaBlockingVL++;
         if (meta.acaBlockingVL > 2) {
           flag(user, "violation.blockToggle", "vl: " + meta.acaBlockingVL);
-          user.nerf(AttackNerfStrategy.BLOCKING, "block:packets");
+          user.nerf(AttackNerfStrategy.BLOCKING, Killaura.class, "block:packets");
         }
       } else if (meta.acaBlockingVL > 1) {
         meta.acaBlockingVL -= 2;

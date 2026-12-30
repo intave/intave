@@ -62,7 +62,7 @@ public final class NoSwingHeuristic extends ClassicHeuristic<NoSwingHeuristic.No
       && user.meta().protocol().sendsAttackSwingPackets()) {
       String checkName = "swing:miss";
       flag(user, "violation.missingSwing", "");
-      user.nerf(AttackNerfStrategy.CANCEL, checkName);
+      user.nerf(AttackNerfStrategy.CANCEL, Killaura.class, checkName);
     }
   }
 

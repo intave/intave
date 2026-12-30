@@ -25,6 +25,8 @@ import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.item.ItemStack.AttackRange;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.feedback.analysis.LatencyProfile;
 import de.jpx3.intave.module.feedback.analysis.LatencyProfile.LatencyInfo;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
@@ -119,7 +121,8 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       Entity entity = connection.clientEntityById(entityId);
       if (entity == null) {
         if (connection.serverEntityById(entityId) != null) {
-          cancellable.setCancelled(true);
+          Correction correction = preventAttack("unconfirmed_target", entityId);
+          Modules.correctionProcessor().apply(user, correction, () -> cancellable.setCancelled(true));
           Violation violation = Violation.builderFor(Hitbox.class)
             .forUser(user)
             .withTranslatedMessage("violation.unconfirmedTarget")
@@ -184,14 +187,15 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
       }
 
       boolean pendingPushable = pendingActions.size() < MAX_ALLOWED_PENDING_ATTACKS;
-      boolean resendLater = !allowImmediately || !pendingPushable;
-      if (resendLater) {
-        if (pendingPushable) {
-          attack.replay = user.binding().replayTaskFor(event.packet());
-        }
+      boolean resendLater = !allowImmediately && pendingPushable;
+      if (!pendingPushable) {
+        Correction correction = preventAttack("attack_queue_full", entityId);
+        Modules.correctionProcessor().apply(user, correction, () -> cancellable.setCancelled(true));
+      } else if (resendLater) {
+        attack.replay = user.binding().replayTaskFor(event.packet());
         cancellable.setCancelled(true);
       }
-      if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
+      if (pendingPushable && user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
         if (resendLater) {
           user.sendMessage("%PH " + ChatColor.RED + "Await ATTACK at " + (System.currentTimeMillis() % 1000) + " since prelim ray failed");
         } else {
@@ -368,6 +372,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
           }
         } else {
           debugReachSkipped(user, pendingAttack.entityId(), "entity position timed out");
+          rejectHeldAttack(user, pendingAttack, "entity_timeout");
         }
       } else {
         pendingAction.replayIfHeld();
@@ -455,7 +460,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         double after = violationContext.violationLevelAfter();
         if (after > 30) {
           entityHasTimedOut = true;
-          user.nerf(AttackNerfStrategy.CANCEL, "67");
+          user.nerf(AttackNerfStrategy.CANCEL, Hitbox.class, "67");
         }
       }
 
@@ -504,12 +509,12 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         if (certain && after > 5) {
           entityHasTimedOut = true;
           violationLevel.lastBacktrackHitCancelRequest = System.currentTimeMillis();
-          user.nerf(AttackNerfStrategy.CANCEL, "BCKTRK");
+          user.nerf(AttackNerfStrategy.CANCEL, Hitbox.class, "BCKTRK");
         }
         if (after > 30 /*&& !IntaveControl.GOMME_MODE*/) {
           entityHasTimedOut = true;
           violationLevel.lastBacktrackHitCancelRequest = System.currentTimeMillis();
-          user.nerf(AttackNerfStrategy.CANCEL, "67");
+          user.nerf(AttackNerfStrategy.CANCEL, Hitbox.class, "67");
         }
 
         violationLevel.lastBacktrackVLChange = System.currentTimeMillis();
@@ -610,7 +615,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     int vl = calculateVlFor(user, raytrace, result, attacked, expansion, estimated);
     String messageKey, details, thresholdKey;
     double reach;
-    boolean resendAllowed = attack.shouldResend();
 
     Map<String, String> granular = new LinkedHashMap<>();
     granular.put("name", attacked.entityName());
@@ -661,10 +665,8 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         hitboxDecrementer.decrement(user, VL_DECREMENT_PER_ATTACK);
         reachDecrementer.decrement(user, VL_DECREMENT_PER_ATTACK);
         if (raytrace.reach() > 2.8 && user.meta().punishment().nerferOfType(AttackNerfStrategy.CANCEL_FIRST_HIT).active()) {
-          resendAllowed = false;
-        }
-        // Redirect if resend is allowed
-        if (resendAllowed) {
+          rejectHeldAttack(user, attack, "cancel_first_hit");
+        } else {
           attack.replayIfHeld();
         }
         return;
@@ -685,16 +687,34 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     // Apply damage cancel after 50 VL
     if (violationContext.violationLevelAfter() > 50 && !estimated) {
       // dmc3
-      user.nerf(AttackNerfStrategy.CRITICALS, "3");
-      user.nerf(AttackNerfStrategy.BURN_LONGER, "3");
-      user.nerf(AttackNerfStrategy.BLOCKING, "3");
+      user.nerf(AttackNerfStrategy.CRITICALS, Hitbox.class, "3");
+      user.nerf(AttackNerfStrategy.BURN_LONGER, Hitbox.class, "3");
+      user.nerf(AttackNerfStrategy.BLOCKING, Hitbox.class, "3");
     }
     // Only allow attack if player has bypass trust-factor
     if (user.trustFactor().atLeast(TrustFactor.BYPASS)) {
-      if (resendAllowed) {
-        attack.replayIfHeld();
-      }
+      attack.replayIfHeld();
       statisticApply(user, CheckStatistics::increasePasses);
+    } else {
+      rejectHeldAttack(user, attack, result == RaytraceResult.MISS ? "hitbox_miss" : "reach");
+    }
+  }
+
+  private Correction preventAttack(String reason, int entityId) {
+    return Correction.builderFor(Hitbox.class)
+      .withType(CorrectionType.ATTACK_PREVENTION)
+      .withReason(reason)
+      .withDetails("entity " + entityId)
+      .build();
+  }
+
+  private void rejectHeldAttack(User user, Attack attack, String reason) {
+    if (!attack.shouldResend()) {
+      return;
+    }
+    Correction correction = preventAttack(reason, attack.entityId());
+    if (!Modules.correctionProcessor().apply(user, correction, () -> attack.replay = null)) {
+      attack.replayIfHeld();
     }
   }
 

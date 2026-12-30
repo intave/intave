@@ -14,6 +14,8 @@ package de.jpx3.intave.check.combat;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.Pose;
+import de.jpx3.intave.module.correction.CorrectionListener;
+import de.jpx3.intave.module.correction.CorrectionProcessor;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.Nayoro;
@@ -37,6 +39,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.MinecraftVersion;
+import java.util.List;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
@@ -80,6 +83,7 @@ final class PistonReachTest {
     });
     user = UserFactory.createTestUserFor(player, (u, key) -> switch (key) {
       case "protocolVersion" -> 47;
+      case "latency" -> 0;
       case "blockCache" -> new MockFullBlockStaticPlane();
       default -> null;
     });
@@ -154,6 +158,40 @@ final class PistonReachTest {
     check.receiveMovementPacket(user, WirePackets.createPlayPacket(FLYING, 47));
     assertTrue(meta.queuedActions.isEmpty());
     assertTrue(settings.contains("hitbox.pending-allowance"));
+  }
+
+  @Test
+  void onlyWithheldHitsCountAsTimeoutPreventionsAndAVetoReplaysOnce() throws Exception {
+    feedback.register(TrustFactorTestSupport.withSettings((key, trust) -> 10));
+    var reports = feedback.captureReports();
+    var applied = new ArrayList<String>();
+    feedback.register(new CorrectionProcessor(applied::add));
+    var check = HitboxTestSupport.create();
+    user.meta().abilities().unsynchronizedHealth = 20;
+    spawn(TARGET, 0.5, 2.5);
+    var meta = (Hitbox.HitboxMeta) user.checkMetadata(Hitbox.HitboxMeta.class);
+    var replays = new ArrayList<Integer>();
+    var requests = new ArrayList<String>();
+    try (var listener = new CorrectionListener(feedback, event -> {
+      requests.add(event.correction().reason());
+      event.setCancelled(requests.size() == 1);
+    })) {
+      for (int attempt = 0; attempt < 3; attempt++) {
+        var attack = new Hitbox.Attack(TARGET, 100, Pose.STANDING, user);
+        if (attempt != 0) {
+          int id = attempt;
+          attack.replay = () -> replays.add(id);
+        }
+        meta.queuedActions.add(attack);
+        check.receiveMovementPacket(user, WirePackets.createPlayPacket(FLYING, 47));
+        assertTrue(meta.queuedActions.isEmpty());
+      }
+    }
+    assertEquals(3, reports.size());
+    assertEquals(List.of("entity_timeout", "entity_timeout"), requests);
+    assertEquals(List.of(1), replays);
+    assertEquals(1, applied.size());
+    assertTrue(applied.getFirst().contains("hitbox ATTACK_PREVENTION entity_timeout"));
   }
 
   @Test

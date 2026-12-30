@@ -14,6 +14,7 @@ package de.jpx3.intave.check.combat.autoclicker;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.check.combat.autoclicker.ClickSpeedLimiter.ClickSpeedLimiterMeta;
+import de.jpx3.intave.module.CorrectionTestExtension;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
@@ -33,6 +34,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
@@ -42,6 +44,7 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.ATTACK_ENTITY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ENTITY;
 import static org.junit.jupiter.api.Assertions.*;
 
+@ExtendWith(CorrectionTestExtension.class)
 final class ClickSpeedLimiterTest {
   @Nested
   class EntityUseSubscription {

@@ -109,7 +109,7 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
           + ", vl: " + MathHelper.formatDouble(heuristicMeta.vl, 2);
         flag(user, "violation.cornerAccuracy", details);
         if (heuristicMeta.vl >= 2) {
-          user.nerf(AttackNerfStrategy.DMG_MEDIUM, "13");
+          user.nerf(AttackNerfStrategy.DMG_MEDIUM, Killaura.class, "13");
         }
       } else if (heuristicMeta.vl > 0) {
         heuristicMeta.vl -= 0.2;

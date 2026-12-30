@@ -93,7 +93,7 @@ public final class RotationStandardDeviationHeuristic extends ClassicHeuristic<R
           "yaw: " + MathHelper.formatDouble(standardDeviation, 4)
         );
         heuristicMeta.rotationBalanceYaw--;
-        user.nerf(AttackNerfStrategy.DMG_LIGHT, nerfId);
+        user.nerf(AttackNerfStrategy.DMG_LIGHT, Killaura.class, nerfId);
       }
     } else {
       heuristicMeta.rotationBalanceYaw -= heuristicMeta.rotationBalanceYaw > 0 ? 0.2 : 0;
@@ -113,7 +113,7 @@ public final class RotationStandardDeviationHeuristic extends ClassicHeuristic<R
           "pitch: " + MathHelper.formatDouble(standardDeviation, 4)
         );
         heuristicMeta.rotationBalancePitch -= 2;
-        user.nerf(AttackNerfStrategy.HT_LIGHT, nerfId);
+        user.nerf(AttackNerfStrategy.HT_LIGHT, Killaura.class, nerfId);
       }
     } else {
       heuristicMeta.rotationBalancePitch -= heuristicMeta.rotationBalancePitch > 0 ? 0.2 : 0;

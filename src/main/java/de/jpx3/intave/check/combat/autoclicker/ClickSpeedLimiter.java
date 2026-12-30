@@ -16,6 +16,8 @@ import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
@@ -45,6 +47,16 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 
 public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpeedLimiter.ClickSpeedLimiterMeta> {
+  private static final Correction EXCESSIVE_ATTACKS = Correction.builderFor(Autoclicker.class)
+    .withType(CorrectionType.ATTACK_PREVENTION)
+    .withReason("click_speed")
+    .build();
+
+  private static final Correction EXCESSIVE_INTERACTIONS = Correction.builderFor(Autoclicker.class)
+    .withType(CorrectionType.PACKET_CANCELLATION)
+    .withReason("click_speed")
+    .build();
+
   private final int maxCPS;
   private final LongSupplier millis;
 
@@ -70,8 +82,9 @@ public final class ClickSpeedLimiter extends MetaCheckPart<Autoclicker, ClickSpe
       }
     }
     double timeDiff = (millis.getAsLong() - meta.lastFlag) / 1000d;
-    if (timeDiff < 1d) {
-      cancellable.setCancelled(true);
+    if (timeDiff < 1d && !cancellable.isCancelled()) {
+      Correction correction = packet.action() == ATTACK ? EXCESSIVE_ATTACKS : EXCESSIVE_INTERACTIONS;
+      Modules.correctionProcessor().apply(user, correction, () -> cancellable.setCancelled(true));
     }
   }
 

@@ -14,9 +14,12 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
@@ -55,6 +58,11 @@ import static de.jpx3.intave.packet.ListenerPriority.*;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public class PlayerHandTracker extends Module {
+  private static final Correction PREVENT_BLOCKING = Correction.builderFor(Killaura.class)
+    .withType(CorrectionType.ITEM_USE_PREVENTION)
+    .withReason("blocking")
+    .build();
+
   private static final MinecraftKey AIR = MinecraftKey.withDefaultNamespace("air");
   private static final byte ITEM_USE_FINISHED = 9;
 //  @BukkitEventSubscription
@@ -298,8 +306,8 @@ public class PlayerHandTracker extends Module {
     if (System.currentTimeMillis() - punishmentData.timeLastBlockCancel < 5000) {
       PlayerHand requestedHand = hand == null ? PlayerHand.MAIN_HAND : hand;
       ItemStack item = inventoryData.playerInventory().equipped(requestedHand.equipmentSlot());
-      if (item != null && item.type().path().endsWith("_sword")) {
-        cancellable.setCancelled(true);
+      if (item != null && item.type().path().endsWith("_sword")
+        && Modules.correctionProcessor().apply(user, PREVENT_BLOCKING, () -> cancellable.setCancelled(true))) {
         return;
       }
     }

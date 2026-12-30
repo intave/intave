@@ -19,6 +19,7 @@ import de.jpx3.intave.check.combat.killaura.accuracy.AccuracyLongTermHeuristic;
 import de.jpx3.intave.check.combat.killaura.rotation.RotationExactHeuristic;
 import de.jpx3.intave.check.combat.killaura.rotation.RotationSnapHeuristic;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.module.CorrectionTestExtension;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -47,6 +48,7 @@ import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
@@ -65,6 +67,7 @@ import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static org.junit.jupiter.api.Assertions.*;
 
+@ExtendWith(CorrectionTestExtension.class)
 final class HeuristicsPacketTest {
   private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
   private MinecraftVersion savedVersion;

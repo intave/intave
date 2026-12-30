@@ -83,7 +83,7 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
     ) {
       if (heuristicMeta.snapVL++ > 0) {
         flag(user, "violation.snap", "yaw speed: " + MathHelper.formatDouble(yawSpeed, 2));
-        user.nerf(AttackNerfStrategy.CRITICALS, nerfId);
+        user.nerf(AttackNerfStrategy.CRITICALS, Killaura.class, nerfId);
       }
     } else if (heuristicMeta.snapVL > 0) {
       heuristicMeta.snapVL -= 0.1;
@@ -104,7 +104,7 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
     if (heuristicMeta.followBalance > 25) {
       flag(user, "violation.follow", "");
       heuristicMeta.followBalance -= 7;
-      user.nerf(AttackNerfStrategy.CRITICALS, nerfId);
+      user.nerf(AttackNerfStrategy.CRITICALS, Killaura.class, nerfId);
     }
   }
 
@@ -123,7 +123,7 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
     if (suspiciousLevel > 8) {
       if (heuristicMeta.rotationAccuracyVL++ > 3) {
         flag(user, "violation.yaw", "vl: " + suspiciousLevel);
-        user.nerf(AttackNerfStrategy.CRITICALS, nerfId);
+        user.nerf(AttackNerfStrategy.CRITICALS, Killaura.class, nerfId);
       }
     } else if (heuristicMeta.rotationAccuracyVL > 0) {
       heuristicMeta.rotationAccuracyVL -= 0.005;
@@ -170,7 +170,7 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
       if (heuristicMeta.bitBoxCornerBalance > 30) {
         flag(user, "violation.cornerYaw", "");
         heuristicMeta.bitBoxCornerBalance -= 20;
-        user.nerf(DMG_LIGHT, nerfId);
+        user.nerf(DMG_LIGHT, Killaura.class, nerfId);
       }
     }
     heuristicMeta.lastBodyDirection = direction;

@@ -60,8 +60,8 @@ public final class PacketInventoryHeuristic extends ClassicHeuristic<PacketInven
 
     if (clientData.emptyFlyingPacketsAreExplicitlySent() && meta.inventoryTicks == 0 && meta.performedInventoryOpenOperation) {
       flag(user, "violation.closeInventory", meta.inventoryTicks + " ticks");
-      user.nerf(BURN_LONGER, nerfId);
-      user.nerf(DMG_HIGH, nerfId);
+      user.nerf(BURN_LONGER, Killaura.class, nerfId);
+      user.nerf(DMG_HIGH, Killaura.class, nerfId);
     }
   }
 
@@ -74,7 +74,7 @@ public final class PacketInventoryHeuristic extends ClassicHeuristic<PacketInven
     if (user.meta().inventory().inventoryOpen() && movementData.ticksPast(TELEPORT) > 20) {
       if (meta.rotationsInInventory++ > 1) {
         flag(user, "violation.inventoryRotation", meta.rotationsInInventory + " rotations");
-        user.nerf(AttackNerfStrategy.HT_LIGHT, nerfId);
+        user.nerf(AttackNerfStrategy.HT_LIGHT, Killaura.class, nerfId);
       }
     }
   }

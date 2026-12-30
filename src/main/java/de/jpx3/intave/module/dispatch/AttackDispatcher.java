@@ -18,6 +18,8 @@ import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -51,6 +53,11 @@ import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
 import static org.bukkit.event.entity.EntityDamageEvent.DamageModifier.BLOCKING;
 
 public final class AttackDispatcher extends Module {
+  private static final Correction INVALID_BLOCKING = Correction.builderFor(Killaura.class)
+    .withType(CorrectionType.DAMAGE_INCREASE)
+    .withReason("inactive_blocking")
+    .build();
+
   private static final MinecraftKey SHARPNESS = MinecraftKey.withDefaultNamespace("sharpness");
   private static final MinecraftKey KNOCKBACK = MinecraftKey.withDefaultNamespace("knockback");
   public static boolean COMBAT_SAMPLING = true;
@@ -234,8 +241,9 @@ public final class AttackDispatcher extends Module {
     User user = UserRepository.userOf(attackedPlayer);
     user.meta().attack().noteExternalAttack();
     double blockingDamageAbsorption = event.getDamage(BLOCKING);
-    if (blockingDamageAbsorption < 0 && !user.meta().inventory().handActive()) {
-      DamageModify.withNewDamageApplier(event, BLOCKING, current -> -0d);
+    if (!event.isCancelled() && blockingDamageAbsorption < 0 && !user.meta().inventory().handActive()) {
+      Modules.correctionProcessor().apply(user, INVALID_BLOCKING,
+        () -> DamageModify.withNewDamageApplier(event, BLOCKING, current -> -0d));
     }
   }
 }
