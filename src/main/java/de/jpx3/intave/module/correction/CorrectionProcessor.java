@@ -15,6 +15,7 @@ import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.event.CustomEvents;
 import de.jpx3.intave.module.event.IntaveCorrectionEvent;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -61,11 +62,11 @@ public final class CorrectionProcessor extends Module {
   }
 
   private boolean isCancelled(Player player, Correction correction) {
-    if (IntaveCorrectionEvent.getHandlerList().getRegisteredListeners().length == 0) {
+    CustomEvents events = Modules.findIfLoaded(CustomEvents.class);
+    if (events == null || !events.hasCorrectionListeners()) {
       return false;
     }
-    IntaveCorrectionEvent event = new IntaveCorrectionEvent(player, correction);
-    return Modules.eventInvoker().invokeEvent(event).isCancelled();
+    return events.invokeEvent(new IntaveCorrectionEvent(player, correction)).isCancelled();
   }
 
   void record(Player player, Correction correction) {

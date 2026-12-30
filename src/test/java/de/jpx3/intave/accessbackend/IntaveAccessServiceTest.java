@@ -3,6 +3,8 @@ package de.jpx3.intave.accessbackend;
 import ac.intave.access.IntaveAccessor;
 import ac.intave.access.check.Check;
 import ac.intave.access.check.ViolationKey;
+import ac.intave.access.event.EventHandler;
+import ac.intave.access.event.IntaveCorrectionEvent;
 import ac.intave.access.player.UnknownPlayerException;
 import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.IntavePlugin;
@@ -18,7 +20,11 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.command.TestCommandRegistration;
 import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.actionbar.ClickFeeder;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
+import de.jpx3.intave.module.event.CustomEvents;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.MethodHandleSubscriptionExecutor;
@@ -121,6 +127,36 @@ final class IntaveAccessServiceTest {
     }
     setPluginField(null, "singletonInstance", previous);
     modules.close();
+  }
+
+  @Test
+  void accessListenersResolvePlayersAndVetoCorrectionsWithoutLegacyListeners() {
+    var invoker = new CustomEvents();
+    invoker.enable();
+    modules.register(invoker);
+    var api = IntaveAccessor.unsafeAccess();
+    var received = new ArrayList<IntaveCorrectionEvent>();
+    api.events().register(new Object() {
+      @EventHandler
+      void onCorrection(IntaveCorrectionEvent event) {
+        received.add(event);
+        event.setCancelled(true);
+      }
+    });
+    var correction = Correction.forUnattributedMitigation().withType(CorrectionType.DAMAGE_REDUCTION)
+      .withReason("combat").withDetails("reduced").build();
+    var processor = Modules.correctionProcessor();
+    assertFalse(processor.apply(user, correction, () -> fail("vetoed correction")));
+    assertEquals(1, received.size());
+    var event = received.getFirst();
+    assertSame(api.player(user.id()), event.playerAccess());
+    assertEquals("mitigation", event.checkName());
+    assertEquals(ac.intave.access.event.CorrectionType.DAMAGE_REDUCTION, event.type());
+    assertEquals("combat", event.reason());
+    assertEquals("reduced", event.details());
+    invoker.disable();
+    assertFalse(processor.processCorrection(user, correction).isCancelled());
+    assertEquals(1, received.size());
   }
 
   @Test

@@ -133,7 +133,7 @@ dependencies {
   )
 
   // Bundled libraries.
-  implementation("ac.intave:access:15.1.1") { isTransitive = false }
+  implementation("ac.intave:access:15.2.0") { isTransitive = false }
   implementation("ac.intave:samples:0.0.21") { isTransitive = false }
   implementation("ac.intave:cloud-protocol:0.0.22") { isTransitive = false }
   implementation("space.arim.dazzleconf:dazzleconf-yaml:2.0.0-M3")

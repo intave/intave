@@ -4,6 +4,7 @@ import ac.intave.access.IntaveAccess;
 import ac.intave.access.check.CheckAccess;
 import ac.intave.access.check.UnknownCheckException;
 import ac.intave.access.cloud.CloudAccess;
+import ac.intave.access.event.EventAccess;
 import ac.intave.access.player.PlayerAccess;
 import ac.intave.access.player.trust.TrustFactor;
 import ac.intave.access.player.trust.TrustFactorResolver;
@@ -85,6 +86,11 @@ public final class IntaveAccessService implements IntaveAccess {
       throw new UnknownCheckException("Could not find check " + name);
     }
     return new CheckAccessor(checks, check, name);
+  }
+
+  @Override
+  public EventAccess events() {
+    return Modules.eventInvoker().events();
   }
 
   @Override

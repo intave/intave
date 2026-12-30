@@ -33,6 +33,9 @@ final class MinimalJarTest {
       assertNull(jar.getEntry("META-INF/intave/bundled"));
       assertNotNull(jar.getEntry("ac/intave/access/IntaveAccessor.class"));
       assertNotNull(jar.getEntry("ac/intave/access/cloud/CloudAccess.class"));
+      assertNotNull(jar.getEntry("ac/intave/access/event/EventHandler.class"));
+      assertNotNull(jar.getEntry("ac/intave/access/event/IntaveViolationEvent.class"));
+      assertNotNull(jar.getEntry("de/jpx3/intave/module/event/IntaveViolationEvent.class"));
       assertNull(jar.getEntry("de/jpx3/intave/IntaveAccessor.class"));
       assertFalse(jar.stream().anyMatch(entry -> entry.getName().startsWith("de/jpx3/intave/access/")));
       assertNotNull(jar.getEntry("ac/intave/cloud/protocol/packets/player/ServerboundPlayerBan.class"));

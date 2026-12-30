@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.module.actionbar.ActionBarDisplayer;
 import de.jpx3.intave.module.correction.CorrectionProcessor;
@@ -52,11 +53,16 @@ public final class Modules {
   }
 
   public static <T extends Module> T find(Class<T> moduleClass) {
-    T module = pool.lookup(moduleClass);
+    T module = findIfLoaded(moduleClass);
     if (module == null) {
       throw new IllegalStateException("Unable to find module " + moduleClass + ", is it loaded?");
     }
     return module;
+  }
+
+  @Nullable
+  public static <T extends Module> T findIfLoaded(Class<T> moduleClass) {
+    return pool.lookup(moduleClass);
   }
 
   // quick accessors
