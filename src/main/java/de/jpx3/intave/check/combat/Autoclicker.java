@@ -20,7 +20,6 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.user.User;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.RECEIVE_MORE_KNOCKBACK;
 import static de.jpx3.intave.module.violation.Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES;
@@ -63,8 +62,7 @@ public final class Autoclicker extends Check {
     decrementer.decrement(user, (MAX_VL_DEDUCTION_PER_MINUTE / 32) / 60d);
   }
 
-  public void makeDetection(Player player, String details, String specifics, double vl) {
-    User user = userOf(player);
+  public void makeDetection(User user, String details, String specifics, double vl) {
     // Disable auto-clicker checks for players on 1.13 or higher due to integrated auto-clicker causing false flags
     if (user.protocolVersion() >= VER_1_13) {
       return;
@@ -73,7 +71,7 @@ public final class Autoclicker extends Check {
       details += " " + specifics.trim();
     }
     Violation violation = Violation.builderFor(Autoclicker.class)
-      .forPlayer(player).withTranslatedMessage("violation.clicks").withDetails(details)
+      .forUser(user).withTranslatedMessage("violation.clicks").withDetails(details)
       .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES).withVL(vl).withDefaultThreshold().build();
     double vlAfter = Modules.violationProcessor().processViolation(violation).violationLevelAfter();
     if (vlAfter > 50) {

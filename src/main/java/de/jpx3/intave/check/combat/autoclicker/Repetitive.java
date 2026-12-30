@@ -76,7 +76,7 @@ public final class Repetitive extends MetaCheckPart<Autoclicker, Repetitive.Repe
             if (hasRepetitivePattern(meta.pattern, 0.001)) {
                 if (++meta.vl > 10) {
                     parentCheck().makeDetection(
-                            user.player(),
+                            user,
                             "repetitive",
                             "std:" + formatDouble(meta.pattern.getLast(), 3),
                             meta.vl > 0 ? 10 : 0

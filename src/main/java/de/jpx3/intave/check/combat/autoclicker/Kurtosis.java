@@ -59,7 +59,7 @@ public final class Kurtosis extends MetaCheckPart<Autoclicker, Kurtosis.Kurtosis
       double kurtosis = kurtosisOf(attacks) / 1000d;
       if (kurtosis < 6) {
         if (++meta.vl > 15) {
-          parentCheck().makeDetection(user.player(), "kurtosis", "h:" + ((int) kurtosis), meta.vl > 24 ? 5 : 2.5);
+          parentCheck().makeDetection(user, "kurtosis", "h:" + ((int) kurtosis), meta.vl > 24 ? 5 : 2.5);
           attacks.clear();
         }
       } else if (meta.vl > 0) {

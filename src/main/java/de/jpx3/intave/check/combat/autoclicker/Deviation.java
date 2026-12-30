@@ -78,7 +78,7 @@ public final class Deviation extends MetaCheckPart<Autoclicker, Deviation.Deviat
 				meta.vl += vlAdd;
 				if (meta.vl > 2) {
 					parentCheck().makeDetection(
-						user.player(),
+						user,
 						"low deviation",
 						"sd:" + formatDouble(std, 3) + " t:" + formatDouble(length / 1000d, 2),
 						meta.vl > 0 ? 10 : 0

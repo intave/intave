@@ -68,7 +68,7 @@ public final class Entropy extends MetaCheckPart<Autoclicker, Entropy.EntropyMet
                 meta.vl += vlAdd;
                 if (meta.vl > 1) {
                     parentCheck().makeDetection(
-                            user.player(),
+                            user,
                             "low entropy",
                             "e:" + formatDouble(entropy, 3) + " t:" + formatDouble(length / 1000d, 2),
                             meta.vl > 0 ? 5 : 0
@@ -93,7 +93,7 @@ public final class Entropy extends MetaCheckPart<Autoclicker, Entropy.EntropyMet
                 meta.vl += vlAdd;
                 if (meta.vl > 3) {
                     parentCheck().makeDetection(
-                            user.player(),
+                            user,
                             "balanced entropy",
                             "sd:" + formatDouble(std, 3) + " t:" + formatDouble(length / 1000d, 2),
                             meta.vl > 0 ? 5 : 0

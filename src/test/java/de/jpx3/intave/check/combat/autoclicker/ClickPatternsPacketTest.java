@@ -69,6 +69,8 @@ import java.util.function.Consumer;
 
 import static de.jpx3.intave.check.combat.autoclicker.TickAlignedHistoryBlueprint.TickAction.*;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_12_2;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ClickPatternsPacketTest {
@@ -110,6 +112,16 @@ final class ClickPatternsPacketTest {
       assertTrue(((Collection<?>) field(meta.getClass(), "attacks").get(meta)).isEmpty());
     }
     assertTrue(user.meta().violationLevel().violationLevel.containsKey("autoclicker"));
+  }
+
+  @Test
+  void patternDetectionRespectsTheClientProtocolCutoff() throws Exception {
+    withReportCounter(reports -> {
+      parent.makeDetection(user(VER_1_13), "kurtosis", "h:1", 2.5);
+      assertEquals(0, reports.get());
+      parent.makeDetection(user(VER_1_12_2), "kurtosis", "h:1", 2.5);
+      assertEquals(1, reports.get());
+    });
   }
 
   @Test
@@ -283,6 +295,64 @@ final class ClickPatternsPacketTest {
       }
       assertEquals(1, reports.get());
     });
+  }
+
+  @Test
+  void placingOrInteractingWithBlocksDoesNotProduceAttackBursts() throws Exception {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      User user = user(774);
+      // 1.21.11 startUseItem sends UseItemOn immediately followed by Swing for placements and block interactions.
+      for (int tick = 0; tick < 40; tick++) {
+        long first = 6L * tick + 1;
+        if (tick < 36 && tick % 13 < 6) {
+          useOnBlock(user, first, PlayerHand.MAIN_HAND);
+          swing(user, first + 1, PlayerHand.MAIN_HAND);
+          if (tick % 2 == 0) {
+            useOnBlock(user, first + 2, PlayerHand.MAIN_HAND);
+            swing(user, first + 3, PlayerHand.MAIN_HAND);
+          }
+        }
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 774), false, first + 5));
+      }
+      assertEquals(0, reports.get());
+      assertTrue(bursts.metaOf(user).tickActions.stream().allMatch(action -> action == NOTHING));
+    });
+  }
+
+  @Test
+  void aBlockUseOnlyAccountsForItsOwnAnimation() {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    for (int protocol : new int[]{768, 774, 776, 777}) {
+      User user = user(protocol);
+      var meta = bursts.metaOf(user);
+      useOnBlock(user, 1, PlayerHand.MAIN_HAND);
+      if (protocol == 777) {
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(PUNCH, protocol), false, 2));
+        assertEquals(1, meta.clicks);
+        continue;
+      }
+      swing(user, 2, PlayerHand.MAIN_HAND);
+      assertEquals(0, meta.clicks);
+      swing(user, 3, PlayerHand.MAIN_HAND);
+      assertEquals(1, meta.clicks);
+      useOnBlock(user, 4, PlayerHand.MAIN_HAND);
+      swing(user, 5, PlayerHand.OFF_HAND);
+      assertEquals(2, meta.clicks);
+      useOnBlock(user, 6, PlayerHand.MAIN_HAND);
+      swing(user, 8, PlayerHand.MAIN_HAND);
+      assertEquals(3, meta.clicks);
+    }
+  }
+
+  private static void useOnBlock(User user, long number, PlayerHand hand) {
+    MutableUseItemOnPacket block = WirePackets.createPlayPacket(USE_ITEM_ON, user.protocolVersion());
+    block.setHand(hand);
+    block.setBlockPosition(new BlockPosition(0, 63, 0));
+    block.setDirection(Direction.UP);
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, block, false, number));
   }
 
   private static void useMainHand(User user, long number) {

@@ -103,7 +103,7 @@ public final class Fluctuation extends MetaCheckPart<Autoclicker, Fluctuation.Fl
             if (std < 1200) {
                 if (++meta.vl > 3) {
                     parentCheck().makeDetection(
-                            user.player(),
+                            user,
                             "balanced randomization",
                             "std:" + formatDouble(std / 1000, 3),
                             meta.vl > 0 ? 5 : 0
@@ -122,7 +122,7 @@ public final class Fluctuation extends MetaCheckPart<Autoclicker, Fluctuation.Fl
             if (std < 1200) {
                 if (++meta.vl > 3) {
                     parentCheck().makeDetection(
-                            user.player(),
+                            user,
                             "balanced randomization",
                             "std:" + formatDouble(std / 1000, 3),
                             meta.vl > 0 ? 5 : 0
