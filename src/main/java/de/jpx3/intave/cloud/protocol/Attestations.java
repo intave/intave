@@ -14,12 +14,12 @@ package de.jpx3.intave.cloud.protocol;
 import ac.intave.cloud.protocol.AttestedPacket;
 import ac.intave.cloud.protocol.listener.Serverbound;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 public final class Attestations {
@@ -98,18 +98,28 @@ public final class Attestations {
 	}
 
 	public void forEachResendable(Consumer<AttestedPacket<Serverbound>> send) {
-		List<AttestedPacket<Serverbound>> retries = new ArrayList<>();
-		lock.lock();
-		try {
-			for (Attestation attestation : pendingAttestationsByIdempotencyKey.values()) {
-				if (attestation.needsRetry()) {
-					retries.add(attestation.prepareAttempt());
-				}
+		forEachResendable(() -> true, send);
+	}
+
+	public void forEachResendable(BooleanSupplier canSend, Consumer<AttestedPacket<Serverbound>> send) {
+		for (Attestation attestation : pendingAttestationsByIdempotencyKey.values()) {
+			// Each write can fill the channel. Preparing the next attempt consumes a retry.
+			if (!canSend.getAsBoolean()) {
+				return;
 			}
-		} finally {
-			lock.unlock();
+			AttestedPacket<Serverbound> packet;
+			lock.lock();
+			try {
+				Attestation pending = pendingAttestationsByIdempotencyKey.get(attestation.idempotencyKey());
+				if (pending != attestation || !attestation.needsRetry()) {
+					continue;
+				}
+				packet = attestation.prepareAttempt();
+			} finally {
+				lock.unlock();
+			}
+			// A blocked channel write must never prevent another packet from registering.
+			send.accept(packet);
 		}
-		// A blocked channel write must never prevent another packet from registering.
-		retries.forEach(send);
 	}
 }

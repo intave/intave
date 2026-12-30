@@ -45,6 +45,26 @@ final class AttestationsTest {
   }
 
   @Test
+  void confirmationDuringAWriteStopsTheNextRetry() {
+    Attestations pending = new Attestations();
+    var first = new ServerboundICER();
+    var second = new ServerboundICER();
+    pending.add(new Attestation(first, 3, 0, SECONDS));
+    pending.add(new Attestation(second, 3, 0, SECONDS));
+    var initialRequests = List.of(first.requestId(), second.requestId());
+    List<UUID> retries = new ArrayList<>();
+
+    pending.forEachResendable(packet -> {
+      retries.add(packet.requestId());
+      pending.confirm(initialRequests);
+    });
+
+    assertEquals(1, retries.size());
+    assertFalse(pending.contains(first.idempotencyToken()));
+    assertFalse(pending.contains(second.idempotencyToken()));
+  }
+
+  @Test
   void lateConfirmationForFirstRequestStopsRetries() {
     Attestations pending = new Attestations();
     ServerboundICER report = new ServerboundICER();

@@ -119,6 +119,7 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
+import io.netty.channel.WriteBufferWaterMark;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -1807,6 +1808,45 @@ final class CloudPlayerTest {
     assertNotEquals(requestId, report.requestId());
     session.confirmAttestations(List.of(requestId));
     assertFalse(pending.contains(report.idempotencyToken()));
+  }
+
+  @Test
+  void heartbeatStopsPreparingRetriesWhenTheFirstWriteFillsTheChannel() throws ReflectiveOperationException {
+    var pending = (Attestations) field(Session.class, "attestations").get(session);
+    var reports = new ArrayList<ServerboundICER>();
+    var originalRequests = new ArrayList<UUID>();
+    for (int i = 0; i < 2; i++) {
+      cloud.reportCommandExecution(user, "warn %player%", "warn Alice", "physics", "thresholds");
+      var report = assertInstanceOf(ServerboundICER.class, channel.readOutbound());
+      reports.add(report);
+      originalRequests.add(report.requestId());
+      field(Attestation.class, "lastAttemptTime").setLong(pending.get(report.idempotencyToken()), 0L);
+    }
+
+    channel.config().setWriteBufferWaterMark(new WriteBufferWaterMark(1, 16));
+    var stall = new ChannelOutboundHandlerAdapter() {
+      @Override
+      public void flush(ChannelHandlerContext context) {
+        // Keep the first write in the outbound buffer until the peer catches up.
+      }
+    };
+    channel.pipeline().addLast(stall);
+    assertTrue(channel.isWritable());
+    session.retryMissedAttestations();
+    assertFalse(channel.isWritable());
+    channel.pipeline().remove(stall);
+    channel.flush();
+
+    var sent = assertInstanceOf(ServerboundICER.class, channel.readOutbound());
+    assertTrue(reports.remove(sent));
+    assertNull(channel.readOutbound());
+    var deferred = reports.getFirst();
+    assertTrue(originalRequests.contains(deferred.requestId()));
+    assertTrue(channel.isWritable());
+    session.retryMissedAttestations();
+    assertSame(deferred, channel.readOutbound());
+    assertFalse(originalRequests.contains(deferred.requestId()));
+    assertNull(channel.readOutbound());
   }
 
   @Test

@@ -233,9 +233,11 @@ public final class Session {
 		sendExecutor.execute(() -> {
 			attestations.removeExpired();
 			Channel current = channel;
-			// Preparing a retry consumes an attempt and replaces the packet's request ID.
-			if (started && current != null && current.isActive() && current.isWritable()) {
-				attestations.forEachResendable(this::writePacket);
+			if (current != null) {
+				attestations.forEachResendable(
+					() -> started && channel == current && current.isActive() && current.isWritable(),
+					this::writePacket
+				);
 			}
 		});
 	}
