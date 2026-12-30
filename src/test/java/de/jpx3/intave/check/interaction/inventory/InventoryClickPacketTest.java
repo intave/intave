@@ -15,6 +15,7 @@ import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.CorrectionTestExtension;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -42,6 +43,7 @@ import org.bukkit.Server;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
@@ -63,6 +65,7 @@ import static de.jpx3.intave.player.inventory.InventoryTestConnection.user;
 import static de.jpx3.intave.share.WindowClickType.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+@ExtendWith(CorrectionTestExtension.class)
 final class InventoryClickPacketTest {
   private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
   private Inventory check;

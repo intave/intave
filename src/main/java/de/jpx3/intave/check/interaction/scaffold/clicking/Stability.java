@@ -95,9 +95,9 @@ public final class Stability extends PlayerCheckPart<Scaffold> {
 
 					if (vl > 6) {
 						//dmc45
-						user.nerfPermanently(AttackNerfStrategy.GARBAGE_HITS, "45");
-						user.nerf(AttackNerfStrategy.APPLY_LESS_KNOCKBACK, "45");
-						user.nerf(AttackNerfStrategy.CRITICALS, "45");
+						user.nerfPermanently(AttackNerfStrategy.GARBAGE_HITS, Scaffold.class, "45");
+						user.nerf(AttackNerfStrategy.APPLY_LESS_KNOCKBACK, Scaffold.class, "45");
+						user.nerf(AttackNerfStrategy.CRITICALS, Scaffold.class, "45");
 						vl -= 0.2;
 						vl *= 0.98;
 					}

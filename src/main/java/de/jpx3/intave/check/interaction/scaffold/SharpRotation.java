@@ -15,6 +15,8 @@ import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
@@ -78,7 +80,14 @@ public final class SharpRotation extends PlayerCheckPart<Scaffold> {
 					.withDefaultThreshold()
 					.withVL(sharpRotations > 10 ? 10 : 0).build();
 				Modules.violationProcessor().processViolation(violation);
-				place.setCancelled(true);
+				Correction correction = Correction.builderFor(Scaffold.class)
+					.withType(CorrectionType.BLOCK_PLACEMENT_PREVENTION)
+					.withReason("sharp_rotation")
+					.withDetails(details)
+					.build();
+				if (!place.isCancelled()) {
+					Modules.correctionProcessor().apply(owningUser(), correction, () -> place.setCancelled(true));
+				}
 			}
 		}
 		if (place.isCancelled()) {

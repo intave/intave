@@ -177,7 +177,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
         ViolationProcessor violationProcessor = Modules.violationProcessor();
         ViolationContext context = violationProcessor.processViolation(violation);
         if (context.violationLevelAfter() > 100) {
-          user.nerf(AttackNerfStrategy.DMG_MEDIUM, "item speed");
+          user.nerf(AttackNerfStrategy.DMG_MEDIUM, Inventory.class, "item speed");
         }
       }
 
@@ -192,7 +192,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
         ViolationProcessor violationProcessor = Modules.violationProcessor();
         ViolationContext context = violationProcessor.processViolation(violation);
         if (context.violationLevelAfter() > 100) {
-          user.nerf(AttackNerfStrategy.DMG_MEDIUM, "item speed");
+          user.nerf(AttackNerfStrategy.DMG_MEDIUM, Inventory.class, "item speed");
         }
       }
 
@@ -207,7 +207,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
         ViolationProcessor violationProcessor = Modules.violationProcessor();
         ViolationContext context = violationProcessor.processViolation(violation);
         if (context.violationLevelAfter() > 100) {
-          user.nerf(AttackNerfStrategy.DMG_MEDIUM, "item speed");
+          user.nerf(AttackNerfStrategy.DMG_MEDIUM, Inventory.class, "item speed");
         }
       }
 
@@ -224,7 +224,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
 //        System.out.println("seems indifferent to distance taking items" + formatDouble(slope[0], 2) + " d/t, " + formatDouble(pearson, 2) + " pear");
 
         if (context.violationLevelAfter() > 100) {
-          user.nerf(AttackNerfStrategy.DMG_MEDIUM, "item speed");
+          user.nerf(AttackNerfStrategy.DMG_MEDIUM, Inventory.class, "item speed");
         }
       }
 
@@ -275,7 +275,7 @@ public class RegrDelayAnalyzer extends MetaCheckPart<Inventory, RegrDelayAnalyze
         ViolationContext context = violationProcessor.processViolation(violation);
 
         if (context.violationLevelAfter() > 100) {
-          user.nerf(AttackNerfStrategy.DMG_MEDIUM, "item speed");
+          user.nerf(AttackNerfStrategy.DMG_MEDIUM, Inventory.class, "item speed");
         }
       }
 //      try (CSVExport csvExport = new CSVExport("click_history", "Distance", "Time")) {

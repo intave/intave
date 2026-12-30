@@ -140,8 +140,8 @@ public class RotationFlick extends PlayerCheckPart<Scaffold> {
 					Modules.violationProcessor().processViolation(violation);
 //          user.meta().violationLevel().lastBlockPlaceDenyRequest = System.currentTimeMillis();
 					vl -= 10;
-					user.nerfPermanently(AttackNerfStrategy.RECEIVE_MORE_KNOCKBACK, "mpa");
-					user.nerfPermanently(AttackNerfStrategy.APPLY_LESS_KNOCKBACK, "mpa");
+					user.nerfPermanently(AttackNerfStrategy.RECEIVE_MORE_KNOCKBACK, Scaffold.class, "mpa");
+					user.nerfPermanently(AttackNerfStrategy.APPLY_LESS_KNOCKBACK, Scaffold.class, "mpa");
 				}
 			}
 //      player.sendMessage(ChatColor.RED + "Rotation flick " + movement.rotationYaw + " " + movement.rotationPitch + " +-" + pitchDiff + " " + verticalLineLength + " " + average + " " + rotationSum + " -> " + vl);

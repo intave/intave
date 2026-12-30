@@ -14,6 +14,8 @@ package de.jpx3.intave.check.interaction.inventory;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
@@ -24,6 +26,11 @@ import de.jpx3.intave.user.meta.InventoryMetadata;
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 
 public final class NotOpenCheck extends CheckPart<Inventory> {
+  private static final Correction CLOSED_INVENTORY = Correction.builderFor(Inventory.class)
+    .withType(CorrectionType.INVENTORY_ACTION_PREVENTION)
+    .withReason("closed_inventory")
+    .build();
+
   public NotOpenCheck(Inventory parentCheck) {
     super(parentCheck);
   }
@@ -44,8 +51,9 @@ public final class NotOpenCheck extends CheckPart<Inventory> {
         .withDetails("slot " + packet.slot() + " in inventory " + packet.containerId())
         .withVL(5).build();
       Modules.violationProcessor().processViolation(violation);
-      cancellable.setCancelled(true);
-      user.closeInventory();
+      if (!cancellable.isCancelled() && Modules.correctionProcessor().apply(user, CLOSED_INVENTORY, () -> cancellable.setCancelled(true))) {
+        user.closeInventory();
+      }
     } else if (packet.containerId() == 0) {
       inventory.updateInventoryOpenState(true);
     }

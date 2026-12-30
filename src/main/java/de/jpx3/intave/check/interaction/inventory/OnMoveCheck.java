@@ -16,6 +16,8 @@ import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
@@ -28,6 +30,11 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.INVENTORY_OPEN;
 
 public final class OnMoveCheck extends CheckPart<Inventory> {
+  private static final Correction INVENTORY_WALK = Correction.builderFor(Inventory.class)
+    .withType(CorrectionType.INVENTORY_ACTION_PREVENTION)
+    .withReason("inventory_walk")
+    .build();
+
   public OnMoveCheck(Inventory parentCheck) {
     super(parentCheck);
   }
@@ -78,8 +85,9 @@ public final class OnMoveCheck extends CheckPart<Inventory> {
         .withVL(0)
         .build();
       Modules.violationProcessor().processViolation(violation);
-      cancellable.setCancelled(true);
-      user.closeInventory();
+      if (!cancellable.isCancelled() && Modules.correctionProcessor().apply(user, INVENTORY_WALK, () -> cancellable.setCancelled(true))) {
+        user.closeInventory();
+      }
     }
   }
 }

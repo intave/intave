@@ -16,6 +16,8 @@ import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
@@ -40,6 +42,10 @@ import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 
 public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
+	private static final Correction PREVENT_PLACEMENT = Correction.builderFor(Scaffold.class)
+		.withType(CorrectionType.BLOCK_PLACEMENT_PREVENTION)
+		.withReason("rotation_speed")
+		.build();
 	private static final int QUEUE_SIZE = 12;
 	private static final int MIN_ACTIVATION_DATA = 4;
 	// Rotation activity represents one recent bridging sequence. Bounding it by
@@ -89,8 +95,11 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 			return;
 		}
 
+		if (place.isCancelled()) {
+			return;
+		}
 		if (now - denyPlacementRequest < 3000) {
-			place.setCancelled(true);
+			Modules.correctionProcessor().apply(user, PREVENT_PLACEMENT, () -> place.setCancelled(true));
 			return;
 		}
 
@@ -119,10 +128,10 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 				rotationHistory.clear();
 				// One unusual sequence may alert, but cannot immediately cancel building.
 				// Prevention starts only after the shared VL has accumulated.
-				if (violationContext.violationLevelAfter() > PREVENTION_VL) {
+				if (violationContext.violationLevelAfter() > PREVENTION_VL
+					&& Modules.correctionProcessor().apply(user, PREVENT_PLACEMENT, () -> place.setCancelled(true))) {
 					denyPlacementRequest = now;
 					user.meta().violationLevel().lastBlockPlaceDenyRequest = now;
-					place.setCancelled(true);
 				}
 			}
 		}

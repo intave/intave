@@ -16,6 +16,8 @@ import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.WindowClickHeaderPacket;
@@ -32,6 +34,16 @@ import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.share.WindowClickType.PICKUP;
 
 public final class AutoTotem extends MetaCheckPart<Inventory, AutoTotem.AutoTotemMeta> {
+	private static final Correction OFFHAND_LOCK = Correction.builderFor(Inventory.class)
+		.withType(CorrectionType.INVENTORY_ACTION_PREVENTION)
+		.withReason("offhand_lock")
+		.build();
+
+	private static final Correction MOVE_TOTEM = Correction.builderFor(Inventory.class)
+		.withType(CorrectionType.INVENTORY_MODIFICATION)
+		.withReason("totem_equip")
+		.build();
+
 	private static final MinecraftKey TOTEM = MinecraftKey.withDefaultNamespace("totem_of_undying");
 	private static final MinecraftKey LEGACY_TOTEM = MinecraftKey.withDefaultNamespace("totem");
 	private static final int OFFHAND_SLOT = 45;
@@ -58,7 +70,9 @@ public final class AutoTotem extends MetaCheckPart<Inventory, AutoTotem.AutoTote
 			if (timeSincePickup < 100) {
 				meta.sus = true;
 			}
-			cancellable.setCancelled(true);
+			if (!cancellable.isCancelled()) {
+				Modules.correctionProcessor().apply(user, OFFHAND_LOCK, () -> cancellable.setCancelled(true));
+			}
 			return;
 		}
 		boolean pickedUpTotem = clicked != null && (TOTEM.equals(clicked.type()) || LEGACY_TOTEM.equals(clicked.type()));
@@ -102,8 +116,12 @@ public final class AutoTotem extends MetaCheckPart<Inventory, AutoTotem.AutoTote
 			return;
 		}
 		org.bukkit.inventory.ItemStack original = totem.clone();
-		inventory.setItemInOffHand(null);
-		inventory.setItem(slot, totem);
+		if (!Modules.correctionProcessor().apply(user, MOVE_TOTEM, () -> {
+			inventory.setItemInOffHand(null);
+			inventory.setItem(slot, totem);
+		})) {
+			return;
+		}
 		meta.pickupClick = System.currentTimeMillis();
 		meta.sus = false;
 		meta.locked = true;
