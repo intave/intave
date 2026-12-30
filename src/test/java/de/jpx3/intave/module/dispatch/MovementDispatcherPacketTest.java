@@ -24,11 +24,13 @@ import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.player.AttributeTracker;
 import de.jpx3.intave.module.tracker.player.MetadataTracker;
 import de.jpx3.intave.module.tracker.player.PlayerVitalsTracker;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityAttributesPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
@@ -41,6 +43,8 @@ import de.jpx3.intave.packet.wire.connection.JoinGameFixture;
 import de.jpx3.intave.packet.wire.entity.AddEntityMotionWirePacket;
 import de.jpx3.intave.packet.wire.world.GameStateChangeWirePacket;
 import de.jpx3.intave.player.ItemProperties;
+import de.jpx3.intave.player.attribute.Attribute;
+import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.GameStateChangeType;
@@ -54,6 +58,7 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.ByteBuf;
@@ -82,7 +87,9 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.share.GameStateChangeType.*;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_1;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_2;
 import static de.jpx3.intave.version.ProtocolVersions.VER_26_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_4_1;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementDispatcherPacketTest {
@@ -99,6 +106,80 @@ final class MovementDispatcherPacketTest {
   @AfterEach
   void unlink() throws Exception {
     feedback.close();
+  }
+
+  @Test
+  void velocityFollowsTheLatestDeliveredJoinGame() {
+    for (int protocol : new int[]{47, VER_26_4_1}) {
+      User user = airborneClient(protocol);
+      assertEquals(SELF, user.entityId());
+      send(user, LOGIN, out -> JoinGameFixture.write(out, protocol, SELF));
+      if (protocol >= VER_1_20_2) {
+        receive(user, Client.CONFIGURATION_ACK, out -> {});
+      }
+      int destinationId = 57;
+      send(user, LOGIN, out -> JoinGameFixture.write(out, protocol, destinationId));
+      Packet cancelled = roundTrip(CLIENTBOUND, LOGIN, protocol, out -> JoinGameFixture.write(out, protocol, SELF));
+      assertTrue(PacketEventBus.dispatch(new PacketSendEvent(user, cancelled, true)).isEmpty());
+
+      MutableEntityVelocityPacket velocity = WirePackets.createPlayPacket(ENTITY_VELOCITY, protocol);
+      velocity.setMotion(new Motion(0, 0.4, 0));
+      velocity.setEntityId(destinationId);
+      sendAndAcknowledgeMotion(user, velocity);
+      velocity.setEntityId(SELF);
+      assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(user, velocity)).size());
+      var movement = user.meta().movement();
+      movement.updateMovement(movement.position().add(0, 0.4, 0), Rotation.zero());
+      var best = new ThreeTickSimulationSearch(false)
+        .greedyFuzzyTickSearch(user, movement.mutableView(), Simulators.PLAYER).simulation();
+      assertEquals(velocity.motionSnapshot().motionY(), best.offsetMotion().motionY(), 1.0E-9);
+    }
+  }
+
+  @Test
+  void attributesKeepUsingTheJoinGameIdAfterRespawn() throws Exception {
+    feedback.linker.linkSubscriptionsIn(new AttributeTracker());
+    MinecraftVersion.setCurrent(MinecraftVersions.VER1_8_0);
+    User user = client(VER_26_4_1);
+    int destinationId = 57;
+    send(user, LOGIN, out -> JoinGameFixture.write(out, user.protocolVersion(), destinationId));
+    withQueuedSynchronization(scheduled -> {
+      Packet respawn = WirePackets.createPlayPacket(RESPAWN, user.protocolVersion());
+      acknowledge(user, PacketEventBus.dispatch(new PacketSendEvent(user, respawn)).getLast());
+      scheduled.remove().run();
+    });
+    MutableEntityAttributesPacket attributes = WirePackets.createPlayPacket(UPDATE_ATTRIBUTES, user.protocolVersion());
+    attributes.setEntityId(destinationId);
+    attributes.setAttributes(List.of(Attribute.newBuilder().withAttributeKey("minecraft:attack_speed").withBaseValue(20).build()));
+    var sent = PacketEventBus.dispatch(new PacketSendEvent(user, attributes));
+    assertEquals(2, sent.size());
+    acknowledge(user, sent.getLast());
+    assertEquals(20, user.meta().abilities().attributeValue(AttributeType.ATTACK_SPEED));
+    attributes.setEntityId(SELF);
+    assertEquals(1, PacketEventBus.dispatch(new PacketSendEvent(user, attributes)).size());
+  }
+
+  @Test
+  void newConnectionForTheSamePlayerKeepsBukkitLookupsSeparateFromTheLoginId() {
+    User previous = client(VER_26_4_1);
+    User current = client(VER_26_4_1, previous.id(), 71);
+    UUID worldId = UUID.randomUUID();
+    previous.meta().connection().playerWorldId = worldId;
+    current.meta().connection().playerWorldId = worldId;
+    UserRepository.manuallyRegisterUser(previous.player(), previous);
+    try {
+      send(previous, LOGIN, out -> JoinGameFixture.write(out, previous.protocolVersion(), 57));
+      assertSame(previous, UserRepository.findByEntityId(current, SELF));
+      assertNull(UserRepository.findByEntityId(current, 57));
+      UserRepository.manuallyRegisterUser(current.player(), current);
+      UserRepository.unregisterUser(previous.player());
+      assertEquals(71, current.entityId());
+      assertSame(current, UserRepository.findByEntityId(current, 71));
+      assertNull(UserRepository.findByEntityId(current, SELF));
+    } finally {
+      UserRepository.unregisterUser(previous.player());
+      UserRepository.unregisterUser(current.player());
+    }
   }
 
   @Test
@@ -663,11 +744,14 @@ final class MovementDispatcherPacketTest {
   }
 
   private static User client(int protocol) {
+    return client(protocol, UUID.randomUUID(), SELF);
+  }
+
+  private static User client(int protocol, UUID id, int entityId) {
     var world = FakeWorldFactory.createWorld((name, args) -> null);
-    UUID id = UUID.randomUUID();
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getUniqueId" -> id;
-      case "getEntityId" -> SELF;
+      case "getEntityId" -> entityId;
       case "getWorld" -> world;
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;

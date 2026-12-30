@@ -96,7 +96,6 @@ import static de.jpx3.intave.module.feedback.FeedbackOptions.SELF_SYNCHRONIZATIO
 final class PlayerUser implements User {
   private final Map<Class<? extends CheckCustomMetadata>, CheckCustomMetadata> metadataPool = new ConcurrentHashMap<>();
   private final Reference<Player> player;
-  private final int entityId;
   private final Reference<Object> playerHandle;
 	private final MetadataBundle metadata;
   private final PermissionCache permissionCache;
@@ -134,7 +133,6 @@ final class PlayerUser implements User {
   PlayerUser(Player player, @Nullable Binding binding) {
     this.binding = binding;
     this.player = new WeakReference<>(player);
-    this.entityId = player.getEntityId();
     this.subscriptions = new MessageChannelSubscriptions(this);
     this.playerHandle = new WeakReference<>(ReflectiveHandleAccess.handleOf(player));
     this.metadata = new MetadataBundle(player, this);
@@ -223,11 +221,6 @@ final class PlayerUser implements User {
   @Override
   public World world() {
     return world;
-  }
-
-  @Override
-  public int entityId() {
-    return entityId;
   }
 
   @Override

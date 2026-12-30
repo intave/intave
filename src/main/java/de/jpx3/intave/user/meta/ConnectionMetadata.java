@@ -46,6 +46,8 @@ import java.util.concurrent.locks.ReentrantLock;
 
 public final class ConnectionMetadata {
   private final Player player;
+  // Join Game can assign a different local player ID on the same connection.
+  public volatile @Nullable Integer playerEntityId;
   // Published by player lifecycle events for same-world lookups on other players' packet threads.
   public volatile UUID playerWorldId;
   private final FeedbackQueue feedbackQueue = new FeedbackQueue();
@@ -152,6 +154,7 @@ public final class ConnectionMetadata {
 
   ConnectionMetadata(Player player, AttackMetadata attack) {
     this.player = player;
+    this.playerEntityId = player == null ? null : player.getEntityId();
     feedbackStream = new FeedbackStream(feedbackQueue, () -> attack != null && attack.recentlyAttacked(1000));
     feedbackStream.onReply(result -> {
       if (result.position() == FeedbackPosition.PRE_BUNDLE) {

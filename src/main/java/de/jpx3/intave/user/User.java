@@ -94,8 +94,10 @@ import static de.jpx3.intave.packet.contract.PacketType.*;
 public interface User extends MessageRecipient {
   UUID id();
 
+  /** The player's entity ID in packets on this connection. */
   default int entityId() {
-    return player().getEntityId();
+    Integer entityId = meta().connection().playerEntityId;
+    return entityId == null ? player().getEntityId() : entityId;
   }
 
   /**

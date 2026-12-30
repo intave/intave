@@ -220,6 +220,7 @@ public final class MovementDispatcher extends Module {
 
   @OnSend(stage = AFTER, priority = LATER)
   public void sentJoinGame(User user, JoinGamePacket packet) {
+    user.meta().connection().playerEntityId = packet.entityId();
     user.meta().movement().sentDimension = dimensionOf(packet);
     user.meta().connection().clearMovementColliders();
   }

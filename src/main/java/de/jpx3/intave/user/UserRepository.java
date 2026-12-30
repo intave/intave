@@ -96,7 +96,7 @@ public final class UserRepository {
     int entityId = player.getEntityId();
     User previous = repository.put(player.getUniqueId(), user);
     if (previous != null && previous != user) {
-      usersByEntityId.remove(previous.entityId(), previous);
+      usersByEntityId.remove(previous.player().getEntityId(), previous);
     }
     usersByEntityId.put(entityId, user);
   }
