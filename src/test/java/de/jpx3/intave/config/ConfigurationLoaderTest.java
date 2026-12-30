@@ -61,7 +61,7 @@ final class ConfigurationLoaderTest {
     assertEquals(50, checks.protocol().sstVl());
     assertEquals(List.of("intave internals staffalert &c%name% &e%checkname%"),
       checks.movement().thresholds().commands().get(300));
-    assertEquals("intave ban {player} 12h", checks.hitbox().applicableThresholds().reach().commands().get(150).get(2));
+    assertEquals("intave ban {player} 30s", checks.hitbox().applicableThresholds().reach().commands().get(150).get(2));
     assertEquals(settings, loader.fetchConfiguration());
     assertEquals(content, ConfigSection.readText(advanced));
   }
