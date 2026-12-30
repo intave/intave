@@ -281,8 +281,13 @@ class NativeTeleportFeedbackTest {
 				}
 			});
 			var target = PositionMoveRotation.withoutRotation(new Position(5, 72, 0), new Motion(0, 0.25, 0));
-			client.controller.movementCorrection(client.user, new MovementCorrection(target, true));
+			var corrections = new ArrayList<PositionMoveRotation>();
+			client.controller.movementCorrection(client.user, target, true, () -> {
+				assertFalse(client.user.meta().connection().feedbackAndTeleportLock.isHeldByCurrentThread());
+				corrections.add(target);
+			});
 
+			assertEquals(Arrays.asList(target), corrections);
 			assertEquals(Arrays.asList(1, 2, 3), packetsAtFlush);
 			assertTrue(client.user.meta().movement().inRecovery);
 			assertEquals(Boolean.TRUE, client.pending().simulatedOnGround());
@@ -323,7 +328,8 @@ class NativeTeleportFeedbackTest {
 				}
 			};
 			var target = new PositionMoveRotation(new Position(5, 72, 0), new Motion(0, 0.25, 0), Rotation.zero());
-			controller.movementCorrection(client.user, target);
+			var corrections = new ArrayList<PositionMoveRotation>();
+			controller.movementCorrection(client.user, target, null, () -> corrections.add(target));
 			assertTrue(movement.inRecovery);
 			assertEquals(1, scheduled.size());
 			controller.onConnection = true;
@@ -333,6 +339,7 @@ class NativeTeleportFeedbackTest {
 			assertTrue(movement.inRecovery, "A skipped external teleport must leave the queued correction alone");
 			scheduled.remove().run();
 
+			assertTrue(corrections.isEmpty());
 			assertTrue(movement.pendingTeleports.get().isEmpty());
 			assertEquals(0, client.user.meta().connection().feedbackQueue().size());
 			assertFalse(movement.inRecovery);

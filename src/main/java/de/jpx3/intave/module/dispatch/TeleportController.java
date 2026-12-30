@@ -296,14 +296,14 @@ public class TeleportController implements PacketEventSubscriber {
 	}
 
 	public void movementCorrection(User user, PositionMoveRotation change) {
-		movementCorrection(user, change, null);
+		movementCorrection(user, change, null, null);
 	}
 
 	public void movementCorrection(User user, MovementCorrection correction) {
-		movementCorrection(user, correction.change(), correction.onGround());
+		movementCorrection(user, correction.change(), correction.onGround(), null);
 	}
 
-	private void movementCorrection(User user, PositionMoveRotation change, Boolean onGround) {
+	public void movementCorrection(User user, PositionMoveRotation change, Boolean onGround, Runnable onSent) {
 		MovementMetadata movement = user.meta().movement();
 		PositionMoveRotation snapshot;
 		long recovery;
@@ -326,36 +326,53 @@ public class TeleportController implements PacketEventSubscriber {
 			lock.unlock();
 		}
 		try {
-			executeOnConnection(user, () -> sendCorrection(user, recovery, snapshot, onGround));
+			executeOnConnection(user, () -> sendCorrection(user, recovery, snapshot, onGround, onSent));
 		} catch (RuntimeException | Error failure) {
 			movement.finishScheduledCorrection(recovery);
 			throw failure;
 		}
 	}
 
-	void sendCorrection(User user, long recovery, PositionMoveRotation snapshot, Boolean onGround) {
-		withTeleportLock(user, movement -> {
-			try {
-				if (!movement.isCorrectionQueued(recovery) || !movement.pendingTeleports.get().isEmpty()) return;
-				// Since 1.21.2 passengers acknowledge POSITION without applying it.
-				if (user.protocolVersion() >= VER_1_21_2 && movement.isInVehicle()) {
-					sendVehicleCorrection(user, movement, snapshot, onGround);
+	void sendCorrection(User user, long recovery, PositionMoveRotation snapshot, Boolean onGround, Runnable onSent) {
+		MovementMetadata movement = user.meta().movement();
+		ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
+		ChannelFuture sent;
+		lock.lock();
+		try {
+			if (!movement.isCorrectionQueued(recovery) || !movement.pendingTeleports.get().isEmpty()) {
+				return;
+			}
+			// Since 1.21.2 passengers acknowledge POSITION without applying it.
+			if (user.protocolVersion() >= VER_1_21_2 && movement.isInVehicle()) {
+				if (user.meta().connection().isSecondaryPassenger(movement.vehicle().entityId(), user.entityId())) {
 					return;
 				}
-
+				PositionMoveRotation target = new PositionMoveRotation(snapshot.position(), snapshot.motion(), movement.vehicleRotation());
+				sent = sendTeleport(user, Teleport.vehicleCorrection(movement.teleportSequence++, target, onGround));
+			} else {
 				Motion motion = movement.applyPendingVelocity(snapshot.motion());
 				PositionMoveRotation target = new PositionMoveRotation(snapshot.position(), motion, snapshot.rotation());
-				sendPlayerTeleport(user, target, Relative.RELATIVE_ROTATION, onGround);
-			} finally {
-				movement.finishScheduledCorrection(recovery);
+				sent = sendPlayerTeleport(user, target, Relative.RELATIVE_ROTATION, onGround);
 			}
-		});
+		} finally {
+			try {
+				movement.finishScheduledCorrection(recovery);
+			} finally {
+				lock.unlock();
+			}
+		}
+		notifyOnSuccess(sent, onSent);
 	}
 
-	private void sendVehicleCorrection(User user, MovementMetadata movement, PositionMoveRotation snapshot, Boolean onGround) {
-		if (user.meta().connection().isSecondaryPassenger(movement.vehicle().entityId(), user.entityId())) return;
-		PositionMoveRotation target = new PositionMoveRotation(snapshot.position(), snapshot.motion(), movement.vehicleRotation());
-		sendTeleport(user, Teleport.vehicleCorrection(movement.teleportSequence++, target, onGround));
+	// Register after unlocking since a completed write may call the listener immediately.
+	private void notifyOnSuccess(ChannelFuture sent, Runnable onSent) {
+		if (onSent != null) {
+			sent.addListener(result -> {
+				if (result.isSuccess()) {
+					onSent.run();
+				}
+			});
+		}
 	}
 
 	void executeOnConnection(User user, Runnable task) {
@@ -538,6 +555,10 @@ public class TeleportController implements PacketEventSubscriber {
 	}
 
 	public void teleport(User user, PositionMoveRotation change, Set<Relative> relativeSet) {
+		teleport(user, change, relativeSet, null);
+	}
+
+	public void teleport(User user, PositionMoveRotation change, Set<Relative> relativeSet, Runnable onSent) {
 		PositionMoveRotation snapshot = new PositionMoveRotation(
 			Position.mutableCopy(change.position()),
 			change.motion().copy(),
@@ -545,15 +566,24 @@ public class TeleportController implements PacketEventSubscriber {
 		);
 		Set<Relative> flags = EnumSet.noneOf(Relative.class);
 		flags.addAll(relativeSet);
-		executeOnConnection(user, () -> withTeleportLock(user, movement -> {
-			if (movement.pendingTeleports.get().isEmpty()) {
-				sendPlayerTeleport(user, snapshot, flags, null);
+		executeOnConnection(user, () -> {
+			ReentrantLock lock = user.meta().connection().feedbackAndTeleportLock;
+			ChannelFuture sent;
+			lock.lock();
+			try {
+				if (!user.meta().movement().pendingTeleports.get().isEmpty()) {
+					return;
+				}
+				sent = sendPlayerTeleport(user, snapshot, flags, null);
+			} finally {
+				lock.unlock();
 			}
-		}));
+			notifyOnSuccess(sent, onSent);
+		});
 	}
 
 	// Called on the connection thread with the feedback and teleport lock held.
-	private void sendPlayerTeleport(User user, PositionMoveRotation change, Set<Relative> flags, Boolean onGround) {
+	private ChannelFuture sendPlayerTeleport(User user, PositionMoveRotation change, Set<Relative> flags, Boolean onGround) {
 		MovementMetadata movement = user.meta().movement();
 		ProtocolMetadata protocol = user.meta().protocol();
 		// 1.7 sends an absolute rotation. Resolve relative flags once for both the packet and its reply.
@@ -567,7 +597,7 @@ public class TeleportController implements PacketEventSubscriber {
 			: OptionalInt.empty();
 		Teleport teleport = Teleport.of(movement.teleportSequence++, id, change, flags, onGround, user.protocolVersion() >= VER_1_21_2);
 		applyLegacyMotionFlags(protocol, teleport);
-		sendTeleport(user, teleport);
+		return sendTeleport(user, teleport);
 	}
 
 	private Packet teleportPacket(User user, Teleport teleport) {
@@ -580,7 +610,7 @@ public class TeleportController implements PacketEventSubscriber {
 		return packet;
 	}
 
-	void sendTeleport(User user, Teleport teleport) {
+	ChannelFuture sendTeleport(User user, Teleport teleport) {
 		ChannelFuture sent = PacketSender.sendSilently(user, () -> {
 			Packet packet = teleportPacket(user, teleport);
 			user.meta().movement().replacePendingTeleports(teleport);
@@ -589,7 +619,7 @@ public class TeleportController implements PacketEventSubscriber {
 		});
 		// Dispatch runs inline on this connection's event loop, so a skip is already observable.
 		if (sent.isCancelled()) {
-			return;
+			return sent;
 		}
 		user.meta().movement().recordTeleportDuringFlightRevocation();
 		// From 1.21.2 onward, POSITION already carries the motion vector.
@@ -597,6 +627,7 @@ public class TeleportController implements PacketEventSubscriber {
 			sendLegacyMotion(user, teleport);
 		}
 		Modules.feedback().synchronize(user, () -> afterTeleportTransactionReceive(user, teleport));
+		return sent;
 	}
 
 	private void sendLegacyMotion(User user, Teleport teleport) {

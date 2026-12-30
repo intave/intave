@@ -38,6 +38,8 @@ import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.dispatch.AttackDispatcher;
+import de.jpx3.intave.module.correction.CorrectionListener;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -551,6 +553,30 @@ final class MovementValidationTest {
     movement.activeTick(MoveMetric.ATTACK_REDUCE);
     movement.updateMovement(4 + receivedX, 64, 4, 0, 0, true, false);
     check.receiveMovement(user, true, false);
+  }
+
+  @Test
+  void cancelledSetbackStillReportsTheViolationAndDoesNotInvalidateMovement() throws Exception {
+    enableMovementReports("AGGRESSIVE");
+    validation = new MovementValidation(check, new DefaultSimulationEvaluator());
+    var movement = user.meta().movement();
+    movement.updateMovement(6, 64, 4, 0, 0, true, false);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    var requested = new ArrayList<CorrectionType>();
+    try (var listener = new CorrectionListener(modules, event -> {
+      requested.add(event.correction().type());
+      event.setCancelled(true);
+    })) {
+      var reports = modules.captureReports();
+      assertTrue(validation.validate(user, search(0.1)));
+      assertEquals(List.of(CorrectionType.MOVEMENT_SETBACK), requested);
+      assertEquals(List.of(user.id()), reports);
+      assertTrue(corrections.isEmpty());
+      assertFalse(movement.invalidMovement);
+      assertFalse(movement.inRecovery);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
   }
 
   @Test

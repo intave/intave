@@ -395,17 +395,17 @@ final class FallbackUser implements User {
   }
 
   @Override
-  public void teleport(PositionMoveRotation change, Set<Relative> relativeSet) {
+  public void teleport(PositionMoveRotation change, Set<Relative> relativeSet, Runnable onSent) {
 
   }
 
   @Override
-  public void movementCorrection(PositionMoveRotation change) {
+  public void movementCorrection(PositionMoveRotation change, Runnable onSent) {
 
   }
 
   @Override
-  public void movementCorrection(MovementCorrection correction) {
+  public void movementCorrection(MovementCorrection correction, Runnable onSent) {
 
   }
 

@@ -19,11 +19,14 @@ import de.jpx3.intave.share.PositionAndRotation;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Teleport;
 import de.jpx3.intave.user.User;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.embedded.EmbeddedChannel;
 
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 public final class TestTeleportController extends TeleportController {
+  private final ChannelFuture sent = new EmbeddedChannel().newSucceededFuture();
   private final Executor scheduler;
   private final Consumer<Teleport> onSend;
   private final Consumer<TeleportEvent> onEvent;
@@ -57,17 +60,18 @@ public final class TestTeleportController extends TeleportController {
     return receiveTeleportAccept(user, packet);
   }
 
-  @Override void sendCorrection(User user, long recovery, PositionMoveRotation snapshot, Boolean onGround) {
-    scheduler.execute(() -> super.sendCorrection(user, recovery, snapshot, onGround));
+  @Override void sendCorrection(User user, long recovery, PositionMoveRotation snapshot, Boolean onGround, Runnable onSent) {
+    scheduler.execute(() -> super.sendCorrection(user, recovery, snapshot, onGround, onSent));
   }
 
   @Override void executeOnConnection(User user, Runnable task) {
     task.run();
   }
 
-  @Override void sendTeleport(User user, Teleport teleport) {
+  @Override ChannelFuture sendTeleport(User user, Teleport teleport) {
     user.meta().movement().replacePendingTeleports(teleport);
     onSend.accept(teleport);
+    return sent;
   }
 
   @Override void emitTeleport(User user, TeleportEvent event) {

@@ -35,6 +35,8 @@ import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.feedback.FeedbackOptions;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
@@ -99,6 +101,26 @@ import static de.jpx3.intave.user.MessageChannel.DEBUG_TELEPORT;
 import static de.jpx3.intave.version.ProtocolVersions.*;
 
 public final class MovementDispatcher extends Module {
+  private static final Correction SNEAK_TOGGLE = Correction.builderFor(Movement.class)
+    .withType(CorrectionType.PACKET_CANCELLATION)
+    .withReason("sneak_toggle")
+    .build();
+
+  private static final Correction GROUND_STATE = Correction.builderFor(Movement.class)
+    .withType(CorrectionType.PACKET_MODIFICATION)
+    .withReason("ground_state")
+    .build();
+
+  private static final Correction LIMIT_VELOCITY = Correction.builderFor(Movement.class)
+    .withType(CorrectionType.VELOCITY_MODIFICATION)
+    .withReason("velocity_buffer")
+    .build();
+
+  private static final Correction DROP_VELOCITY = Correction.builderFor(Movement.class)
+    .withType(CorrectionType.PACKET_CANCELLATION)
+    .withReason("velocity_buffer")
+    .build();
+
   private static final double GROUND_CONTACT_TOLERANCE = 1.0E-4;
   private static final double PISTON_SYNC_DISTANCE = 8;
   // A sticky retraction can start a twelve-block chain two cells from the base.
@@ -501,10 +523,10 @@ public final class MovementDispatcher extends Module {
     boolean repeatedItemUse = inventoryData.repeatedItemUseRequestThisTick();
     if ((wrappedItemUse || repeatedItemUse) && distanceMoved > 0.1) {
       if (violationLevelData.wrappedNoSlowdownVL++ > 5) {
-        user.nerfPermanently(AttackNerfStrategy.DMG_HIGH, "No slowdown");
-        user.nerfPermanently(AttackNerfStrategy.BLOCKING, "No slowdown");
-        user.nerfPermanently(AttackNerfStrategy.RECEIVE_MORE_KNOCKBACK, "No slowdown");
-        user.nerfPermanently(AttackNerfStrategy.APPLY_LESS_KNOCKBACK, "No slowdown");
+        user.nerfPermanently(AttackNerfStrategy.DMG_HIGH, Movement.class, "No slowdown");
+        user.nerfPermanently(AttackNerfStrategy.BLOCKING, Movement.class, "No slowdown");
+        user.nerfPermanently(AttackNerfStrategy.RECEIVE_MORE_KNOCKBACK, Movement.class, "No slowdown");
+        user.nerfPermanently(AttackNerfStrategy.APPLY_LESS_KNOCKBACK, Movement.class, "No slowdown");
         inventoryData.blockNextArrow = true;
         inventoryData.lastBlockArrowRequest = System.currentTimeMillis();
       }
@@ -512,11 +534,13 @@ public final class MovementDispatcher extends Module {
       violationLevelData.wrappedNoSlowdownVL = Math.max(0, violationLevelData.wrappedNoSlowdownVL - 0.08);
     }
 
-    org.bukkit.Material scheduledItemRelease =
-      inventoryData.deferScheduledItemReleaseUntilTickEnd(hasMovement);
-    if (scheduledItemRelease != null) {
-      user.sendItemRelease(scheduledItemRelease);
-      user.refreshInventory();
+    if (hasMovement && inventoryData.releaseItemNextTick) {
+      Correction release = inventoryData.scheduledReleaseCorrection;
+      if (release == null) {
+        releaseScheduledItem(user, inventoryData);
+      } else if (!Modules.correctionProcessor().apply(user, release, () -> releaseScheduledItem(user, inventoryData))) {
+        inventoryData.discardScheduledItemRelease();
+      }
     }
 
     inventoryData.clearItemUseTickTransitions();
@@ -607,9 +631,10 @@ public final class MovementDispatcher extends Module {
             .build();
           Modules.violationProcessor().processViolation(violation);
         }
-        if (movement.artificialFallDistance > requiredFallDistance || Math.abs(movement.offsetMotionY()) > 0.01
-          || (movement.onGround && !shulkerInteraction && hasStableFooting(user, movement))) {
-          packet.setOnGround(movement.onGround);
+        boolean correctGround = movement.artificialFallDistance > requiredFallDistance || Math.abs(movement.offsetMotionY()) > 0.01
+          || (movement.onGround && !shulkerInteraction && hasStableFooting(user, movement));
+        if (correctGround && !movement.movementWithheldForTeleport && !duplicateServerPosition) {
+          Modules.correctionProcessor().apply(user, GROUND_STATE, () -> packet.setOnGround(movement.onGround));
         }
       }
     }
@@ -618,6 +643,14 @@ public final class MovementDispatcher extends Module {
       // The client simulated this frame. Its position is the base for a relative teleport.
       cancellable.setCancelled(true);
       commitMovement(user, packet);
+    }
+  }
+
+  private void releaseScheduledItem(User user, InventoryMetadata inventory) {
+    org.bukkit.Material item = inventory.deferScheduledItemReleaseUntilTickEnd(true);
+    if (item != null) {
+      user.sendItemRelease(item);
+      user.refreshInventory();
     }
   }
 
@@ -832,13 +865,16 @@ public final class MovementDispatcher extends Module {
 
         Modules.violationProcessor().processViolation(violation);
         if (pendingVelocityPackets < 6) {
-          Motion motion = packet.motion();
-          motion.setMotionX(motion.motionX() / pendingVelocityPackets);
-          motion.setMotionY(Math.min(0, motion.motionY()));
-          motion.setMotionZ(motion.motionZ() / pendingVelocityPackets);
-          packet.setMotion(motion);
-        } else {
-          cancellable.setCancelled(true);
+          Motion motion = packet.motionSnapshot();
+          if (motion.horizontalLength() > 0 || motion.motionY() > 0) {
+            Modules.correctionProcessor().apply(user, LIMIT_VELOCITY, () -> {
+              motion.setMotionX(motion.motionX() / pendingVelocityPackets);
+              motion.setMotionY(Math.min(0, motion.motionY()));
+              motion.setMotionZ(motion.motionZ() / pendingVelocityPackets);
+              packet.setMotion(motion);
+            });
+          }
+        } else if (Modules.correctionProcessor().apply(user, DROP_VELOCITY, () -> cancellable.setCancelled(true))) {
           return;
         }
       }
@@ -1244,8 +1280,8 @@ public final class MovementDispatcher extends Module {
   private void startSneak(User user, Cancellable cancelable) {
     PunishmentMetadata punishmentData = user.meta().punishment();
     MovementMetadata movementData = user.meta().movement();
-    if (System.currentTimeMillis() - punishmentData.timeLastSneakToggleCancel < 2000) {
-      cancelable.setCancelled(true);
+    if (!cancelable.isCancelled() && System.currentTimeMillis() - punishmentData.timeLastSneakToggleCancel < 2000) {
+      Modules.correctionProcessor().apply(user, SNEAK_TOGGLE, () -> cancelable.setCancelled(true));
     }
     movementData.activeTick(VEHICLE_EXIT);
     if (movementData.isInVehicle()) {

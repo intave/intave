@@ -613,11 +613,15 @@ public interface User extends MessageRecipient {
     );
   }
 
-  void teleport(PositionMoveRotation change, Set<Relative> relativeSet);
+  default void teleport(PositionMoveRotation change, Set<Relative> relativeSet) {
+    teleport(change, relativeSet, null);
+  }
 
-  void movementCorrection(PositionMoveRotation change);
+  void teleport(PositionMoveRotation change, Set<Relative> relativeSet, Runnable onSent);
 
-  void movementCorrection(MovementCorrection correction);
+  void movementCorrection(PositionMoveRotation change, Runnable onSent);
+
+  void movementCorrection(MovementCorrection correction, Runnable onSent);
 
   default void sendVelocity(Motion motion) {
     sendVelocity(entityId(), motion);

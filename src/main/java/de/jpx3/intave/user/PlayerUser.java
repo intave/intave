@@ -580,18 +580,18 @@ final class PlayerUser implements User {
   }
 
   @Override
-  public void teleport(PositionMoveRotation change, Set<Relative> relativeSet) {
-    Modules.find(MovementDispatcher.class).teleports().teleport(this, change, relativeSet);
+  public void teleport(PositionMoveRotation change, Set<Relative> relativeSet, Runnable onSent) {
+    Modules.find(MovementDispatcher.class).teleports().teleport(this, change, relativeSet, onSent);
   }
 
   @Override
-  public void movementCorrection(PositionMoveRotation change) {
-    Modules.find(MovementDispatcher.class).teleports().movementCorrection(this, change);
+  public void movementCorrection(PositionMoveRotation change, Runnable onSent) {
+    Modules.find(MovementDispatcher.class).teleports().movementCorrection(this, change, null, onSent);
   }
 
   @Override
-  public void movementCorrection(MovementCorrection correction) {
-    Modules.find(MovementDispatcher.class).teleports().movementCorrection(this, correction);
+  public void movementCorrection(MovementCorrection correction, Runnable onSent) {
+    Modules.find(MovementDispatcher.class).teleports().movementCorrection(this, correction.change(), correction.onGround(), onSent);
   }
 
   @Override

@@ -35,6 +35,9 @@ import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionContext;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.violation.Violation;
@@ -64,6 +67,7 @@ import static de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluato
 import static de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator.scoreVerticalDeviation;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 import static de.jpx3.intave.math.MathHelper.formatPosition;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
 
 /** Validates the selected simulation after its environment has been committed. */
 public final class MovementValidation {
@@ -532,7 +536,6 @@ public final class MovementValidation {
     }
 
     private void correctBlockIntersection(Position verifiedPosition, List<BoundingBox> intersections) {
-      movementData.invalidMovement = true;
       Violation violation = blockIntersectionViolation(intersections);
       if (!IntaveControl.IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT) {
         blockStateAccess.invalidateAll();
@@ -540,7 +543,21 @@ public final class MovementValidation {
       if (violation != null) {
         Modules.violationProcessor().processViolation(violation);
       }
-      user.movementCorrection(PositionMoveRotation.withoutRotation(verifiedPosition, Motion.newEmpty()));
+      CorrectionContext context = requestSetback("block_intersection");
+      if (!context.isCancelled()) {
+        movementData.invalidMovement = true;
+        user.movementCorrection(PositionMoveRotation.withoutRotation(verifiedPosition, Motion.newEmpty()), context::applied);
+      }
+    }
+
+    private CorrectionContext requestSetback(String reason) {
+      CorrectionType type = user.protocolVersion() >= VER_1_21_2 && movementData.isInVehicle()
+        ? CorrectionType.VEHICLE_SETBACK : CorrectionType.MOVEMENT_SETBACK;
+      Correction correction = Correction.builderFor(Movement.class)
+        .withType(type)
+        .withReason(reason)
+        .build();
+      return Modules.correctionProcessor().processCorrection(user, correction);
     }
 
     private @Nullable Violation blockIntersectionViolation(List<BoundingBox> intersections) {
@@ -642,9 +659,13 @@ public final class MovementValidation {
         return false;
       }
 
+      CorrectionContext context = requestSetback(clientChunkLoaded ? "simulation_mismatch" : "unloaded_chunk");
+      if (context.isCancelled()) {
+        return false;
+      }
       check.statisticApply(user, CheckStatistics::increaseFails);
       Simulation correction = movementData.inWeb() ? webSetbackSimulation() : simulation;
-      user.movementCorrection(correction.setbackPosition(user, 0));
+      user.movementCorrection(correction.setbackPosition(user, 0), context::applied);
       refreshNearbyBlocks();
       movementData.invalidMovement = true;
       return true;
@@ -668,7 +689,7 @@ public final class MovementValidation {
       }
 
       if (movementData.forceCorrectReduce) {
-        user.nerf(AttackNerfStrategy.BLOCKING, "46");
+        user.nerf(AttackNerfStrategy.BLOCKING, Movement.class, "46");
       }
 
       Map<String, String> granularDebugs = new LinkedHashMap<>();

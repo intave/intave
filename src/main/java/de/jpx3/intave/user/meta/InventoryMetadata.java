@@ -17,6 +17,7 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.environment.RiptideSpin;
 import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.item.ItemStack.AttackRange;
+import de.jpx3.intave.module.correction.Correction;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.MinecraftKey;
@@ -58,6 +59,7 @@ public final class InventoryMetadata {
   public long lastBlockArrowRequest;
   public long lastFoodConsumptionBlockRequest;
   public boolean releaseItemNextTick = false;
+  public Correction scheduledReleaseCorrection;
   public boolean activatedItemThisTick = false;
   public boolean deactivatedItemThisTick = false;
   private boolean repeatedItemUseRequestThisTick;
@@ -407,8 +409,7 @@ public final class InventoryMetadata {
   private void resetHandAfterSlotSwitch() {
     handActiveLock.lock();
     try {
-      releaseItemNextTick = false;
-      releaseItemType = Material.AIR;
+      discardScheduledItemRelease();
       deactivateHandAtTickEnd = false;
       handActive = false;
       activeHand = null;
@@ -513,8 +514,7 @@ public final class InventoryMetadata {
         if (forcedReleaseThisTick == null) {
           forcedReleaseThisTick = new ItemProperties.ItemUseProfile(activeItemAllowsSprinting, activeItemUseSpeedMultiplier);
         }
-        releaseItemNextTick = false;
-        releaseItemType = Material.AIR;
+        discardScheduledItemRelease();
         slotSwitchInterruptedItemUse = null;
       }
       this.handActive = false;
@@ -569,6 +569,11 @@ public final class InventoryMetadata {
   }
 
   public void releaseItemNextTick() {
+    releaseItemNextTick(null);
+  }
+
+  public void releaseItemNextTick(Correction correction) {
+    scheduledReleaseCorrection = correction;
     if (IntaveControl.DEBUG_ITEM_USAGE) {
       user.sendMessage("Forceful item release next tick");
     }
@@ -588,10 +593,15 @@ public final class InventoryMetadata {
       return null;
     }
     Material scheduledItemType = releaseItemType;
-    releaseItemNextTick = false;
-    releaseItemType = Material.AIR;
+    discardScheduledItemRelease();
     deactivateHandAtTickEnd = true;
     return scheduledItemType;
+  }
+
+  public void discardScheduledItemRelease() {
+    releaseItemNextTick = false;
+    releaseItemType = Material.AIR;
+    scheduledReleaseCorrection = null;
   }
 
   public void updateSlotSwitch() {
@@ -784,6 +794,7 @@ public final class InventoryMetadata {
     this.foodItem = foodItem;
     this.releaseItemNextTick = releaseItemNextTick;
     this.releaseItemType = releaseItemType;
+    this.scheduledReleaseCorrection = null;
     this.forcedReleaseThisTick = null;
     this.activatedItemThisTick = activatedItemThisTick;
     this.deactivatedItemThisTick = deactivatedItemThisTick;

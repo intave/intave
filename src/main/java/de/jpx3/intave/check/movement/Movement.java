@@ -36,6 +36,8 @@ import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.player.ActionBar;
 import de.jpx3.intave.player.ItemProperties;
@@ -58,6 +60,16 @@ import static de.jpx3.intave.check.movement.search.PostTickMotionType.SENT_OFFSE
 import static de.jpx3.intave.check.movement.search.PostTickMotionType.SIMULATED_MOTION;
 
 public final class Movement extends Check {
+  private static final Correction CLOSE_INVENTORY = Correction.builderFor(Movement.class)
+    .withType(CorrectionType.INVENTORY_MODIFICATION)
+    .withReason("close_inventory")
+    .build();
+
+  private static final Correction RESET_ITEM = Correction.builderFor(Movement.class)
+    .withType(CorrectionType.ITEM_USE_PREVENTION)
+    .withReason("movement_discrepancy")
+    .build();
+
   private static final double VL_DECREMENT_PER_VALID_MOVE = 0.08;
 
   private final CheckViolationLevelDecrementer decrementer;
@@ -83,7 +95,7 @@ public final class Movement extends Check {
   public void onViolation(User user) {
     user.meta().violationLevel().denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
     if (settings.closeInventory() && user.meta().inventory().inventoryOpen()) {
-      user.closeInventory();
+      Modules.correctionProcessor().apply(user, CLOSE_INVENTORY, user::closeInventory);
     }
   }
 
@@ -365,7 +377,7 @@ public final class Movement extends Check {
       }
       if (requestsReset) {
         meta.inventory().lastFoodConsumptionBlockRequest = System.currentTimeMillis();
-        meta.inventory().releaseItemNextTick();
+        meta.inventory().releaseItemNextTick(RESET_ITEM);
         user.refreshSprintState();
 
         if (debugItemUse) {

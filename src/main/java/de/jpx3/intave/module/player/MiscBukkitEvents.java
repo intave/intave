@@ -14,12 +14,15 @@ package de.jpx3.intave.module.player;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
+import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.klass.trace.Caller;
 import de.jpx3.intave.klass.trace.PluginInvocation;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.player.ItemProperties;
@@ -48,6 +51,16 @@ import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_NOUPDATE;
 import static de.jpx3.intave.user.permission.IntavePermissions.NOTICES_SYSTEM;
 
 public final class MiscBukkitEvents extends Module {
+  private static final Correction PREVENT_SHOT = Correction.builderFor(Inventory.class)
+    .withType(CorrectionType.ITEM_USE_PREVENTION)
+    .withReason("bow_reset")
+    .build();
+
+  private static final Correction PREVENT_CONSUMPTION = Correction.builderFor(Inventory.class)
+    .withType(CorrectionType.ITEM_USE_PREVENTION)
+    .withReason("consumption_reset")
+    .build();
+
 
   @BukkitEventSubscription
   public void on(PlayerJoinEvent join) {
@@ -194,10 +207,9 @@ public final class MiscBukkitEvents extends Module {
     InventoryMetadata inventory = user.meta().inventory();
     if (inventory.blockNextArrow) {
       boolean applyArrowBlock = System.currentTimeMillis() - inventory.lastBlockArrowRequest < 800L;
-      if (applyArrowBlock) {
-        event.setCancelled(true);
-      }
-      if (user.receives(MessageChannel.DEBUG_ITEM_USE)) {
+      if (applyArrowBlock && !event.isCancelled()
+        && Modules.correctionProcessor().apply(user, PREVENT_SHOT, () -> event.setCancelled(true))
+        && user.receives(MessageChannel.DEBUG_ITEM_USE)) {
         user.sendMessage(IntavePlugin.prefix() + " Cancelled your arrow shot to sync with the server");
       }
       inventory.blockNextArrow = false;
@@ -226,8 +238,8 @@ public final class MiscBukkitEvents extends Module {
   public void on(PlayerItemConsumeEvent consumption) {
     User user = UserRepository.userOf(consumption.getPlayer());
     InventoryMetadata inventory = user.meta().inventory();
-    if (System.currentTimeMillis() - inventory.lastFoodConsumptionBlockRequest < 800L) {
-      consumption.setCancelled(true);
+    if (!consumption.isCancelled() && System.currentTimeMillis() - inventory.lastFoodConsumptionBlockRequest < 800L) {
+      Modules.correctionProcessor().apply(user, PREVENT_CONSUMPTION, () -> consumption.setCancelled(true));
     }
   }
 }
