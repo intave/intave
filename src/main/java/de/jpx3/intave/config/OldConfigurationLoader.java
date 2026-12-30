@@ -6,8 +6,6 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.connect.IntaveDomains;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
-import org.bukkit.configuration.InvalidConfigurationException;
-import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
@@ -29,7 +27,7 @@ public final class OldConfigurationLoader {
   private final Resource configurationStates;
   private final Resource configurationCache;
   private final Supplier<Resource> settings;
-  private YamlConfiguration configuration;
+  private ConfigSection configuration;
 
   public OldConfigurationLoader(String configurationKey) {
     this(
@@ -88,19 +86,19 @@ public final class OldConfigurationLoader {
 
   private void loadConfiguration(boolean refresh) {
     if (!refresh) {
-      YamlConfiguration cached = readConfiguration(configurationCache);
+      ConfigSection cached = readConfiguration(configurationCache);
       if (cached != null) {
         configuration = cached;
         return;
       }
     }
-    YamlConfiguration loaded = readConfiguration(settings.get());
+    ConfigSection loaded = readConfiguration(settings.get());
     if (loaded != null) {
       int state = loaded.getInt("variant");
       if (state != latestState()) {
         saveState(state);
       }
-      configurationCache.write(loaded.saveToString());
+      configurationCache.write(loaded.toYaml());
     } else if (refresh) {
       loaded = readConfiguration(configurationCache);
     }
@@ -136,7 +134,7 @@ public final class OldConfigurationLoader {
   }
 
   @Nullable
-  private YamlConfiguration readConfiguration(@Nullable Resource source) {
+  private ConfigSection readConfiguration(@Nullable Resource source) {
     if (source == null || !source.available()) {
       return null;
     }
@@ -145,10 +143,8 @@ public final class OldConfigurationLoader {
       if (content.length == 0) {
         return null;
       }
-      YamlConfiguration yaml = new YamlConfiguration();
-      yaml.loadFromString(new String(content, UTF_8));
-      return yaml;
-    } catch (IOException | InvalidConfigurationException exception) {
+      return ConfigSection.parse(new String(content, UTF_8));
+    } catch (IOException | IllegalArgumentException exception) {
       return null;
     }
   }
@@ -165,7 +161,7 @@ public final class OldConfigurationLoader {
     return configurationCache;
   }
 
-  public YamlConfiguration configuration() {
+  public ConfigSection configuration() {
     return configuration;
   }
 }

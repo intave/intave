@@ -12,7 +12,7 @@
 package de.jpx3.intave.check;
 
 import de.jpx3.intave.command.TestCommandRegistration;
-import org.bukkit.configuration.file.YamlConfiguration;
+import de.jpx3.intave.config.ConfigSection;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
@@ -27,7 +27,7 @@ final class CheckConfigurationTest {
   @Test
   void renamedCommandsKeepConfiguredPunishmentsAndStaffAlertsWorking() throws Exception {
     try (var registration = new TestCommandRegistration("guard")) {
-      var configuration = new YamlConfiguration();
+      var configuration = new ConfigSection();
       configuration.set("thresholds.10", "intave ban {player} 30s");
       configuration.set("thresholds.20", List.of("iac internals sendnotify {player}", "say intave ban", "ban {player}"));
       var thresholds = settingsFor(configuration, "movement").defaultThresholds();
@@ -38,7 +38,7 @@ final class CheckConfigurationTest {
 
   @Test
   void upgradesOldStaffThresholdsWithoutRewritingMessageText() {
-    YamlConfiguration configuration = new YamlConfiguration();
+    ConfigSection configuration = new ConfigSection();
     configuration.set("thresholds.10", "intave internals sendnotify &c{player} moved");
     configuration.set("thresholds.20", List.of("iac internals sendnotify {player}", "say intave internals sendnotify"));
     var thresholds = settingsFor(configuration, "movement").defaultThresholds();
@@ -48,7 +48,7 @@ final class CheckConfigurationTest {
 
   @Test
   void heuristicsUsesLegacyClassicSettingsAsFallback() {
-    YamlConfiguration configuration = new YamlConfiguration();
+    ConfigSection configuration = new ConfigSection();
     configuration.set("classic.attack-accuracy", 7);
     configuration.set("classic.thresholds.20", "legacy-command");
 
@@ -65,7 +65,7 @@ final class CheckConfigurationTest {
 
   @Test
   void currentHeuristicsSettingsTakePrecedenceOverLegacySettings() {
-    YamlConfiguration configuration = new YamlConfiguration();
+    ConfigSection configuration = new ConfigSection();
     configuration.set("attack-accuracy", 4);
     configuration.set("thresholds.20", "current-command");
     configuration.set("classic.attack-accuracy", 7);
@@ -82,7 +82,7 @@ final class CheckConfigurationTest {
 
   @Test
   void placementAnalysisUsesLegacyOnPremiseThresholdsAsFallback() {
-    YamlConfiguration configuration = new YamlConfiguration();
+    ConfigSection configuration = new ConfigSection();
     configuration.set("cloud-thresholds.on-premise.200", "legacy-command");
 
     CheckConfiguration.CheckSettings settings = settingsFor(
@@ -97,11 +97,11 @@ final class CheckConfigurationTest {
   }
 
   private static CheckConfiguration.CheckSettings settingsFor(
-    YamlConfiguration configuration,
+    ConfigSection configuration,
     String configurationKey
   ) {
     Map<String, Object> mappings = new HashMap<>();
-    for (String key : configuration.getKeys(true)) {
+    for (String key : configuration.values(true).keySet()) {
       mappings.put(key, configuration.get(key));
     }
     return new CheckConfiguration.CheckSettings(

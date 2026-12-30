@@ -96,6 +96,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_INVENTORY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_LOGS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_LOOTCHEST;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_MODIFY;
@@ -1022,6 +1023,35 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   public void onLootChest(User user) {
     ChestLootProvider provider = Modules.find(ChestLootProvider.class);
     provider.openLootChestCommand(user.player());
+  }
+
+  private enum InventoryOption {
+    REPLACE
+  }
+
+  @SubCommand(
+    selectors = "inventory",
+    usage = "[replace]",
+    description = "help.inventory",
+    permission = COMMAND_DIAGNOSTICS_INVENTORY,
+    exactSelector = true
+  )
+  public void inventory(User user, @Optional InventoryOption option) {
+    if (!user.hasPlayer()) {
+      return;
+    }
+    Player player = user.player();
+    Synchronizer.synchronize(user, () -> {
+      if (!player.isOnline() || UserRepository.userOf(player) != user) {
+        return;
+      }
+      SurvivalInventory kit = new SurvivalInventory(player.getInventory());
+      if (kit.equip(option == InventoryOption.REPLACE)) {
+        user.sendTranslatedMessage("inventory.equipped");
+      } else {
+        user.sendTranslatedMessage("inventory.replace");
+      }
+    });
   }
 
   @SubCommand(

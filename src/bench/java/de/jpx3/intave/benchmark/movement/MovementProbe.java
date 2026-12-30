@@ -18,6 +18,7 @@ import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.check.movement.update.SetOrAddMotion;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
@@ -35,7 +36,6 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -63,7 +63,7 @@ final class MovementProbe implements AutoCloseable {
     modules.register(new PacketLogging());
     var plugin = TrustFactorTestSupport.pluginWithBundledSettings(modules);
     var config = new ConfigurationService();
-    var settings = new YamlConfiguration();
+    var settings = new ConfigSection();
     settings.set("check.movement.mitigation", "CAREFUL");
     settings.set("check.movement.refresh-nearby-blocks-on-detection", false);
     set(ConfigurationService.class, config, "configuration", settings);

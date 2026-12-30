@@ -16,6 +16,7 @@ import ac.intave.access.check.MitigationStrategy;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.check.interaction.inventory.NotOpenCheck;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.player.InventoryTracker;
@@ -26,7 +27,6 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.inventory.InventoryTestConnection;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,7 +38,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementInventoryTest {
-  private final YamlConfiguration settings = new YamlConfiguration();
+  private final ConfigSection settings = new ConfigSection();
   private final IntavePlugin previousPlugin = IntavePlugin.singletonInstance();
   private NativeFeedbackTestSupport feedback;
   private InventoryTestConnection connection;

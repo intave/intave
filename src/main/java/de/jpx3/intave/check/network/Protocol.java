@@ -11,13 +11,17 @@
 
 package de.jpx3.intave.check.network;
 
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.network.protocol.*;
+import de.jpx3.intave.config.CrystalOptimizerMode;
 
 public final class Protocol extends Check {
+  private final CrystalOptimizerMode crystalOptimizerMode;
 
-  public Protocol() {
+  public Protocol(IntavePlugin plugin) {
     super("Protocol", "protocol");
+    crystalOptimizerMode = CrystalOptimizerMode.from(plugin.settings());
 
     appendCheckParts(
       new InvalidPitch(this),
@@ -28,5 +32,9 @@ public final class Protocol extends Check {
     appendPlayerCheckPart(MoveTickLimit.class);
     appendPlayerCheckPart(Constraints.class);
     appendPlayerCheckPart(ElytraInput.class);
+  }
+
+  public boolean allowsCrystalOptimizers() {
+    return crystalOptimizerMode == CrystalOptimizerMode.ALLOW;
   }
 }

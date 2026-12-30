@@ -19,6 +19,7 @@ import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.cloud.exception.ExceptionCollector;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.security.HashAccess;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -27,7 +28,6 @@ import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -51,7 +51,7 @@ final class ExceptionLoggingTest {
   @Test
   void reportsStandaloneAndTransportFailuresWithoutReportingFailedReports(@TempDir Path temp) throws Exception {
     var cloud = new Cloud();
-    cloud.configInit(new YamlConfiguration());
+    cloud.configInit(new ConfigSection());
     field(CloudConfig.class, "connectionSettings").set(cloud.config(), CloudTokenFixture.token("localhost", 1234));
     var collector = (ExceptionCollector) field(Cloud.class, "exceptions").get(cloud);
     var console = Logger.getAnonymousLogger();

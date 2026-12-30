@@ -43,6 +43,7 @@ import com.google.gson.JsonObject;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.HighOrderService;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.cloud.exception.ExceptionCollector;
 import de.jpx3.intave.cloud.exception.ExceptionContext;
@@ -66,7 +67,6 @@ import de.jpx3.intave.user.meta.ProtocolMetadata;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
 import java.net.InetAddress;
@@ -115,7 +115,7 @@ public final class Cloud {
 		setupKeepAliveTick();
 	}
 
-	public void configInit(YamlConfiguration config) {
+	public void configInit(ConfigSection config) {
 		CloudConfig settings = CloudConfig.from(config);
 		CloudToken token = settings.connectionSettings();
 		localBans.configure(token == null ? null : token.token(), settings.shareBanIps());

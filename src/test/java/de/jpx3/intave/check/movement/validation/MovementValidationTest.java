@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.movement.validation;
 
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.tracker.entity.CamelEntity;
 import de.jpx3.intave.module.tracker.entity.HorseEntity;
@@ -82,7 +83,6 @@ import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
@@ -121,7 +121,7 @@ final class MovementValidationTest {
     var plugin = ReflectionFactory.getReflectionFactory()
       .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
     var config = new ConfigurationService();
-    field(ConfigurationService.class, "configuration").set(config, new YamlConfiguration());
+    field(ConfigurationService.class, "configuration").set(config, new ConfigSection());
     field(IntavePlugin.class, "configService").set(plugin, config);
     field(IntavePlugin.class, "singletonInstance").set(null, plugin);
     check = new Movement();

@@ -13,10 +13,10 @@ package de.jpx3.intave.check;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.combat.Macro;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 
@@ -32,12 +32,12 @@ public abstract class MacroTestSupport {
     modules = new NativeFeedbackTestSupport();
     var plugin = TrustFactorTestSupport.pluginWithBundledSettings(modules);
     setField(null, "singletonInstance", plugin);
-    var settings = new YamlConfiguration();
+    var settings = new ConfigSection();
     settings.set("check.macro.enabled", true);
     settings.set("check.autoclicker.enabled", true);
     setField(plugin, "configService", new ConfigurationService() {
       @Override
-      public YamlConfiguration configuration() {
+      public ConfigSection configuration() {
         return settings;
       }
     });

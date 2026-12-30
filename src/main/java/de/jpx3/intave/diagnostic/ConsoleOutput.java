@@ -12,7 +12,7 @@
 package de.jpx3.intave.diagnostic;
 
 import de.jpx3.intave.IntaveLogger;
-import org.bukkit.configuration.ConfigurationSection;
+import de.jpx3.intave.config.ConfigSection;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,7 +24,7 @@ public final class ConsoleOutput {
   public static boolean COMMAND_EXECUTION_DEBUG = true;
   public static final List<String> CONSOLE_OUTPUT = new ArrayList<>();
 
-  public static void applyFrom(ConfigurationSection section) {
+  public static void applyFrom(ConfigSection section) {
     FAULT_KICKS = loadFrom(section, "fault-kicks", "fault kicks");
     TRUSTFACTOR_DEBUG = loadFrom(section, "trustfactor", "trustfactor changes");
     CLIENT_VERSION_DEBUG = loadFrom(section, "client-version", "client version dumps");
@@ -53,7 +53,7 @@ public final class ConsoleOutput {
     }
   }
 
-  private static boolean loadFrom(ConfigurationSection section, String key, String component) {
+  private static boolean loadFrom(ConfigSection section, String key, String component) {
     boolean value = section == null || section.getBoolean(key, true);
     if (!value) {
       CONSOLE_OUTPUT.add(component);

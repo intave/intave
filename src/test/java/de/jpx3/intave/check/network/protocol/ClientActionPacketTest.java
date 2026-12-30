@@ -14,6 +14,7 @@ package de.jpx3.intave.check.network.protocol;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.check.interaction.interaction.EntityInteractionCheck;
 import de.jpx3.intave.check.interaction.interaction.FastStab;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
@@ -32,7 +33,6 @@ import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
-import org.bukkit.configuration.MemoryConfiguration;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -49,7 +49,7 @@ final class ClientActionPacketTest extends ProtocolPacketTestBase {
   @Test
   void glideCannotAccumulatePointsTowardsTheConstraintsThreshold() {
     var user = user(779);
-    var commands = new MemoryConfiguration();
+    var commands = new ConfigSection();
     commands.set("10", "ban test");
     check.configuration().setSettings(Map.of("thresholds", commands));
     var report = new ElytraInput(user, check).buildViolation(user, true, true);

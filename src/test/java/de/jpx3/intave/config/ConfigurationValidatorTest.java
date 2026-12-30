@@ -15,8 +15,8 @@ import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class ConfigurationValidatorTest {
   @Test
@@ -24,7 +24,7 @@ final class ConfigurationValidatorTest {
     Resource resource = Resources.memoryResource();
     resource.write("commands:\n  wave:\n    - 'say hello'");
 
-    assertTrue(ConfigurationValidator.isValid(resource));
+    assertEquals("say hello", ConfigSection.load(resource).getStringList("commands.wave").get(0));
   }
 
   @Test
@@ -32,6 +32,6 @@ final class ConfigurationValidatorTest {
     Resource resource = Resources.memoryResource();
     resource.write("commands:\n  warning:\n    - \"title {player} title {\"text\":\"Warning\"}\"");
 
-    assertFalse(ConfigurationValidator.isValid(resource));
+    assertThrows(IllegalArgumentException.class, () -> ConfigSection.load(resource));
   }
 }

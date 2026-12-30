@@ -12,13 +12,12 @@
 package de.jpx3.intave.check;
 
 import ac.intave.access.IntaveBootFailureException;
-import ac.intave.access.IntaveInternalException;
 import ac.intave.access.check.MitigationStrategy;
 import com.google.common.collect.ImmutableMap;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.config.ConfigSection;
+import de.jpx3.intave.config.Thresholds;
 import de.jpx3.intave.math.MathHelper;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.InvalidConfigurationException;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -90,30 +89,13 @@ public final class CheckConfiguration {
 
     private Map<Integer, List<String>> readThresholds(String key) {
       Object sectionValue = uncheckedResolveOrDefault(key, null);
-      if (!(sectionValue instanceof ConfigurationSection)) {
+      if (!(sectionValue instanceof ConfigSection)) {
         // Do not cache arbitrary paths supplied by API consumers.
         return null;
       }
-      ConfigurationSection configurationSection = (ConfigurationSection) sectionValue;
-      Map<Integer, List<String>> thresholdMap = new LinkedHashMap<>();
-      Set<String> section = configurationSection.getKeys(false);
-      if (section == null) {
-        throw new IntaveInternalException("Unable to locate threshold section " + key + " in check " + checkName);
-      }
-      for (String configurationSectionKey : section) {
-        List<String> output = new ArrayList<>();
-        if (configurationSection.isList(configurationSectionKey)) {
-          output.addAll(configurationSection.getStringList(configurationSectionKey));
-        } else {
-          output.add(configurationSection.getString(configurationSectionKey));
-        }
-        // Existing advanced.yml files may still use the old notification command.
-        output.replaceAll(command -> IntavePlugin.command().resolve(command.replaceFirst(
-          "(?i)^(intave|iac) internals sendnotify ", "$1 internals staffalert "
-        )));
-        thresholdMap.put(Integer.parseInt(configurationSectionKey), output);
-      }
-      return thresholdMap;
+      return Thresholds.read((ConfigSection) sectionValue, command -> IntavePlugin.command().resolve(
+        command.replaceFirst("(?i)^(intave|iac) internals sendnotify ", "$1 internals staffalert ")
+      ));
     }
 
     public boolean checkEnabled() {
@@ -161,7 +143,7 @@ public final class CheckConfiguration {
     }
 
     private IntaveBootFailureException invalidSetting(String key, String expected) {
-      return new IntaveBootFailureException(new InvalidConfigurationException(
+      return new IntaveBootFailureException(new IllegalArgumentException(
         "Expected " + key + " in check " + checkName + " to be " + expected));
     }
 

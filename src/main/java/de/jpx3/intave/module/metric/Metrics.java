@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import de.jpx3.intave.IntaveLogger;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.IntaveThreadFactory;
 import de.jpx3.intave.executor.task.Tasks;
@@ -12,7 +13,6 @@ import de.jpx3.intave.module.Module;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import org.bukkit.Bukkit;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
@@ -58,31 +58,37 @@ public final class Metrics extends Module {
     }
     File bStatsFolder = new File(plugin.dataFolder().getParentFile(), "bStats");
     Resource configFile = Resources.resourceFromFile(new File(bStatsFolder, "config.yml"));
-    YamlConfiguration config = YamlConfiguration.loadConfiguration(new InputStreamReader(configFile.read(), StandardCharsets.UTF_8));
-    // Check if the config file exists
-    if (!config.isSet("serverUuid")) {
-      // Add default values
-      config.addDefault("enabled", true);
-      // Every server gets it's unique random id.
-      config.addDefault("serverUuid", UUID.randomUUID().toString());
-      // Should failed request be logged?
-      config.addDefault("logFailedRequests", false);
-      // Should the sent data be logged?
-      config.addDefault("logSentData", false);
-      // Should the response text be logged?
-      config.addDefault("logResponseStatusText", false);
-      // Inform the server owners about bStats
-      config.options().header(
-        "bStats collects some data for plugin authors like how many servers are using their plugins.\n" +
-          "To honor their work, you should not disable it.\n" +
-          "This has nearly no effect on the server performance!\n" +
-          "Check out https://bStats.org/ to learn more :)"
-      ).copyDefaults(true);
-      if (bStatsFolder.isDirectory() || bStatsFolder.mkdirs()) {
-        configFile.write(config.saveToString());
+    if (!bStatsFolder.isDirectory() && !bStatsFolder.mkdirs()) {
+      return;
+    }
+    String source;
+    ConfigSection config;
+    try {
+      source = ConfigSection.readText(configFile);
+      config = ConfigSection.parse(source);
+    } catch (IllegalArgumentException | UncheckedIOException invalidConfig) {
+      return;
+    }
+    if (!config.contains("serverUuid")) {
+      config.set("serverUuid", UUID.randomUUID().toString());
+      if (source.trim().isEmpty()) {
+        config.set("enabled", true);
+        config.set("logFailedRequests", false);
+        config.set("logSentData", false);
+        config.set("logResponseStatusText", false);
+        configFile.write("# Learn more about anonymous plugin statistics at https://bStats.org/\n" + config.toYaml());
+      } else {
+        String newline = source.contains("\r\n") ? "\r\n" : "\n";
+        String updated = source + newline + "serverUuid: " + config.getString("serverUuid") + newline;
+        try {
+          if (config.equals(ConfigSection.parse(updated))) {
+            configFile.write(updated);
+          }
+        } catch (IllegalArgumentException unsupportedLayout) {
+          return;
+        }
       }
     }
-    // Load the data
     enabled = config.getBoolean("enabled", true);
     serverUUID = config.getString("serverUuid");
     logFailedRequests = config.getBoolean("logFailedRequests", false);

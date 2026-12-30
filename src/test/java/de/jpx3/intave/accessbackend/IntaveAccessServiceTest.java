@@ -16,6 +16,7 @@ import de.jpx3.intave.check.network.timer.TimerTestSupport;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.command.TestCommandRegistration;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.module.actionbar.ClickFeeder;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
@@ -38,7 +39,6 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.Location;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,7 +65,7 @@ final class IntaveAccessServiceTest {
     modules = new NativeFeedbackTestSupport();
     var plugin = TrustFactorTestSupport.pluginWithBundledSettings(modules);
     setPluginField(null, "singletonInstance", plugin);
-    YamlConfiguration config = new YamlConfiguration();
+    ConfigSection config = new ConfigSection();
     config.set("check.autoclicker.enabled", true);
     config.set("check.autoclicker.speed-limit.max-cps", 50);
     config.set("check.autoclicker.speed-limit.thresholds.10", List.of("kick %player%"));
@@ -75,7 +75,7 @@ final class IntaveAccessServiceTest {
     config.set("check.macro.statistics.30", List.of("velocity %player%"));
     setPluginField(plugin, "configService", new ConfigurationService() {
       @Override
-      public YamlConfiguration configuration() {
+      public ConfigSection configuration() {
         return config;
       }
     });

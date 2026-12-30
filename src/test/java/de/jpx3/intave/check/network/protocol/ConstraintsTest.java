@@ -13,6 +13,7 @@ package de.jpx3.intave.check.network.protocol;
 
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
@@ -58,7 +59,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Material;
-import org.bukkit.configuration.MemoryConfiguration;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -671,7 +671,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
     receive(user, CLIENT_TICK_END);
     receive(user, PLAYER_INPUT);
     receive(user, PUNCH);
-    var commands = new MemoryConfiguration();
+    var commands = new ConfigSection();
     commands.set("10", "kick test");
     check.configuration().setSettings(Map.of("thresholds", commands));
     var violation = constraints.buildViolation(user);
@@ -681,7 +681,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
     assertEquals(10, violation.addedViolationPoints());
     assertEquals(List.of("kick test"), check.configuration().settings().thresholdsBy(violation.threshold()).get(10));
 
-    var experimental = new MemoryConfiguration();
+    var experimental = new ConfigSection();
     experimental.set("10", "warn test");
     check.configuration().setSettings(Map.of("thresholds", commands, "experimental", experimental));
     var configured = constraints.buildViolation(user);

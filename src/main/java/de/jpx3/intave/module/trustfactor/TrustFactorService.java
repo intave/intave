@@ -17,6 +17,7 @@ import de.jpx3.intave.IntavePlugin;
 import ac.intave.access.IntaveInternalException;
 import ac.intave.access.player.trust.TrustFactor;
 import ac.intave.access.player.trust.TrustFactorResolver;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.StartupTasks;
@@ -28,13 +29,11 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.geysermc.floodgate.api.FloodgateApi;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.StringReader;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -61,15 +60,14 @@ public final class TrustFactorService extends Module {
   }
 
   static ToIntBiFunction<String, TrustFactor> loadSettings(String fileName) {
-    String yaml = Resources.resourceFromJarOrBuild(fileName).readAsString();
-    YamlConfiguration config = YamlConfiguration.loadConfiguration(new StringReader(yaml));
-    if (!config.isConfigurationSection("movement")) {
+    ConfigSection config = ConfigSection.load(Resources.resourceFromJarOrBuild(fileName));
+    if (config.section("movement") == null) {
       IntaveLogger.logger().error("Missing movement settings in " + fileName);
     }
 
     Map<String, int[]> settings = new HashMap<>();
     int factorCount = TrustFactor.values().length;
-    for (String key : config.getKeys(true)) {
+    for (String key : config.values(true).keySet()) {
       if (!config.isList(key)) {
         continue;
       }

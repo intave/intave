@@ -33,7 +33,7 @@ public final class Filter extends Check {
       appendCheckPart(new VanishFilter(this));
     }
     if (settings.boolBy("command", true)) {
-      appendCheckPart(new CommandFilter(this, plugin.settings().getConfigurationSection("command.reroute")));
+      appendCheckPart(new CommandFilter(this, plugin.settings().section("command.reroute")));
     }
     if (settings.boolBy("log4j", true)) {
       appendCheckPart(new Log4JExploitFilter(this));

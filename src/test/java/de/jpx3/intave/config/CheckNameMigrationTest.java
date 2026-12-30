@@ -16,10 +16,8 @@ import com.google.common.io.ByteArrayDataOutput;
 import com.google.common.io.ByteStreams;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.user.storage.ShortTermViolationStorage;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
-import java.io.StringReader;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
@@ -34,26 +32,26 @@ final class CheckNameMigrationTest {
       "Scaffold", "Inventory", "Protocol", "Timer", "Cloud", "Macro");
     assertEquals(names, Arrays.stream(Check.values()).map(Check::typeName).collect(Collectors.toSet()));
     Set<String> keys = names.stream().map(Check::canonicalKey).collect(Collectors.toSet());
-    assertEquals(keys, bundledYaml("advanced.yml").getConfigurationSection("check").getKeys(false));
-    assertEquals(keys, bundledYaml("trustfactor.yml").getKeys(false));
+    assertEquals(keys, ConfigSchema.ADVANCED.defaults().section("check").keys());
+    assertEquals(keys, settings("trustfactor.yml").keys());
   }
 
   @Test
   void bundledMacroChecksShareDefaultThresholds() {
     for (String file : new String[]{"advanced.yml", "thresholds-15.yml"}) {
-      var config = bundledYaml(file);
+      var config = settings(file);
       assertTrue(config.getBoolean("check.macro.enabled"), file);
       assertFalse(config.contains("check.macro.statistics"), file);
       assertFalse(config.contains("check.timer.statistics"), file);
-      assertEquals(Set.of("50", "100"), config.getConfigurationSection("check.macro.thresholds").getKeys(false), file);
+      assertEquals(Set.of("50", "100"), config.section("check.macro.thresholds").keys(), file);
       assertFalse(config.contains("check.autoclicker.spear-swap"), file);
     }
-    assertEquals(6, bundledYaml("trustfactor.yml").getIntegerList("macro.prevention-activation").size());
+    assertEquals(6, settings("trustfactor.yml").getIntegerList("macro.prevention-activation").size());
   }
 
   @Test
   void movesVelocityCommandsWithoutChangingTimerOrSpearSwapThresholds() {
-    var config = new YamlConfiguration();
+    var config = new ConfigSection();
     config.set("check.timer.statistics.30", "velocity");
     config.set("check.timer.thresholds.100", "timer");
     config.set("check.timer.microblink.20", "blink");
@@ -73,7 +71,7 @@ final class CheckNameMigrationTest {
 
   @Test
   void migratesTimerOnlySettingsAndRespectsExplicitMacroOverrides() {
-    var config = new YamlConfiguration();
+    var config = new ConfigSection();
     config.set("check.timer.statistics.30", "velocity");
     ConfigurationService.migrateCheckNames(config);
     assertTrue(config.getBoolean("check.macro.enabled"));
@@ -90,7 +88,7 @@ final class CheckNameMigrationTest {
 
   @Test
   void promotesSpearSwapAndKeepsDedicatedCommandsAndDisabledState() {
-    var config = new YamlConfiguration();
+    var config = new ConfigSection();
     config.set("check.autoclicker.enabled", true);
     config.set("check.autoclicker.thresholds.100", "autoclicker");
     config.set("check.autoclicker.spear-swap.enabled", false);
@@ -98,14 +96,14 @@ final class CheckNameMigrationTest {
     ConfigurationService.migrateCheckNames(config);
     ConfigurationService.migrateCheckNames(config);
     assertEquals(false, config.get("check.macro.enabled"));
-    assertEquals(Map.of("50", "spear"), config.getConfigurationSection("check.macro.thresholds").getValues(false));
+    assertEquals(Map.of("50", "spear"), config.section("check.macro.thresholds").values(false));
     assertFalse(config.contains("check.autoclicker.spear-swap"));
     assertEquals("autoclicker", config.getString("check.autoclicker.thresholds.100"));
   }
 
   @Test
   void preservesSharedCommandsAndRespectsExplicitMacroSettings() {
-    var config = new YamlConfiguration();
+    var config = new ConfigSection();
     config.set("check.autoclicker.enabled", false);
     config.set("check.autoclicker.thresholds.100", "old command");
     ConfigurationService.migrateCheckNames(config);
@@ -122,18 +120,18 @@ final class CheckNameMigrationTest {
   @Test
   void bundledInteractionSettingsUseOneSetOfThresholds() {
     for (String file : new String[]{"advanced.yml", "thresholds-15.yml"}) {
-      var interaction = bundledYaml(file).getConfigurationSection("check.interaction");
+      var interaction = settings(file).section("check.interaction");
       assertNotNull(interaction, file);
       assertTrue(interaction.getBoolean("enabled"), file);
       assertTrue(interaction.getBoolean("raytrace.enabled"), file);
-      assertEquals(Set.of("50", "100"), interaction.getConfigurationSection("thresholds").getKeys(false), file);
+      assertEquals(Set.of("50", "100"), interaction.section("thresholds").keys(), file);
       assertFalse(interaction.contains("break-speed"), file);
     }
   }
 
   @Test
   void legacySettingsKeepIndependentAutoclickerPartsAndUnifyInteraction() {
-    YamlConfiguration config = new YamlConfiguration();
+    ConfigSection config = new ConfigSection();
     config.set("check.clickpatterns.enabled", false);
     config.set("check.clickpatterns.thresholds.50", "pattern command");
     config.set("check.clickspeedlimiter.enabled", true);
@@ -171,7 +169,7 @@ final class CheckNameMigrationTest {
 
   @Test
   void oldBreakSpeedSettingsCannotOverrideInteractionOrItsRaytraceSwitch() {
-    YamlConfiguration config = new YamlConfiguration();
+    ConfigSection config = new ConfigSection();
     config.set("check.interaction.enabled", true);
     config.set("check.interaction.raytrace.enabled", false);
     config.set("check.interaction.thresholds.50", "shared command");
@@ -183,12 +181,12 @@ final class CheckNameMigrationTest {
     assertTrue(config.getBoolean("check.interaction.enabled"));
     assertFalse(config.getBoolean("check.interaction.raytrace.enabled"));
     assertFalse(config.contains("check.interaction.break-speed"));
-    assertEquals(Map.of("50", "shared command"), config.getConfigurationSection("check.interaction.thresholds").getValues(false));
+    assertEquals(Map.of("50", "shared command"), config.section("check.interaction.thresholds").values(false));
   }
 
   @Test
   void limiterOnlyConfigurationKeepsItsCommandsUnderInteraction() {
-    YamlConfiguration config = new YamlConfiguration();
+    ConfigSection config = new ConfigSection();
     config.set("check.breakspeedlimiter.enabled", true);
     config.set("check.breakspeedlimiter.thresholds.100", "break command");
 
@@ -204,7 +202,7 @@ final class CheckNameMigrationTest {
 
   @Test
   void existingFilterSettingsSurviveTheUpgradeAndExplicitCheckSettingsTakePrecedence() {
-    YamlConfiguration config = new YamlConfiguration();
+    ConfigSection config = new ConfigSection();
     config.set("filter.health", true);
     config.set("filter.vanish", false);
     config.set("command.hide", false);
@@ -256,7 +254,10 @@ final class CheckNameMigrationTest {
     assertEquals(37d, upgraded.violationLevelAt("hitbox", "applicable-thresholds.reach"));
   }
 
-  private static YamlConfiguration bundledYaml(String name) {
-    return YamlConfiguration.loadConfiguration(new StringReader(Resources.resourceFromJarOrBuild(name).readAsString()));
+  private static ConfigSection settings(String name) {
+    if (name.equals("advanced.yml")) {
+      return ConfigSchema.ADVANCED.defaults();
+    }
+    return ConfigSection.load(Resources.resourceFromJarOrBuild(name));
   }
 }

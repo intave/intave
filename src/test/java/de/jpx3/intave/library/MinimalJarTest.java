@@ -66,13 +66,21 @@ final class MinimalJarTest {
         "net.bytebuddy.ByteBuddy", "org.bouncycastle.asn1.x500.X500Name",
         "org.bouncycastle.cert.X509CertificateHolder", "org.bouncycastle.asn1.oiw.OIWObjectIdentifiers",
         "com.github.luben.zstd.Zstd", "it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap",
-        "com.viaversion.nbt.tag.CompoundTag"
+        "com.viaversion.nbt.tag.CompoundTag", "space.arim.dazzleconf.Configuration",
+        "space.arim.dazzleconf.backend.yaml.YamlBackend"
       }) {
         File source = new File(loader.loadClass(name).getProtectionDomain().getCodeSource()
           .getLocation().toURI()).getCanonicalFile();
         assertNotEquals(plugin, source);
         assertTrue(source.toPath().startsWith(new File(System.getProperty("user.home")).toPath()), name);
       }
+      Class<?> config = loader.loadClass("de.jpx3.intave.config.ConfigSection");
+      Object settings = config.getMethod("parse", String.class).invoke(null, "config: THIS\n");
+      assertEquals("THIS", config.getMethod("getString", String.class).invoke(settings, "config"));
+      Class<?> converter = loader.loadClass("de.jpx3.intave.config.SimpleToAdvancedConfigConverter");
+      Object advanced = converter.getMethod("convert", config).invoke(null, settings);
+      assertEquals("intave", config.getMethod("getString", String.class).invoke(advanced, "command.name"));
+
       Class<?> zstd = loader.loadClass("com.github.luben.zstd.Zstd");
       byte[] original = "Minimal Intave cache loading".getBytes(StandardCharsets.UTF_8);
       byte[] compressed = (byte[]) zstd.getMethod("compress", byte[].class).invoke(null, original);

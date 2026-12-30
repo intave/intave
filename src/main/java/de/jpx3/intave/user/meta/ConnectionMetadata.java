@@ -28,6 +28,7 @@ import de.jpx3.intave.module.feedback.analysis.FeedbackStream;
 import de.jpx3.intave.module.feedback.OutboundPacketBuffer;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
 import de.jpx3.intave.module.feedback.key.KeyGenerator;
+import de.jpx3.intave.module.player.CrystalOptimizers;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityPistonTracker;
 import de.jpx3.intave.user.UserRepository;
@@ -39,7 +40,6 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
@@ -103,15 +103,9 @@ public final class ConnectionMetadata {
     LOADED,
   }
 
-  public enum MarlowCrystalStatus {
-    UNKNOWN, DETECTED, SUPPORTED, UNSUPPORTED, DISABLED, KICKED
-  }
-
   public long lastCCCInfoMessageSent = 0;
   public boolean reportedViaVersionProxy;
-  public MarlowCrystalStatus marlowCrystalStatus = MarlowCrystalStatus.UNKNOWN;
-  public boolean marlowCrystalOptOutSent;
-  public @Nullable ScheduledFuture<?> marlowCrystalTimeout;
+  public final CrystalOptimizers.State crystalOptimizers = new CrystalOptimizers.State();
   public boolean sendAsyncMessage = false;
   public boolean eligibleForTransactionTimeout = false;
 

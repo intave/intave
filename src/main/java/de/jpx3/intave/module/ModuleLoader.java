@@ -13,6 +13,7 @@ package de.jpx3.intave.module;
 
 import de.jpx3.intave.IntavePlugin;
 import ac.intave.access.IntaveInternalException;
+import de.jpx3.intave.config.CrystalOptimizerMode;
 import de.jpx3.intave.test.IntegrationTestService;
 
 import java.lang.reflect.InvocationTargetException;
@@ -100,10 +101,9 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.correction.CorrectionProcessor", lateBoot);
     prepareModule("de.jpx3.intave.module.violation.ShortTermViolationRecovery", lateBoot);
     prepareModule("de.jpx3.intave.module.player.UserLifetimeService", defaultBoot);
-    prepareModule("de.jpx3.intave.module.player.MarlowsCrystalOptimizer", ModuleSettings.builder()
+    prepareModule("de.jpx3.intave.module.player.CrystalOptimizers", ModuleSettings.builder()
       .bootUsually()
-      .withRequirement(() -> IntavePlugin.singletonInstance().settings()
-        .getBoolean("compatibility.disable-marlows-crystal-optimizer", true))
+      .withRequirement(() -> CrystalOptimizerMode.from(IntavePlugin.singletonInstance().settings()) == CrystalOptimizerMode.DETECT_AND_BLOCK)
       .build());
     prepareModule("de.jpx3.intave.module.player.ViaVersionProxyListener", beforeChecks);
     prepareModule("de.jpx3.intave.module.player.StorageLoader", defaultBoot);

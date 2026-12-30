@@ -20,6 +20,7 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.network.Timer;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.diagnostic.timings.TimingData;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -27,8 +28,6 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
 import java.time.Duration;
@@ -81,19 +80,10 @@ public abstract class Check implements EventProcessor {
   }
 
   private void enterConfiguration() {
-    YamlConfiguration configuration = IntavePlugin.singletonInstance().settings();
+    ConfigSection configuration = IntavePlugin.singletonInstance().settings();
     String checkSectionPath = "check." + configurationKey();
-    ConfigurationSection checkSection = configuration.getConfigurationSection(checkSectionPath);
-    if (checkSection == null) {
-      checkConfiguration.setSettings(new HashMap<>());
-      return;
-    }
-    Map<String, Object> mappings = new HashMap<>();
-    Set<String> keys = checkSection.getKeys(true);
-    for (String key : keys) {
-      mappings.putIfAbsent(key, checkSection.get(key));
-    }
-    checkConfiguration.setSettings(mappings);
+    ConfigSection checkSection = configuration.section(checkSectionPath);
+    checkConfiguration.setSettings(checkSection == null ? Collections.emptyMap() : checkSection.values(true));
   }
 
   /**

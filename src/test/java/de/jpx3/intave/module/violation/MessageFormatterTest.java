@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.module.violation;
 
+import de.jpx3.intave.config.ConfigSchema;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.SimpleToAdvancedConfigConverter;
 import de.jpx3.intave.module.violation.placeholder.Placeholders;
 import de.jpx3.intave.module.violation.placeholder.PlayerContext;
@@ -18,12 +20,9 @@ import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.user.i18n.Language;
 import org.bukkit.ChatColor;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
-import java.io.InputStreamReader;
 import java.net.InetAddress;
-import java.nio.charset.StandardCharsets;
 import java.text.Bidi;
 import java.util.EnumSet;
 import java.util.Map;
@@ -38,8 +37,7 @@ class MessageFormatterTest {
 
   @Test
   void rtlVerboseKeepsThePlayerRightOfTheMessageAndTheLevelChangeLeftToRight() {
-    var config = YamlConfiguration.loadConfiguration(new InputStreamReader(
-      getClass().getResourceAsStream("/advanced.yml"), StandardCharsets.UTF_8));
+    var config = ConfigSchema.ADVANCED.defaults();
     var mode = ViolationOutputMode.FINE;
     for (Language language : EnumSet.complementOf(RTL_LAYOUT_LANGUAGES)) {
       assertEquals(config.getString("layout.verbose"), mode.layout(config, language, "[Intave]"));
@@ -53,7 +51,7 @@ class MessageFormatterTest {
     }
   }
 
-  private static void assertRightToLeftOrder(YamlConfiguration config, Language language) {
+  private static void assertRightToLeftOrder(ConfigSection config, Language language) {
     var mode = ViolationOutputMode.FINE;
     String message = language.text("violation.movement");
     String trust = language.text("trust.red");
@@ -87,11 +85,8 @@ class MessageFormatterTest {
   @Test
   void customVerboseLayoutsArePreservedUnlessAnRtlOverrideIsConfigured() {
     var simple = Resources.memoryResource();
-    var advanced = Resources.memoryResource();
     simple.write("verbose: '%name% %message%'\nverbose-rtl: '%message% &c%name%'");
-    advanced.write(Resources.resourceFromJarOrBuild("advanced.yml"));
-    new SimpleToAdvancedConfigConverter(simple, advanced, Resources.resourceFromJarOrBuild("ctvs.mx")).convert();
-    var config = YamlConfiguration.loadConfiguration(new InputStreamReader(advanced.read(), StandardCharsets.UTF_8));
+    var config = SimpleToAdvancedConfigConverter.convert(ConfigSection.load(simple));
     var mode = ViolationOutputMode.FINE;
     for (Language language : RTL_LAYOUT_LANGUAGES) {
       assertEquals("%message% &c%name%", mode.layout(config, language, ""));

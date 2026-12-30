@@ -11,6 +11,9 @@
 
 package de.jpx3.intave.module.player;
 
+import de.jpx3.intave.config.ConfigSchema;
+import de.jpx3.intave.config.ConfigSection;
+import de.jpx3.intave.config.CrystalOptimizerMode;
 import de.jpx3.intave.config.SimpleToAdvancedConfigConverter;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.contract.immutable.DisconnectPacket;
@@ -19,7 +22,6 @@ import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.connection.JoinGameFixture;
 import de.jpx3.intave.registry.PacketTypeRegistries;
-import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.user.User;
@@ -30,14 +32,14 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.InputStreamReader;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -52,12 +54,21 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.LOGIN;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 
-final class MarlowsCrystalOptimizerTest {
+final class CrystalOptimizersTest {
+  private static final String MARLOW = "Marlow's Crystal Optimizer";
+  private static final String FAST_CRYSTAL = "fastcrystal:disable_fast_crystal";
+  private static final String G1AX = "g1axcrystaloptimizer:server_opt_out";
+  private static final String LINXFAX = "linxfaxcrystal:opt_out";
+  private static final String FLECKY = "crystaloptimizersync:disable";
+  private static final String DONUT = "donutsmp_crystal_optimizer:opt_out";
+  private static final String OPTIPLUS = "optiplus-crystal:disable";
+  private static final String SHIKARU_LEGACY = "crystaloptimizer:server_opt_out";
+  private static final String SHARED_OPT_OUT = "crystaloptimizer:opt_out";
   private static final String OPT_OUT = "marlowcrystal:opt_out";
   private static final String ACK = "marlowcrystal:opt_out_ack";
   private static final String VERSION = "marlowcrystal:version";
-  private static final String DISABLED = "notice.marlowsCrystalOptimizer";
-  private static final String KICK_REASON = "kick.marlowsCrystalOptimizer";
+  private static final String DISABLED = "notice.crystalOptimizer";
+  private static final String KICK_REASON = "kick.crystalOptimizer";
   private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
   private final EmbeddedChannel channel = new EmbeddedChannel();
   private final MetadataBundle metadata = new MetadataBundle(null, null);
@@ -81,7 +92,7 @@ final class MarlowsCrystalOptimizerTest {
     setBindingField("user", user);
     setBindingField("connectionState", PLAY);
     setBindingField("protocolVersion", 777);
-    linker.linkSubscriptionsIn(new MarlowsCrystalOptimizer());
+    linker.linkSubscriptionsIn(new CrystalOptimizers());
   }
 
   @AfterEach
@@ -92,9 +103,9 @@ final class MarlowsCrystalOptimizerTest {
   }
 
   @Test
-  void sendsExactlyOneEmptyOptOutAfterJoinEvenWithoutRegistration() {
+  void sendsEachJoinRequestOnceWithoutRequiringRegistrationOrAcknowledgements() {
     join();
-    assertOptOut();
+    assertJoinRequests();
     join();
     advanceSeconds(10);
     assertTrue(channel.isActive());
@@ -104,7 +115,7 @@ final class MarlowsCrystalOptimizerTest {
   @Test
   void skipsThePendingWarningIfThePlayerDisconnected() {
     join();
-    assertOptOut();
+    assertJoinRequests();
     receive(ACK, new byte[0]);
     channel.close();
     advanceSeconds(1);
@@ -120,7 +131,7 @@ final class MarlowsCrystalOptimizerTest {
       VARINT.encode(frame, id);
       forward(frame);
     }
-    assertOptOut();
+    assertJoinRequests();
     assertNull(channel.readOutbound());
     receive(ACK, new byte[0]);
     assertWarning(Language.GERMAN);
@@ -131,7 +142,7 @@ final class MarlowsCrystalOptimizerTest {
   void sendsTheWarningAsSystemChatOnPre119Protocols() throws Exception {
     setBindingField("protocolVersion", 754);
     join();
-    assertOptOut();
+    assertJoinRequests();
     receive("minecraft:register", OPT_OUT.getBytes(UTF_8));
     receive(ACK, new byte[0]);
     assertWarning(Language.GERMAN);
@@ -141,7 +152,7 @@ final class MarlowsCrystalOptimizerTest {
   @Test
   void legacyAnnouncementDisconnectsWithoutWaitingForAnAcknowledgement() {
     join();
-    assertOptOut();
+    assertJoinRequests();
     receive("minecraft:mco", new byte[0]);
     assertKicked(Language.GERMAN);
   }
@@ -163,7 +174,7 @@ final class MarlowsCrystalOptimizerTest {
     assertNull(channel.readOutbound());
     setBindingField("connectionState", PLAY);
     join();
-    assertOptOut();
+    assertJoinRequests();
     receive(VERSION, new byte[]{2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
     assertNull(channel.readOutbound());
     receive(ACK, new byte[0]);
@@ -174,7 +185,7 @@ final class MarlowsCrystalOptimizerTest {
   @Test
   void ignoresUnrelatedAndMalformedReportsThenAcceptsTheAcknowledgement() {
     join();
-    assertOptOut();
+    assertJoinRequests();
     receive("minecraft:brand", OPT_OUT.getBytes(UTF_8));
     receive("minecraft:register", (OPT_OUT + "_other").getBytes(UTF_8));
     receive("minecraft:unregister", OPT_OUT.getBytes(UTF_8));
@@ -191,7 +202,7 @@ final class MarlowsCrystalOptimizerTest {
   @Test
   void detectedClientMustAcknowledgeWithinFiveSecondsEvenIfItRepeatsItsVersion() {
     join();
-    assertOptOut();
+    assertJoinRequests();
     receive(VERSION, new byte[]{1, 1, 0, 0});
     advanceSeconds(4);
     assertTrue(channel.isActive());
@@ -205,7 +216,7 @@ final class MarlowsCrystalOptimizerTest {
   @Test
   void timelyAcknowledgementCancelsTheKickAndWarnsOnce() {
     join();
-    assertOptOut();
+    assertJoinRequests();
     receive("minecraft:register", OPT_OUT.getBytes(UTF_8));
     advanceSeconds(4);
     receive(ACK, new byte[0]);
@@ -219,6 +230,7 @@ final class MarlowsCrystalOptimizerTest {
   void unsolicitedAcknowledgementAloneDoesNotTriggerAKickOrWarning() throws Exception {
     setBindingField("protocolVersion", 768);
     join();
+    assertJoinRequests();
     receive(ACK, new byte[0]);
     advanceSeconds(10);
     assertTrue(channel.isActive());
@@ -229,6 +241,7 @@ final class MarlowsCrystalOptimizerTest {
   void kicksAffectedBuildsWithoutSendingTheUnsafeOptOut() throws Exception {
     setBindingField("protocolVersion", 769);
     join();
+    assertJoinRequests();
     receive("minecraft:register", OPT_OUT.getBytes(UTF_8));
     assertNull(channel.readOutbound());
     receive(VERSION, new byte[]{1, 1, 0, 0});
@@ -239,6 +252,7 @@ final class MarlowsCrystalOptimizerTest {
   void requiresTheFixedVersionAfterRegistrationOnAffectedProtocols() throws Exception {
     setBindingField("protocolVersion", 768);
     join();
+    assertJoinRequests();
     receive("minecraft:register", OPT_OUT.getBytes(UTF_8));
     advanceSeconds(5);
     assertKicked(Language.GERMAN);
@@ -248,11 +262,12 @@ final class MarlowsCrystalOptimizerTest {
   void fixedBuildGetsAFullResponseWindowAfterTheVersionArrives() throws Exception {
     setBindingField("protocolVersion", 769);
     join();
+    assertJoinRequests();
     receive("minecraft:register", OPT_OUT.getBytes(UTF_8));
     advanceSeconds(4);
     assertNull(channel.readOutbound());
     receive(VERSION, new byte[]{2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
-    assertOptOut();
+    assertPayload(OPT_OUT);
     advanceSeconds(4);
     assertTrue(channel.isActive());
     receive(ACK, new byte[0]);
@@ -264,7 +279,7 @@ final class MarlowsCrystalOptimizerTest {
   void registrationWithoutAnAcknowledgementSendsALocalizedLegacyDisconnect() throws Exception {
     setBindingField("protocolVersion", 759);
     join();
-    assertOptOut();
+    assertJoinRequests();
     receive("minecraft:register", OPT_OUT.getBytes(UTF_8));
     metadata.protocol().setLocale("fr_FR");
     advanceSeconds(5);
@@ -276,7 +291,7 @@ final class MarlowsCrystalOptimizerTest {
     setBindingField("protocolVersion", 759);
     metadata.protocol().setLocale(null);
     join();
-    assertOptOut();
+    assertJoinRequests();
     receive(VERSION, new byte[]{1, 1, 0, 0});
     assertNull(channel.readOutbound());
     metadata.protocol().setLocale("fr_FR");
@@ -292,20 +307,158 @@ final class MarlowsCrystalOptimizerTest {
   }
 
   @Test
-  void simpleConfigCanDisableTheDefaultOptOut() {
-    var simple = Resources.memoryResource();
-    simple.write(Resources.resourceFromJar("config.yml"));
-    assertTrue(convertedOptOut(simple));
-    simple.write("disable-marlows-crystal-optimizer: false\n");
-    assertFalse(convertedOptOut(simple));
+  void shikaruUsesTheDisableActionOnlyAfterItsJoinMessage() {
+    join();
+    assertJoinRequests();
+    receive("minecraft:register", SHARED_OPT_OUT.getBytes(UTF_8));
+    receive("crystaloptimizer:join", new byte[]{1});
+    receive("crystaloptimizer:version", new byte[]{1});
+    receive("crystaloptimizer:version", new byte[]{1, 0, 0, 0, 1});
+    assertNull(channel.readOutbound());
+    receive("crystaloptimizer:join", new byte[0]);
+    assertPayload(SHARED_OPT_OUT, (byte) 0, (byte) 0);
+    receive("crystaloptimizer:join", new byte[0]);
+    receive("crystaloptimizer:version", new byte[]{1, 0, 0, 0});
+    advanceSeconds(10);
+    assertTrue(channel.isActive());
+    assertNull(channel.readOutbound());
   }
 
-  private boolean convertedOptOut(Resource simple) {
-    var advanced = Resources.memoryResource();
-    advanced.write(Resources.resourceFromJar("advanced.yml"));
-    new SimpleToAdvancedConfigConverter(simple, advanced, Resources.resourceFromJar("ctvs.mx")).convert();
-    var config = YamlConfiguration.loadConfiguration(new InputStreamReader(advanced.read(), UTF_8));
-    return config.getBoolean("compatibility.disable-marlows-crystal-optimizer");
+  @Test
+  void jayUsesAnEmptyRequestOnTheSameChannel() {
+    join();
+    assertJoinRequests();
+    receive("crystaloptimizer:version", new byte[]{1, 0, 0, 0});
+    assertPayload(SHARED_OPT_OUT);
+    receive("crystaloptimizer:join", new byte[0]);
+    receive("crystaloptimizer:opt_out_ack", new byte[0]);
+    assertWarning(Language.GERMAN, "Jays Crystal Optimizer");
+    advanceSeconds(10);
+    assertTrue(channel.isActive());
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void unacknowledgedVersionReportDoesNotResetTheTimeoutForJay() {
+    join();
+    assertJoinRequests();
+    receive("crystaloptimizer:version", new byte[]{1, 0, 0, 0});
+    assertPayload(SHARED_OPT_OUT);
+    advanceSeconds(4);
+    receive("crystaloptimizer:version", new byte[]{1, 0, 0, 0});
+    advanceSeconds(1);
+    assertKicked(Language.GERMAN, "Jays Crystal Optimizer");
+  }
+
+  @Test
+  void kindsOlderVersionGetsAnEmptyOptOutAfterConfiguration() throws Exception {
+    setBindingField("connectionState", CONFIGURATION);
+    receive("kindscrystaloptimizer:version", new byte[]{1, 5, 1, 0});
+    assertNull(channel.readOutbound());
+    setBindingField("connectionState", PLAY);
+    join();
+    assertJoinRequests();
+    assertPayload("kindscrystaloptimizer:opt_out");
+    receive("kindscrystaloptimizer:opt_out_ack", new byte[0]);
+    assertWarning(Language.GERMAN, "Kind's Crystal Optimizer");
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void kindsDisconnectOnlyBuildRequiresAnExactHandshake() {
+    join();
+    assertJoinRequests();
+    receive("minecraft:register", "kindscrystaloptimizer:opt_out".getBytes(UTF_8));
+    receive("kindscrystaloptimizer:handshake", new byte[]{1});
+    advanceSeconds(10);
+    assertTrue(channel.isActive());
+    assertNull(channel.readOutbound());
+    receive("kindscrystaloptimizer:handshake", new byte[0]);
+    assertKicked(Language.GERMAN, "Kind's Crystal Optimizer");
+  }
+
+  @Test
+  void hcscrRegistrationWaitsForPlayBeforeDisconnecting() throws Exception {
+    setBindingField("connectionState", CONFIGURATION);
+    receive("minecraft:register", "other:mod\0hcscr:imhere".getBytes(UTF_8));
+    assertNull(channel.readOutbound());
+    setBindingField("connectionState", PLAY);
+    join();
+    assertKicked(Language.GERMAN, "HCsCR");
+  }
+
+  @Test
+  void ignoresLookalikesAndUnregistration() {
+    join();
+    assertJoinRequests();
+    receive("minecraft:register", "hcscr:imhere_else\0linxfaxcrystal:opt_out_other".getBytes(UTF_8));
+    receive("minecraft:unregister", "hcscr:imhere".getBytes(UTF_8));
+    receive("minecraft:brand", "kindscrystaloptimizer:handshake".getBytes(UTF_8));
+    advanceSeconds(10);
+    assertTrue(channel.isActive());
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void acknowledgementsAndTimeoutsAreIndependentForEachOptimizer() {
+    join();
+    assertJoinRequests();
+    receive("minecraft:register", (G1AX + "\0" + LINXFAX).getBytes(UTF_8));
+    receive("g1axcrystaloptimizer:version", new byte[]{1, 0, 7, 0});
+    receive("g1axcrystaloptimizer:opt_out_ack", new byte[0]);
+    receive("g1axcrystaloptimizer:opt_out_ack", new byte[0]);
+    receive("linxfaxcrystal:opt_out_ack", new byte[]{1});
+    assertWarning(Language.GERMAN, "G1ax Crystal Optimizer");
+    advanceSeconds(4);
+    assertKicked(Language.GERMAN, "LinxfaX's Crystal Optimizer");
+  }
+
+  @Test
+  void confirmedMarlowDoesNotHideAnotherClient() {
+    join();
+    assertJoinRequests();
+    receive(ACK, new byte[0]);
+    assertWarning(Language.GERMAN);
+    receive("minecraft:register", LINXFAX.getBytes(UTF_8));
+    receive("linxfaxcrystal:opt_out_ack", new byte[0]);
+    assertWarning(Language.GERMAN, "LinxfaX's Crystal Optimizer");
+    advanceSeconds(10);
+    assertTrue(channel.isActive());
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void bothConfigsDefaultToDetectionAndBlocking() {
+    var advanced = ConfigSchema.ADVANCED.defaults();
+    assertEquals("DETECT_AND_BLOCK", advanced.getString("compatibility.crystal-optimizers"));
+    var simple = ConfigSchema.SIMPLE.defaults();
+    assertEquals("DETECT_AND_BLOCK", simple.getString("crystal-optimizers"));
+    assertEquals(CrystalOptimizerMode.DETECT_AND_BLOCK, CrystalOptimizerMode.from(new ConfigSection()));
+    assertEquals(CrystalOptimizerMode.DETECT_AND_BLOCK, convertedMode("crystal-optimizers: unknown\n"));
+  }
+
+  @Test
+  void simpleConfigTransfersTheSelectedMode() {
+    for (CrystalOptimizerMode mode : CrystalOptimizerMode.values()) {
+      assertEquals(mode, convertedMode("crystal-optimizers: " + mode.name() + "\n"));
+    }
+    assertEquals(CrystalOptimizerMode.ALLOW, convertedMode("crystal-optimizers: allow\ndisable-crystal-optimizers: true\n"));
+  }
+
+  @Test
+  void legacyOptOutSwitchesPreserveProtocolDetection() {
+    assertEquals(CrystalOptimizerMode.DETECT, convertedMode("disable-crystal-optimizers: false\n"));
+    assertEquals(CrystalOptimizerMode.DETECT, convertedMode("disable-marlows-crystal-optimizer: false\n"));
+    assertEquals(CrystalOptimizerMode.DETECT, convertedMode("disable-fast-crystal: false\n"));
+    assertEquals(CrystalOptimizerMode.DETECT_AND_BLOCK, convertedMode("disable-crystal-optimizers: true\ndisable-marlows-crystal-optimizer: false\n"));
+    assertEquals(CrystalOptimizerMode.DETECT, convertedMode("disable-crystal-optimizers: false\ndisable-fast-crystal: true\n"));
+  }
+
+  private CrystalOptimizerMode convertedMode(String yaml) {
+    var simple = Resources.memoryResource();
+    simple.write(yaml);
+    var config = SimpleToAdvancedConfigConverter.convert(ConfigSection.load(simple));
+    return CrystalOptimizerMode.from(config);
   }
 
   private void join() {
@@ -343,13 +496,17 @@ final class MarlowsCrystalOptimizerTest {
   }
 
   private void assertKicked(Language language) {
+    assertKicked(language, MARLOW);
+  }
+
+  private void assertKicked(Language language, String mod) {
     channel.runPendingTasks();
     ByteBuf frame = channel.readOutbound();
     assertNotNull(frame);
     try {
       var packet = WirePackets.decodePacket(CLIENTBOUND, PLAY, binding.protocolVersion(), frame);
       var disconnect = assertInstanceOf(DisconnectPacket.class, packet);
-      assertEquals(ChatComponent.legacy(language.text(KICK_REASON)).json(), disconnect.reason().json());
+      assertEquals(ChatComponent.legacy(language.text(KICK_REASON, mod)).json(), disconnect.reason().json());
     } finally {
       frame.release();
     }
@@ -363,6 +520,10 @@ final class MarlowsCrystalOptimizerTest {
   }
 
   private void assertWarning(Language language) {
+    assertWarning(language, MARLOW);
+  }
+
+  private void assertWarning(Language language, String mod) {
     advanceSeconds(1);
     ByteBuf frame = channel.readOutbound();
     assertNotNull(frame);
@@ -370,19 +531,42 @@ final class MarlowsCrystalOptimizerTest {
       var packet = WirePackets.decodePacket(CLIENTBOUND, PLAY, binding.protocolVersion(), frame);
       var chat = assertInstanceOf(OutboundChat.class, packet);
       assertEquals(OutboundChat.Channel.SYSTEM, chat.channel());
-      assertEquals(ChatComponent.legacy(language.text(DISABLED)).json(), chat.message().json());
+      assertEquals(ChatComponent.legacy(language.text(DISABLED, mod)).json(), chat.message().json());
     } finally {
       frame.release();
     }
   }
 
-  private void assertOptOut() {
+  private void assertJoinRequests() {
+    Set<String> expected = switch (binding.protocolVersion()) {
+      case 754 -> Set.of(OPT_OUT, G1AX, FAST_CRYSTAL);
+      case 759 -> Set.of(OPT_OUT, G1AX, FAST_CRYSTAL, "clientsidedcrystals:mod_disable");
+      case 768 -> Set.of(G1AX, LINXFAX, FAST_CRYSTAL, OPTIPLUS, DONUT);
+      case 769 -> Set.of(G1AX, LINXFAX, FAST_CRYSTAL, OPTIPLUS, DONUT, FLECKY);
+      case 776, 777 -> Set.of(OPT_OUT, G1AX, LINXFAX, FAST_CRYSTAL, OPTIPLUS, DONUT, FLECKY, SHIKARU_LEGACY);
+      default -> throw new AssertionError(binding.protocolVersion());
+    };
+    Set<String> actual = new HashSet<>();
+    for (int i = 0; i < expected.size(); i++) {
+      assertTrue(actual.add(readPayload(new byte[0])), "Duplicate opt-out");
+    }
+    assertEquals(expected, actual);
+  }
+
+  private void assertPayload(String tag, byte... data) {
+    assertEquals(tag, readPayload(data));
+  }
+
+  private String readPayload(byte[] data) {
     ByteBuf frame = channel.readOutbound();
     assertNotNull(frame);
     try {
       assertEquals(PacketTypeRegistries.clientbound().idOf(PLAY, CUSTOM_PAYLOAD_OUT, binding.protocolVersion()), VARINT.decode(frame));
-      assertEquals(OPT_OUT, VARINT_STRING.decode(frame));
-      assertFalse(frame.isReadable());
+      String tag = VARINT_STRING.decode(frame);
+      byte[] payload = new byte[frame.readableBytes()];
+      frame.readBytes(payload);
+      assertArrayEquals(data, payload, tag);
+      return tag;
     } finally {
       frame.release();
     }

@@ -37,7 +37,6 @@ import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.world.raytrace.UniversalRaytracer;
-import org.bukkit.configuration.serialization.ConfigurationSerializable;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
@@ -104,11 +103,13 @@ final class ReplayAnimation {
   static PlayerProfile copyProfile(Player player) {
     List<PlayerProfile.Property> textures = new ArrayList<>();
     Object profile = invokeIfSupported(player, "getPlayerProfile");
-    Object properties = profile instanceof ConfigurationSerializable
-      ? ((ConfigurationSerializable) profile).serialize().get("properties") : null;
+    Object serialized = profile == null ? null : invokeIfSupported(profile, "serialize");
+    Object properties = serialized instanceof Map ? ((Map<?, ?>) serialized).get("properties") : null;
     if (properties instanceof List<?>) {
       for (Object property : (List<?>) properties) {
-        if (!(property instanceof Map)) continue;
+        if (!(property instanceof Map)) {
+          continue;
+        }
         Map<?, ?> entry = (Map<?, ?>) property;
         if ("textures".equals(entry.get("name")) && entry.get("value") instanceof String) {
           textures.add(new PlayerProfile.Property("textures", (String) entry.get("value"), (String) entry.get("signature")));
@@ -122,13 +123,14 @@ final class ReplayAnimation {
   }
 
   // ViaVersion can connect display-capable clients to servers predating these Bukkit methods.
-  private static Object invokeIfSupported(Player player, String method) {
+  private static Object invokeIfSupported(Object target, String method) {
     try {
-      return Player.class.getMethod(method).invoke(player);
+      Class<?> owner = target instanceof Player ? Player.class : target.getClass();
+      return owner.getMethod(method).invoke(target);
     } catch (NoSuchMethodException unavailable) {
       return null;
     } catch (ReflectiveOperationException failure) {
-      IntaveLogger.report("Replay failed to call Player." + method, failure);
+      IntaveLogger.report("Replay failed to call " + method, failure);
       return null;
     }
   }

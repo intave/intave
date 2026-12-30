@@ -46,6 +46,7 @@ public final class ClientTickOrder {
   private Direction replacementFace;
   private Target target;
   private int entityId;
+  private boolean optimizedCrystalAttack;
   private Boolean secondary;
   private PlayerHand useHand;
   private boolean untargetedUse;
@@ -96,6 +97,7 @@ public final class ClientTickOrder {
     reason = null;
     replacementFace = null;
     target = null;
+    optimizedCrystalAttack = false;
     secondary = null;
     useHand = null;
     untargetedUse = false;
@@ -467,6 +469,19 @@ public final class ClientTickOrder {
     observe(action);
   }
 
+  public void attack(int id, PlayerHand hand, Boolean sneaking, boolean optimizedCrystalAttack) {
+    if (optimizedCrystalAttack && canRepickCrystal()) {
+      target = null;
+    }
+    targetEntity(Action.ATTACK, id, hand, sneaking);
+    this.optimizedCrystalAttack = optimizedCrystalAttack;
+  }
+
+  // Optimizers can pick another crystal or its base after locally removing the first crystal.
+  public boolean canRepickCrystal() {
+    return optimizedCrystalAttack && previous == Action.ATTACK;
+  }
+
   public void targetEntity(Action action, int id) {
     targetEntity(action, id, null, null);
   }
@@ -510,7 +525,10 @@ public final class ClientTickOrder {
     observe(action);
   }
 
-  public void useOnBlock(BlockPosition position, Direction direction, PlayerHand hand) {
+  public void useOnBlock(BlockPosition position, Direction direction, PlayerHand hand, boolean crystalRepick) {
+    if (crystalRepick) {
+      target = null;
+    }
     beginHand(Action.USE_ITEM_ON, hand);
     targetBlock(Action.USE_ITEM_ON, position, direction);
   }

@@ -1,8 +1,8 @@
 package de.jpx3.intave.module.violation;
 
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.user.i18n.Language;
 import org.bukkit.ChatColor;
-import org.bukkit.configuration.ConfigurationSection;
 
 import java.text.Bidi;
 
@@ -22,7 +22,7 @@ public enum ViolationOutputMode {
     return layoutPath;
   }
 
-  String layout(ConfigurationSection settings, Language language, String prefix) {
+  String layout(ConfigSection settings, Language language, String prefix) {
     String path = "layout." + layoutPath;
     String layout = settings.getString(path);
     if (language != Language.ARABIC && language != Language.PERSIAN) return layout;

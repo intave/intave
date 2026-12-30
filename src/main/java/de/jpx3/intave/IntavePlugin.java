@@ -29,6 +29,7 @@ import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.check.CheckService;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.executor.StartupTasks;
@@ -70,7 +71,6 @@ import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import de.jpx3.intave.world.permission.WorldPermission;
 import org.bukkit.ChatColor;
 import org.bukkit.command.PluginCommand;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -112,7 +112,6 @@ public final class IntavePlugin extends JavaPlugin {
   private CheckService checkService;
   private IntaveVersionList versions;
   private IntaveAccessService accessService;
-  private YamlConfiguration configuration;
   private InjectionService clientPacketInjection;
   // only the first shutdown pass runs, repeats are ignored quietly
   private final AtomicBoolean shutdownStarted = new AtomicBoolean(false);
@@ -170,7 +169,7 @@ public final class IntavePlugin extends JavaPlugin {
     prefix = ChatColor.translateAlternateColorCodes('&', prefix);
 
     try {
-      YamlConfiguration configuration = configService.configuration();
+      ConfigSection configuration = configService.configuration();
       command = IntaveCommand.register(this, configuration.getString("command.name"));
 
       // Apply the reporting privacy setting before the remaining startup tasks can log failures.
@@ -247,8 +246,8 @@ public final class IntavePlugin extends JavaPlugin {
       prefix = configuration.getString("layout.prefix", prefix);
       prefix = ChatColor.translateAlternateColorCodes('&', prefix);
       defaultColor = ChatColor.getLastColors(prefix);
-      FaultKicks.applyFrom(configuration.getConfigurationSection("fault-kicks"));
-      ConsoleOutput.applyFrom(configuration.getConfigurationSection("logging"));
+      FaultKicks.applyFrom(configuration.section("fault-kicks"));
+      ConsoleOutput.applyFrom(configuration.section("logging"));
 
       // Trust factors must be ready before exposing the API and loading checks.
       Modules.proceedBoot(BootSegment.STAGE_8);
@@ -581,7 +580,7 @@ public final class IntavePlugin extends JavaPlugin {
     return checkService;
   }
 
-  public YamlConfiguration settings() {
+  public ConfigSection settings() {
     return configService.configuration();
   }
 

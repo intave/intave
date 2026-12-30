@@ -21,7 +21,7 @@ public final class LanguagePreference {
   }
 
   public String display(String clientLocale) {
-    return resolve(clientLocale).locale() + (automatic() ? " (auto)" : "");
+    return resolve(clientLocale).text(automatic() ? "language.automatic" : "language.current");
   }
 
   public JsonObject toJson() {

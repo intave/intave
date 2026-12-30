@@ -13,25 +13,28 @@ package de.jpx3.intave.command.stages;
 
 import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.cloud.ObjectStore;
 import de.jpx3.intave.cloud.Session;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
 import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.test.MockEmptyInventory;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import io.netty.channel.embedded.EmbeddedChannel;
+import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
 
@@ -47,6 +50,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_INVENTORY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_MODIFY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
@@ -55,6 +59,37 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class DiagnosticsStageTest {
   private final DiagnosticsStage diagnostics = new DiagnosticsStage(null, null);
+
+  @Test
+  void inventoryRequiresItsOwnPermissionAndAPlayer() {
+    Player player = sender(Player.class, COMMAND_DIAGNOSTICS_INVENTORY);
+    assertEquals(List.of("inventory"), diagnostics.tabComplete(player, ""));
+    assertEquals(List.of("replace"), diagnostics.tabComplete(player, "inventory "));
+    assertFalse(diagnostics.canSuggest(sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY), "inventory"));
+    assertFalse(diagnostics.canSuggest(sender(ConsoleCommandSender.class, COMMAND_DIAGNOSTICS_INVENTORY), "inventory"));
+    diagnostics.inventory(UserRepository.fallback(), null);
+  }
+
+  @Test
+  void inventoryLeavesStorageArmorAndOffhandUntouchedWithoutReplace() {
+    var inventory = new MockEmptyInventory();
+    var kit = new SurvivalInventory(inventory);
+    var item = new ItemStack(Material.DIAMOND);
+    inventory.setHeldItemSlot(6);
+    inventory.setItem(35, item);
+    assertFalse(kit.equip(false));
+    assertSame(item, inventory.getItem(35));
+    inventory.clear();
+    inventory.setHelmet(item);
+    assertFalse(kit.equip(false));
+    assertSame(item, inventory.getHelmet());
+    inventory.clear();
+    inventory.setItemInOffHand(item);
+    assertFalse(kit.equip(false));
+    assertSame(item, inventory.getItemInOffHand());
+    assertEquals(6, inventory.getHeldItemSlot());
+    assertNull(inventory.getItem(0));
+  }
 
   @Test
   void boatLaunchRequiresAnAuthorizedPlayer() {
@@ -221,7 +256,7 @@ final class DiagnosticsStageTest {
     var plugin = (IntavePlugin) ReflectionFactory.getReflectionFactory()
       .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
     var cloud = new Cloud();
-    cloud.configInit(new YamlConfiguration());
+    cloud.configInit(new ConfigSection());
     setField(plugin, "cloud", cloud);
     var stage = new DiagnosticsStage(null, plugin);
     var messages = new ArrayList<String>();

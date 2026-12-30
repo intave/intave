@@ -13,11 +13,8 @@ package de.jpx3.intave.config;
 
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -27,10 +24,7 @@ final class PunishmentDefaultsTest {
   void simpleCommandNameReachesAdvancedSettingsWithoutChangingTheCommandTemplates() {
     var config = Resources.memoryResource();
     config.write("command-name: 'staff-ac'\n");
-    var advanced = Resources.memoryResource();
-    advanced.write(Resources.resourceFromJar("advanced.yml"));
-    new SimpleToAdvancedConfigConverter(config, advanced, Resources.resourceFromJar("ctvs.mx")).convert();
-    var settings = read(advanced);
+    var settings = SimpleToAdvancedConfigConverter.convert(ConfigSection.load(config));
     assertEquals("staff-ac", settings.getString("command.name"));
     assertEquals("/intave cps", settings.getString("command.reroute./cps"));
   }
@@ -39,8 +33,7 @@ final class PunishmentDefaultsTest {
   void bothDefaultConfigsUseTimedConsoleBansAndAdvancedThresholdsResolveThem() {
     var kick = "intave ban {player} 30s";
     var ban = "intave ban {player} 12h";
-    var config = Resources.resourceFromJar("config.yml");
-    var simple = read(config);
+    var simple = ConfigSchema.SIMPLE.defaults();
     assertEquals(List.of(kick), simple.getStringList("kick-commands"));
     assertEquals(List.of(ban), simple.getStringList("ban-commands"));
     assertFalse(simple.contains("rejoin-delay"));
@@ -49,16 +42,13 @@ final class PunishmentDefaultsTest {
     assertEquals(List.of(kick), modern.getStringList("commands.kick"));
     assertEquals(List.of(ban), modern.getStringList("commands.ban"));
 
-    var advanced = Resources.memoryResource();
-    advanced.write(Resources.resourceFromJar("advanced.yml"));
-    new SimpleToAdvancedConfigConverter(config, advanced, Resources.resourceFromJar("ctvs.mx")).convert();
-    var thresholds = read(advanced);
+    var thresholds = SimpleToAdvancedConfigConverter.convert(simple);
     assertFalse(thresholds.contains("rejoin"));
     assertTrue(thresholds.getStringList("check.killaura.thresholds.50").contains(kick));
     assertTrue(thresholds.getStringList("check.timer.thresholds.100").contains(ban));
   }
 
-  private static YamlConfiguration read(Resource resource) {
-    return YamlConfiguration.loadConfiguration(new InputStreamReader(resource.read(), StandardCharsets.UTF_8));
+  private static ConfigSection read(Resource resource) {
+    return ConfigSection.load(resource);
   }
 }

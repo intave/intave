@@ -419,14 +419,18 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     // The standalone attack packet introduced in 26.1 has no shift field.
     Boolean secondary = packet instanceof EntityUsePacket ? ((EntityUsePacket) packet).secondary() : null;
     if (packet.action() == EntityUseAction.ATTACK) {
-      order.targetEntity(Action.ATTACK, packet.entityId(), packet.hand(), secondary);
-      if (protocol >= VER_26_1_1 && !awaitingRespawn) {
+      boolean allowOptimizers = parentCheck().allowsCrystalOptimizers();
+      boolean optimizedCrystalAttack = false;
+      if (!awaitingRespawn && (allowOptimizers || protocol >= VER_26_1_1)) {
         Entity target = session.meta().connection().clientEntityById(packet.entityId());
-        if (target != null && target.isStationaryEndCrystal()) {
+        if (allowOptimizers) {
+          optimizedCrystalAttack = target != null && target.hasTypeData() && target.typeData().isEndCrystal();
+        } else if (target != null && target.isStationaryEndCrystal()) {
           attackedCrystal = target;
           crystalAttackTick = tick;
         }
       }
+      order.attack(packet.entityId(), packet.hand(), secondary, optimizedCrystalAttack);
       // Only 1.21.11 uses ATTACK for spectators without sending a swing.
       if (protocol != VER_1_21_11 || !profileMayBeSpectator() && !session.meta().abilities().maySendSpectatorAction()) {
         order.expect(protocol >= VER_26_3 ? Action.PUNCH : Action.SWING);
@@ -491,7 +495,8 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
       if (attackedCrystal != null && tick > crystalAttackTick && crystalObstructsBase(packet)) {
         order.reject(action, "end crystal obstructs block");
       }
-      order.useOnBlock(packet.blockPosition(), packet.direction(), packet.hand());
+      boolean crystalRepick = order.canRepickCrystal() && isUsingCrystal(packet);
+      order.useOnBlock(packet.blockPosition(), packet.direction(), packet.hand(), crystalRepick);
     }
     predict(action, packet.sequenceNumber());
   }
@@ -499,7 +504,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   private boolean crystalObstructsBase(ItemUseRequest packet) {
     BlockPosition base = packet.blockPosition();
     RawVector3d hit = packet.hitPosition();
-    if (base == null || packet.direction() != Direction.UP || hit == null || hit.y() != 1.0 || packet.hand() == null
+    if (base == null || packet.direction() != Direction.UP || hit == null || hit.y() != 1.0
       || hit.x() < 0 || hit.x() > 1 || hit.z() < 0 || hit.z() > 1) {
       return false;
     }
@@ -520,6 +525,13 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     boolean insideFootprint = movement.positionX() >= box.minX - UNREPORTED_MOVEMENT && movement.positionX() <= box.maxX + UNREPORTED_MOVEMENT
       && movement.positionZ() >= box.minZ - UNREPORTED_MOVEMENT && movement.positionZ() <= box.maxZ + UNREPORTED_MOVEMENT;
     if (insideFootprint || movement.positionY() + movement.eyeHeight() <= box.minY + UNREPORTED_MOVEMENT) {
+      return false;
+    }
+    return isUsingCrystal(packet);
+  }
+
+  private boolean isUsingCrystal(ItemUseRequest packet) {
+    if (packet.hand() == null) {
       return false;
     }
     ItemStack held = session.meta().inventory().playerInventory().interactionItem(packet.hand());

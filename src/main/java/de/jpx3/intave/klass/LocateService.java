@@ -11,7 +11,7 @@ public final class LocateService {
 
   public LocateService(IntavePlugin plugin) {
     this.plugin = plugin;
-    this.key = plugin.getConfig().getString("server-mappings", "online");
+    this.key = plugin.settings().getString("server-mappings", "online");
   }
 
   public void setup() {

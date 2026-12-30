@@ -17,12 +17,12 @@ import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.check.network.timer.MicroBlink;
 import de.jpx3.intave.check.network.timer.PlayerTime;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
-import org.bukkit.configuration.file.YamlConfiguration;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
@@ -43,7 +43,7 @@ public final class MovementDispatcherTestSupport implements AutoCloseable {
   public void link(Interaction interaction, TeleportController teleports) throws ReflectiveOperationException {
     var plugin = TrustFactorTestSupport.pluginWithBundledSettings(modules);
     var config = new ConfigurationService();
-    field(ConfigurationService.class, "configuration").set(config, new YamlConfiguration());
+    field(ConfigurationService.class, "configuration").set(config, new ConfigSection());
     field(IntavePlugin.class, "configService").set(plugin, config);
     field(IntavePlugin.class, "singletonInstance").set(null, plugin);
     plugin.settings().set("check.movement.refresh-nearby-blocks-on-detection", false);

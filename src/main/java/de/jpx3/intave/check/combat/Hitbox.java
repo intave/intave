@@ -84,7 +84,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     this.reachDecrementer = new CheckViolationLevelDecrementer(this, "applicable-thresholds.reach", VL_DECREMENT_PER_ATTACK * 2);
     this.timeoutDecrementer = new CheckViolationLevelDecrementer(this, "applicable-thresholds.timeout", VL_DECREMENT_PER_ATTACK * 1.5);
     IntavePlugin plugin = IntavePlugin.singletonInstance();
-    this.zeroNetworkTolerance = plugin.getConfig().getBoolean("checks.timer.low-tolerance", false) && plugin.getConfig().getBoolean("checks.timer.block-stutter-hits", false);
+    this.zeroNetworkTolerance = plugin.settings().getBoolean("checks.timer.low-tolerance", false) && plugin.settings().getBoolean("checks.timer.block-stutter-hits", false);
     // Send a notice message to the server owner if zero tolerance is enabled
     if (zeroNetworkTolerance) {
       IntaveLogger.logger().info("Zero network tolerance enabled");

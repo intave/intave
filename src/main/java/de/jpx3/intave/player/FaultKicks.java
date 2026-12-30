@@ -1,7 +1,7 @@
 package de.jpx3.intave.player;
 
 import de.jpx3.intave.IntaveLogger;
-import org.bukkit.configuration.ConfigurationSection;
+import de.jpx3.intave.config.ConfigSection;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,7 +18,7 @@ public final class FaultKicks {
 
   private static final List<String> CONSOLE_OUTPUT = new ArrayList<>();
 
-  public static void applyFrom(ConfigurationSection section) {
+  public static void applyFrom(ConfigSection section) {
     POSITION_FAULTS = loadFrom(section, "position-faults", "position faults");
     MISSING_POSITION_UPDATE = loadFrom(section, "missing-position-update", "missing position updates");
     FEEDBACK_FAULTS = loadFrom(section, "feedback-faults", "feedback faults");
@@ -49,7 +49,7 @@ public final class FaultKicks {
     }
   }
 
-  private static boolean loadFrom(ConfigurationSection section, String key, String warnMessage) {
+  private static boolean loadFrom(ConfigSection section, String key, String warnMessage) {
     boolean value = section == null || section.getBoolean(key, true);
     if (!value) {
 //      IntaveLogger.logger().warn("Disabled fault kicks for " + warnMessage + " (not recommended)");

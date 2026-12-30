@@ -94,11 +94,14 @@ class MetricsTest {
       assertNull(services.load(Metrics.class));
       services.unregister(HealthyService.class, existing);
 
-      Resources.resourceFromFile(directory.resolve("bStats/config.yml").toFile()).write("enabled: false\nserverUuid: test\n");
-      module.enable();
-      assertFalse(module.isEnabled());
-      assertNull(schedulerField.get(module));
-      assertNull(services.load(Metrics.class));
+      var config = Resources.resourceFromFile(directory.resolve("bStats/config.yml").toFile());
+      for (String disabled : List.of("false", "no", "No", "NO", "off", "Off", "OFF")) {
+        config.write("enabled: " + disabled + "\nserverUuid: test\n");
+        module.enable();
+        assertFalse(module.isEnabled(), disabled);
+        assertNull(schedulerField.get(module));
+        assertNull(services.load(Metrics.class));
+      }
     } finally {
       try {
         module.disable();

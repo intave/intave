@@ -12,14 +12,12 @@
 package de.jpx3.intave.config;
 
 import ac.intave.access.check.Check;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
+import de.jpx3.intave.IntavePlugin;
 
 import java.util.Locale;
 
 public class ConfigurationService {
-  private final ConfigSelectionResolver resolver = new ConfigSelectionResolver();
-  private YamlConfiguration configuration;
+  private ConfigSection configuration;
   private String invalidConfigurationFile;
 
   public void init() {
@@ -27,17 +25,14 @@ public class ConfigurationService {
   }
 
   private void loadConfiguration() {
-    ConfigurationLoader loader = resolver.resolve().loader();
+    ConfigurationLoader loader = new ConfigurationLoader(IntavePlugin.singletonInstance().dataFolder());
     configuration = loader.fetchConfiguration();
     migrateCheckNames(configuration);
     migrateFilterSettings(configuration);
-    invalidConfigurationFile = resolver.invalidConfigurationFile();
-    if (invalidConfigurationFile == null) {
-      invalidConfigurationFile = loader.invalidConfigurationFile();
-    }
+    invalidConfigurationFile = loader.invalidConfigurationFile();
   }
 
-  public YamlConfiguration configuration() {
+  public ConfigSection configuration() {
     return configuration;
   }
 
@@ -52,20 +47,20 @@ public class ConfigurationService {
     loadConfiguration();
   }
 
-  static void migrateCheckNames(YamlConfiguration configuration) {
-    ConfigurationSection checks = configuration.getConfigurationSection("check");
+  static void migrateCheckNames(ConfigSection configuration) {
+    ConfigSection checks = configuration.section("check");
     if (checks == null) {
       return;
     }
     mergeLegacyChecks(checks, "autoclicker", "clickpatterns", "patterns", "clickspeedlimiter", "speed-limit");
     mergeLegacyChecks(checks, "interaction", "interactionraytrace", "raytrace", "breakspeedlimiter", "break-speed");
-    for (String name : checks.getKeys(false)) {
+    for (String name : checks.keys()) {
       Check check = Check.fromName(name);
       if (check == null) {
         continue;
       }
       String key = check.typeName().toLowerCase(Locale.ROOT);
-      ConfigurationSection legacy = checks.getConfigurationSection(name);
+      ConfigSection legacy = checks.section(name);
       if (legacy != null && !name.equals(key)) {
         if (!checks.contains(key)) {
           copySettings(legacy, checks.createSection(key));
@@ -75,10 +70,10 @@ public class ConfigurationService {
     }
     migrateSpearSwap(checks);
     migrateVelocityStatistics(checks);
-    ConfigurationSection interaction = checks.getConfigurationSection("interaction");
+    ConfigSection interaction = checks.section("interaction");
     if (interaction != null && interaction.contains("break-speed")) {
       // Prefer the shared commands. Old limiter-only configurations have no parent thresholds.
-      ConfigurationSection legacy = interaction.getConfigurationSection("break-speed.thresholds");
+      ConfigSection legacy = interaction.section("break-speed.thresholds");
       if (!interaction.contains("thresholds") && legacy != null) {
         copySettings(legacy, interaction.createSection("thresholds"));
       }
@@ -86,20 +81,20 @@ public class ConfigurationService {
     }
   }
 
-  private static void migrateSpearSwap(ConfigurationSection checks) {
-    ConfigurationSection autoclicker = checks.getConfigurationSection("autoclicker");
+  private static void migrateSpearSwap(ConfigSection checks) {
+    ConfigSection autoclicker = checks.section("autoclicker");
     if (autoclicker == null) {
       return;
     }
-    ConfigurationSection spearSwap = autoclicker.getConfigurationSection("spear-swap");
+    ConfigSection spearSwap = autoclicker.section("spear-swap");
     if (!checks.contains("macro")) {
-      ConfigurationSection macro = checks.createSection("macro");
+      ConfigSection macro = checks.createSection("macro");
       boolean enabled = legacyCheckEnabled(autoclicker)
         && (spearSwap == null || !spearSwap.contains("enabled") || legacyCheckEnabled(spearSwap));
       macro.set("enabled", enabled);
-      ConfigurationSection thresholds = autoclicker.getConfigurationSection("spear-swap.thresholds");
+      ConfigSection thresholds = autoclicker.section("spear-swap.thresholds");
       if (thresholds == null) {
-        thresholds = autoclicker.getConfigurationSection("thresholds");
+        thresholds = autoclicker.section("thresholds");
       }
       if (thresholds != null) {
         copySettings(thresholds, macro.createSection("thresholds"));
@@ -108,8 +103,8 @@ public class ConfigurationService {
     autoclicker.set("spear-swap", null);
   }
 
-  private static void migrateVelocityStatistics(ConfigurationSection checks) {
-    ConfigurationSection statistics = checks.getConfigurationSection("timer.statistics");
+  private static void migrateVelocityStatistics(ConfigSection checks) {
+    ConfigSection statistics = checks.section("timer.statistics");
     if (statistics == null) {
       return;
     }
@@ -122,7 +117,7 @@ public class ConfigurationService {
     checks.set("timer.statistics", null);
   }
 
-  static void migrateFilterSettings(YamlConfiguration configuration) {
+  static void migrateFilterSettings(ConfigSection configuration) {
     if (!configuration.contains("check.filter.enabled")) {
       configuration.set("check.filter.enabled", true);
     }
@@ -138,14 +133,14 @@ public class ConfigurationService {
   }
 
   private static void mergeLegacyChecks(
-    ConfigurationSection checks, String name, String primaryName, String primaryPart, String limiterName, String limiterPart
+    ConfigSection checks, String name, String primaryName, String primaryPart, String limiterName, String limiterPart
   ) {
-    ConfigurationSection primary = checks.getConfigurationSection(primaryName);
-    ConfigurationSection limiter = checks.getConfigurationSection(limiterName);
+    ConfigSection primary = checks.section(primaryName);
+    ConfigSection limiter = checks.section(limiterName);
     if (primary == null && limiter == null) {
       return;
     }
-    ConfigurationSection group = checks.getConfigurationSection(name);
+    ConfigSection group = checks.section(name);
     if (group != null) {
       if (limiter != null && !group.contains(limiterPart)) {
         copySettings(limiter, group.createSection(limiterPart));
@@ -169,14 +164,14 @@ public class ConfigurationService {
     group.set(limiterPart + ".enabled", limiter != null && (limiterEnabled || !enabled));
   }
 
-  private static boolean legacyCheckEnabled(ConfigurationSection section) {
+  private static boolean legacyCheckEnabled(ConfigSection section) {
     Object value = section == null ? null : section.get("enabled");
     return value instanceof Number ? ((Number) value).intValue() != 0 : Boolean.parseBoolean(String.valueOf(value));
   }
 
-  private static void copySettings(ConfigurationSection source, ConfigurationSection target) {
-    for (String key : source.getKeys(false)) {
-      ConfigurationSection child = source.getConfigurationSection(key);
+  private static void copySettings(ConfigSection source, ConfigSection target) {
+    for (String key : source.keys()) {
+      ConfigSection child = source.section(key);
       if (child == null) {
         target.set(key, source.get(key));
       } else {

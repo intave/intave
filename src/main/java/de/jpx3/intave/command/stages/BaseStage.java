@@ -167,7 +167,7 @@ public final class BaseStage extends CommandStage {
   public void language(User user, @Optional LanguagePreference preference) {
     boolean temporary = preference != null && !IntavePlugin.singletonInstance().cloud().setLanguage(user, preference);
     ProtocolMetadata protocol = user.meta().protocol();
-    user.sendTranslatedMessage("language.current", protocol.languagePreference.get().display(protocol.locale()));
+    user.sendMessage(protocol.languagePreference.get().display(protocol.locale()));
     if (preference == null) {
       user.sendTranslatedMessage("usage.language");
     } else if (temporary) {

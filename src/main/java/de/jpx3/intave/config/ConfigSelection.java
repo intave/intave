@@ -1,47 +1,39 @@
-package de.jpx3.intave.config;
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
 
-import de.jpx3.intave.IntavePlugin;
+package de.jpx3.intave.config;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.Function;
+import java.util.Locale;
 
-public enum ConfigSelection {
-  SIMPLE(SimpleConfigurationLoader::new,"this", "simple"),
-  ADVANCED(AdvancedConfigurationLoader::new, "advanced", "adv"),
-  ONLINE(OnlineConfigurationLoader::new, "online", "on", "cloud", "cloud-based"),
-  LEGACY(LegacyConfigurationLoader::new, "legacy", "old");
+enum ConfigSelection {
+  SIMPLE("this"),
+  ADVANCED("adv"),
+  ONLINE("on", "cloud", "cloud-based"),
+  LEGACY("old");
 
+  private final List<String> aliases;
 
-  final List<String> alia;
-  final Function<IntavePlugin, ? extends ConfigurationLoader> loader;
-
-  ConfigSelection(String... alia) {
-    this.alia = Arrays.asList(alia);
-    this.loader = null;
+  ConfigSelection(String... aliases) {
+    this.aliases = Arrays.asList(aliases);
   }
 
-  ConfigSelection(Function<IntavePlugin, ? extends ConfigurationLoader> loader, String... alia) {
-    this.alia = Arrays.asList(alia);
-    this.loader = loader;
-  }
-
-  public ConfigurationLoader loader() {
-    return loader.apply(IntavePlugin.singletonInstance());
-  }
-
-  public static ConfigSelection from(String name) {
-    if (name.contains("/")) {
-      name = name.split("/")[0];
-    }
-    for (ConfigSelection value : values()) {
-      if (value.name().equalsIgnoreCase(name)) {
-        return value;
-      }
-      if (value.alia.contains(name.toLowerCase())) {
-        return value;
+  static ConfigSelection from(ConfigSection config) {
+    String name = config.getString("config", "LEGACY").split("/", 2)[0].toLowerCase(Locale.ROOT);
+    for (ConfigSelection selection : values()) {
+      if (selection.name().equalsIgnoreCase(name) || selection.aliases.contains(name)) {
+        return selection;
       }
     }
-    return null;
+    throw new IllegalArgumentException("Invalid config type: " + name);
   }
 }

@@ -6,14 +6,9 @@ import ac.intave.access.IntaveBootFailureException;
 import de.jpx3.intave.annotate.HighOrderService;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
-import org.bukkit.configuration.InvalidConfigurationException;
-import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
-import java.io.IOException;
-import java.io.InputStreamReader;
-
-import static java.nio.charset.StandardCharsets.UTF_8;
+import java.io.UncheckedIOException;
 
 @HighOrderService
 public final class OldConfigurationService {
@@ -42,15 +37,14 @@ public final class OldConfigurationService {
       }
       selected.write(defaults);
     }
-    try (InputStreamReader reader = new InputStreamReader(selected.read(), UTF_8)) {
-      YamlConfiguration configuration = new YamlConfiguration();
-      configuration.load(reader);
+    try {
+      ConfigSection configuration = ConfigSection.load(selected);
       String configurationIdentifier = configuration.getString("config-identifier");
       if (configurationIdentifier == null) {
         throw new IntaveBootFailureException("It seems like you are using an old/invalid configuration");
       }
       return configurationIdentifier;
-    } catch (InvalidConfigurationException | IOException exception) {
+    } catch (IllegalArgumentException | UncheckedIOException exception) {
       throw new IntaveBootFailureException("It seems like your configuration is invalid", exception);
     }
   }
@@ -82,7 +76,7 @@ public final class OldConfigurationService {
     return loader;
   }
 
-  public YamlConfiguration configuration() {
+  public ConfigSection configuration() {
     return loader.configuration();
   }
 

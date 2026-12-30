@@ -136,6 +136,9 @@ dependencies {
   implementation("ac.intave:access:15.1.1") { isTransitive = false }
   implementation("ac.intave:samples:0.0.21") { isTransitive = false }
   implementation("ac.intave:cloud-protocol:0.0.22") { isTransitive = false }
+  implementation("space.arim.dazzleconf:dazzleconf-yaml:2.0.0-M3")
+  // Source positions for comment-preserving upgrades of legacy files.
+  implementation("org.yaml:snakeyaml:2.7")
   implementation("it.unimi.dsi:fastutil:8.5.18")
   implementation("com.viaversion:nbt:5.4.1")
   implementation("net.bytebuddy:byte-buddy:1.18.2")
@@ -145,6 +148,7 @@ dependencies {
   // Server-provided APIs and compile-time annotations.
   compileOnly("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
   compileOnly("org.jetbrains:annotations:23.1.0")
+  compileOnly("org.apiguardian:apiguardian-api:1.1.2")
   compileOnly("org.geysermc.floodgate:api:2.2.5-SNAPSHOT")
   compileOnly("io.netty:netty-handler:4.1.142.Final")
 
@@ -294,7 +298,7 @@ bukkit {
     )
     node("admin", "Manage checks, cloud operations and server diagnostics.",
       "staff", "command", "command.verbose", "command.check", "command.cloud", "command.diagnostics",
-      "command.diagnostics.lootchest", op = true)
+      "command.diagnostics.lootchest", "command.diagnostics.inventory", op = true)
 
     node("alert.receive", "Receive staff alerts.")
     node("alert.send", "Send staff alerts.")
@@ -319,6 +323,7 @@ bukkit {
     node("command.diagnostics.logs", "Capture packet logs and server thread dumps.")
     node("command.diagnostics.modify", "Run live experiments and invalidate caches.")
     node("command.diagnostics.lootchest", "Open the diagnostic loot chest.")
+    node("command.diagnostics.inventory", "Equip yourself with a survival inventory for testing.")
     node("notices.system", "See configuration, proxy setup and update details.")
 
     // Existing grants expand into the actions they previously covered.
@@ -1123,11 +1128,14 @@ tasks {
 
   shadowJar {
     archiveFileName.set("$simpleName-bundled.jar")
+    relocate("space.arim.dazzleconf", "de.jpx3.intave.library.dazzleconf")
+    relocate("org.yaml.snakeyaml", "de.jpx3.intave.library.snakeyaml")
     archiveClassifier.set("bundled")
     from("src/bundled/resources")
     minimize {
       // Preserve public Intave APIs and libraries with reflection or JNI entry points.
       exclude(dependency("ac.intave:.*:.*"))
+      exclude(dependency("space.arim.dazzleconf:.*:.*"))
       exclude(dependency("net.bytebuddy:byte-buddy:.*"))
       exclude(dependency("com.github.luben:zstd-jni:.*"))
     }

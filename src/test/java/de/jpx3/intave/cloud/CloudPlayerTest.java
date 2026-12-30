@@ -72,6 +72,7 @@ import de.jpx3.intave.cloud.protocol.Attestations;
 import de.jpx3.intave.cloud.protocol.CloudToken;
 import de.jpx3.intave.cloud.protocol.pipeline.StandardClientRetriever;
 import de.jpx3.intave.cloud.request.CloudStorageGateaway;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.BackgroundExecutors.ExecutorType;
 import de.jpx3.intave.executor.Synchronizer;
@@ -119,7 +120,6 @@ import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.command.ConsoleCommandSender;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.AfterEach;
@@ -235,7 +235,7 @@ final class CloudPlayerTest {
     executors = (Map<ExecutorType, ExecutorService>) field(BackgroundExecutors.class, "executorServices").get(null);
     previousExecutor = executors.put(ExecutorType.IN_TIME, MoreExecutors.newDirectExecutorService());
     channels = new MessageChannelSubscriptions(user);
-    cloud.configInit(new YamlConfiguration());
+    cloud.configInit(new ConfigSection());
     access = new IntaveAccessService(pluginWithCloud()).cloud();
     field(Cloud.class, "session").set(cloud, session);
     field(Session.class, "channel").set(session, channel);
@@ -1269,7 +1269,7 @@ final class CloudPlayerTest {
       var login = assertInstanceOf(ServerboundPlayerLogin.class, channel.readOutbound());
       commands.execute(player, "lang DE-at");
       assertSame(Language.AUSTRIAN_GERMAN, user.language());
-      assertEquals(List.of(Language.AUSTRIAN_GERMAN.text("language.current", "de_AT")), messages);
+      assertEquals(List.of(Language.AUSTRIAN_GERMAN.text("language.current")), messages);
       channel.writeInbound(new ClientboundSetPlayerId(login.identity(), PLAYER_ID));
       assertMetadata(PLAYER_ID, "Unknown", "fr_FR");
       assertLanguageRequest();
@@ -1286,8 +1286,10 @@ final class CloudPlayerTest {
       assertMetadata(PLAYER_ID, "Unknown", "ja_jp");
       assertSame(Language.AUSTRIAN_GERMAN, user.language());
       assertSame(Language.AUSTRIAN_GERMAN, cloud.loginLanguage(uuid));
+      messages.clear();
       commands.execute(player, "language auto");
       assertSame(Language.JAPANESE, user.language());
+      assertEquals(List.of(Language.JAPANESE.text("language.automatic")), messages);
       assertSame(Language.JAPANESE, cloud.loginLanguage(uuid));
       var reset = assertInstanceOf(ServerboundPlayerStoreSet.class, channel.readOutbound());
       assertEquals(set.key(), reset.key());
@@ -1335,7 +1337,7 @@ final class CloudPlayerTest {
   @Test
   void languageChangesAreExplicitlyTemporaryWithoutCloudStorage() throws Exception {
     languageAllowed = true;
-    var config = new YamlConfiguration();
+    var config = new ConfigSection();
     config.set("check.cloud.features.storage", false);
     cloud.configInit(config);
     cloud.playerLogin(player);
@@ -1345,7 +1347,7 @@ final class CloudPlayerTest {
     assertNull(channel.readOutbound());
 
     field(Cloud.class, "session").set(cloud, null);
-    cloud.configInit(new YamlConfiguration());
+    cloud.configInit(new ConfigSection());
     messages.clear();
     withBanConsole((console, replies) -> BaseStage.singletonInstance().execute(player, "language traditional chinese"));
     assertSame(Language.TRADITIONAL_CHINESE, user.language());
@@ -1667,7 +1669,7 @@ final class CloudPlayerTest {
 
   @Test
   void commandReportsAreAttestedAndIndependentOfStorageSettings() {
-    YamlConfiguration settings = new YamlConfiguration();
+    ConfigSection settings = new ConfigSection();
     settings.set("check.cloud.features.storage", false);
     cloud.configInit(settings);
     assertFalse(cloud.requestPlayerStore(user, "key", ignored -> fail()));

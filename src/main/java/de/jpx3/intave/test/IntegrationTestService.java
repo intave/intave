@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.test;
 
-import com.google.common.base.Charsets;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
@@ -24,6 +23,7 @@ import de.jpx3.intave.block.shape.resolve.BlockShapeDrillTests;
 import de.jpx3.intave.block.shape.resolve.BlockShapePipelineTests;
 import de.jpx3.intave.block.state.BlockStateMaterialTests;
 import de.jpx3.intave.block.variant.BlockVariantTests;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.entity.size.EntitySizeTests;
 import de.jpx3.intave.executor.BackgroundExecutors;
@@ -37,14 +37,13 @@ import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
@@ -79,9 +78,9 @@ public final class IntegrationTestService extends Module {
         PluginDescriptionFile description = plugin.getDescription();
         bigString.append(description.getMain());
         bigString.append(description.getVersion());
-        YamlConfiguration config = loadConfiguration(plugin);
+        ConfigSection config = loadConfiguration(plugin);
         if (config != null) {
-          bigString.append(config.saveToString());
+          bigString.append(config.toYaml());
         }
       }
     } catch (Throwable werfbares) {
@@ -111,17 +110,15 @@ public final class IntegrationTestService extends Module {
   }
 
   @Nullable
-  private static YamlConfiguration loadConfiguration(Plugin plugin) {
-    YamlConfiguration config = new YamlConfiguration();
-    InputStream resource = plugin.getResource("config.yml");
-    if (resource == null) {
-      return null;
-    }
-    try {
-      InputStreamReader reader = new InputStreamReader(resource, Charsets.UTF_8);
-      config.load(reader);
-      return config;
-    } catch (Throwable whoAsked) {
+  private static ConfigSection loadConfiguration(Plugin plugin) {
+    try (InputStream resource = plugin.getResource("config.yml")) {
+      if (resource == null) {
+        return null;
+      }
+      Resource copy = Resources.memoryResource();
+      copy.write(resource);
+      return ConfigSection.load(copy);
+    } catch (IOException | IllegalArgumentException ignored) {
       return null;
     }
   }

@@ -13,9 +13,8 @@ package de.jpx3.intave.cloud;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.cloud.protocol.CloudToken;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.share.Result;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
 
 public final class CloudConfig {
   // Match Monolith's opt-in without changing ordinary login metadata or IP mitigations.
@@ -42,19 +41,15 @@ public final class CloudConfig {
     return this.features;
   }
 
-  public static CloudConfig from(YamlConfiguration configuration) {
-    ConfigurationSection current = configuration.getConfigurationSection("check.cloud");
-    ConfigurationSection legacy = configuration.getConfigurationSection("cloud");
+  public static CloudConfig from(ConfigSection configuration) {
+    ConfigSection current = configuration.section("check.cloud");
+    ConfigSection legacy = configuration.section("cloud");
     return from(current, legacy);
   }
 
-  public static CloudConfig from(ConfigurationSection section) {
-    return from(section, null);
-  }
-
   private static CloudConfig from(
-    ConfigurationSection section,
-    ConfigurationSection legacySection
+    ConfigSection section,
+    ConfigSection legacySection
   ) {
     CloudConfig config = new CloudConfig();
     if (booleanValue(section, legacySection, false, "enabled")) {
@@ -90,8 +85,8 @@ public final class CloudConfig {
   }
 
   private static boolean booleanValue(
-    ConfigurationSection section,
-    ConfigurationSection legacySection,
+    ConfigSection section,
+    ConfigSection legacySection,
     boolean def,
     String... paths
   ) {
@@ -109,8 +104,8 @@ public final class CloudConfig {
   }
 
   private static String stringValue(
-    ConfigurationSection section,
-    ConfigurationSection legacySection,
+    ConfigSection section,
+    ConfigSection legacySection,
     String def,
     String... paths
   ) {

@@ -16,11 +16,11 @@ import com.google.common.base.Throwables;
 import de.jpx3.intave.cloud.exception.ExceptionCollector;
 import de.jpx3.intave.cloud.exception.ExceptionContext;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
+import de.jpx3.intave.config.ConfigSection;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelOutboundBuffer;
 import io.netty.channel.WriteBufferWaterMark;
 import io.netty.channel.embedded.EmbeddedChannel;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
 import java.nio.channels.ClosedChannelException;
@@ -275,7 +275,7 @@ final class ExceptionCollectorTest {
   @Test
   void heartbeatAndShutdownSendOnlyPendingReportsAfterNegotiation() throws ReflectiveOperationException {
     var cloud = new Cloud();
-    cloud.configInit(new YamlConfiguration());
+    cloud.configInit(new ConfigSection());
     assertFalse(cloud.collectException(new RuntimeException("disabled")));
     setField(cloud.config(), "connectionSettings", CloudTokenFixture.token("localhost", 1234));
     setField(cloud.config(), "privacyMode", PrivacyMode.HIGHEST_PRIVACY);

@@ -14,12 +14,15 @@ package de.jpx3.intave.check.network.protocol;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonMovement;
 import de.jpx3.intave.block.tick.piston.PistonTick;
+import de.jpx3.intave.check.network.Protocol;
+import de.jpx3.intave.config.CrystalOptimizerMode;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.immutable.BundleDelimiterPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableAttackEntityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityDestroyPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
@@ -29,6 +32,7 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
@@ -53,6 +57,79 @@ import static org.junit.jupiter.api.Assertions.*;
 final class MarlowsCrystalOptimizerPacketTest extends ProtocolPacketTestBase {
   private static final BlockPosition BASE = new BlockPosition(-2, 63, 1);
   private static final int CRYSTAL = 42;
+
+  @Test
+  void crystalRepicksRespectTheModeBeforeStandaloneAttackPackets() throws Exception {
+    for (var mode : CrystalOptimizerMode.values()) {
+      field(Protocol.class, "crystalOptimizerMode").set(check, mode);
+      for (int protocol = VER_1_21_2; protocol < VER_26_1_1; protocol++) {
+        testClient(protocol, user -> {
+          attack(user, CRYSTAL);
+          use(user, BASE, Direction.UP, 1);
+          if (mode == CrystalOptimizerMode.ALLOW) {
+            receive(user, CLIENT_TICK_END);
+          } else {
+            expectConflict(user, "block target changed");
+          }
+        });
+      }
+    }
+  }
+
+  @Test
+  void allowAcceptsCrystalRepicksAndImmediateReplacement() throws Exception {
+    field(Protocol.class, "crystalOptimizerMode").set(check, CrystalOptimizerMode.ALLOW);
+    forEachClient(user -> {
+      BlockPosition otherBase = BASE.add(-2, 0, 0);
+      spawnCrystal(user, 43, otherBase);
+      attack(user, CRYSTAL);
+      attack(user, 43);
+      use(user, otherBase, Direction.UP, 1);
+      receive(user, CLIENT_TICK_END);
+      attack(user, CRYSTAL);
+      receive(user, CLIENT_TICK_END);
+      use(user, BASE, Direction.UP, 2);
+      receive(user, CLIENT_TICK_END);
+    });
+  }
+
+  @Test
+  void allowStillChecksOtherTargetsAndPredictionSequences() throws Exception {
+    field(Protocol.class, "crystalOptimizerMode").set(check, CrystalOptimizerMode.ALLOW);
+    forEachClient(user -> {
+      attack(user, CRYSTAL);
+      attack(user, 99);
+      expectConflict(user, "entity target changed");
+      attack(user, 99);
+      use(user, BASE, Direction.UP, 1);
+      expectConflict(user, "block target changed");
+      attack(user, CRYSTAL);
+      use(user, BASE, Direction.UP, 3);
+      expectConflict(user, "expected sequence 2");
+      setHotbarItem(user, 0, "stone");
+      attack(user, CRYSTAL);
+      use(user, BASE, Direction.UP, 4);
+      expectConflict(user, "block target changed");
+    });
+  }
+
+  @Test
+  void bothDetectionModesCheckCrystalRepicksAndObstruction() throws Exception {
+    for (var mode : new CrystalOptimizerMode[]{CrystalOptimizerMode.DETECT, CrystalOptimizerMode.DETECT_AND_BLOCK}) {
+      field(Protocol.class, "crystalOptimizerMode").set(check, mode);
+      forEachClient(user -> {
+        spawnCrystal(user, 43, BASE.add(-2, 0, 0));
+        attack(user, CRYSTAL);
+        attack(user, 43);
+        expectConflict(user, "entity target changed");
+        attack(user, CRYSTAL);
+        use(user, BASE, Direction.UP, 1);
+        expectConflict(user, "block target changed");
+        use(user, BASE, Direction.UP, 2);
+        expectConflict(user, "end crystal obstructs block");
+      });
+    }
+  }
 
   @Test
   void placingThroughTheCrystalInTheAttackTickChangesTheTarget() {
@@ -337,18 +414,22 @@ final class MarlowsCrystalOptimizerPacketTest extends ProtocolPacketTestBase {
 
   private void forEachClient(Consumer<User> scenario) {
     for (int protocol : new int[]{VER_26_1_1, VER_26_2, VER_26_3, VER_26_4, VER_26_4_1}) {
-      User user = user(protocol);
-      user.meta().abilities().setGameMode(GameMode.SURVIVAL);
-      user.meta().movement().setPosition(0, 64, 0);
-      setHotbarItem(user, 0, "end_crystal");
-      spawnCrystal(user, CRYSTAL, BASE);
-      var constraints = new Constraints(user, check);
-      linker.linkSubscriptionsIn(constraints);
-      receive(user, CLIENT_TICK_END);
-      scenario.accept(user);
-      assertTrue(diagnostics.isEmpty(), () -> "protocol " + protocol + " " + diagnostics);
-      linker.removeSubscriptionsOf(constraints);
+      testClient(protocol, scenario);
     }
+  }
+
+  private void testClient(int protocol, Consumer<User> scenario) {
+    User user = user(protocol);
+    user.meta().abilities().setGameMode(GameMode.SURVIVAL);
+    user.meta().movement().setPosition(0, 64, 0);
+    setHotbarItem(user, 0, "end_crystal");
+    spawnCrystal(user, CRYSTAL, BASE);
+    var constraints = new Constraints(user, check);
+    linker.linkSubscriptionsIn(constraints);
+    receive(user, CLIENT_TICK_END);
+    scenario.accept(user);
+    assertTrue(diagnostics.isEmpty(), () -> "protocol " + protocol + " " + diagnostics);
+    linker.removeSubscriptionsOf(constraints);
   }
 
   private void spawnCrystal(User user, int id, BlockPosition base) {
@@ -379,9 +460,16 @@ final class MarlowsCrystalOptimizerPacketTest extends ProtocolPacketTestBase {
   }
 
   private void attack(User user, int id) {
-    MutableAttackEntityPacket attack = packet(user, ATTACK_ENTITY);
-    attack.setEntityId(id);
-    receive(user, ATTACK_ENTITY, attack);
+    if (user.protocolVersion() >= VER_26_1_1) {
+      MutableAttackEntityPacket attack = packet(user, ATTACK_ENTITY);
+      attack.setEntityId(id);
+      receive(user, ATTACK_ENTITY, attack);
+    } else {
+      MutableEntityUsePacket attack = packet(user, USE_ENTITY);
+      attack.setEntityId(id);
+      attack.setAction(EntityUseAction.ATTACK);
+      receive(user, USE_ENTITY, attack);
+    }
     receive(user, user.protocolVersion() >= VER_26_3 ? PUNCH : ARM_ANIMATION);
   }
 

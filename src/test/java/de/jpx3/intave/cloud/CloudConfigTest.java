@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.cloud;
 
-import org.bukkit.configuration.file.YamlConfiguration;
+import de.jpx3.intave.config.ConfigSection;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class CloudConfigTest {
   @Test
   void legacyCloudSectionRemainsDisabled() {
-    YamlConfiguration configuration = new YamlConfiguration();
+    ConfigSection configuration = new ConfigSection();
     configuration.set("cloud.enabled", false);
     configuration.set("cloud.features.cloud-storage", false);
     configuration.set("cloud.features.cloud-trustfactor", false);
@@ -39,7 +39,7 @@ final class CloudConfigTest {
 
   @Test
   void currentCloudPathsTakePrecedenceOverLegacyPaths() {
-    YamlConfiguration configuration = new YamlConfiguration();
+    ConfigSection configuration = new ConfigSection();
     configuration.set("cloud.features.cloud-storage", false);
     configuration.set("cloud.features.cloud-trustfactor", false);
     configuration.set("cloud.features.cloud-heuristics", false);
@@ -56,9 +56,9 @@ final class CloudConfigTest {
 
   @Test
   void missingAndExampleTokensFailClosed() {
-    YamlConfiguration missingToken = new YamlConfiguration();
+    ConfigSection missingToken = new ConfigSection();
     missingToken.set("check.cloud.enabled", true);
-    YamlConfiguration exampleToken = new YamlConfiguration();
+    ConfigSection exampleToken = new ConfigSection();
     exampleToken.set("check.cloud.enabled", true);
     exampleToken.set("check.cloud.token", "ct_EXAMPLE-TOKEN");
 
@@ -75,7 +75,7 @@ final class CloudConfigTest {
 
   @Test
   void invalidTokenExplainsWhyNoConnectionWasAttemptedWithoutEchoingTheToken() {
-    YamlConfiguration configuration = new YamlConfiguration();
+    ConfigSection configuration = new ConfigSection();
     configuration.set("check.cloud.enabled", true);
     configuration.set("check.cloud.token", "secret");
 

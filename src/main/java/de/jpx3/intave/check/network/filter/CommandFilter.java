@@ -19,6 +19,7 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.network.Filter;
 import de.jpx3.intave.command.stages.BaseStage;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.OutboundChat;
@@ -26,7 +27,6 @@ import de.jpx3.intave.packet.contract.mutable.*;
 import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
-import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayDeque;
@@ -55,16 +55,16 @@ public final class CommandFilter extends MetaCheckPart<Filter, CommandFilter.Met
   private final Map<String, String> redirects = new LinkedHashMap<>();
   private final Map<String, String> shortcuts = new LinkedHashMap<>();
 
-  public CommandFilter(Filter parent, @Nullable ConfigurationSection reroute) {
+  public CommandFilter(Filter parent, @Nullable ConfigSection reroute) {
     this(parent, reroute, IntaveLogger.logger(), System::nanoTime);
   }
 
-  public CommandFilter(Filter parent, @Nullable ConfigurationSection reroute, @Nullable Logger logger, LongSupplier nanoTime) {
+  public CommandFilter(Filter parent, @Nullable ConfigSection reroute, @Nullable Logger logger, LongSupplier nanoTime) {
     super(parent, Metadata.class);
     this.logger = logger;
     this.nanoTime = nanoTime;
     if (reroute == null) return;
-    for (String key : reroute.getKeys(false)) {
+    for (String key : reroute.keys()) {
       String target = reroute.getString(key);
       if (target == null || target.toLowerCase(Locale.ROOT).contains("root") || IntavePlugin.command().matches(key)) {
         continue;
