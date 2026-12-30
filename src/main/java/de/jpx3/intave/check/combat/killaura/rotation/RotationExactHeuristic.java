@@ -55,13 +55,11 @@ public class RotationExactHeuristic extends ClassicHeuristic<RotationExactHeuris
     if (yawSpeed > 1.0) {
       float perfectYaw = attackData.perfectYaw();
       float closestPerfectYaw = attackData.perfectClosestYaw();
-      float distanceToPerfectYaw = MathHelper.distanceInDegrees(perfectYaw, rotationYaw);
-      float distanceToClosestPerfectYaw = MathHelper.distanceInDegrees(closestPerfectYaw, rotationYaw);
-
-      // Axis-aligned bounding-box clamping collapses closest yaw to exact cardinal angles (0, +-90, +-180),
-      // which default mouse sensitivity (0.15 deg/count) hits routinely.
-      boolean exactCenterYaw = distanceToPerfectYaw == 0 && perfectYaw % 90 != 0;
-      boolean exactClosestYaw = distanceToClosestPerfectYaw == 0 && closestPerfectYaw % 90 != 0;
+      // The client accumulates yaw. Subtracting in float can round a near miss to a whole turn.
+      double yaw = rotationYaw % 360.0;
+      // Clamping to the bounding box often gives an exact cardinal angle.
+      boolean exactCenterYaw = perfectYaw % 90 != 0 && (yaw - perfectYaw) % 360 == 0;
+      boolean exactClosestYaw = closestPerfectYaw % 90 != 0 && (yaw - closestPerfectYaw) % 360 == 0;
       if (exactCenterYaw || exactClosestYaw) {
         flag(user, "violation.exactYaw", "");
         user.nerf(AttackNerfStrategy.CRITICALS, nerfId);

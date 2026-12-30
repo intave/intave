@@ -136,6 +136,44 @@ final class HeuristicsPacketTest {
   }
 
   @Test
+  void turningBetweenBlocksWhileHoldingAttackDoesNotCountAsCombat() throws Exception {
+    linker.linkSubscriptionsIn(new RotationSnapHeuristic(check));
+    for (int protocol : new int[]{774, 777}) {
+      Client swing = protocol == 774 ? ARM_ANIMATION : PUNCH;
+      Client attackType = protocol == 774 ? USE_ENTITY : ATTACK_ENTITY;
+      var attack = (Packet & MutableEntityInteraction) WirePackets.createPlayPacket(attackType, protocol);
+      attack.setAction(EntityUseAction.ATTACK);
+      for (boolean mining : new boolean[]{true, false}) {
+        User user = user(protocol);
+        withReportCounter(reports -> {
+          for (int yaw = 1; yaw <= 12; yaw++) {
+            sendTurn(user, yaw, 0);
+          }
+          // Interaction sets this on START and clears it on ABORT or STOP.
+          user.meta().attack().inBreakProcess = mining;
+          for (int i = 0; i < 4; i++) {
+            float yaw = i % 2 == 0 ? 192 : 12;
+            receive(user, swing);
+            sendTurn(user, yaw, 0);
+            receive(user, swing);
+            sendTurn(user, yaw + 0.6f, 0);
+          }
+          assertEquals(mining ? 0 : 2, reports.get(), "mining=" + mining + ", protocol=" + protocol);
+          reports.set(0);
+          for (int i = 0; i < 2; i++) {
+            float yaw = i == 0 ? 192 : 12;
+            receive(user, attackType, attack, false);
+            receive(user, swing);
+            sendTurn(user, yaw, 0);
+            sendTurn(user, yaw + 0.6f, 0);
+          }
+          assertEquals(1, reports.get(), "entity attack on protocol " + protocol);
+        });
+      }
+    }
+  }
+
+  @Test
   void turningIntoADiagonalStepRequiresPlacementForAScaffoldReport() throws Exception {
     linker.linkSubscriptionsIn(new RotationSnapHeuristic(check));
     for (int ticksSincePlacement : new int[]{100, 20, 19, 0}) {
@@ -1045,6 +1083,49 @@ final class HeuristicsPacketTest {
       assertEquals(1, timers.ticksSinceLastStop);
       assertEquals(0, toggles.sprintTogglesInTick);
     }
+  }
+
+  @Test
+  void exactYawKeepsSmallDifferencesAfterFullTurns() throws Exception {
+    linker.linkSubscriptionsIn(new RotationExactHeuristic(check));
+    User user = user(774);
+    var movement = user.meta().movement();
+    var attack = user.meta().attack();
+    var target = trackTarget(user, 7);
+    field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+    field(attack.getClass(), "lastAttack").setLong(attack, System.currentTimeMillis());
+    movement.setPosition(0, 0, 0);
+
+    // Nearby target positions on the relative movement grid, just off a -30 degree turn.
+    for (boolean closest : new boolean[]{false, true}) {
+      target.position.posX = (closest ? 3312 : 3008) / 4096.0;
+      target.position.posZ = (closest ? 4837 : 5210) / 4096.0;
+      target.position.newPosX = target.position.posX + 0.1;
+      attack.updatePerfectRotation();
+      float targetYaw = closest ? attack.perfectClosestYaw() : attack.perfectYaw();
+      assertNotEquals(-30f, targetYaw);
+      assertEquals(-30f, targetYaw, 0.0001f);
+      withReportCounter(reports -> {
+        for (float previousYaw : new float[]{0, 3600, -3600}) {
+          movement.setLastRotation(new Rotation(previousYaw, 0));
+          movement.setRotation(previousYaw - 200 * 0.15f, 0);
+          receive(user, LOOK);
+          assertEquals(0, reports.get(), "previous yaw " + previousYaw + ", closest=" + closest);
+        }
+      });
+    }
+
+    target.position.posX = 1.5;
+    target.position.posZ = 1.5;
+    target.position.newPosX = 1.6;
+    attack.updatePerfectRotation();
+    assertEquals(-45f, attack.perfectYaw());
+    withReportCounter(reports -> {
+      movement.setLastRotation(new Rotation(3600f, 0));
+      movement.setRotation(3555f, 0);
+      receive(user, LOOK);
+      assertEquals(1, reports.get());
+    });
   }
 
   @Test

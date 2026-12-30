@@ -23,6 +23,7 @@ import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.ClientMath;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -53,6 +54,10 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
 
   @OnReceive(priority = LATER, stage = BEFORE)
   public void receiveSwingPacket(User user, ArmSwing packet) {
+    // Holding attack on a block swings every tick. Entity attacks have their own timestamp.
+    if (packet.hand() == PlayerHand.MAIN_HAND && user.meta().attack().inBreakProcess) {
+      return;
+    }
     metaOf(user).lastSwing = System.currentTimeMillis();
   }
 
