@@ -3144,20 +3144,25 @@ class DebugBoxRendererTest {
         assertNull(viewer.wire.readOutbound());
 
         tick.run();
-        var lerp1 = readHitboxChangeDisplay(viewer.wire, near.boundingBox());
-        assertTrue(lerp1.text().contains("Lerp (client tick)"), lerp1.text());
-        assertTrue(lerp1.text().contains("2 left"), lerp1.text());
-        assertTrue(lerp1.text().contains("Δ "), lerp1.text());
+        var displays = new HitboxDisplays();
+        String lerp1 = displays.readChange(viewer.wire, near.boundingBox());
+        assertTrue(lerp1.startsWith("Zombie #11    Change 1\n"), lerp1);
+        assertTrue(lerp1.endsWith("Lerp (client tick)   2 left\nΔ  X +0.333"), lerp1);
+        displays.assertEdges(de.jpx3.intave.block.type.Material.LIGHT_BLUE_CONCRETE, 12);
+        assertEquals(13, displays.ids().size());
         assertNull(viewer.wire.readOutbound());
 
         tick.run();
-        var lerp2 = readHitboxChangeDisplay(viewer.wire, near.boundingBox());
-        assertTrue(lerp2.text().contains("1 left"), lerp2.text());
+        String lerp2 = displays.readChange(viewer.wire, near.boundingBox());
+        assertTrue(lerp2.contains("1 left"), lerp2);
+        displays.assertEdges(de.jpx3.intave.block.type.Material.LIGHT_BLUE_STAINED_GLASS, 12);
+        assertEquals(25, displays.ids().size());
         assertNull(viewer.wire.readOutbound());
 
         tick.run();
-        var lerp3 = readHitboxChangeDisplay(viewer.wire, near.boundingBox());
-        assertTrue(lerp3.text().contains("final"), lerp3.text());
+        String lerp3 = displays.readChange(viewer.wire, near.boundingBox());
+        assertTrue(lerp3.contains("final"), lerp3);
+        assertFalse(lerp3.contains("Earlier"), lerp3);
         assertNull(viewer.wire.readOutbound());
 
         // Metadata resize (baby zombie) produces a resize entry with new Size.
@@ -3166,9 +3171,13 @@ class DebugBoxRendererTest {
         babyPacket.setBaby(near.typeData(), true);
         PacketEventBus.dispatch(new PacketSendEvent(user, babyPacket));
         tick.run();
-        var resize = readHitboxChangeDisplay(viewer.wire, near.boundingBox());
-        assertTrue(resize.text().contains("Metadata resize"), resize.text());
-        assertTrue(resize.text().contains("Size 0.49 × 0.98 × 0.49"), resize.text());
+        String resize = displays.readChange(viewer.wire, near.boundingBox());
+        assertTrue(resize.contains("Metadata resize"), resize);
+        assertFalse(resize.contains("Δ"), resize);
+        assertTrue(resize.contains("Size 0.60 × 1.95 × 0.60 → 0.49 × 0.98 × 0.49"), resize);
+        assertTrue(resize.endsWith("Earlier  Lerp ×3"), resize);
+        displays.assertEdges(de.jpx3.intave.block.type.Material.PURPLE_CONCRETE, 12);
+        displays.assertEdges(de.jpx3.intave.block.type.Material.LIGHT_BLUE_STAINED_GLASS, 36);
         assertNull(viewer.wire.readOutbound());
 
         // Far teleport snaps immediately with Teleport + snap label.
@@ -3177,33 +3186,36 @@ class DebugBoxRendererTest {
         teleport.setPosition(new Position(100.5, 64, 2.5));
         PacketEventBus.dispatch(new PacketSendEvent(user, teleport));
         tick.run();
-        var snap = readHitboxChangeDisplay(viewer.wire, near.boundingBox());
-        assertTrue(snap.text().contains("Teleport"), snap.text());
-        assertTrue(snap.text().contains("snap"), snap.text());
+        String snap = displays.readChange(viewer.wire, near.boundingBox());
+        assertTrue(snap.contains("Teleport   snap"), snap);
+        assertTrue(snap.endsWith("Earlier  Lerp ×3  Resize"), snap);
+        assertFalse(snap.contains("Size"), snap);
+        displays.assertEdges(de.jpx3.intave.block.type.Material.RED_CONCRETE, 12);
+        displays.assertEdges(de.jpx3.intave.block.type.Material.PURPLE_STAINED_GLASS, 12);
         assertNull(viewer.wire.readOutbound());
 
-        // Additional changes evict the oldest entry once MAX_CHANGES (6) is exceeded.
-        var activeIds = new ArrayList<Set<Integer>>(List.of(lerp1.ids(), lerp2.ids(), lerp3.ids(), resize.ids(), snap.ids()));
+        // The seventh change reuses the first trail frame and changes its material.
         for (int i = 0; i < 2; i++) {
           var step = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
           step.setEntityId(near.entityId());
           step.setPosition(new Position(200.5 + i * 100.0, 64, 2.5));
           PacketEventBus.dispatch(new PacketSendEvent(user, step));
           tick.run();
+          String stepText = displays.readChange(viewer.wire, near.boundingBox());
+          assertTrue(stepText.contains("Change " + (6 + i)), stepText);
           if (i == 1) {
-            assertRemoved(viewer.wire, activeIds.remove(0), false);
+            assertTrue(stepText.endsWith("Earlier  Lerp ×2  Resize  TP ×2"), stepText);
           }
-          activeIds.add(readHitboxChangeDisplay(viewer.wire, near.boundingBox()).ids());
+          assertEquals(6 * 12 + 1, displays.ids().size());
           assertNull(viewer.wire.readOutbound());
         }
-        assertEquals(6, activeIds.size());
+        displays.assertEdges(de.jpx3.intave.block.type.Material.LIGHT_BLUE_STAINED_GLASS, 24);
+        displays.assertEdges(de.jpx3.intave.block.type.Material.RED_STAINED_GLASS, 24);
 
         // Switching to a closer entity retires the previous entity's displays.
         var closer = trackedEntity(viewer, 33, 1.0);
         tick.run();
-        var retiredAll = new HashSet<Integer>();
-        activeIds.forEach(retiredAll::addAll);
-        assertRemoved(viewer.wire, retiredAll);
+        assertRemoved(viewer.wire, displays.ids());
 
         // New change on the newly-nearest entity renders and then expires after 60 ticks.
         var closerSnap = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
@@ -3211,10 +3223,14 @@ class DebugBoxRendererTest {
         closerSnap.setPosition(new Position(100.5, 64, 1.0));
         PacketEventBus.dispatch(new PacketSendEvent(user, closerSnap));
         tick.run();
-        Set<Integer> closerIds = readHitboxChangeDisplay(viewer.wire, closer.boundingBox()).ids();
+        var closerDisplays = new HitboxDisplays();
+        String closerText = closerDisplays.readChange(viewer.wire, closer.boundingBox());
+        assertTrue(closerText.contains("Zombie #33    Change 1"), closerText);
         assertNull(viewer.wire.readOutbound());
-        for (int i = 0; i < 60; i++) tick.run();
-        assertRemoved(viewer.wire, closerIds);
+        for (int i = 0; i < 60; i++) {
+          tick.run();
+        }
+        assertRemoved(viewer.wire, closerDisplays.ids());
 
         // Disabling clears everything and leaves no stray packets on subsequent ticks.
         var finalSnap = (Packet & MutableEntityPositionUpdate) WirePackets.createPlayPacket(ENTITY_TELEPORT, 777);
@@ -3222,10 +3238,11 @@ class DebugBoxRendererTest {
         finalSnap.setPosition(new Position(200.5, 64, 1.0));
         PacketEventBus.dispatch(new PacketSendEvent(user, finalSnap));
         tick.run();
-        Set<Integer> finalIds = readHitboxChangeDisplay(viewer.wire, closer.boundingBox()).ids();
+        var finalDisplays = new HitboxDisplays();
+        finalDisplays.readChange(viewer.wire, closer.boundingBox());
         command.debug(user, type);
         assertFalse(user.receives(DEBUG_HITBOX_CHANGES));
-        assertRemoved(viewer.wire, finalIds);
+        assertRemoved(viewer.wire, finalDisplays.ids());
         tick.run();
         assertNull(viewer.wire.readOutbound());
       } finally {
@@ -3234,21 +3251,115 @@ class DebugBoxRendererTest {
     }
   }
 
-  private record ChangeDisplay(Set<Integer> ids, String text) {
+  @Test
+  void hitboxChangesKeepOneLabelForBurstsAndRecolorAnUnmovedBox() throws Exception {
+    try (var viewer = new Viewer()) {
+      var player = FakePlayerFactory.createPlayer((name, args) -> name.equals("getEntityId") ? 999 : null);
+      var user = debugUser(viewer, player, null);
+      var target = trackedEntity(viewer, 11, 2.5);
+      var overlays = new ViewerDisplays();
+      Runnable tick = () -> overlays.tick(user, DebugOverlay.Kind.HITBOX_CHANGES);
+      var initial = target.boundingBox();
+      var moved = initial.offset(0, -0.5, 1.0 / 4096);
+      overlays.recordHitboxChange(user, target, new Entity.HitboxChange(null, initial, Entity.HitboxChange.Cause.SPAWN, null));
+      overlays.recordHitboxChange(user, target, new Entity.HitboxChange(initial, moved, Entity.HitboxChange.Cause.RELATIVE_MOVE, null));
+      tick.run();
+      var displays = new HitboxDisplays();
+      String text = displays.readChange(viewer.wire, moved);
+      assertTrue(text.contains("Change 2"), text);
+      assertTrue(text.endsWith("Relative move\nΔ  Y -0.500  Z +0.000244\nEarlier  Spawn"), text);
+      displays.assertEdges(de.jpx3.intave.block.type.Material.WHITE_STAINED_GLASS, 12);
+      displays.assertEdges(de.jpx3.intave.block.type.Material.LIME_CONCRETE, 12);
+      assertEquals(25, displays.ids().size());
+
+      overlays.recordHitboxChange(user, target, new Entity.HitboxChange(initial, moved, Entity.HitboxChange.Cause.POSITION_SYNC, "snap"));
+      tick.run();
+      String sync = displays.readChange(viewer.wire, moved);
+      assertTrue(sync.contains("Position sync   snap"), sync);
+      displays.assertEdges(de.jpx3.intave.block.type.Material.ORANGE_CONCRETE, 12);
+      assertEquals(25, displays.ids().size());
+
+      for (int i = 0; i < 58; i++) {
+        tick.run();
+      }
+      assertNull(viewer.wire.readOutbound());
+      tick.run();
+      Set<Integer> trail = displays.edgesOf(de.jpx3.intave.block.type.Material.WHITE_STAINED_GLASS);
+      assertRemoved(viewer.wire, trail, false);
+      String remaining = ComponentSerializer.parse(readInspectionTextUpdate(viewer.wire, displays.labelId))[0].toPlainText();
+      assertFalse(remaining.contains("Earlier"), remaining);
+      assertTrue(remaining.contains("Position sync   snap"), remaining);
+      tick.run();
+      Set<Integer> current = displays.ids();
+      current.removeAll(trail);
+      assertRemoved(viewer.wire, current);
+    }
   }
 
-  private static ChangeDisplay readHitboxChangeDisplay(EmbeddedChannel wire, BoundingBox expectedBox) {
-    Set<Integer> ids = new HashSet<>(readDisplayIds(wire));
-    EntitySpawnData label = assertInstanceOf(EntitySpawnData.class, read(wire));
-    assertEquals("text_display", label.entityType().path());
-    assertEquals(Position.of(expectedBox.centerX(), expectedBox.maxY + 0.12, expectedBox.centerZ()), label.position());
-    assertTrue(ids.add(label.entityId()));
+  private static final class HitboxDisplays {
+    private final Map<Integer, EntitySpawnData> edges = new HashMap<>();
+    private final Map<Integer, Integer> states = new HashMap<>();
+    private Integer labelId;
+    private Position labelPosition;
+
+    Set<Integer> ids() {
+      Set<Integer> ids = new HashSet<>(edges.keySet());
+      assertTrue(ids.add(labelId));
+      return ids;
+    }
+
+    Set<Integer> edgesOf(de.jpx3.intave.block.type.Material material) {
+      int state = Blocks.forProtocol(777).defaultStateId(material);
+      return states.entrySet().stream().filter(entry -> entry.getValue() == state).map(Map.Entry::getKey).collect(Collectors.toSet());
+    }
+
+    void assertEdges(de.jpx3.intave.block.type.Material material, int count) {
+      assertEquals(count, edgesOf(material).size(), material.name());
+    }
+
+    String readChange(EmbeddedChannel wire, BoundingBox expectedBox) {
+      // The label's text comes last. Track all preceding display spawns and updates like the client.
+      while (wire.outboundMessages().size() > 1) {
+        Object packet = read(wire);
+        if (packet instanceof EntitySpawnData spawn) {
+          if (spawn.entityType().path().equals("text_display")) {
+            assertNull(labelId, "Only the latest hitbox should have a label");
+            labelId = spawn.entityId();
+            labelPosition = spawn.position();
+          } else {
+            assertEquals("block_display", spawn.entityType().path());
+            assertNull(edges.put(spawn.entityId(), spawn));
+          }
+        } else if (packet instanceof EntityPositionUpdate move) {
+          if (Objects.equals(labelId, move.entityId())) {
+            labelPosition = move.position();
+          } else {
+            assertTrue(edges.containsKey(move.entityId()));
+          }
+        } else {
+          var metadata = assertInstanceOf(EntityMetadataEntries.class, packet);
+          var edge = edges.get(metadata.entityId());
+          assertNotNull(edge);
+          metadata.collectMetadata(777, edge.typeData(), (index, field, value, description) -> {
+            if (field.name.equals("block_state")) {
+              states.put(edge.entityId(), (Integer) value);
+            }
+          });
+        }
+      }
+      assertEquals(edges.keySet(), states.keySet());
+      assertEquals(Position.of(expectedBox.centerX(), expectedBox.maxY + 0.12, expectedBox.centerZ()), labelPosition);
+      return readHitboxLabel(wire, labelId);
+    }
+  }
+
+  private static String readHitboxLabel(EmbeddedChannel wire, int labelId) {
     ByteBuf packet = wire.readOutbound();
     assertNotNull(packet);
     String text = null;
     try {
       VARINT.decode(packet);
-      assertEquals(label.entityId(), VARINT.decode(packet));
+      assertEquals(labelId, VARINT.decode(packet));
       int index;
       while ((index = packet.readUnsignedByte()) != 255) {
         int serializer = VARINT.decode(packet);
@@ -3271,7 +3382,7 @@ class DebugBoxRendererTest {
       packet.release();
     }
     assertNotNull(text);
-    return new ChangeDisplay(ids, text);
+    return text;
   }
 
   private static void assertRemoved(EmbeddedChannel wire, Set<Integer> ids, boolean expectEmptyAfter) {

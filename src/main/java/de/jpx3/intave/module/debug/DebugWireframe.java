@@ -30,6 +30,7 @@ final class DebugWireframe {
   private final Position[] origins = new Position[EDGE_COUNT];
   private final Position[] collisionAnchors;
   private BoundingBox previous;
+  private int previousStateId;
   private Position sharedAnchor;
 
   DebugWireframe(int firstId, boolean collision) {
@@ -61,7 +62,9 @@ final class DebugWireframe {
   }
 
   void update(int protocol, int stateId, BoundingBox box, Consumer<Packet> send) {
-    if (box.equals(previous)) return;
+    if (box.equals(previous) && stateId == previousStateId) {
+      return;
+    }
     float width = extent(box.maxX, box.minX), height = extent(box.maxY, box.minY), depth = extent(box.maxZ, box.minZ);
     boolean resizeX = previous == null || width != extent(previous.maxX, previous.minX);
     boolean resizeY = previous == null || height != extent(previous.maxY, previous.minY);
@@ -78,6 +81,7 @@ final class DebugWireframe {
       }
     }
     previous = box;
+    previousStateId = stateId;
   }
 
   private float extent(double max, double min) {
@@ -90,16 +94,29 @@ final class DebugWireframe {
     Position origin = Position.of(x - thickness / 2, y - thickness / 2, z - thickness / 2);
     int id = firstId + index;
     boolean moved = !origin.equals(origins[index]);
-    if (!moved && !resize) return;
+    boolean recolor = stateId != previousStateId;
+    if (!moved && !resize && !recolor) {
+      return;
+    }
     if (sharedAnchor != null) {
-      if (previous == null) send.accept(EntitySpawnWirePacket.blockDisplay(protocol, id, UUID.randomUUID(), sharedAnchor));
+      if (previous == null) {
+        send.accept(EntitySpawnWirePacket.blockDisplay(protocol, id, UUID.randomUUID(), sharedAnchor));
+      }
       send.accept(EntityMetadataWirePacket.orientedBlockDisplay(protocol, id, stateId, origin.toNativeVec(),
         scaleX, scaleY, scaleZ, 0, 0, 0, 1));
     } else if (previous == null) {
       send.accept(EntitySpawnWirePacket.blockDisplay(protocol, id, UUID.randomUUID(), origin));
       send.accept(EntityMetadataWirePacket.blockDisplay(protocol, id, stateId, scaleX, scaleY, scaleZ));
-      if (collisionAnchors != null) collisionAnchors[index] = origin;
+      if (collisionAnchors != null) {
+        collisionAnchors[index] = origin;
+      }
     } else if (collisionAnchors != null) {
+      if (recolor) {
+        send.accept(EntityMetadataWirePacket.blockDisplay(protocol, id, stateId, scaleX, scaleY, scaleZ));
+        if (!moved) {
+          return;
+        }
+      }
       // The client applies translation and scale in the same display transform on its next tick.
       Position anchor = collisionAnchors[index];
       send.accept(EntityMetadataWirePacket.blockDisplayTransform(protocol, id,
@@ -109,7 +126,9 @@ final class DebugWireframe {
       if (moved) {
         send.accept(EntityPositionWirePacket.teleport(protocol, id, origin));
       }
-      if (resize) send.accept(EntityMetadataWirePacket.blockDisplay(protocol, id, stateId, scaleX, scaleY, scaleZ));
+      if (resize || recolor) {
+        send.accept(EntityMetadataWirePacket.blockDisplay(protocol, id, stateId, scaleX, scaleY, scaleZ));
+      }
     }
     origins[index] = origin;
   }

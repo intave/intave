@@ -14,12 +14,18 @@ package de.jpx3.intave.module.debug;
 import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.Entity.HitboxChange.Cause;
 import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 
-import java.util.*;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
@@ -29,110 +35,139 @@ import static de.jpx3.intave.math.MathHelper.formatDouble;
 final class HitboxChangeOverlay implements DebugOverlay.Ticking {
   private static final int MAX_CHANGES = 6;
   private static final int VISIBLE_TICKS = 60;
+  private static final float CURRENT_WIDTH = 1f / 48;
+  private static final float TRAIL_WIDTH = 1f / 96;
 
-  private static final Material LERP_MATERIAL = Material.LIGHT_BLUE_CONCRETE;
-  private static final Material SNAP_RECONCILE_MATERIAL = Material.YELLOW_CONCRETE;
-  private static final Material CLIENT_DIMENSIONS_MATERIAL = Material.MAGENTA_CONCRETE;
-  private static final Material RELATIVE_MOVE_MATERIAL = Material.LIME_CONCRETE;
-  private static final Material TELEPORT_MATERIAL = Material.RED_CONCRETE;
-  private static final Material POSITION_SYNC_MATERIAL = Material.ORANGE_CONCRETE;
-  private static final Material METADATA_MATERIAL = Material.PURPLE_CONCRETE;
-  private static final Material SPAWN_MATERIAL = Material.WHITE_CONCRETE;
-
-  private Integer targetEntityId;
-  private int sequence;
   private final ArrayDeque<Entry> entries = new ArrayDeque<>(MAX_CHANGES);
   private final List<Integer> pendingDestroy = new ArrayList<>();
+  private Entity target;
+  private int sequence;
+  private DebugWireframe current;
+  private InspectionLabel label;
 
   void record(User user, Entity entity, Entity.HitboxChange change) {
-    Entity nearest = nearestEntity(user);
-    if (nearest == null || nearest.entityId() != entity.entityId()) return;
-
-    if (targetEntityId == null || targetEntityId != entity.entityId()) {
-      retireAll();
-      targetEntityId = entity.entityId();
-      sequence = 0;
+    if (nearestEntity(user) != entity) {
+      return;
     }
-
+    select(entity);
     if (!entries.isEmpty() && entries.getLast().change.newBox().equals(change.newBox())) {
-      retire(entries.removeLast());
+      entries.removeLast();
     }
     if (entries.size() == MAX_CHANGES) {
-      retire(entries.removeFirst());
+      // The latest box is about to join the trail, so it can take over the oldest frame.
+      Entry oldest = entries.removeFirst();
+      entries.getLast().trail = oldest.trail;
     }
-    entries.addLast(new Entry(++sequence, entity.entityName(), entity.entityId(), change));
+    entries.addLast(new Entry(change));
+    sequence++;
+  }
+
+  private void select(Entity nearest) {
+    if (target == nearest) {
+      return;
+    }
+    retireCurrent();
+    for (Entry entry : entries) {
+      entry.retire(pendingDestroy);
+    }
+    entries.clear();
+    target = nearest;
+    sequence = 0;
+  }
+
+  private void retireCurrent() {
+    if (current != null) {
+      current.entityIds().forEach(pendingDestroy::add);
+      pendingDestroy.add(label.entityId);
+      current = null;
+      label = null;
+    }
   }
 
   @Override
   public void update(User user, IntUnaryOperator allocate, Consumer<int[]> destroy) {
-    Entity nearest = nearestEntity(user);
-    if (nearest == null) {
-      retireAll();
-      targetEntityId = null;
-    } else if (targetEntityId == null || targetEntityId != nearest.entityId()) {
-      retireAll();
-      targetEntityId = nearest.entityId();
-      sequence = 0;
+    select(nearestEntity(user));
+    Entry latest = entries.peekLast();
+    boolean changed = latest != null && latest.ticksRemaining == VISIBLE_TICKS;
+    while (!entries.isEmpty() && entries.getFirst().ticksRemaining == 0) {
+      entries.removeFirst().retire(pendingDestroy);
+      changed = true;
     }
-
-    Iterator<Entry> iterator = entries.iterator();
-    while (iterator.hasNext()) {
-      Entry entry = iterator.next();
-      if (entry.ticksRemaining <= 0) {
-        retire(entry);
-        iterator.remove();
-      }
+    if (entries.isEmpty()) {
+      retireCurrent();
     }
-
     if (!pendingDestroy.isEmpty()) {
-      int[] ids = new int[pendingDestroy.size()];
-      for (int i = 0; i < ids.length; i++) {
-        ids[i] = pendingDestroy.get(i);
-      }
+      destroy.accept(pendingDestroy.stream().mapToInt(Integer::intValue).toArray());
       pendingDestroy.clear();
-      destroy.accept(ids);
+    }
+    if (changed && !entries.isEmpty()) {
+      render(user, allocate, latest);
+    }
+    for (Entry entry : entries) {
+      entry.ticksRemaining--;
+    }
+  }
+
+  private void render(User user, IntUnaryOperator allocate, Entry latest) {
+    int protocol = user.protocolVersion();
+    Consumer<Packet> send = packet -> PacketSender.sendSilently(user, packet);
+    for (Entry entry : entries) {
+      if (entry == latest) {
+        break;
+      }
+      if (entry.trail == null) {
+        entry.trail = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false, TRAIL_WIDTH);
+      }
+      int state = Blocks.forProtocol(protocol).defaultStateId(entry.style.glass);
+      entry.trail.update(protocol, state, entry.change.newBox(), send);
     }
 
-    int protocol = user.protocolVersion();
+    if (current == null) {
+      current = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false, CURRENT_WIDTH);
+      label = new InspectionLabel(allocate.applyAsInt(1));
+    }
+    BoundingBox box = latest.change.newBox();
+    int state = Blocks.forProtocol(protocol).defaultStateId(latest.style.solid);
+    current.update(protocol, state, box, send);
+    InspectionText text = latest.describe(protocol, target, sequence);
+    appendHistory(text, latest);
+    label.update(user, Position.of(box.centerX(), box.maxY + 0.12, box.centerZ()), text.component());
+  }
+
+  private void appendHistory(InspectionText text, Entry latest) {
+    if (entries.stream().allMatch(entry -> entry.style == latest.style)) {
+      return;
+    }
+    text.line(null, "Earlier", "gray");
+    Style group = entries.getFirst().style;
+    int count = 0;
     for (Entry entry : entries) {
-      if (entry.frame == null) {
-        entry.frame = new DebugWireframe(allocate.applyAsInt(DebugWireframe.EDGE_COUNT), false);
-        entry.label = new InspectionLabel(allocate.applyAsInt(1));
-        BoundingBox box = entry.change.newBox();
-        int stateId = Blocks.forProtocol(protocol).defaultStateId(materialFor(entry.change.cause()));
-        entry.frame.update(protocol, stateId, box, packet -> PacketSender.sendSilently(user, packet));
-        entry.label.update(
-          user,
-          Position.of(box.centerX(), box.maxY + 0.12, box.centerZ()),
-          entry.describe(protocol).component()
-        );
+      if (entry == latest || entry.style != group) {
+        text.append("  " + group.shortName, group.color);
+        if (count > 1) {
+          text.append(" ×" + count, "gray");
+        }
+        group = entry.style;
+        count = 0;
       }
-      entry.ticksRemaining--;
+      count++;
     }
   }
 
   @Override
   public IntStream entityIds() {
-    IntStream live = entries.stream()
-      .filter(entry -> entry.frame != null)
-      .flatMapToInt(Entry::entityIds);
-    if (pendingDestroy.isEmpty()) {
-      return live;
-    }
-    return IntStream.concat(live, pendingDestroy.stream().mapToInt(Integer::intValue));
-  }
-
-  private void retireAll() {
+    IntStream.Builder ids = IntStream.builder();
+    pendingDestroy.forEach(ids::add);
     for (Entry entry : entries) {
-      retire(entry);
+      if (entry.trail != null) {
+        entry.trail.entityIds().forEach(ids);
+      }
     }
-    entries.clear();
-  }
-
-  private void retire(Entry entry) {
-    if (entry.frame != null) {
-      entry.entityIds().forEach(pendingDestroy::add);
+    if (current != null) {
+      current.entityIds().forEach(ids);
+      ids.add(label.entityId);
     }
+    return ids.build();
   }
 
   private static Entity nearestEntity(User user) {
@@ -154,104 +189,112 @@ final class HitboxChangeOverlay implements DebugOverlay.Ticking {
     return nearest;
   }
 
-  private static Material materialFor(Entity.HitboxChange.Cause cause) {
-    switch (cause) {
-      case LERP:
-        return LERP_MATERIAL;
-      case SNAP_RECONCILE:
-        return SNAP_RECONCILE_MATERIAL;
-      case CLIENT_TICK_DIMENSIONS:
-        return CLIENT_DIMENSIONS_MATERIAL;
-      case RELATIVE_MOVE:
-        return RELATIVE_MOVE_MATERIAL;
-      case TELEPORT:
-        return TELEPORT_MATERIAL;
-      case POSITION_SYNC:
-        return POSITION_SYNC_MATERIAL;
-      case METADATA_DIMENSIONS:
-      case SCALE_ATTRIBUTE:
-      case LEGACY_SLEEP:
-      case TYPE_CHANGE:
-        return METADATA_MATERIAL;
-      case SPAWN:
-      default:
-        return SPAWN_MATERIAL;
-    }
-  }
+  private static final class Style {
+    static final EnumMap<Cause, Style> BY_CAUSE = new EnumMap<>(Cause.class);
 
-  private static String textColorFor(Entity.HitboxChange.Cause cause) {
-    switch (cause) {
-      case LERP:
-        return "aqua";
-      case SNAP_RECONCILE:
-      case POSITION_SYNC:
-        return "gold";
-      case CLIENT_TICK_DIMENSIONS:
-      case METADATA_DIMENSIONS:
-      case SCALE_ATTRIBUTE:
-      case LEGACY_SLEEP:
-      case TYPE_CHANGE:
-        return "light_purple";
-      case RELATIVE_MOVE:
-        return "green";
-      case TELEPORT:
-        return "red";
-      case SPAWN:
-      default:
-        return "white";
+    static {
+      BY_CAUSE.put(Cause.LERP, new Style("Lerp", Material.LIGHT_BLUE_CONCRETE, Material.LIGHT_BLUE_STAINED_GLASS, "#8DE8FF"));
+      BY_CAUSE.put(Cause.SNAP_RECONCILE, new Style("Snap", Material.YELLOW_CONCRETE, Material.YELLOW_STAINED_GLASS, "#FFE270"));
+      BY_CAUSE.put(Cause.CLIENT_TICK_DIMENSIONS, new Style("Tick size", Material.MAGENTA_CONCRETE, Material.MAGENTA_STAINED_GLASS, "#FF98E4"));
+      BY_CAUSE.put(Cause.RELATIVE_MOVE, new Style("Move", Material.LIME_CONCRETE, Material.LIME_STAINED_GLASS, "#A8F178"));
+      BY_CAUSE.put(Cause.TELEPORT, new Style("TP", Material.RED_CONCRETE, Material.RED_STAINED_GLASS, "#FF807A"));
+      BY_CAUSE.put(Cause.POSITION_SYNC, new Style("Sync", Material.ORANGE_CONCRETE, Material.ORANGE_STAINED_GLASS, "#FFBC55"));
+      BY_CAUSE.put(Cause.SPAWN, new Style("Spawn", Material.WHITE_CONCRETE, Material.WHITE_STAINED_GLASS, "white"));
+      BY_CAUSE.put(Cause.METADATA_DIMENSIONS, new Style("Resize"));
+      BY_CAUSE.put(Cause.SCALE_ATTRIBUTE, new Style("Scale"));
+      BY_CAUSE.put(Cause.LEGACY_SLEEP, new Style("Sleep"));
+      BY_CAUSE.put(Cause.TYPE_CHANGE, new Style("Type"));
+    }
+
+    final String shortName;
+    final Material solid;
+    final Material glass;
+    final String color;
+    final String sprite;
+
+    Style(String shortName) {
+      this(shortName, Material.PURPLE_CONCRETE, Material.PURPLE_STAINED_GLASS, "#D5A5FF");
+    }
+
+    Style(String shortName, Material solid, Material glass, String color) {
+      this.shortName = shortName;
+      this.solid = solid;
+      this.glass = glass;
+      this.color = color;
+      this.sprite = "block/" + solid.name().toLowerCase(Locale.ROOT);
     }
   }
 
   private static final class Entry {
-    final int sequence;
-    final String entityName;
-    final int entityId;
     final Entity.HitboxChange change;
-    DebugWireframe frame;
-    InspectionLabel label;
+    final Style style;
+    DebugWireframe trail;
     int ticksRemaining = VISIBLE_TICKS;
 
-    Entry(int sequence, String entityName, int entityId, Entity.HitboxChange change) {
-      this.sequence = sequence;
-      this.entityName = entityName;
-      this.entityId = entityId;
+    Entry(Entity.HitboxChange change) {
       this.change = change;
+      this.style = Style.BY_CAUSE.get(change.cause());
     }
 
-    IntStream entityIds() {
-      return IntStream.concat(frame.entityIds(), IntStream.of(label.entityId));
-    }
-
-    InspectionText describe(int protocol) {
-      InspectionText text = new InspectionText(protocol);
-      text.line(null, "#" + sequence + " " + change.cause().label(), textColorFor(change.cause()));
-      if (change.detail() != null) {
-        text.append("  " + change.detail(), "white");
+    void retire(List<Integer> pendingDestroy) {
+      if (trail != null) {
+        trail.entityIds().forEach(pendingDestroy::add);
       }
+    }
+
+    InspectionText describe(int protocol, Entity target, int sequence) {
+      InspectionText text = new InspectionText(protocol);
+      String name = target.playerName();
+      text.line(null, name == null ? target.entityName() : name, "white");
+      text.append(" #" + target.entityId() + "    Change " + sequence, "gray");
+      text.line(style.sprite, change.cause().label(), style.color);
+      if (change.detail() != null) {
+        text.append("   " + change.detail(), "white");
+      }
+
       BoundingBox box = change.newBox();
       BoundingBox previous = change.previousBox();
       if (previous == null) {
-        text.line(null, entityName + " #" + entityId, "gray");
+        text.reading("Size", size(box));
         return text;
       }
-      double dx = box.centerX() - previous.centerX();
-      double dy = box.minY - previous.minY;
-      double dz = box.centerZ() - previous.centerZ();
+
+      double dx = visibleDelta(box.centerX() - previous.centerX());
+      double dy = visibleDelta(box.minY - previous.minY);
+      double dz = visibleDelta(box.centerZ() - previous.centerZ());
       if (dx != 0 || dy != 0 || dz != 0) {
-        text.reading("Δ", signed(dx) + ", " + signed(dy) + ", " + signed(dz));
+        text.line(null, "Δ", "gray");
+        axis(text, "X", dx, "#FF807A");
+        axis(text, "Y", dy, "#A8F178");
+        axis(text, "Z", dz, "#8DBAFF");
       }
       if (box.sizeX() != previous.sizeX() || box.sizeY() != previous.sizeY() || box.sizeZ() != previous.sizeZ()) {
-        text.reading("Size", formatDouble(box.sizeX(), 2) + " × " + formatDouble(box.sizeY(), 2) + " × " + formatDouble(box.sizeZ(), 2));
+        String before = size(previous);
+        String after = size(box);
+        if (!before.equals(after)) {
+          text.line(null, "Size " + before + " → ", "gray");
+          text.append(after, "white");
+        }
       }
       return text;
     }
 
-    private static String signed(double value) {
-      String formatted = formatDouble(Math.abs(value), 3);
-      if ("0.000".equals(formatted)) {
-        return "0.000";
+    private static String size(BoundingBox box) {
+      return formatDouble(box.sizeX(), 2) + " × " + formatDouble(box.sizeY(), 2) + " × " + formatDouble(box.sizeZ(), 2);
+    }
+
+    private static double visibleDelta(double value) {
+      // Recomputing a box center after a resize can leave a residual below display precision.
+      return Math.abs(value) < 0.0000005 ? 0 : value;
+    }
+
+    private static void axis(InspectionText text, String axis, double value, String color) {
+      if (value == 0) {
+        return;
       }
-      return (value < 0 ? "-" : "+") + formatted;
+      text.append("  " + axis + " ", color);
+      double magnitude = Math.abs(value);
+      text.append((value < 0 ? "-" : "+") + formatDouble(magnitude, magnitude < 0.001 ? 6 : 3), "white");
     }
   }
 }
