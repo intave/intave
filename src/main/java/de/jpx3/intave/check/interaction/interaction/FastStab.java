@@ -15,6 +15,8 @@ import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
@@ -28,6 +30,11 @@ import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
 import static de.jpx3.intave.version.ProtocolVersions.VER_26_4_1;
 
 public final class FastStab extends CheckPart<Interaction> {
+  private static final Correction FAST_STAB = Correction.builderFor(Interaction.class)
+    .withType(CorrectionType.ATTACK_PREVENTION)
+    .withReason("fast_stab")
+    .build();
+
   public FastStab(Interaction parentCheck) {
     super(parentCheck);
   }
@@ -45,7 +52,7 @@ public final class FastStab extends CheckPart<Interaction> {
     float maximum = user.meta().attack().attackCooldown().lastStabCharge();
     if (!(maximum < required)) return;
 
-    cancellable.setCancelled(true);
+    Modules.correctionProcessor().apply(user, FAST_STAB, () -> cancellable.setCancelled(true));
     Modules.violationProcessor().processViolation(Violation.builderFor(Interaction.class)
       .forUser(user)
       .withCustomThreshold("applicable-thresholds.fast-stab")

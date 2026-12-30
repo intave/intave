@@ -12,7 +12,12 @@
 package de.jpx3.intave.check.interaction.interaction;
 
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionContext;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockAddressed;
@@ -36,7 +41,8 @@ import static de.jpx3.intave.packet.ConnectionState.PLAY;
 
 public final class BlockInteraction {
   private final long interactionId;
-  private BiConsumer<BlockPosition, Direction> replay;
+  private HeldPacket replay;
+
   private final World world;
   private final Player player;
   private final BlockPosition targetBlock;
@@ -60,8 +66,13 @@ public final class BlockInteraction {
   private MovingObjectPosition raytraceResult;
   private double positionUncertainty;
 
+  @FunctionalInterface
+  public interface HeldPacket {
+    boolean replay(BlockPosition position, Direction direction);
+  }
+
   public BlockInteraction(
-    long interactionId, BiConsumer<BlockPosition, Direction> replay,
+    long interactionId, HeldPacket replay,
     World world, Player player,
     BlockPosition targetBlock, int targetDirection,
     InteractionType type,
@@ -113,7 +124,9 @@ public final class BlockInteraction {
     }
     T target = targetType.cast(held);
     replay = (position, direction) -> {
-      if (!binding.isActivePlayConnection()) return;
+      if (!binding.isActivePlayConnection()) {
+        return false;
+      }
       if (position != null) {
         target.setBlockPosition(position);
         setDirection.accept(target, direction);
@@ -122,6 +135,7 @@ public final class BlockInteraction {
         System.out.println("[Intave/DIPR] ROUTED PACKET " + held.type() + " " + held.getClass().getSimpleName());
       }
       binding.sendServerboundPacketSilently(held);
+      return true;
     };
   }
 
@@ -129,10 +143,38 @@ public final class BlockInteraction {
     replay(null, null);
   }
 
-  public void replay(BlockPosition position, Direction direction) {
-    BiConsumer<BlockPosition, Direction> held = replay;
+  public boolean hasHeldPacket() {
+    return replay != null;
+  }
+
+  public boolean redirect(User user, MovingObjectPosition hit) {
+    if (!hasHeldPacket()) {
+      return false;
+    }
+    BlockPosition target = hit.getBlockPos();
+    if (targetBlock.equals(target) && targetDirection() == hit.sideHit) {
+      return replay(target, hit.sideHit);
+    }
+    Correction correction = Correction.builderFor(Interaction.class)
+      .withType(type == InteractionType.PLACE ? CorrectionType.BLOCK_PLACEMENT_REDIRECTION : CorrectionType.PACKET_MODIFICATION)
+      .withReason("raytrace_mismatch")
+      .build();
+    CorrectionContext context = Modules.correctionProcessor().processCorrection(user, correction);
+    if (context.isCancelled()) {
+      replay();
+      return false;
+    }
+    if (!replay(target, hit.sideHit)) {
+      return false;
+    }
+    context.applied();
+    return true;
+  }
+
+  public boolean replay(BlockPosition position, Direction direction) {
+    HeldPacket held = replay;
     replay = null;
-    if (held != null) held.accept(position, direction);
+    return held != null && held.replay(position, direction);
   }
 
   /** Returns the client sequence only when a held packet was never replayed. */

@@ -14,7 +14,10 @@ package de.jpx3.intave.check.interaction.interaction;
 import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
@@ -27,7 +30,10 @@ import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import org.bukkit.Material;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -40,6 +46,15 @@ import static de.jpx3.intave.packet.ListenerPriority.FIRST;
 import static de.jpx3.intave.share.PlayerDigAction.*;
 
 public final class MultiActions extends CheckPart<Interaction> {
+  private static final Correction DENY_ATTACK = Correction.builderFor(Movement.class)
+    .withType(CorrectionType.ATTACK_PREVENTION)
+    .withReason("movement_restriction")
+    .build();
+  private static final Correction DENY_PLACEMENT = Correction.builderFor(Movement.class)
+    .withType(CorrectionType.BLOCK_PLACEMENT_PREVENTION)
+    .withReason("movement_restriction")
+    .build();
+
   public MultiActions(Interaction parentCheck) {
     super(parentCheck);
   }
@@ -50,9 +65,9 @@ public final class MultiActions extends CheckPart<Interaction> {
     return true;
   }
 
-  private boolean movementDeniesPlacementAndAttacks(User user) {
+  private long activeRestriction(User user) {
     long deadline = user.meta().violationLevel().denyPlacementAndAttacksUntilNanos;
-    return deadline != 0 && System.nanoTime() - deadline < 0;
+    return deadline != 0 && System.nanoTime() - deadline < 0 ? deadline : 0;
   }
 
   // Vanilla processes attacks before starting item use. Check the hand at the
@@ -60,7 +75,7 @@ public final class MultiActions extends CheckPart<Interaction> {
   @OnReceive(priority = FIRST)
   public void receiveAttack(User user, Cancellable cancellable, EntityInteraction packet) {
     if (packet.action() == EntityUseAction.ATTACK) {
-      checkAttack(user, cancellable);
+      checkAttack(user, cancellable, packet.entityId());
     }
   }
 
@@ -68,7 +83,7 @@ public final class MultiActions extends CheckPart<Interaction> {
   public void receiveDig(User user, Cancellable cancellable, BlockDigPacket packet) {
     PlayerDigAction action = packet.action();
     if (action == STAB) {
-      checkAttack(user, cancellable);
+      checkAttack(user, cancellable, Vetoes.SERVER_SELECTED_TARGET);
       return;
     }
     if (action != START_DESTROY_BLOCK && action != STOP_DESTROY_BLOCK && action != CHANGE_DESTROY_DIRECTION) {
@@ -78,8 +93,13 @@ public final class MultiActions extends CheckPart<Interaction> {
     if (target == null || !usingItem(user)) {
       return;
     }
-    cancellable.setCancelled(true);
-    Conflict.BREAKING_WHILE_USING.report(user, user.meta().inventory().activeItemType() + " " + action);
+    String detail = user.meta().inventory().activeItemType() + " " + action;
+    Correction correction = Conflict.BREAKING_WHILE_USING.correction(detail);
+    boolean prevented = Modules.correctionProcessor().apply(user, correction, () -> cancellable.setCancelled(true));
+    Conflict.BREAKING_WHILE_USING.report(user, detail, prevented);
+    if (!prevented) {
+      return;
+    }
     // Direction changes carry no prediction, even when the sequence field is present.
     if (action != CHANGE_DESTROY_DIRECTION) {
       packet.sequenceNumber().ifPresent(sequence -> parentCheck().acknowledgeBlockChange(user, sequence));
@@ -91,55 +111,129 @@ public final class MultiActions extends CheckPart<Interaction> {
     user.refreshInventory();
   }
 
-  private void checkAttack(User user, Cancellable cancellable) {
-    if (movementDeniesPlacementAndAttacks(user)) {
-      cancellable.setCancelled(true);
+  private void checkAttack(User user, Cancellable cancellable, int entityId) {
+    long deadline = activeRestriction(user);
+    if (deadline != 0) {
+      if (!cancellable.isCancelled()
+        && !Modules.correctionProcessor().apply(user, DENY_ATTACK, () -> cancellable.setCancelled(true))) {
+        parentCheck().vetoes(user).allowAttack(deadline, entityId);
+      }
       return;
     }
     if (!usingItem(user)) {
       return;
     }
-    cancellable.setCancelled(true);
     InventoryMetadata inventory = user.meta().inventory();
-    Conflict.ATTACKING_WHILE_USING.report(user, inventory.activeItemType() + " in " + inventory.activeHand());
-    user.refreshInventory();
+    String detail = inventory.activeItemType() + " in " + inventory.activeHand();
+    Correction correction = Conflict.ATTACKING_WHILE_USING.correction(detail);
+    boolean prevented = Modules.correctionProcessor().apply(user, correction, () -> cancellable.setCancelled(true));
+    Conflict.ATTACKING_WHILE_USING.report(user, detail, prevented);
+    if (prevented) {
+      user.refreshInventory();
+    }
   }
 
   // An attack held for a reach check can reach the server after the movement flag.
-  @BukkitEventSubscription(priority = EventPriority.LOWEST, ignoreCancelled = true)
+  @BukkitEventSubscription(priority = EventPriority.LOWEST)
   public void preventAttackDamage(EntityDamageByEntityEvent event) {
     DamageCause cause = event.getCause();
     if (cause != DamageCause.ENTITY_ATTACK && !cause.name().equals("ENTITY_SWEEP_ATTACK")) {
       return;
     }
-    if (event.getDamager() instanceof Player && movementDeniesPlacementAndAttacks(userOf((Player) event.getDamager()))) {
-      event.setCancelled(true);
+    if (event.getDamager() instanceof Player) {
+      User user = userOf((Player) event.getDamager());
+      long deadline = activeRestriction(user);
+      if (deadline != 0 && !parentCheck().vetoes(user).consumeAttack(deadline, event) && !event.isCancelled()) {
+        Modules.correctionProcessor().apply(user, DENY_ATTACK, () -> event.setCancelled(true));
+      }
     }
   }
 
   public boolean cancelInvalidPlacement(User user, Cancellable cancellable, BlockInteraction interaction) {
-    if (interaction.type() != InteractionType.PLACE) {
+    if (cancellable.isCancelled() || interaction.type() != InteractionType.PLACE) {
       return false;
     }
-    if (movementDeniesPlacementAndAttacks(user)) {
-      parentCheck().cancelPlacement(user, cancellable, interaction);
-      return true;
+    long deadline = activeRestriction(user);
+    if (deadline != 0) {
+      boolean prevented = parentCheck().cancelPlacement(user, cancellable, interaction, DENY_PLACEMENT);
+      if (!prevented) {
+        parentCheck().vetoes(user).allowPlacement(deadline, interaction.targetBlock());
+      }
+      return prevented;
     }
     if (exempt(user)
       || user.meta().abilities().inGameModeIncludePending(GameMode.CREATIVE)
       || !parentCheck().isBreakingBlock(user)) {
       return false;
     }
-    parentCheck().cancelPlacement(user, cancellable, interaction);
-    Conflict.PLACING_WHILE_BREAKING.report(user, interaction.itemTypeInHand() + " in " + interaction.hand());
-    return true;
+    String detail = interaction.itemTypeInHand() + " in " + interaction.hand();
+    Correction correction = Conflict.PLACING_WHILE_BREAKING.correction(detail);
+    boolean prevented = parentCheck().cancelPlacement(user, cancellable, interaction, correction);
+    Conflict.PLACING_WHILE_BREAKING.report(user, detail, prevented);
+    return prevented;
   }
 
   // Sneaking against a clickable block can look like ordinary item use on the wire.
-  @BukkitEventSubscription(priority = EventPriority.LOWEST, ignoreCancelled = true)
+  @BukkitEventSubscription(priority = EventPriority.LOWEST)
   public void preventPlacement(BlockPlaceEvent event) {
-    if (movementDeniesPlacementAndAttacks(userOf(event.getPlayer()))) {
-      event.setCancelled(true);
+    User user = userOf(event.getPlayer());
+    long deadline = activeRestriction(user);
+    if (deadline != 0 && !parentCheck().vetoes(user).consumePlacement(deadline, event) && !event.isCancelled()) {
+      Modules.correctionProcessor().apply(user, DENY_PLACEMENT, () -> event.setCancelled(true));
+    }
+  }
+
+  // Packet checks and Bukkit fallbacks run on different threads. A veto only covers
+  // one matching action under the same restriction. Some packets never reach Bukkit.
+  public static final class Vetoes {
+    private static final int SERVER_SELECTED_TARGET = -1;
+    private static final int MAX_PENDING = 32;
+    private final Deque<Integer> attacks = new ArrayDeque<>();
+    private final Deque<BlockPosition> placements = new ArrayDeque<>();
+    private long restriction;
+
+    public synchronized void clear() {
+      attacks.clear();
+      placements.clear();
+    }
+
+    private void begin(long deadline) {
+      if (restriction != deadline) {
+        clear();
+        restriction = deadline;
+      }
+    }
+
+    private synchronized void allowAttack(long deadline, int entityId) {
+      begin(deadline);
+      if (attacks.size() == MAX_PENDING) {
+        attacks.removeFirst();
+      }
+      attacks.addLast(entityId);
+    }
+
+    private synchronized boolean consumeAttack(long deadline, EntityDamageByEntityEvent event) {
+      return restriction == deadline && !attacks.isEmpty()
+        && (attacks.remove(event.getEntity().getEntityId()) || attacks.remove(SERVER_SELECTED_TARGET));
+    }
+
+    private synchronized void allowPlacement(long deadline, BlockPosition target) {
+      begin(deadline);
+      if (placements.size() == MAX_PENDING) {
+        placements.removeFirst();
+      }
+      placements.addLast(target);
+    }
+
+    private synchronized boolean consumePlacement(long deadline, BlockPlaceEvent event) {
+      if (restriction != deadline || placements.isEmpty()) {
+        return false;
+      }
+      return consumeBlock(event.getBlockAgainst()) || consumeBlock(event.getBlockPlaced());
+    }
+
+    private boolean consumeBlock(Block block) {
+      return block != null && placements.remove(new BlockPosition(block.getLocation()));
     }
   }
 
@@ -159,20 +253,35 @@ public final class MultiActions extends CheckPart<Interaction> {
   }
 
   enum Conflict {
-    ATTACKING_WHILE_USING("violation.attackWhileUsing"),
-    BREAKING_WHILE_USING("violation.breakWhileUsing"),
-    PLACING_WHILE_BREAKING("violation.placeWhileBreaking");
+    ATTACKING_WHILE_USING("violation.attackWhileUsing", CorrectionType.ATTACK_PREVENTION),
+    BREAKING_WHILE_USING("violation.breakWhileUsing", CorrectionType.BLOCK_BREAK_PREVENTION),
+    PLACING_WHILE_BREAKING("violation.placeWhileBreaking", CorrectionType.BLOCK_PLACEMENT_PREVENTION);
 
     private final String messageKey;
-    private final String type = name().toLowerCase(Locale.ROOT).replace('_', ' ');
+    private final CorrectionType correctionType;
+    private final String reason = name().toLowerCase(Locale.ROOT);
+    private final String type = reason.replace('_', ' ');
 
-    Conflict(String messageKey) {
+    Conflict(String messageKey, CorrectionType correctionType) {
       this.messageKey = messageKey;
+      this.correctionType = correctionType;
     }
 
-    private void report(User user, String detail) {
-      Material released = user.meta().inventory().resetActiveHand();
-      if (released != null) user.sendItemRelease(released);
+    private Correction correction(String detail) {
+      return Correction.builderFor(Interaction.class)
+        .withType(correctionType)
+        .withReason(reason)
+        .withDetails(detail)
+        .build();
+    }
+
+    private void report(User user, String detail, boolean prevented) {
+      if (prevented) {
+        Material released = user.meta().inventory().resetActiveHand();
+        if (released != null) {
+          user.sendItemRelease(released);
+        }
+      }
       Modules.violationProcessor().processViolation(buildViolation(user, detail));
     }
 

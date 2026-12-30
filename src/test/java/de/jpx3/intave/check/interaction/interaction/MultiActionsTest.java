@@ -19,6 +19,8 @@ import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.correction.CorrectionListener;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
@@ -45,6 +47,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.ArrayList;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -173,6 +176,34 @@ final class MultiActionsTest {
   }
 
   @Test
+  void movementVetoOnlyAppliesToTheMatchingMeleeHitOnce() throws Exception {
+    connect(779);
+    var actions = new MultiActions(interaction);
+    var target = FakePlayerFactory.createPlayer((name, args) -> name.equals("getEntityId") ? 42 : null);
+    var other = FakePlayerFactory.createPlayer((name, args) -> name.equals("getEntityId") ? 43 : null);
+    var violations = user.meta().violationLevel();
+    violations.denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    var requests = new ArrayList<CorrectionType>();
+    try (var listener = new CorrectionListener(modules, event -> {
+      requests.add(event.correction().type());
+      event.setCancelled(requests.size() == 1);
+    })) {
+      assertFalse(receive(attack()).isCancelled());
+      var unrelated = new EntityDamageByEntityEvent(user.player(), other, DamageCause.ENTITY_ATTACK, null, 2.0);
+      actions.preventAttackDamage(unrelated);
+      assertTrue(unrelated.isCancelled());
+      var hit = new EntityDamageByEntityEvent(user.player(), target, DamageCause.ENTITY_ATTACK, null, 2.0);
+      actions.preventAttackDamage(hit);
+      assertFalse(hit.isCancelled());
+      assertEquals(List.of(CorrectionType.ATTACK_PREVENTION, CorrectionType.ATTACK_PREVENTION), requests);
+      var next = new EntityDamageByEntityEvent(user.player(), target, DamageCause.ENTITY_ATTACK, null, 2.0);
+      actions.preventAttackDamage(next);
+      assertTrue(next.isCancelled());
+      assertEquals(3, requests.size());
+    }
+  }
+
+  @Test
   void delayedMeleeDamageIsDeniedOnlyForTheFlaggedAttacker() throws Exception {
     connect(779);
     var actions = new MultiActions(interaction);
@@ -204,6 +235,22 @@ final class MultiActionsTest {
 
     connect(779);
     assertFalse(receive(attack()).isCancelled());
+  }
+
+  @Test
+  void cancelledAttackPreventionReportsConflictWithoutReleasingItem() throws Exception {
+    connect(779);
+    use("golden_apple", OFF_HAND);
+    int before = reports;
+    try (var listener = new CorrectionListener(modules, event -> {
+      assertEquals(CorrectionType.ATTACK_PREVENTION, event.correction().type());
+      event.setCancelled(true);
+    })) {
+      assertFalse(receive(attack()).isCancelled());
+      assertTrue(user.meta().inventory().handActive());
+      assertEquals(0, inventoryUpdates);
+      assertEquals(before + 1, reports);
+    }
   }
 
   @Test

@@ -15,6 +15,8 @@ import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -113,7 +115,12 @@ public final class EntityInteractionCheck extends PlayerCheckPart<Interaction> {
   }
 
   private void reject(User user, Cancellable cancellable, int entityId, RawVector3d hit, String reason) {
-    cancellable.setCancelled(true);
+    Correction correction = Correction.builderFor(Interaction.class)
+      .withType(CorrectionType.PACKET_CANCELLATION)
+      .withReason("entity_cursor")
+      .withDetails(reason + " at " + hit)
+      .build();
+    Modules.correctionProcessor().apply(user, correction, () -> cancellable.setCancelled(true));
     Modules.violationProcessor().processViolation(Violation.builderFor(Interaction.class)
       .forUser(user)
       .withCustomThreshold("applicable-thresholds.entity-cursor")

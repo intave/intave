@@ -27,6 +27,8 @@ import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.MessageChannel;
@@ -48,6 +50,11 @@ import static de.jpx3.intave.share.GameMode.CREATIVE;
 import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
 
 public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRaytraceCheck.RaytraceMeta> {
+  private static final Correction RESET_ITEM = Correction.builderFor(Interaction.class)
+    .withType(CorrectionType.ITEM_USE_PREVENTION)
+    .withReason("raytrace_mismatch")
+    .build();
+
   private static final double[] INITIAL_OFFSETS = {0, 0.01, -0.01, 0.02, -0.02, 0.03, -0.03};
   private static final double[] FINAL_OFFSETS = {0, 0.005, -0.005, 0.01, -0.01, 0.03, -0.03, 0.06, -0.06};
   private final BlockBreakCheck breaking;
@@ -66,7 +73,7 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
   }
 
   public enum Decision {
-    ALLOW, CORRECT, CANCEL, DISCARD
+    ALLOW, CORRECT, CANCEL, OUT_OF_RANGE, DISCARD
   }
 
   public static final class RaytraceMeta extends CheckCustomMetadata {
@@ -124,7 +131,7 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
           return Decision.DISCARD;
         }
         Position position = Position.of(player.getLocation());
-        return position.distance(interaction.targetBlock()) < 6 ? Decision.ALLOW : Decision.DISCARD;
+        return position.distance(interaction.targetBlock()) < 6 ? Decision.ALLOW : Decision.OUT_OF_RANGE;
       }
     }
     search.recordDisplacements();
@@ -164,7 +171,7 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
 
     if (interaction.type() == INTERACT && interaction.immediateItemUse()) {
       // Usable items have already been forwarded while the raytrace was pending.
-      user.meta().inventory().releaseItemNextTick();
+      user.meta().inventory().releaseItemNextTick(RESET_ITEM);
       if (user.receives(MessageChannel.DEBUG_ITEM_USE)) {
         user.sendMessage(IntavePlugin.prefix() + "Requesting item usage reset as " + ChatColor.RED + "raytrace failed ");
       }

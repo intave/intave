@@ -30,6 +30,8 @@ import de.jpx3.intave.check.interaction.interaction.MultiActions;
 import de.jpx3.intave.check.interaction.interaction.RestartCheck;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
 import de.jpx3.intave.module.feedback.key.KeyGenerators;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
@@ -146,12 +148,15 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     debugPacketHold(user, cancellable, interaction, result);
   }
 
-  public void cancelPlacement(User user, Cancellable cancellable, BlockInteraction interaction) {
-    cancellable.setCancelled(true);
+  public boolean cancelPlacement(User user, Cancellable cancellable, BlockInteraction interaction, Correction correction) {
+    if (cancellable.isCancelled() || !Modules.correctionProcessor().apply(user, correction, () -> cancellable.setCancelled(true))) {
+      return false;
+    }
     if (interaction.sequenceNumber() >= 0) {
       acknowledgeBlockChange(user, interaction.sequenceNumber());
     }
     refreshBlocksAround(user, interaction.targetBlock().toLocation(interaction.world()));
+    return true;
   }
 
   public void acknowledgeBlockChange(User user, int sequence) {
@@ -265,6 +270,10 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     discardInteractions(user, metaOf(user));
   }
 
+  public MultiActions.Vetoes vetoes(User user) {
+    return metaOf(user).vetoes;
+  }
+
   private InteractionMeta currentInteractions(User user) {
     InteractionMeta meta = metaOf(user);
     if (meta.acknowledgedRespawns != user.meta().movement().acknowledgedRespawns) {
@@ -279,6 +288,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
       interaction.discardHeldPacket();
     }
     meta.interactionList.clear();
+    meta.vetoes.clear();
     meta.speculativeInteraction = null;
     meta.remainingBlockStart = 0;
     clearBreak(meta, user.meta().attack());
@@ -402,7 +412,9 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
       user.sendMessage("%PH " + ChatColor.YELLOW + "Processing " + interaction.type().name() + " packet at " + (System.currentTimeMillis() % 1000));
     }
     Decision decision = raytrace.check(user, interaction, current, previousYaw);
-    if (decision != Decision.DISCARD) {
+    if (decision == Decision.OUT_OF_RANGE) {
+      preventHeldInteraction(user, interaction, "out_of_range");
+    } else if (decision != Decision.DISCARD) {
       forwardInteractionToServer(user, interaction, decision);
     }
   }
@@ -416,30 +428,56 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     if (decision == Decision.CANCEL || interaction.type().response() == ResponseType.CANCEL) {
       if (!correct || abort) {
         interaction.replay();
-      } else if (refresh) {
-        refreshBlocksAround(user, target.toLocation(interaction.world()));
+      } else {
+        String reason = decision == Decision.CANCEL ? "emulation_failed" : "raytrace_mismatch";
+        if (preventHeldInteraction(user, interaction, reason) && refresh) {
+          refreshBlocksAround(user, target.toLocation(interaction.world()));
+        }
       }
       return;
     }
 
     MovingObjectPosition hit = interaction.raytraceResult();
     if (hit == null || hit.hitVec == RawVector3d.ZERO) {
-      if (refresh) restoreTarget(user, interaction);
-      if (abort) interaction.replay();
+      if (abort) {
+        interaction.replay();
+      } else if (preventHeldInteraction(user, interaction, "missing_raytrace_hit") && refresh) {
+        restoreTarget(user, interaction);
+      }
       return;
     }
     if (correct && !abort) {
       if (placement.collidesAtRaycast(user, hit, interaction.itemTypeInHand())) {
-        restoreTarget(user, interaction);
+        if (preventHeldInteraction(user, interaction, "placement_collision")) {
+          restoreTarget(user, interaction);
+        }
         return;
       }
-      interaction.replay(hit.getBlockPos(), hit.sideHit);
+      if (interaction.hasHeldPacket() && !interaction.redirect(user, hit)) {
+        return;
+      }
     } else {
       interaction.replay();
     }
     if (refresh && correct) {
       refreshBlocksAround(user, target.toLocation(interaction.world()));
     }
+  }
+
+  private boolean preventHeldInteraction(User user, BlockInteraction interaction, String reason) {
+    if (!interaction.hasHeldPacket()) {
+      return true;
+    }
+    Correction correction = Correction.builderFor(Interaction.class)
+      .withType(interaction.type().preventionType())
+      .withReason(reason)
+      .build();
+    boolean prevented = Modules.correctionProcessor().apply(user, correction, () ->
+      interaction.discardHeldPacket().ifPresent(sequence -> acknowledgeBlockChange(user, sequence)));
+    if (!prevented) {
+      interaction.replay();
+    }
+    return prevented;
   }
 
   private void restoreTarget(User user, BlockInteraction interaction) {
@@ -518,6 +556,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
 
   public static class InteractionMeta extends CheckCustomMetadata {
     private int acknowledgedRespawns;
+    private final MultiActions.Vetoes vetoes = new MultiActions.Vetoes();
     final List<BlockInteraction> interactionList = new CopyOnWriteArrayList<>();
     public volatile boolean isBreakingBlock;
     private BlockPosition breakingTarget;

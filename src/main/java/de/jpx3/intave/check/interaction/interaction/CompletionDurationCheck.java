@@ -16,6 +16,8 @@ import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.violation.Violation;
@@ -39,6 +41,11 @@ import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class CompletionDurationCheck extends MetaCheckPart<Interaction, CompletionDurationCheck.BreakSpeedFinishMeta> {
+  private static final Correction FAST_BREAK = Correction.builderFor(Interaction.class)
+    .withType(CorrectionType.BLOCK_BREAK_PREVENTION)
+    .withReason("fast_break")
+    .build();
+
   // Match the ten-tick catch-up limit used by PlayerTime.
   private static final int MAX_CATCH_UP_TICKS = 10;
   private static final long MAX_START_DELAY_MILLIS = MAX_CATCH_UP_TICKS * 50L;
@@ -199,8 +206,8 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
             .forUser(user).withTranslatedMessage("violation.breakSpeed").withDetails(details)
             .withVL(10).build();
           ViolationContext violationContext = violationProcessor.processViolation(violation);
-          if (violationContext.shouldCounterThreat()) {
-            cancellable.setCancelled(true);
+          if (violationContext.shouldCounterThreat()
+            && Modules.correctionProcessor().apply(user, FAST_BREAK, () -> cancellable.setCancelled(true))) {
             parentCheck().refreshAfterCancelledBreak(user, target);
           }
         }

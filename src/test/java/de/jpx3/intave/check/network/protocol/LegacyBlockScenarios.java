@@ -369,7 +369,7 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
     var decision = raytrace.check(client, placement, origin, origin);
     var hit = placement.raytraceResult();
     return switch (decision) {
-      case DISCARD, CANCEL -> true;
+      case DISCARD, OUT_OF_RANGE, CANCEL -> true;
       case CORRECT -> hit == null || !target.equals(hit.getBlockPos()) || hit.sideHit != NORTH;
       case ALLOW -> false;
     };

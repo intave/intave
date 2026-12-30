@@ -986,37 +986,73 @@ final class BreakSpeedPacketTest {
   }
 
   @Test
+  void placementVetoIsConsumedOnceAndDoesNotCarryIntoAnotherRestriction() throws Exception {
+    var actions = new InteractionTestSupport().multiActions;
+    User user = miningUser(777);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    var target = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(), new Class<?>[]{Block.class},
+      (proxy, method, args) -> method.getName().equals("getLocation") ? TARGET.toLocation(user.player().getWorld()) : null);
+    var requests = new ArrayList<CorrectionType>();
+    try (var modules = new NativeFeedbackTestSupport(); var listener = new CorrectionListener(modules, event -> {
+      requests.add(event.correction().type());
+      event.setCancelled(requests.size() == 1 || requests.size() == 3);
+    })) {
+      var violations = user.meta().violationLevel();
+      violations.denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      var placement = placement(user, placementPacket(777));
+      assertFalse(actions.cancelInvalidPlacement(user, new TestCancellable(), placement));
+      var event = new BlockPlaceEvent(target, null, target, null, user.player(), true);
+      actions.preventPlacement(event);
+      assertFalse(event.isCancelled());
+      assertEquals(List.of(CorrectionType.BLOCK_PLACEMENT_PREVENTION), requests);
+      actions.preventPlacement(event);
+      assertTrue(event.isCancelled());
+      assertFalse(actions.cancelInvalidPlacement(user, new TestCancellable(), placement));
+      violations.denyPlacementAndAttacksUntilNanos++;
+      event.setCancelled(false);
+      actions.preventPlacement(event);
+      assertTrue(event.isCancelled());
+      assertEquals(4, requests.size());
+      assertNull(channel.readOutbound());
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
   void movementDenialCorrectsPlacementsWithoutBlockingOrdinaryItemUse() throws Exception {
     var checks = new InteractionTestSupport();
-    for (int protocol : new int[]{47, 777}) {
-      User user = miningUser(protocol);
-      UserRepository.manuallyRegisterUser(user.player(), user);
-      try {
-        var placement = placement(user, placementPacket(protocol));
-        var cancellation = new TestCancellable();
-        var violations = user.meta().violationLevel();
-        violations.denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        placement.overrideType(InteractionType.INTERACT);
-        assertFalse(checks.multiActions.cancelInvalidPlacement(user, cancellation, placement));
-        placement.overrideType(InteractionType.EMPTY_INTERACT);
-        assertFalse(checks.multiActions.cancelInvalidPlacement(user, cancellation, placement));
-        assertFalse(cancellation.isCancelled());
-        placement.overrideType(InteractionType.PLACE);
-        assertTrue(checks.multiActions.cancelInvalidPlacement(user, cancellation, placement));
-        assertTrue(cancellation.isCancelled());
-        assertAcknowledgement(protocol, 83);
-        assertPlacementCorrection(protocol);
+    try (var modules = new NativeFeedbackTestSupport()) {
+      for (int protocol : new int[]{47, 777}) {
+        User user = miningUser(protocol);
+        UserRepository.manuallyRegisterUser(user.player(), user);
+        try {
+          var placement = placement(user, placementPacket(protocol));
+          var cancellation = new TestCancellable();
+          var violations = user.meta().violationLevel();
+          violations.denyPlacementAndAttacksUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+          placement.overrideType(InteractionType.INTERACT);
+          assertFalse(checks.multiActions.cancelInvalidPlacement(user, cancellation, placement));
+          placement.overrideType(InteractionType.EMPTY_INTERACT);
+          assertFalse(checks.multiActions.cancelInvalidPlacement(user, cancellation, placement));
+          assertFalse(cancellation.isCancelled());
+          placement.overrideType(InteractionType.PLACE);
+          assertTrue(checks.multiActions.cancelInvalidPlacement(user, cancellation, placement));
+          assertTrue(cancellation.isCancelled());
+          assertAcknowledgement(protocol, 83);
+          assertPlacementCorrection(protocol);
 
-        var event = new BlockPlaceEvent(null, null, null, null, user.player(), true);
-        checks.multiActions.preventPlacement(event);
-        assertTrue(event.isCancelled());
-        violations.denyPlacementAndAttacksUntilNanos = System.nanoTime();
-        event.setCancelled(false);
-        checks.multiActions.preventPlacement(event);
-        assertFalse(event.isCancelled());
-        assertFalse(checks.multiActions.cancelInvalidPlacement(user, new TestCancellable(), placement));
-      } finally {
-        UserRepository.unregisterUser(user.player());
+          var event = new BlockPlaceEvent(null, null, null, null, user.player(), true);
+          checks.multiActions.preventPlacement(event);
+          assertTrue(event.isCancelled());
+          violations.denyPlacementAndAttacksUntilNanos = System.nanoTime();
+          event.setCancelled(false);
+          checks.multiActions.preventPlacement(event);
+          assertFalse(event.isCancelled());
+          assertFalse(checks.multiActions.cancelInvalidPlacement(user, new TestCancellable(), placement));
+        } finally {
+          UserRepository.unregisterUser(user.player());
+        }
       }
     }
   }
@@ -1377,21 +1413,92 @@ final class BreakSpeedPacketTest {
     for (int protocol : new int[]{758, 759, 777}) {
       User user = user(protocol);
       UserRepository.manuallyRegisterUser(user.player(), user);
-      try {
+      var applied = new ArrayList<String>();
+      try (var modules = new NativeFeedbackTestSupport()) {
+        modules.register(new CorrectionProcessor(applied::add));
         var packet = placementPacket(protocol);
         var held = placement(user, packet);
         held.holdPlacement(binding, packet);
         var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
         pendingInteractions(meta).add(held);
         assertNull(channel.readOutbound());
+        assertTrue(applied.isEmpty());
         assertTrue(check.receiveMovement(user));
         assertFalse(check.receiveMovement(user));
+        assertEquals(1, applied.size());
+        assertTrue(applied.getFirst().contains("BLOCK_PLACEMENT_PREVENTION"));
         held.replay();
         assertNull(channel.readInbound());
         assertAcknowledgement(protocol, 83);
       } finally {
         UserRepository.unregisterUser(user.player());
       }
+    }
+  }
+
+  @Test
+  void cancelledPlacementPreventionReplaysTheOriginalAndLeavesAcknowledgementToTheServer() throws Exception {
+    Interaction check = linkInteraction();
+    User user = user(777);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try (var modules = new NativeFeedbackTestSupport(); var listener = new CorrectionListener(modules, event -> {
+      assertEquals(CorrectionType.BLOCK_PLACEMENT_PREVENTION, event.correction().type());
+      event.setCancelled(true);
+    })) {
+      var packet = placementPacket(777);
+      var held = placement(user, packet);
+      held.holdPlacement(binding, packet);
+      pendingInteractions((Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class)).add(held);
+      assertTrue(check.receiveMovement(user));
+      assertNull(channel.readOutbound());
+      ByteBuf bytes = channel.readInbound();
+      assertNotNull(bytes);
+      try {
+        var replay = (MutableUseItemOnPacket) WirePackets.decodeServerboundPacket(PLAY, 777, bytes);
+        assertEquals(TARGET, replay.blockPosition());
+        assertEquals(packet.sequenceNumber(), replay.sequenceNumber());
+      } finally {
+        bytes.release();
+      }
+      assertFalse(held.hasHeldPacket());
+      assertTrue(scheduled.isEmpty());
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void placementRedirectionReplaysOnceAndOnlyRecordsAChangedTarget() throws Exception {
+    User user = user(777);
+    var applied = new ArrayList<String>();
+    var requests = new ArrayList<CorrectionType>();
+    try (var modules = new NativeFeedbackTestSupport(); var listener = new CorrectionListener(modules, event -> {
+      requests.add(event.correction().type());
+      event.setCancelled(requests.size() == 1);
+    })) {
+      modules.register(new CorrectionProcessor(applied::add));
+      for (int attempt = 0; attempt < 3; attempt++) {
+        var packet = placementPacket(777);
+        var held = placement(user, packet);
+        held.holdPlacement(binding, packet);
+        var hit = new MovingObjectPosition(1, 1, 1, Direction.UP, attempt == 2 ? TARGET : TARGET.east());
+        assertEquals(attempt != 0, held.redirect(user, hit));
+        assertFalse(held.redirect(user, hit));
+        ByteBuf bytes = channel.readInbound();
+        assertNotNull(bytes);
+        try {
+          var replay = (MutableUseItemOnPacket) WirePackets.decodeServerboundPacket(PLAY, 777, bytes);
+          assertEquals(attempt == 1 ? TARGET.east() : TARGET, replay.blockPosition());
+          assertEquals(packet.sequenceNumber(), replay.sequenceNumber());
+        } finally {
+          bytes.release();
+        }
+        assertNull(channel.readInbound());
+        assertNull(channel.readOutbound());
+      }
+      assertEquals(List.of(CorrectionType.BLOCK_PLACEMENT_REDIRECTION, CorrectionType.BLOCK_PLACEMENT_REDIRECTION), requests);
+      assertEquals(1, applied.size());
+      assertTrue(applied.getFirst().contains("BLOCK_PLACEMENT_REDIRECTION"));
     }
   }
 

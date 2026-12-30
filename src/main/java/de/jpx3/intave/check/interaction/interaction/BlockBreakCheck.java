@@ -17,6 +17,8 @@ import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.share.BlockPosition;
@@ -35,6 +37,11 @@ import static de.jpx3.intave.check.interaction.interaction.InteractionType.START
 import static de.jpx3.intave.share.PlayerDigAction.*;
 
 public final class BlockBreakCheck extends CheckPart<Interaction> {
+  private static final Correction CREATIVE_SWORD = Correction.builderFor(Interaction.class)
+    .withType(CorrectionType.BLOCK_BREAK_PREVENTION)
+    .withReason("creative_sword")
+    .build();
+
   public BlockBreakCheck(Interaction interaction) {
     super(interaction);
   }
@@ -69,7 +76,7 @@ public final class BlockBreakCheck extends CheckPart<Interaction> {
           .build();
         Modules.violationProcessor().processViolation(violation);
       }
-      cancellable.setCancelled(true);
+      Modules.correctionProcessor().apply(user, CREATIVE_SWORD, () -> cancellable.setCancelled(true));
       return null;
     }
 

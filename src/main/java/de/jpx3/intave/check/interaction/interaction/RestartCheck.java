@@ -15,6 +15,8 @@ import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.module.violation.Violation;
@@ -35,6 +37,11 @@ import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.share.PlayerDigAction.*;
 
 public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.BreakSpeedStartMeta> {
+	private static final Correction EARLY_RESTART = Correction.builderFor(Interaction.class)
+		.withType(CorrectionType.BLOCK_BREAK_PREVENTION)
+		.withReason("early_restart")
+		.build();
+
 	private static final int EXPECTED_RESTART_DELAY_TICKS = 6;
 	private static final double MAX_STORED_RESTART_ADVANTAGE_TICKS = 20.0D;
 
@@ -104,8 +111,7 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 				if (ticksBetween > 0 && ticksBetween < EXPECTED_RESTART_DELAY_TICKS) {
 					meta.pendingRestartDelay = ticksBetween;
 				} else if (scoreRestart(user, meta, Math.max(0, ticksBetween))) {
-					cancellable.setCancelled(true);
-					meta.cancelNextStop = true;
+					meta.cancelNextStop = Modules.correctionProcessor().apply(user, EARLY_RESTART, () -> cancellable.setCancelled(true));
 				}
 				break;
 			}
@@ -127,8 +133,8 @@ public final class RestartCheck extends MetaCheckPart<Interaction, RestartCheck.
 				if (meta.cancelNextStop) {
 					meta.cancelNextStop = false;
 					if (!cancellable.isCancelled()) {
-						cancellable.setCancelled(true);
-						if (position != null) {
+						boolean stopped = Modules.correctionProcessor().apply(user, EARLY_RESTART, () -> cancellable.setCancelled(true));
+						if (stopped && position != null) {
 							parentCheck().refreshAfterCancelledBreak(user, position);
 						}
 					}

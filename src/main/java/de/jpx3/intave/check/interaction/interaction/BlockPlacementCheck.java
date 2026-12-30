@@ -20,6 +20,7 @@ import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.player.ItemProperties;
@@ -120,7 +121,12 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
         + " " + interaction.targetBlock().getY());
     }
     if (!denied) return;
-    parentCheck().cancelPlacement(user, cancellable, interaction);
+    Correction correction = Correction.builderFor(Interaction.class)
+      .withType(interaction.type().preventionType())
+      .withReason("emulation_failed")
+      .withDetails(interaction.itemTypeInHand().name())
+      .build();
+    parentCheck().cancelPlacement(user, cancellable, interaction, correction);
     if (parentCheck().raytraceEnabled()) {
       Violation violation = Violation.builderFor(Interaction.class)
         .forUser(user)

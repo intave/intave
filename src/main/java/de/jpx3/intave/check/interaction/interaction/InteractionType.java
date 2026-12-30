@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.interaction.interaction;
 
 import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.module.correction.CorrectionType;
 
 import static de.jpx3.intave.check.interaction.Interaction.ResponseType.CANCEL;
 import static de.jpx3.intave.check.interaction.Interaction.ResponseType.RAYTRACE_CAST;
@@ -29,6 +30,20 @@ public enum InteractionType {
   InteractionType(Interaction.ResponseType response, boolean bufferAvailable) {
     this.response = response;
     this.bufferAvailable = bufferAvailable;
+  }
+
+  public CorrectionType preventionType() {
+    switch (this) {
+      case BREAK:
+      case START_BREAK:
+        return CorrectionType.BLOCK_BREAK_PREVENTION;
+      case PLACE:
+        return CorrectionType.BLOCK_PLACEMENT_PREVENTION;
+      case EMPTY_INTERACT:
+        return CorrectionType.ITEM_USE_PREVENTION;
+      default:
+        return CorrectionType.BLOCK_INTERACTION_PREVENTION;
+    }
   }
 
   public Interaction.ResponseType response() {
