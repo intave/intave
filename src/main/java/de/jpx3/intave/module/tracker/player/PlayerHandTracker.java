@@ -25,7 +25,9 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.Cancellable;
+import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -131,9 +133,23 @@ public class PlayerHandTracker extends Module {
   }
 
   private void finishItemUse(User user, long sequence) {
-    if (sequence >= 0 && user.meta().inventory().applyClientItemUseFlags(sequence, false)) {
-      Modules.physicsTestRecorder().recordItemUseCompletion(user);
+    InventoryMetadata inventory = user.meta().inventory();
+    if (sequence < 0 || sequence != inventory.activeItemUseSequence()) {
+      return;
     }
+    ItemStack stack = inventory.playerInventory().equipped(inventory.activeHand().equipmentSlot());
+    boolean ateFood = inventory.foodItem() && inventory.matchesActiveItem(stack);
+    if (!inventory.applyClientItemUseFlags(sequence, false)) {
+      return;
+    }
+    if (ateFood) {
+      // Status 9 feeds the client before it retries held use. The next health packet
+      // replaces this prediction, even when a plugin changes the consume event.
+      AbilityMetadata abilities = user.meta().abilities();
+      int nutrition = ItemProperties.clientFoodNutrition(stack);
+      abilities.foodLevel = ClientMath.clamp_int(abilities.foodLevel + nutrition, 0, 20);
+    }
+    Modules.physicsTestRecorder().recordItemUseCompletion(user);
   }
 
   @OnReceive(priority = FIRST)

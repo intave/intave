@@ -55,23 +55,31 @@ public final class ItemProperties {
     }
   }
 
-  private static final Set<String> FOOD_NAMES = new HashSet<>(Arrays.asList(
-      "apple", "bread", "porkchop", "cooked_porkchop",
-      "pork", "grilled_pork", "cookie", "melon", "beef", "raw_beef",
-      "cooked_beef", "chicken", "cooked_chicken", "rotten_flesh",
-      "spider_eye", "baked_potato", "poisonous_potato", "golden_carrot",
-      "pumpkin_pie", "rabbit", "cooked_rabbit", "mutton", "cooked_mutton",
-      "mushroom_soup", "raw_fish", "cooked_fish", "raw_chicken",
-      "carrot_item", "potato_item", "rabbit_stew", "beetroot", "beetroot_soup",
-      "carrot", "cod", "cooked_cod", "cooked_salmon", "dried_kelp", "glow_berries",
-      "melon_slice", "mushroom_stew", "potato", "pufferfish", "salmon", "sweet_berries",
-      "tropical_fish", "fish", "suspicious_stew"
-    ));
+  private static final Map<String, Integer> FOOD_NUTRITION = new HashMap<>();
   private static final Set<String> ALWAYS_EDIBLE = new HashSet<>(Arrays.asList(
     "golden_apple", "enchanted_golden_apple", "chorus_fruit"));
 
+  static {
+    registerFood(1, "beetroot", "dried_kelp", "potato", "potato_item", "pufferfish", "tropical_fish");
+    registerFood(2, "chicken", "cod", "cookie", "fish", "glow_berries", "melon", "melon_slice",
+      "mutton", "poisonous_potato", "raw_chicken", "raw_fish", "salmon", "spider_eye", "sweet_berries");
+    registerFood(3, "beef", "carrot", "carrot_item", "pork", "porkchop", "rabbit", "raw_beef");
+    registerFood(4, "apple", "rotten_flesh");
+    registerFood(5, "baked_potato", "bread", "cooked_cod", "cooked_fish", "cooked_rabbit");
+    registerFood(6, "beetroot_soup", "cooked_chicken", "cooked_mutton", "cooked_salmon", "golden_carrot",
+      "mushroom_soup", "mushroom_stew", "suspicious_stew");
+    registerFood(8, "cooked_beef", "cooked_porkchop", "grilled_pork", "pumpkin_pie");
+    registerFood(10, "rabbit_stew");
+  }
+
+  private static void registerFood(int nutrition, String... names) {
+    for (String name : names) {
+      FOOD_NUTRITION.put(name, nutrition);
+    }
+  }
+
   private static void loadFoodItems() {
-    materialListConvert(FOOD_NAMES, foodLevelConstraintFoodItems);
+    materialListConvert(FOOD_NUTRITION.keySet(), foodLevelConstraintFoodItems);
     materialListConvert(ALWAYS_EDIBLE, nonFoodLevelConstraintFoodItems);
   }
 
@@ -317,7 +325,7 @@ public final class ItemProperties {
           && (stack.riptideLevel() == 0 || wetForRiptide(user));
       }
     }
-    boolean food = hasDefaultFood(stack);
+    boolean food = defaultFoodNutrition(stack) > 0;
     boolean consumable = food || hasDefaultDrink(stack);
     if (protocol >= ProtocolVersions.VER_1_21_2 && stack.hasConsumable(consumable)) {
       return stack.takesTimeToConsume() && (!stack.hasFood(food) || clientFoodAllowed(user, stack));
@@ -343,7 +351,7 @@ public final class ItemProperties {
   }
 
   public static boolean clientFoodConsumable(User user, de.jpx3.intave.item.ItemStack stack) {
-    boolean defaultFood = hasDefaultFood(stack);
+    boolean defaultFood = defaultFoodNutrition(stack) > 0;
     return stack.hasFood(defaultFood) && stack.hasConsumable(defaultFood || hasDefaultDrink(stack))
       && stack.takesTimeToConsume() && clientFoodAllowed(user, stack);
   }
@@ -354,18 +362,46 @@ public final class ItemProperties {
       && (name.equals("potion") || name.equals("milk_bucket") || name.equals("ominous_bottle"));
   }
 
-  private static boolean hasDefaultFood(de.jpx3.intave.item.ItemStack stack) {
-    if (!"minecraft".equals(stack.type().namespace())) return false;
+  public static int clientFoodNutrition(de.jpx3.intave.item.ItemStack stack) {
+    return stack.foodNutrition(defaultFoodNutrition(stack));
+  }
+
+  private static int defaultFoodNutrition(de.jpx3.intave.item.ItemStack stack) {
+    if (!"minecraft".equals(stack.type().namespace())) {
+      return 0;
+    }
     String name = stack.type().path();
-    if (name.equals("melon")) return stack.protocol() < ProtocolVersions.VER_1_13;
-    return FOOD_NAMES.contains(name) || ALWAYS_EDIBLE.contains(name) || name.equals("honey_bottle");
+    if (name.equals("melon") && stack.protocol() >= ProtocolVersions.VER_1_13) {
+      return 0;
+    }
+    if (ALWAYS_EDIBLE.contains(name)) {
+      return 4;
+    }
+    if (name.equals("honey_bottle")) {
+      return 6;
+    }
+    if (stack.protocol() < ProtocolVersions.VER_1_13 && stack.hasLegacyData()
+      && (name.equals("fish") || name.equals("cooked_fish"))) {
+      int fish = stack.legacyData();
+      if (fish == 2 || fish == 3) {
+        return 1;
+      }
+      if (fish == 1 && name.equals("cooked_fish")) {
+        return 6;
+      }
+    }
+    return FOOD_NUTRITION.getOrDefault(name, 0);
   }
 
   private static boolean clientFoodAllowed(User user, de.jpx3.intave.item.ItemStack stack) {
     String name = stack.type().path();
     boolean alwaysEdible = "minecraft".equals(stack.type().namespace()) && (ALWAYS_EDIBLE.contains(name)
       || name.equals("honey_bottle") || name.equals("suspicious_stew") && user.protocolVersion() >= ProtocolVersions.VER_1_17);
-    return foodAllowed(user, stack.canAlwaysEat(alwaysEdible));
+    boolean canAlwaysEat = stack.canAlwaysEat(alwaysEdible);
+    if (user.meta().protocol().combatUpdate() && !user.meta().abilities().inGameMode(GameMode.CREATIVE)) {
+      return canAlwaysEat || user.meta().abilities().foodLevel < 20;
+    }
+    return foodAllowed(user, canAlwaysEat);
   }
 
   static boolean isFood(Material type) {

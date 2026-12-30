@@ -362,6 +362,14 @@ public final class ItemStack implements Itemlike {
 		return food == null ? defaultValue : food.field("can_always_eat").bool();
 	}
 
+	public int foodNutrition(int defaultValue) {
+		ItemComponentValue food = components.get(FOOD);
+		if (food == null) {
+			return components.removed().contains(FOOD) ? 0 : defaultValue;
+		}
+		return food.field("nutrition").number().intValue();
+	}
+
 	public boolean blocksAttacks() {
 		return protocol >= 770 && hasComponent(BLOCKS_ATTACKS, type.fullKey().equals("minecraft:shield"));
 	}

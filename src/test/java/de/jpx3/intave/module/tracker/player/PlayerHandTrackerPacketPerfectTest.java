@@ -25,6 +25,7 @@ import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.*;
@@ -369,6 +370,44 @@ final class PlayerHandTrackerPacketPerfectTest {
 			else MinecraftKey.STREAM_CODEC.encode(out, group);
 			VARINT.encode(out, ticks);
 		});
+	}
+
+	@Test
+	void offhandRetryBeforeFeedbackAppliesCustomNutritionExactlyOnce() {
+		int protocol = 774;
+		User user = user(protocol);
+		var abilities = user.meta().abilities();
+		abilities.synchronizeVitals(20, 17, 0);
+		int serverFood = abilities.unsynchronizedFoodLevel;
+		var inventory = user.meta().inventory();
+		var carrots = new ItemStack(MinecraftKey.withDefaultNamespace("golden_carrot"), 3, protocol);
+		carrots.setComponents(carrots.components().with(MinecraftKey.withDefaultNamespace("food"),
+			ItemComponentValue.fields(Map.of("nutrition", ItemComponentValue.of(2),
+				"saturation", ItemComponentValue.of(1.0F), "can_always_eat", ItemComponentValue.of(false)))));
+		inventory.playerInventory().update(protocol, 0, false, Map.of(45, carrots), false, null).run();
+		Packet use = use(protocol, PlayerHand.OFF_HAND);
+		receive(user, USE_ITEM, use, false);
+		assertTrue(inventory.handActive());
+		var finish = new EntityStatusWirePacket(user.entityId(), (byte) 9);
+		var pending = send(user, ENTITY_STATUS, finish, false);
+		assertEquals(17, abilities.foodLevel);
+
+		receive(user, USE_ITEM, use, false);
+		assertEquals(19, abilities.foodLevel);
+		assertTrue(inventory.handActive());
+		acknowledge(user, pending);
+		assertEquals(19, abilities.foodLevel);
+		assertTrue(inventory.handActive());
+
+		acknowledge(user, send(user, ENTITY_STATUS, finish, false));
+		assertEquals(20, abilities.foodLevel);
+		assertEquals(serverFood, abilities.unsynchronizedFoodLevel);
+		receive(user, USE_ITEM, use, false);
+		assertFalse(inventory.handActive());
+
+		abilities.synchronizeVitals(20, 18, 0);
+		receive(user, USE_ITEM, use, false);
+		assertTrue(inventory.handActive());
 	}
 
 	@Test

@@ -51,6 +51,7 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -58,6 +59,7 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.client.ClientTickEndWirePacket;
 import de.jpx3.intave.packet.wire.entity.AddEntityMotionWirePacket;
 import de.jpx3.intave.packet.wire.entity.AttackEntityWirePacket;
+import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.AttributeType;
@@ -94,6 +96,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -111,6 +114,7 @@ final class MovementValidationTest {
   private Movement check;
   private MovementValidation validation;
   private User user;
+  private int serverFoodLevel = 20;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -138,6 +142,7 @@ final class MovementValidationTest {
     });
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getWorld" -> world;
+      case "getFoodLevel" -> serverFoodLevel;
       case "getLocation" -> new Location(world, 4, 64, 4);
       default -> null;
     });
@@ -394,6 +399,73 @@ final class MovementValidationTest {
     if (rejected) {
       var correction = corrections.getLast();
       movement.applyTeleportMovement(correction.change(), correction.onGround());
+    }
+  }
+
+  @Test
+  void offhandMealFillingHungerAllowsWalkingBeforeTheHealthUpdate() throws Exception {
+    checkWalkingAfterOffhandMeal(17, false);
+  }
+
+  @Test
+  void offhandMealLeavingHungerStillRequiresSlowdownOnTheNextUse() throws Exception {
+    checkWalkingAfterOffhandMeal(13, true);
+  }
+
+  private void checkWalkingAfterOffhandMeal(int initialFood, boolean expectSlowdown) throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("26.4"));
+    serverFoodLevel = initialFood;
+    createUser(ProtocolVersions.VER_1_21_11);
+    enableMovementReports();
+    modules.linker.linkSubscriptionsIn(new PlayerHandTracker());
+    var reports = modules.captureReports();
+    var inventory = user.meta().inventory();
+    setHotbarItem(user, 0, "netherite_sword");
+    var carrots = new ItemStack(MinecraftKey.withDefaultNamespace("golden_carrot"), 6, user.protocolVersion());
+    inventory.playerInventory().update(user.protocolVersion(), 0, false, Map.of(45, carrots), false, null).run();
+    MutableUseItemPacket use = WirePackets.createPlayPacket(PacketType.Client.USE_ITEM, user.protocolVersion());
+    use.setHand(PlayerHand.OFF_HAND);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
+      assertTrue(inventory.handActive());
+      for (int tick = 0; tick < 32; tick++) {
+        inventory.tickComplete();
+      }
+
+      // Paper sends status 9 before PlayerItemConsumeEvent. The 1.21.11 client retries
+      // held use even when the previous carrot just filled the hunger bar.
+      var finish = new EntityStatusWirePacket(user.entityId(), (byte) 9);
+      var delivery = PacketEventBus.dispatch(new PacketSendEvent(user, finish));
+      assertTrue(inventory.handActive());
+      PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, delivery.getLast()));
+      assertFalse(inventory.handActive());
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, use));
+
+      var movement = user.meta().movement();
+      movement.setOnGround(true);
+      movement.setLastOnGround(true);
+      movement.input = new Input(true, false, false, false, false, false, false);
+      float drag = 0.6F * 0.91F;
+      double previousStep = 0.98F * 0.2F * 0.1F / (1.0D - drag);
+      double carry = previousStep * drag;
+      movement.setBaseMotion(0, FIRST_FALL_Y, carry);
+      double step = carry + 0.98F * 0.1F;
+      movement.updateMovement(4, 64, 4 + step, 0, 0, true, false);
+      check.receiveMovement(user, true, false);
+      if (expectSlowdown) {
+        assertTrue(inventory.handActive());
+        assertEquals(0.0784, step - movement.simulationResult().offsetMotion().motionZ(), 1.0E-6);
+        assertTrue(user.meta().violationLevel().physicsVL > 0);
+      } else {
+        assertTrue(reports.isEmpty(), messages::getLast);
+        assertEquals(step, movement.simulationResult().offsetMotion().motionZ(), 1.0E-6);
+        assertFalse(inventory.handActive());
+        assertEquals(0, user.meta().violationLevel().physicsVL);
+        assertEquals(0, user.meta().violationLevel().physicsOffset);
+      }
+    } finally {
+      UserRepository.unregisterUser(user.player());
     }
   }
 
