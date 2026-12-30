@@ -42,6 +42,9 @@ public final class v8ShapeDrill extends AbstractShapeDrill {
     if (block instanceof BlockPiston) {
       return pistonBase(variantIndex, posX, posY, posZ);
     }
+    if (block instanceof BlockStepAbstract) {
+      return slab(blockData, posX, posY, posZ);
+    }
     List<AxisAlignedBB> bbs = new ArrayList<>();
     WorldServer worldServer = ((CraftWorld) world).getHandle();
     BlockPosition blockposition = new BlockPosition(posX, posY, posZ);
@@ -61,6 +64,9 @@ public final class v8ShapeDrill extends AbstractShapeDrill {
     if (block instanceof BlockPiston) {
       return pistonBase(variantIndex, posX, posY, posZ);
     }
+    if (block instanceof BlockStepAbstract) {
+      return slab(blockData, posX, posY, posZ);
+    }
     if (!block.a(blockData, false)) {
       return BlockShapes.emptyShape();
     }
@@ -70,6 +76,15 @@ public final class v8ShapeDrill extends AbstractShapeDrill {
       block.B(), block.D(), block.F(),
       block.C(), block.E(), block.G()
     ).contextualized(posX, posY, posZ);
+  }
+
+  // updateShape reads the live world, which can still be air during a predicted placement.
+  private BlockShape slab(IBlockData state, int x, int y, int z) {
+    if (!state.a().contains(BlockStepAbstract.HALF)) {
+      return BlockShapes.cubeAt(x, y, z);
+    }
+    double bottom = state.get(BlockStepAbstract.HALF) == BlockStepAbstract.EnumSlabHalf.TOP ? y + 0.5 : y;
+    return new BoundingBox(x, bottom, z, x + 1, bottom + 0.5, z + 1);
   }
 
   // BlockPiston.updateShape reads the live world, which may have advanced past the sent variant.

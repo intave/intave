@@ -243,6 +243,24 @@ public final class BlockShapeDrillTests extends IntegrationTests {
     }
   }
 
+  @Test(testCode = "SLAB-VARIANT-1.8", severity = Severity.ERROR)
+  public void testPredictedSlabUsesItsOwnHalfOverAir() {
+    if (MinecraftVersions.VER1_8_0.below() || MinecraftVersions.VER1_9_0.atOrAbove()) {
+      return;
+    }
+    ShapeResolverPipeline pipeline = ShapeResolver.createPipelineFor(drill);
+    for (String name : new String[]{"STEP", "WOOD_STEP", "STONE_SLAB2"}) {
+      Material material = Material.valueOf(name);
+      for (int variant : new int[]{8, 0}) {
+        BlockShape collision = pipeline.collisionShapeOf(block.getWorld(), user, material, variant, 0, 0, 0);
+        BlockShape outline = pipeline.outlineShapeOf(block.getWorld(), user, material, variant, 0, 0, 0);
+        assertEquals(variant == 8 ? 0.5 : 0.0, collision.min(Y_AXIS));
+        assertEquals(variant == 8 ? 1.0 : 0.5, collision.max(Y_AXIS));
+        assertEquals(collision.outline(), outline.outline());
+      }
+    }
+  }
+
   @Test(testCode = "PISTON-VARIANT-1.8", severity = Severity.ERROR)
   public void testLegacyPistonUsesSentVariantForBothShapes() {
     if (MinecraftVersions.VER1_8_0.below() || MinecraftVersions.VER1_9_0.atOrAbove()) return;

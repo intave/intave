@@ -828,6 +828,26 @@ final class BreakSpeedPacketTest {
   }
 
   @Test
+  void modernSlabPlacementKeepsTheSideHitHeightForPrediction() throws Exception {
+    var checks = new InteractionTestSupport();
+    User user = user(776);
+    user.meta().protocol().setProtocolVersion(776);
+    blocks.horizontalFill(TARGET.getY());
+    user.meta().abilities().setGameMode(GameMode.ADVENTURE);
+    setHotbarItem(user, 0, "oak_slab");
+    var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
+    var packet = placementPacket(776);
+    packet.setDirection(Direction.NORTH);
+    // On a 26.2 client bridging on 1.8.8, losing the upper hit predicted a fall instead of a jump.
+    for (float height : new float[]{0.75F, 0.5F, 0.25F}) {
+      packet.setHitPosition(new RawVector3d(0.5, height, 0));
+      var placement = checks.placement.prepare(user, new TestCancellable(), packet, meta);
+      assertEquals(Material.OAK_SLAB, placement.itemTypeInHand());
+      assertEquals(height, placement.facingY());
+    }
+  }
+
+  @Test
   void placementRoutesTheRequestedHandEvenAfterTheSlotChanges() throws Exception {
     var checks = new InteractionTestSupport();
     User user = user(777);

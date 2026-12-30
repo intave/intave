@@ -56,7 +56,7 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     if (target == null || user.meta().movement().isInVehicle()) return null;
 
     int face = packet.directionId();
-    RawVector3d hit = user.meta().protocol().sendsFacings() ? packet.hitPosition() : null;
+    RawVector3d hit = packet.hitPosition();
     float x = hit == null ? -1 : (float) hit.x();
     float y = hit == null ? -1 : (float) hit.y();
     float z = hit == null ? -1 : (float) hit.z();

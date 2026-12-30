@@ -132,7 +132,9 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     RaytraceEvaluation best = search.best;
     interaction.setRaytraceResult(best.raycastResult());
     ViolationMetadata violations = user.meta().violationLevel();
-    if (best.isValid() && best.facingCheckFailed() && !user.meta().abilities().inGameModeIncludePending(CREATIVE)) {
+    // Modern hits still determine slab placement, but the facing comparison assumes byte-encoded coordinates.
+    if (best.isValid() && user.meta().protocol().sendsFacings() && best.facingCheckFailed()
+      && !user.meta().abilities().inGameModeIncludePending(CREATIVE)) {
       violations.facingFailedCounter++;
     } else {
       violations.facingFailedCounter = 0;
