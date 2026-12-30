@@ -13,7 +13,6 @@ package de.jpx3.intave.module.linker;
 
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
-import org.bukkit.entity.Player;
 
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -25,7 +24,7 @@ public class OneForOne<T extends LISTENER, LISTENER> implements SubscriptionInst
 
   public OneForOne(Function<? super User, ? extends T> supplier) {
     this.supplier = supplier;
-    this.fallback = supplier.apply(UserRepository.userOf((Player) null));
+    this.fallback = supplier.apply(UserRepository.fallback());
 	  //noinspection unchecked
 	  this.subscriberClass = (Class<T>) fallback.getClass();
   }

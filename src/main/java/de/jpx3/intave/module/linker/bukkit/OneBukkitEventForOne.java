@@ -22,7 +22,7 @@ public class OneBukkitEventForOne<T extends LISTENER, LISTENER> implements Subsc
 
   public OneBukkitEventForOne(Function<? super User, ? extends T> supplier) {
     this.supplier = supplier;
-    this.fallback = supplier.apply(UserRepository.userOf((Player) null));
+    this.fallback = supplier.apply(UserRepository.fallback());
     //noinspection unchecked
     this.subscriberClass = (Class<T>) fallback.getClass();
   }
